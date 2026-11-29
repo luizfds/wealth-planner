@@ -40,7 +40,7 @@ export function eventSharingHtml(event){
     (refunds.length ? ' · linked refund' : '') + '</small></span><span class="event-share-row-amount"><b>' + money(cents(amount)) +
     '</b><small>Your share ' + money(householdShare(amount, record.shares)) + '</small></span>' +
     eventButton("Edit", "edit", record.id, "btn-ghost") + '</li>').join("");
-  return '<section class="event-sharing" data-share-event="' + text(event.id) + '" aria-label="Split with friends" data-level="advanced">' +
+  return '<section class="event-sharing" data-share-event="' + text(event.id) + '" aria-label="Split with friends for ' + text(event.name) + '" data-level="advanced">' +
     '<div class="event-share-heading"><h4>' + iconSvg("calendar", 16) + ' Split with friends</h4>' +
     eventButton(group?.people.length ? "Manage people" : "+ Add people", "people", event.id, "btn-ghost") + '</div>' +
     (group?.people.length ? '<p class="ledger-note">' + text(names.format(participants(group).map(person => person.name))) + '</p>' : '') +
@@ -106,7 +106,7 @@ function openPeople(event){
   ui.body.innerHTML = '<ul class="event-share-list" data-share-people></ul><form>' + guestField("eventGuestName") +
     '<p class="ledger-note">Just a name. You choose who’s included for each purchase.</p>' + errorHtml +
     '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-share-close>Done</button>' +
-    '<button type="submit" class="btn btn-primary">Add person</button></div></form>';
+    '<button type="submit" class="btn btn-primary">+ Add person</button></div></form>';
   const list = ui.body.querySelector("[data-share-people]");
   const paint = () => { list.innerHTML = participants(sharingFor(state, event.id)).map(person => '<li>' + text(person.name) + '</li>').join(""); };
   paint();

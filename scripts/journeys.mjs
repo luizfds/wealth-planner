@@ -8739,7 +8739,7 @@ const JOURNEYS = {
     const sheet = page.locator(".event-share-dialog");
     for(const name of ["Maya","Ben"]){
       await sheet.getByLabel("Name",{exact:true}).fill(name);
-      await sheet.getByRole("button",{name:"Add person",exact:true}).click();
+      await sheet.getByRole("button",{name:"+ Add person",exact:true}).click();
       await sheet.getByText(name,{exact:true}).waitFor();
     }
     await sheet.getByRole("button",{name:"Done",exact:true}).click();
@@ -8780,7 +8780,7 @@ const JOURNEYS = {
     check(!saved.incomeLog.some(row=>row.id==="repay-ben") && saved.transfers.some(row=>row.eventRepayment?.eventId==="share-trip"),"repayment double counted as income");
     await go(page, "expenses", "data-expenses-sub", "spending");
     await page.setInputFiles("#bankImportFile",{name:"Example statement.csv",mimeType:"text/csv",
-      buffer:Buffer.from("Date,Description,Amount\n2026-11-03,Maya weekend transfer,40\n")});
+      buffer:Buffer.from("Date,Description,Debit,Credit\n2026-11-03,Maya weekend transfer,,40\n")});
     const group = page.locator(".bank-import-group").filter({hasText:"Maya weekend transfer"});
     const repayment = group.locator('optgroup[label="Event repayments"] option').filter({hasText:"Maya → You"});
     await group.locator(".bank-group-line").selectOption(await repayment.getAttribute("value"));

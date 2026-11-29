@@ -1,3 +1,4 @@
+import { normaliseEventSharing } from "./calc/eventsplits.js";
 import { STORAGE_KEY, HOME_CATEGORIES, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, OLD_DEFAULT_REG_FEES, INVEST_LEG_TYPES, DEFAULT_CATEGORIES, IP_CATEGORY } from "./constants.js";
 import { showToast } from "./lib/toast.js";
 // v3.172.0: a cycle (scenariochanges reads `state`), safe because neither module uses the other while loading.
@@ -219,6 +220,7 @@ export function defaultState(){
     // v3.78.0: trips as date ranges (calc/trips.js).
     projects: [],
     trips: [],
+    eventSharing: [],
     // v3.168.0: saved views of Spending (calc/txviews.js) — [{ id, name, filter }].
     txViews: [],
     priceSheet: { url: "", lastRead: "", lastResult: null, backfillFrom: "" },
@@ -970,6 +972,9 @@ export var MIGRATION_STEPS = [
       }
     }
     delete f.currentAge;
+  } },
+  { n: 41, name: "shared event purchases and participants", run: function(s){
+    s.eventSharing = normaliseEventSharing(s.eventSharing);
   } }
 ];
 

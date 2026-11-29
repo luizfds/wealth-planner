@@ -1,3 +1,4 @@
+import { wireEventSharing } from "./eventsplits.js";
 import { wireEventItems } from "./eventitems.js";
 import { wireFurnishing } from "./furnishing.js";
 // ---------------- Money → Trips: its listeners (November 2026) ----------------
@@ -14,6 +15,7 @@ export function wireTrips(){
   var body = document.getElementById("tripsBody");
   wireFurnishing(body, renderTrips);
   wireEventItems(body);
+  wireEventSharing();
   body.addEventListener("click", function(e){
     var conf = e.target.closest("[data-trip-confirm]");
     if(conf){

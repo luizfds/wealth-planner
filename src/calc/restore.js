@@ -9,7 +9,7 @@
 // the two side by side. Shared by Settings → Preferences (components/datawiring.js) and welcome.html.
 import { migrateState } from "../state.js";
 
-var LISTS = ["income", "shared", "transactions", "assets", "accounts", "properties", "debts", "incomeLog", "transfers", "savingsGoals", "scenarios"];
+var LISTS = ["income", "shared", "transactions", "assets", "accounts", "properties", "debts", "incomeLog", "transfers", "savingsGoals", "scenarios", "eventSharing"];
 
 // { ok: true, household } with the backup migrated as the app would load it, or { ok: false, reason }.
 // `parsed` is not changed.

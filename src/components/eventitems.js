@@ -1,3 +1,4 @@
+import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { tripSpend } from "../calc/trips.js";
 import { state, commit, genId } from "../state.js";
 import { eventBudget, eventItem, itemSpending, projectSpent } from "../calc/projects.js";
@@ -19,8 +20,9 @@ function balance(cents){
 export function eventItemHint(event, itemId, amount){
   var item = eventItem(event, itemId);
   if(!item) return "";
-  var spent = itemSpending(event, state.transactions).get(itemId) || 0;
-  var total = event.lineId ? tripSpend(event, state.transactions) : projectSpent(event, state.transactions);
+  var transactions = eventBudgetTransactions(state, event);
+  var spent = itemSpending(event, transactions).get(itemId) || 0;
+  var total = event.lineId ? tripSpend(event, transactions) : projectSpent(event, transactions);
   return (amount > 0 ? "After this purchase · " : amount < 0 ? "After this refund · " : "") +
     item.name + " · " + balance(asCents(item.budget) - spent - asCents(amount)) + " · " + balance(asCents(event.budget) - asCents(total) - asCents(amount)) + " overall";
 }
@@ -33,7 +35,7 @@ export function eventItemOptions(event, selectedId){
 
 export function eventItemsHtml(event){
   var items = event.items || [];
-  var spent = itemSpending(event, state.transactions);
+  var spent = itemSpending(event, eventBudgetTransactions(state, event));
   var allocated = items.reduce(function(sum, item){ return sum + asCents(item.budget); }, 0);
   var free = asCents(event.budget) - allocated;
   var rows = items.map(function(item){

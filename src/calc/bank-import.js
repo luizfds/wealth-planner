@@ -293,6 +293,8 @@ export function parseBankCsv(rows, opts){
     if(!amt || !t.date) return;
     var what = "Transfer " + (t.from || "?") + " → " + (t.to || "?");
     [[true, t.from], [false, t.to]].forEach(function(side){
+      if(t.eventRepayment && (!t.eventRepayment.bankRow && !side[1] ||
+          side[0] !== (t.eventRepayment.from === "household"))) return;
       pool.push({ id: t.id || null, described: false, key: "", ukey: transactionKey(t.date, amt, ""), date: t.date, cents: Math.round(amt * 100),
         spend: side[0], account: side[1] || "", what: what, kind: "transfer", used: false });
     });

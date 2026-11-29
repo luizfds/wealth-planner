@@ -399,3 +399,11 @@ test("step 40: a legacy age follows the saved profile, or the first named person
   assert.deepEqual(run(40, { income, fire: { currentAge: 40, person: "Jordan" } }).fire.planningAges, { Jordan: 40 });
   assert.deepEqual(run(40, { fire: { currentAge: "" } }).fire, { planningAges: {} });
 });
+
+test("step 41: old households gain an empty event sharing list and valid saved splits stay put", function(){
+  assert.deepEqual(run(41, {}).eventSharing, []);
+  const group = { id:"weekend", people:[{id:"guest", name:"Sam"}],
+    purchases:[{id:"expense", paidBy:"household", transactionId:"bank", shares:[{person:"household", cents:1}, {person:"guest", cents:1}]}] };
+  assert.deepEqual(run(41, { eventSharing:[group, null, { id:"invalid", people:[null], purchases:[null] }] }).eventSharing,
+    [group, { id:"invalid", people:[], purchases:[] }]);
+});

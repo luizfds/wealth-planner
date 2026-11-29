@@ -1,3 +1,4 @@
+import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { tripSpend } from "../calc/trips.js";
 import { projectSpent } from "../calc/projects.js";
 // ---------------- Property money on screen (November 2026) — calc/propertymoney.js ----------------
@@ -177,7 +178,8 @@ export function propertyEventsHtml(id, st){
   var events = (st.projects || []).concat(st.trips || []).filter(function(e){ return e.purchaseId === id; });
   if(!events.length) return "";
   return '<section class="pmoney-sec"><h4>Event budgets</h4>' + events.map(function(e){
-    var spent = e.lineId ? tripSpend(e, st.transactions) : projectSpent(e, st.transactions);
+    var transactions = eventBudgetTransactions(st, e);
+    var spent = e.lineId ? tripSpend(e, transactions) : projectSpent(e, transactions);
     return '<button type="button" class="btn" data-sv data-sv-trip="' + escapeAttr(e.id) + '">' + escapeAttr(e.name) +
       ' · ' + fmtCurrency0.format(spent) + ' spent of ' + fmtCurrency0.format(e.budget) + ' ›</button>';
   }).join("") + '</section>';

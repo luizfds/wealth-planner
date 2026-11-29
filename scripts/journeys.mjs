@@ -8725,6 +8725,69 @@ const JOURNEYS = {
     await page.waitForSelector('#firstRunRoot [role="dialog"]');
     check(!new URL(page.url()).searchParams.has("start"), "the start entry flag stayed in the app URL");
     check(!await page.evaluate(() => ((JSON.parse(localStorage.getItem("wealthPlanner.v1") || "{}").income) || []).length), "starting a household silently added sample data");
+  },
+  sharedevent: async page => {
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      state.trips.push({ id:"share-trip", name:"Weekend away", budget:400 });
+      state.incomeLog.push({ id:"repay-ben", amount:100, date:"2026-11-03", what:"Ben weekend repayment", target:"income:example" });
+      commit(["trips","incomeLog"]);
+    });
+    await go(page, "expenses", "data-expenses-sub", "trips");
+    const card = page.locator('[data-event-id="share-trip"]');
+    await card.getByRole("button",{name:"+ Add people"}).click();
+    const sheet = page.locator(".event-share-dialog");
+    for(const name of ["Maya","Ben"]){
+      await sheet.getByLabel("Name",{exact:true}).fill(name);
+      await sheet.getByRole("button",{name:"Add person",exact:true}).click();
+      await sheet.getByText(name,{exact:true}).waitFor();
+    }
+    await sheet.getByRole("button",{name:"Done",exact:true}).click();
+    await sheet.waitFor({state:"detached"});
+    await card.getByRole("button",{name:"Log purchase",exact:true}).click();
+    await page.locator("#quickLogAmount").fill("600");
+    await page.locator("#quickLogNote").fill("Example Hotel");
+    await page.locator("#quickLogShare").check();
+    await page.getByRole("button",{name:"Continue to split"}).click();
+    await sheet.getByRole("button",{name:"Back to Log spend"}).click();
+    await sheet.waitFor({state:"detached"});
+    check(await page.locator("#quickLogAmount").inputValue()==="600","cancel lost the draft");
+    await page.getByRole("button",{name:"Continue to split"}).click();
+    await sheet.getByRole("button",{name:"Save split"}).click();
+    await sheet.waitFor({state:"detached"});
+    await page.locator("#quickLogAmount").waitFor({state:"detached"});
+    await card.getByRole("button",{name:"+ Split a purchase"}).click();
+    await sheet.getByLabel("Who paid?").selectOption({label:"Maya"});
+    await sheet.getByLabel("Purchase",{exact:true}).fill("Dinner");
+    await sheet.getByLabel("Total",{exact:true}).fill("180");
+    await sheet.getByRole("button",{name:"Save split"}).click();
+    await sheet.waitFor({state:"detached"});
+    await card.getByText("You’re owed $340",{exact:true}).waitFor();
+    check((await card.textContent()).includes("$140 left"),"event budget did not count the household share");
+    await card.getByRole("button",{name:"Settle up",exact:true}).click();
+    await sheet.locator("li",{hasText:"Ben → You"}).getByRole("button",{name:"Record repayment"}).click();
+    const option = await sheet.locator('#repaySource option').filter({hasText:"Ben weekend repayment"}).getAttribute("value");
+    await sheet.getByLabel("Match a transaction").selectOption(option);
+    await sheet.getByRole("button",{name:"Save repayment"}).click();
+    await sheet.getByText("Bank transaction linked",{exact:false}).waitFor();
+    await sheet.getByRole("button",{name:"Done",exact:true}).click();
+    await sheet.waitFor({state:"detached"});
+    await card.getByText("You’re owed $240",{exact:true}).waitFor();
+    check((await card.textContent()).includes("$140 left"),"repayment changed the event budget");
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("wealthPlanner.v1")));
+    check(saved.transactions.find(row=>row.what==="Example Hotel")?.amount===600,"bank purchase changed");
+    check(!saved.transactions.some(row=>row.what==="Dinner"),"guest purchase leaked into household transactions");
+    check(!saved.incomeLog.some(row=>row.id==="repay-ben") && saved.transfers.some(row=>row.eventRepayment?.eventId==="share-trip"),"repayment double counted as income");
+    await go(page, "expenses", "data-expenses-sub", "spending");
+    await page.setInputFiles("#bankImportFile",{name:"Example statement.csv",mimeType:"text/csv",
+      buffer:Buffer.from("Date,Description,Amount\n2026-11-03,Maya weekend transfer,40\n")});
+    const group = page.locator(".bank-import-group").filter({hasText:"Maya weekend transfer"});
+    const repayment = group.locator('optgroup[label="Event repayments"] option').filter({hasText:"Maya → You"});
+    await group.locator(".bank-group-line").selectOption(await repayment.getAttribute("value"));
+    await page.locator("#bankImportConfirmBtn").click();
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem("wealthPlanner.v1")).transfers.some(row=>row.what==="Maya weekend transfer"));
+    await go(page, "expenses", "data-expenses-sub", "trips");
+    await card.getByText("You’re owed $200",{exact:true}).waitFor();
   }
 };
 

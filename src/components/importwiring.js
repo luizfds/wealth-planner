@@ -407,6 +407,7 @@ export function wireImports(){
     if(!e.target.closest("#bankImportConfirmBtn")) return;
     var result = commitBankImport(!!inbox.current);
     if(!result.saved){
+      if(result.problem){ showToast(result.problem); return; }
       refreshAfterBankImport();
       renderBankImportPanel(); focusBankRead();
       return;
@@ -418,11 +419,13 @@ export function wireImports(){
     renderTxReviewBanner(); renderHomeSummary();
     // Transfers and a statement balance reach Accounts, Home and net worth too.
     if((result.transferIds && result.transferIds.length) || result.balanceSet || result.loanSet) renderAll();
+    var transferCount = (result.transferIds?.length || 0) - (result.repaymentCount || 0);
     showUndoToast(
       (result.ids.length || !(result.reconciled && result.reconciled.length || result.loanSet) ? "Imported " + result.ids.length + " transaction" + (result.ids.length === 1 ? "" : "s") : result.loanSet ? "Loan statement recorded" : "Nothing new") +
         (result.refunds ? " · " + result.refunds + " refund" + (result.refunds === 1 ? "" : "s") : "") +
         (result.receivedIds && result.receivedIds.length ? " · " + result.receivedIds.length + " income received" : "") +
-        (result.transferIds && result.transferIds.length ? " · " + result.transferIds.length + " transfer" + (result.transferIds.length === 1 ? "" : "s") : "") +
+        (result.repaymentCount ? " · " + result.repaymentCount + " event repayment" + (result.repaymentCount === 1 ? "" : "s") : "") +
+        (transferCount ? " · " + transferCount + " transfer" + (transferCount === 1 ? "" : "s") : "") +
         (result.reconciled && result.reconciled.length ? " · " + result.reconciled.length + " matched to what you logged" : "") +
         (result.loanCharges ? " · " + result.loanCharges + " loan charge" + (result.loanCharges === 1 ? "" : "s") : "") +
         (result.balanceSet ? " · " + result.balanceSet.account + " balance updated" : "") +

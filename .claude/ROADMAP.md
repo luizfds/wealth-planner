@@ -6105,3 +6105,8 @@ from the overview as repayments are recorded.
 `[x]` Put Split with friends in the event budget editor. Keep existing shared events accessible.
 Suggest repayments on bank credits when the payer and outstanding amounts fit, and ask before
 assigning the credit. Leave credits that could fit several events for the user to place.
+
+## Individual event repayment reminders (November 2026)
+
+`[x]` From Settle up, preview and copy a message for someone who still owes you. Use the amount
+still due and any repayments they already made to you for that event. Keep the group summary available.

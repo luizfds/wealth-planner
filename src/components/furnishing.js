@@ -152,7 +152,7 @@ function showPaymentComparison(form){
       const daily = day ? '<br>' + escapeAttr(account.name) + ' on payment day ' + money(day.balance) +
         '<br>Lowest in that account ' + money(accountView.lowest.balance) : account ?
         '<br><small>Daily forecast needs a recorded balance and a date within 90 days.</small>' : '';
-      const tone = row.lowest.balance < 0 || day?.balance < 0 ? " is-bad" : row.lowest.balance < reserve ? " is-warn" : "";
+      const tone = row.lowest.balance < 0 || (day && accountView.lowest.balance < 0) ? " is-bad" : row.lowest.balance < reserve ? " is-warn" : "";
       return '<div class="event-share-balance event-payment-result' + tone + '"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
         '<br>Lowest cash ' + money(row.lowest.balance) + ' · ' + escapeAttr(when) + (buffer ? '<br>' + buffer : '') + daily + '</div></div>';
     }).join("") + '</div>' + (missing.length ? '<ul class="trip-note">' + missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : "");

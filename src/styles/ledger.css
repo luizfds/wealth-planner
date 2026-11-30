@@ -2541,6 +2541,8 @@
 .event-share-heading h4{ display:flex; align-items:center; gap:6px; margin:0; }
 .event-share-heading h2{ margin:0; }
 .event-share-balance{ padding:8px 10px; border-radius:9px; background:var(--good-wash); color:var(--good-ink); }
+.event-payment-result.is-bad{ background:var(--bad-wash); color:var(--bad-ink); }
+.event-payment-result.is-warn{ background:color-mix(in srgb, var(--warn-ink) 10%, transparent); color:var(--warn-ink); }
 .event-share-list{ padding:0; margin:6px 0; list-style:none; }
 .event-share-list li{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 10px; padding:7px 0; border-bottom:1px solid var(--border); }
 .event-share-list li span{ min-width:0; overflow-wrap:anywhere; }

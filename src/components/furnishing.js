@@ -92,8 +92,9 @@ export function paymentEstimateHtml(event){
       attrs:{ name:"fundingAccount" } }) + '</div>' +
     '<p class="trip-note" data-one-off-note' + (manual ? "" : " hidden") + '>Uses event budget without a payment date first. Any extra is added to the forecast comparison.</p>' +
     (settlement ? '<p class="trip-note">Linked settlement on ' + escapeAttr(fmtDate(settlement, {year:true})) + '.</p>' : '') +
-    '<div class="trip-form-grid">' + field("firstDate", "First payment date", localDateStr(), "date", "required") +
-    field("secondDate", "Second payment date", "", "date", "required") + '</div>' +
+    '<div class="trip-form-grid">' +
+    fieldHtml({ id:base + "first-date", label:"First payment date", type:"date", value:localDateStr(), required:true, attrs:{ name:"firstDate" } }) +
+    fieldHtml({ id:base + "second-date", label:"Second payment date", type:"date", required:true, attrs:{ name:"secondDate" } }) + '</div>' +
     '<div class="app-dialog-actions"><button class="btn btn-sm btn-primary" type="submit">Compare dates</button></div>' +
     '<div data-payment-comparison aria-live="polite"></div>' +
     '<details id="' + escapeAttr(base + "estimate") + '"' + (event.cash != null ? " open" : "") + '><summary>Quick cash estimate</summary>' +
@@ -151,7 +152,8 @@ function showPaymentComparison(form){
       const daily = day ? '<br>' + escapeAttr(account.name) + ' on payment day ' + money(day.balance) +
         '<br>Lowest in that account ' + money(accountView.lowest.balance) : account ?
         '<br><small>Daily forecast needs a recorded balance and a date within 90 days.</small>' : '';
-      return '<div class="event-share-balance"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
+      const tone = row.lowest.balance < 0 || day?.balance < 0 ? " is-bad" : row.lowest.balance < reserve ? " is-warn" : "";
+      return '<div class="event-share-balance event-payment-result' + tone + '"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
         '<br>Lowest cash ' + money(row.lowest.balance) + ' · ' + escapeAttr(when) + (buffer ? '<br>' + buffer : '') + daily + '</div></div>';
     }).join("") + '</div>' + (missing.length ? '<ul class="trip-note">' + missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : "");
 }

@@ -499,3 +499,30 @@ export function statementTextToCsv(text, fileName){
     return [r.date, q(r.description), r.amount < 0 ? Math.abs(r.amount).toFixed(2) : "", r.amount > 0 ? r.amount.toFixed(2) : ""].join(",");
   }).join("\n") + "\n";
 }
+
+// Suggest an explicitly confirmed match only for a single debit. Require a
+// distinctive item word, or an exact payment on the planned account near its
+// date. A row or item with competing matches stays unassigned.
+export function matchPlannedEventPayments(groups, payments, accountId){
+  const keyWords = value => String(value || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
+    .match(/[\p{L}\p{N}]{3,}/gu) || [];
+  const generic = new Set(["payment", "deposit", "balance", "invoice", "booking", "instalment", "installment"]);
+  const candidates = payments.map(payment => ({ payment, words:keyWords(payment.itemName).filter(word => !generic.has(word)) }));
+  const possible = new Map(), uses = new Map();
+  for(const group of groups){
+    const row = group.rows.length === 1 && group.rows[0];
+    if(!row || row.direction !== "debit" || group.transferHint || group.choice?.transferAccount) continue;
+    const amount = Math.round(row.amount * 100);
+    const text = new Set(keyWords(row.description));
+    const matches = candidates.filter(({ payment, words }) => {
+      if(payment.accountId && payment.accountId !== accountId) return false;
+      const days = Math.abs(Date.parse(payment.date) - Date.parse(row.date)) / 86400000;
+      const due = Math.round(-payment.amount * 100);
+      return amount > 0 && amount <= due && days <= 14 &&
+        (words.some(word => text.has(word)) || (accountId && payment.accountId === accountId && amount === due && days <= 3));
+    }).map(row => row.payment);
+    matches.forEach(row => uses.set(row.value, (uses.get(row.value) || 0) + 1));
+    if(matches.length === 1) possible.set(group.key, matches[0]);
+  }
+  return new Map([...possible].filter(([, payment]) => uses.get(payment.value) === 1));
+}

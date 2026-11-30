@@ -85,7 +85,7 @@ export function eventPaymentSchedule(st, project, today){
     if(!date || !amount) continue;
     scheduled += amount;
     dated.push({ date, amount: -amount, accountId: item.paymentAccountId,
-      what: project.name + " · " + item.name, eventId: project.id, kind: "event" });
+      what: project.name + " · " + item.name, eventId: project.id, itemId: item.id, kind: "event" });
   }
   for(const tx of st.transactions || []){
     if(!today || tx.project !== project.id || tx.date <= today || !paymentDate(tx.date)) continue;

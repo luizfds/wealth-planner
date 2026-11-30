@@ -2,6 +2,7 @@ import { state } from "../state.js";
 import { periodsOf, currentStatementCycle, isActiveOn } from "./ledger.js";
 import { incomeActuals } from "./received.js";
 import { dataHealthChecks } from "./health.js";
+import { accountBalance, forEachAccountMovement, isOwedType } from "./accounts.js";
 import { claimItems } from "./claims.js";
 import { localDateStr } from "../lib/format.js";
 import { isPropertyMoney, propertyCache } from "./propertymoney.js";
@@ -51,6 +52,78 @@ export function statementInMonth(startDay, ym){
   return c;
 }
 
+function roundMoney(amount){ return Math.round(amount * 100) / 100; }
+
+export function canReviewBankBalance(account){
+  return !!account?.id && ["everyday", "savings", "offset", "credit"].includes(account.type);
+}
+
+// A cash statement with a running balance can supply its own opening balance
+// on the first row. This still works when there is no earlier app snapshot.
+export function bankStatementOpening(rows){
+  if(!rows.length) return null;
+  const newestFirst = rows[0].date > rows[rows.length - 1].date;
+  const first = rows.reduce((best, row) => row.date < best.date || (newestFirst && row.date === best.date) ? row : best);
+  if(first.balance == null || !Number.isFinite(first.balance)) return null;
+  const movement = first.direction === "credit" ? first.amount : -first.amount;
+  return { date:first.date, balance:roundMoney(first.balance - movement) };
+}
+
+export function setBankStatement(st, ym, accountId, statement){
+  const reviews = st.monthReviews || (st.monthReviews = {});
+  const review = reviews[ym] || (reviews[ym] = {});
+  const saved = review.bankStatements || (review.bankStatements = {});
+  const before = Object.hasOwn(saved, accountId) ? saved[accountId] : undefined;
+  if(statement) Object.defineProperty(saved, accountId, { value:statement, enumerable:true, configurable:true, writable:true });
+  else delete saved[accountId];
+  return { ym, accountId, before, statement };
+}
+
+export function recordBankStatement(st, account, closing, rows){
+  if(!canReviewBankBalance(account) || !closing) return null;
+  const ym = closing.date.slice(0, 7);
+  const before = st.monthReviews?.[ym]?.bankStatements?.[account.id];
+  if(before && before.date > closing.date) return null;
+  const balance = isOwedType(account.type) ? Math.abs(closing.balance) : closing.balance;
+  const opening = account.type === "credit" ? null : bankStatementOpening(rows);
+  return setBankStatement(st, ym, account.id, { date:closing.date, balance, opening });
+}
+
+export function bankBalanceReview(ym, opts = {}){
+  const st = state;
+  const dates = st.monthReviews?.[ym]?.bankStatements || {};
+  const accounts = (st.accounts || []).filter(canReviewBankBalance);
+  const accountOf = opts.accountOf || (t => t.account || "");
+  const toReview = new Map();
+  const rows = accounts.map(account => {
+    const recorded = accountBalance(account);
+    const statement = Object.hasOwn(dates, account.id) ? dates[account.id] : null;
+    const row = { account, recorded, statement, from:"", opening:null, movements:{ spending:0, income:0, transfers:0 }, calculated:null, gap:null };
+    if(!statement) return row;
+    const earlier = recorded.history.reduce((best, entry) =>
+      entry.date < statement.date && Number.isFinite(Date.parse(entry.date)) && (!best || entry.date > best.date) && entry.value != null && Number.isFinite(Number(entry.value)) ? entry : best, null);
+    if(earlier){
+      row.opening = { date:earlier.date, balance:Number(earlier.value) };
+      row.from = new Date(Date.parse(earlier.date) + 86400000).toISOString().slice(0, 10);
+    }else if(statement.opening){
+      row.opening = statement.opening;
+      row.from = statement.opening.date;
+    }
+    if(row.opening) toReview.set(account.name, row);
+    return row;
+  });
+  if(toReview.size) forEachAccountMovement(st, accountOf, (name, date, amount, kind) => {
+    const row = toReview.get(name);
+    if(row && date >= row.from && date <= row.statement.date) row.movements[kind] += amount;
+  });
+  for(const row of toReview.values()){
+    const movements = Object.values(row.movements).reduce((total, amount) => total + amount, 0);
+    row.calculated = roundMoney(row.opening.balance + (row.recorded.owed ? -movements : movements));
+    row.gap = roundMoney(row.statement.balance - row.calculated);
+  }
+  return rows;
+}
+
 export function monthReview(ym, opts){
   opts = opts || {};
   var accountOf = opts.accountOf || function(t){ return t.account || ""; };
@@ -72,7 +145,8 @@ export function monthReview(ym, opts){
     var c = statementInMonth(a.statementStartDay, ym);
     var logged = (state.transactions || []).filter(function(t){ return t.date >= c.start && t.date <= c.end && accountOf(t) === a.name; })
       .reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0);
-    var said = rec.statements && rec.statements[a.name] != null ? Number(rec.statements[a.name]) : null;
+    var savedTotal = rec.statementsById?.[a.id] ?? rec.statements?.[a.name];
+    var said = savedTotal == null ? null : Number(savedTotal);
     return { account: a.name, start: c.start, end: c.end, logged: Math.round(logged * 100) / 100, statement: said,
       gap: said == null ? null : Math.round((said - logged) * 100) / 100 };
   });
@@ -118,8 +192,15 @@ export function setStatementAmount(ym, account, amount){
   if(!state.monthReviews || typeof state.monthReviews !== "object") state.monthReviews = {};
   var rec = state.monthReviews[ym] || (state.monthReviews[ym] = {});
   if(!rec.statements) rec.statements = {};
-  if(amount === "" || amount == null || isNaN(Number(amount))) delete rec.statements[account];
-  else rec.statements[account] = Number(amount);
+  const id = (state.accounts || []).find(row => row.name === account)?.id;
+  if(!rec.statementsById) rec.statementsById = {};
+  if(amount === "" || amount == null || !Number.isFinite(Number(amount))){
+    delete rec.statements[account];
+    if(id) delete rec.statementsById[id];
+  }else{
+    rec.statements[account] = Number(amount);
+    if(id) rec.statementsById[id] = Number(amount);
+  }
 }
 export function markReviewed(ym, on, today){
   if(!state.monthReviews || typeof state.monthReviews !== "object") state.monthReviews = {};

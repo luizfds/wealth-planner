@@ -1,7 +1,7 @@
 import "./_env.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allocateShares, budgetTransactions, eventBudgetTransactions, recordRepayment, removeRepayment, sharedCostsByLine, sharingSummary, suggestEventRepayment } from "../src/calc/eventsplits.js";
+import { allocateShares, budgetTransactions, eventBudgetTransactions, eventPersonInUse, recordRepayment, removeRepayment, sharedCostsByLine, sharingSummary, suggestEventRepayment } from "../src/calc/eventsplits.js";
 import { tripSpend } from "../src/calc/trips.js";
 import { monthSplit, potFor } from "../src/calc/budgetsplit.js";
 
@@ -104,4 +104,14 @@ test("repayment suggestions use the payer, event reference and amount across eve
   assert.deepEqual(match(14000, "Ben beach repayment").matches, [], "an explicit reference to a smaller balance should not suggest another event");
   assert.deepEqual(match(10000, "Ben weekend", "Ben beach").matches, [weekend, beach]);
   assert.deepEqual(match(10000, "Ben weekend", "Other payer").matches, []);
+});
+
+test("event people are kept when they paid, shared a purchase or appear on either side of a repayment", () => {
+  const group = { id:"weekend", purchases:[{ paidBy:"alex", shares:[{person:"sam", cents:1}] }] };
+  const transfers = [
+    { eventRepayment:{ eventId:"weekend", from:"jules", to:"riley" } },
+    { eventRepayment:{ eventId:"other", from:"drew", to:"household" } }
+  ];
+  for(const person of ["alex", "sam", "jules", "riley"]) assert.equal(eventPersonInUse(group, transfers, person), true);
+  assert.equal(eventPersonInUse(group, transfers, "drew"), false);
 });

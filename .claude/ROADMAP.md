@@ -6113,5 +6113,5 @@ still due and any repayments they already made to you for that event. Keep the g
 
 ## Manage people on an event (November 2026)
 
-`[~]` Correct a person’s name while keeping their splits and repayment links. Remove people who
+`[x]` Correct a person’s name while keeping their splits and repayment links. Remove people who
 have no purchases, shares or repayments on that event.

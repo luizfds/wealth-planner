@@ -8927,6 +8927,53 @@ const JOURNEYS = {
     await page.locator(".trip-past > summary").click();
     await page.locator('[data-event-id="settle-weekend"]').getByText("You’re settled up",{exact:true}).waitFor();
   },
+  manageeventpeople: async page => {
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      const id = "people-weekend";
+      state.projects.push({id,name:"Weekend away",budget:600,splitWithFriends:true});
+      state.transactions.push({id:"people-hotel",project:id,what:"Example Hotel",amount:680,date:"2026-11-01"});
+      state.eventSharing.push({
+        id, people:[{id:"ben",name:"Ben"},{id:"riley",name:"Riley"}],
+        purchases:[{id:"people-stay",transactionId:"people-hotel",paidBy:"household",shares:[{person:"household",cents:1},{person:"ben",cents:1}]}]
+      });
+      state.transfers.push({id:"people-repayment",date:"2026-11-02",amount:100,what:"Example transfer",from:"",to:"Everyday Account",
+        eventRepayment:{eventId:id,from:"ben",to:"household"}});
+      commit(["projects","transactions","eventSharing","transfers"]);
+    });
+    await go(page,"expenses","data-expenses-sub","trips");
+    const event = page.locator('[data-event-id="people-weekend"]');
+    const sheet = page.locator(".event-share-dialog");
+    await event.getByRole("button",{name:"Manage people",exact:true}).click();
+    const input = sheet.getByRole("textbox",{name:"Name",exact:true});
+    const renameBen = sheet.getByRole("button",{name:"Rename Ben",exact:true});
+    check(!await sheet.getByRole("button",{name:"Remove Ben",exact:true}).count(),"a person with history can be removed");
+    await renameBen.click();
+    check(await input.inputValue()==="Ben","rename did not open the existing name");
+    await input.fill(" You ");
+    await sheet.getByRole("button",{name:"Save name",exact:true}).click();
+    await sheet.getByText("That name is already in this event.",{exact:true}).waitFor();
+    await sheet.getByRole("button",{name:"Cancel rename",exact:true}).click();
+    check(await renameBen.evaluate(node=>node===document.activeElement),"cancel rename lost focus");
+    await renameBen.click();
+    await input.fill("  Benjamin  Jones  ");
+    await sheet.getByRole("button",{name:"Save name",exact:true}).click();
+    await sheet.getByRole("button",{name:"Rename Benjamin Jones",exact:true}).waitFor();
+    await sheet.getByRole("button",{name:"Remove Riley",exact:true}).click();
+    check(!await sheet.getByText("Riley",{exact:true}).count(),"unused person remained on the event");
+    const durable = await page.evaluate(() => JSON.parse(localStorage.getItem("wealthPlanner.v1")));
+    const group = durable.eventSharing.find(group=>group.id==="people-weekend");
+    check(JSON.stringify(group.people)===JSON.stringify([{id:"ben",name:"Benjamin Jones"}]),"rename changed the person’s identity");
+    check(group.purchases[0].shares.some(share=>share.person==="ben") &&
+      durable.transfers.some(row=>row.id==="people-repayment" && row.eventRepayment.from==="ben" && row.amount===100),"saved split or repayment lost its link");
+    await sheet.getByRole("button",{name:"Done",exact:true}).click();
+    await sheet.waitFor({state:"detached"});
+    await event.getByText("You’re owed $240",{exact:true}).waitFor();
+    await event.getByRole("button",{name:"Settle up",exact:true}).click();
+    await sheet.getByRole("button",{name:"Preview reminder for Benjamin Jones",exact:true}).click();
+    const draft = await sheet.getByRole("textbox",{name:"Message to copy",exact:true}).inputValue();
+    check(draft.includes("Benjamin Jones") && draft.includes("$100") && draft.includes("$240"),"reminder lost the rename or balance");
+  },
   repaymentmatches: async page => {
     await page.clock.setFixedTime(new Date("2026-11-30T10:00:00"));
     await page.evaluate(async () => {

@@ -2542,6 +2542,8 @@
 .event-share-list li{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 10px; padding:7px 0; border-bottom:1px solid var(--border); }
 .event-share-list li span{ min-width:0; overflow-wrap:anywhere; }
 .event-share-list li small{ display:block; color:var(--ink-soft); }
+.event-share-person-actions{ display:flex; flex-wrap:wrap; gap:6px; }
+.event-share-person-actions .btn{ min-height:44px; }
 .event-share-row-amount{ margin-inline-start:auto; text-align:end; }
 .event-share-dialog{ width:min(520px, calc(100% - 20px)); }
 .event-share-dialog [data-share-body]{ margin-block-start:12px; }

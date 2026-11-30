@@ -8623,6 +8623,74 @@ const JOURNEYS = {
     await page.locator("#acctForecastChart").waitFor();
     check(!await payment.count(),"a recorded event payment remained in the daily forecast");
   },
+  async monthlyreconciliation(page){
+    await page.clock.setFixedTime(new Date("2026-12-04T10:00:00"));
+    await page.evaluate(async () => {
+      const { state, commit } = await import("/src/state.js");
+      state.assets.push({ id:"reconcile-cash", what:"Review Saver", category:"Cash", amount:5000,
+        history:[{ date:"2026-10-31", value:5000 }] });
+      state.accounts = [{ id:"reconcile-saver", name:"Review Saver", type:"savings", link:"asset:reconcile-cash" }];
+      state.projects.push({ id:"reconcile-event", name:"Home setup review", budget:900, month:"2026-11",
+        items:[{ id:"reconcile-sofa", name:"Sofa", budget:900, paymentDate:"2026-11-27", paymentAccountId:"reconcile-saver" }] });
+      commit(["assets","accounts","projects"]);
+    });
+    const statement = {
+      name:"Review Saver November.csv", mimeType:"text/csv",
+      buffer:Buffer.from("Date,Description,Debit,Credit,Balance\n2026-11-27,Example Sofa,900,,4100\n2026-11-30,Example returned goods,,200,4300\n")
+    };
+    const review = page.locator("#bankImportPanel");
+    const importer = page.locator("#bankImportCard");
+    const match = review.getByRole("button",{name:"Use payment match for Home setup review · Sofa"});
+    async function openImport(){
+      await go(page,"expenses","data-expenses-sub","spending");
+      if(!await importer.evaluate(el => el.open)) await importer.locator("summary").first().click();
+      await page.setInputFiles("#bankImportFile",statement);
+    }
+    await openImport();
+    await review.getByText("Suggested event payment",{exact:true}).waitFor();
+    check(!await stored(page,'state.transactions.some(tx=>tx.eventItemId==="reconcile-sofa")'),"suggestion changed the household before confirmation");
+    await match.click();
+    await review.getByRole("button",{name:"Save review for later",exact:true}).click();
+    await page.getByRole("button",{name:"Resume review",exact:true}).click();
+    await review.getByText("Match selected",{exact:false}).waitFor();
+    await review.getByRole("button",{name:"Import 1 transaction",exact:true}).click();
+    await review.waitFor({state:"hidden"});
+    check(await stored(page,'state.transactions.some(tx=>tx.project==="reconcile-event"&&tx.eventItemId==="reconcile-sofa"&&tx.amount===900)'),
+      "confirmed bank payment was not filed to the planned item");
+    check(await page.evaluate(async () => {
+      const {state} = await import("/src/state.js");
+      const {eventPaymentSchedule} = await import("/src/calc/liquidity.js");
+      return !eventPaymentSchedule(state,state.projects.find(row=>row.id==="reconcile-event")).dated.length;
+    }),"the paid item was still counted in forecast");
+    await go(page,"dashboard","data-dashboard-sub","review");
+    const month = page.locator("#monthReviewBody");
+    const start = month.getByRole("button",{name:"Start the review"});
+    if(await start.isVisible()) await start.click();
+    const balances = month.locator(".mr-steps [data-mr-to='2']");
+    const gap = month.locator("[data-mr-gap='reconcile-saver']");
+    await balances.click();
+    await gap.getByText("$200.00 difference",{exact:true}).waitFor();
+    check((await balances.getAttribute("aria-label")).endsWith("(to review)"),"the balance gap was absent from the checklist");
+    await month.getByRole("button",{name:"Review transactions for Review Saver",exact:true}).click();
+    await page.waitForURL("**/expenses/spending");
+    check(await page.evaluate(async () => {
+      const {txFilters} = await import("/src/components/cashflow.js");
+      return [txFilters.account, txFilters.from, txFilters.to].join("|") === "Review Saver|2026-11-01|2026-11-30";
+    }),"the review link did not scope Transactions to the account and dates");
+
+    if(!await importer.evaluate(el => el.open)) await importer.locator("summary").first().click();
+    await page.setInputFiles("#bankImportFile",statement);
+    const credit = review.locator(".bank-import-group").filter({hasText:"Example returned goods"});
+    await credit.getByLabel("Goes to").selectOption("demo-travel",{timeout:8000}).catch(async error => {
+      throw new Error(error.message + " · Bank review: " + await review.innerText());
+    });
+    await review.getByRole("button",{name:"Import 1 transaction",exact:true}).click();
+    await review.waitFor({state:"hidden"});
+    await go(page,"dashboard","data-dashboard-sub","review");
+    await balances.click();
+    await gap.getByText("Matches",{exact:true}).waitFor();
+    check((await balances.getAttribute("aria-label")).endsWith("(done)"),"fixing the missing credit did not clear the checklist item");
+  },
   async firstimporttiming(page){
     const started = performance.now();
     await page.goto(base+"/");

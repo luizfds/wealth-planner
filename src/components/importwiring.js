@@ -19,7 +19,7 @@ import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
-import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankRepaymentMatch } from "./bank-import.js";
+import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel, renderYearSpending, renderSpendCategoryChart, renderSpendingTrends } from "./expenses.js";
@@ -373,11 +373,12 @@ export function wireImports(){
     if(lineSel || catSel) patchBankImportPanel((lineSel || catSel).getAttribute("data-bank-group"));
   });
   document.getElementById("bankImportPanel").addEventListener("click", function(e){
-    const match = e.target.closest("[data-bank-use-repayment]");
+    const match = e.target.closest("[data-bank-use-repayment], [data-bank-use-payment]");
     if(match){
-      const key = match.dataset.bankUseRepayment;
+      const payment = match.dataset.bankUsePayment;
+      const key = payment || match.dataset.bankUseRepayment;
       const line = match.closest(".bank-import-group").querySelector(".bank-group-line");
-      if(useBankRepaymentMatch(key)){
+      if(payment ? useBankPaymentMatch(key) : useBankRepaymentMatch(key)){
         patchBankImportPanel(key);
         line.focus({ preventScroll:true });
       }
@@ -441,7 +442,7 @@ export function wireImports(){
     if(!e.target.closest("#bankImportConfirmBtn")) return;
     var result = commitBankImport(!!inbox.current);
     if(!result.saved){
-      if(result.problem){ showToast(result.problem); return; }
+      if(result.problem){ renderBankImportPanel(); showToast(result.problem); return; }
       refreshAfterBankImport();
       renderBankImportPanel(); focusBankRead();
       return;
@@ -459,7 +460,8 @@ export function wireImports(){
     const repaymentsOnly = repaymentLabel && !result.ids.length && !result.reconciled?.length && !result.loanSet &&
       !result.receivedIds?.length && !transferCount;
     showUndoToast(
-      (repaymentsOnly ? "Imported " + repaymentLabel :
+      (result.statementReview && !result.ids.length && !result.reconciled?.length && !result.loanSet && !transferCount &&
+        !result.receivedIds?.length && !repaymentLabel ? "Statement balance saved" : repaymentsOnly ? "Imported " + repaymentLabel :
         result.ids.length || !(result.reconciled && result.reconciled.length || result.loanSet) ? "Imported " + result.ids.length + " transaction" + (result.ids.length === 1 ? "" : "s") : result.loanSet ? "Loan statement recorded" : "Nothing new") +
         (result.refunds ? " · " + result.refunds + " refund" + (result.refunds === 1 ? "" : "s") : "") +
         (result.receivedIds && result.receivedIds.length ? " · " + result.receivedIds.length + " income received" : "") +
@@ -468,13 +470,14 @@ export function wireImports(){
         (result.reconciled && result.reconciled.length ? " · " + result.reconciled.length + " matched to what you logged" : "") +
         (result.loanCharges ? " · " + result.loanCharges + " loan charge" + (result.loanCharges === 1 ? "" : "s") : "") +
         (result.balanceSet ? " · " + result.balanceSet.account + " balance updated" : "") +
+        (result.statementReview ? " · saved for Monthly review" : "") +
         (result.linesCreated ? " · " + result.linesCreated + " new budget line" + (result.linesCreated === 1 ? "" : "s") : "") +
         (result.learned ? " · learned " + result.learned + " shop" + (result.learned === 1 ? "" : "s") : "") +
         (repaymentLabel && result.skippedCredits ? " · " + result.skippedCredits + " credit" + (result.skippedCredits === 1 ? "" : "s") + " skipped" : ""),
       function(){
         // Rules the import taught are left in place on purpose — they're a preference, not part of
         // the data being undone, and re-importing the same file is the usual reason to undo.
-        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds);
+        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview);
         refreshAfterBankImport();
         renderAll();
       }

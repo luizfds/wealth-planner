@@ -183,7 +183,7 @@ function defineViews(){
   defineView("people", ["tax"], renderPeopleTab, ["*"]);
   defineView("received", ["expenses"], renderReceived, ["incomeLog", "income", "properties", "accounts"]);
   defineView("health", ["dashboard"], renderHealth, ["*"]);
-  defineView("monthReview", ["dashboard"], renderMonthReview, ["*"]);
+  defineView("monthReview", ["dashboard"], renderMonthReview, ["*"], { tabs: { dashboard: ["dashboardSub-review"] } });
   defineView("notifBadge", null, renderNotifBadge, ["*"], { later: true });
   defineView("periodButton", null, renderPeriodButton, ["yearBasis"]);
   defineView("homeSummary", ["dashboard"], renderHomeSummary, ["*"]);

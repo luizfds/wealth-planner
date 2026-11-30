@@ -139,6 +139,25 @@ export function accountBalance(account){
   return { balance: valueOf(src), owed: isOwedType(account.type), date: h.length ? h[h.length - 1].date : null, history: h, source: src };
 }
 
+// Undo an imported snapshot only if it is still the current one.
+export function restoreImportedBalance(balanceSet){
+  var a = (state.accounts || []).find(row => balanceSet.id ? row.id === balanceSet.id : row.name === balanceSet.account);
+  var b = a && accountBalance(a);
+  if(b?.source && b.date === balanceSet.date && b.balance === balanceSet.value){
+    var hist = b.history || [];
+    var k = hist.findIndex(h => h.date === balanceSet.date);
+    if(k !== -1) hist.splice(k, 1);
+    if(balanceSet.prev != null) setAccountBalance(a, balanceSet.prev, balanceSet.prevDate || balanceSet.date);
+    else if(balanceSet.linkAfter && a.link === balanceSet.linkAfter && !hist.length){
+      const { kind, record } = b.source;
+      if(kind === "asset") state.assets = state.assets.filter(row => row !== record);
+      if(kind === "debt") state.debts = state.debts.filter(row => row !== record);
+      if(balanceSet.linkBefore) a.link = balanceSet.linkBefore;
+      else delete a.link;
+    }
+  }
+}
+
 // v3.112.0: the balance today, from the last one recorded (a statement's closing balance, or typed)
 // plus everything logged against the account since — spending and refunds, money received, transfers
 // in and out. A card or loan owes: spending adds to it, a repayment takes it down. Loans are left as
@@ -146,6 +165,17 @@ export function accountBalance(account){
 // account with nothing recorded yet. opts.accountOf(t) names a transaction's account (default
 // t.account); opts.today bounds what counts.
 // { balance, recorded, date, moved, count }
+// Signed movements use the bank ledger, including refunds, property costs
+// and both legs of a transfer. Budget cost and event splits are separate.
+export function forEachAccountMovement(st, accountOf, visit){
+  (st.transactions || []).forEach(t => visit(accountOf(t), t.date, -(Number(t.amount) || 0), "spending"));
+  (st.incomeLog || []).forEach(row => visit(row.account, row.date, Number(row.amount) || 0, "income"));
+  (st.transfers || []).forEach(row => {
+    visit(row.to, row.date, Number(row.amount) || 0, "transfers");
+    visit(row.from, row.date, -(Number(row.amount) || 0), "transfers");
+  });
+}
+
 export function rolledBalance(account, opts){ return rolledBalances([account], opts)[0]; }
 // The same for many accounts in one pass over what's logged (v3.298): the projections roll every account forward for
 // each scenario, and scanning every transaction once per account was a large share of a redraw with years of history.
@@ -167,14 +197,7 @@ export function rolledBalances(accounts, opts){
     if(!list || !date || date > today) return;
     for(var i = 0; i < list.length; i++) if(date > list[i].since){ list[i].net += amount; list[i].out.count++; }
   }
-  if(any){
-    (state.transactions || []).forEach(function(t){ each(accountOf(t), t.date, -(Number(t.amount) || 0)); });
-    (state.incomeLog || []).forEach(function(r){ each(r.account, r.date, Number(r.amount) || 0); });
-    (state.transfers || []).forEach(function(x){
-      each(x.to, x.date, Number(x.amount) || 0);
-      each(x.from, x.date, -(Number(x.amount) || 0));
-    });
-  }
+  if(any) forEachAccountMovement(state, accountOf, each);
   Object.keys(byName).forEach(function(name){
     byName[name].forEach(function(e){
       e.out.moved = Math.round((e.owed ? -e.net : e.net) * 100) / 100;

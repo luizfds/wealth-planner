@@ -433,3 +433,15 @@ test("step 43: preserves archive and forecast funding choices in older backups",
   assert.deepEqual(result.trips, [{ id:"trip" }]);
   assert.deepEqual(result.purchases, [{ id:"buy", settlementAccountId:"saver" }, { id:"older" }]);
 });
+
+test("step 44: statement comparison records are date- and account-scoped", function(){
+  const valid = { date:"2026-10-31", balance:1600, opening:{ date:"2026-10-01", balance:2000 } };
+  const data = { monthReviews:{ "2026-10":{
+    statements:{ "Example Card":500 },
+    bankStatements:{ acc:valid, wrongMonth:{ date:"2026-09-30", balance:0 },
+      invalid:{ date:"2026-10-32", balance:0 }, badOpening:{date:"2026-10-12", balance:-50, opening:{date:"2026-10-16", balance:20}} }
+  } } };
+  assert.deepEqual(run(44,data).monthReviews["2026-10"], {
+    statements:{ "Example Card":500 }, bankStatements:{acc:valid, badOpening:{date:"2026-10-12", balance:-50, opening:null}}
+  });
+});

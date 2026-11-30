@@ -1,18 +1,19 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setAccountBalance } from "../src/calc/accounts.js";
 import { state } from "../src/state.js";
-import { monthReview, reviewMonth, statementInMonth, setStatementAmount, markReviewed, shiftMonth } from "../src/calc/monthreview.js";
+import { bankBalanceReview, recordBankStatement, setBankStatement, monthReview, reviewMonth, statementInMonth, setStatementAmount, markReviewed, shiftMonth } from "../src/calc/monthreview.js";
 
 // Monthly review (v3.54.0), invented household.
 function withState(fn){
-  var keys = ["income", "incomeLog", "transactions", "accounts", "properties", "assets", "monthReviews", "taxYears", "tax"];
+  var keys = ["income", "incomeLog", "transactions", "transfers", "accounts", "properties", "assets", "monthReviews", "taxYears", "tax"];
   var keep = {}; keys.forEach(function(k){ keep[k] = state[k]; });
   try {
     state.income = [{ syntheticNetFor: "Alex", computed: true, what: "Alex — net", incomeType: "Net", amount: 5000, freq: "Monthly" },
       { id: "t", what: "Tutoring", incomeType: "Net", amount: 300, freq: "Monthly" },
       { id: "p", what: "Pay", person: "Alex", incomeType: "Gross", amount: 1, freq: "Yearly" }];
-    state.properties = []; state.assets = []; state.taxYears = {}; state.monthReviews = {};
+    state.properties = []; state.assets = []; state.transfers = []; state.taxYears = {}; state.monthReviews = {};
     state.tax = Object.assign({}, state.tax, { settings: { Alex: { dateOfBirth: "1990-01-01" } } });
     state.accounts = [{ name: "Card One", type: "credit", statementStartDay: 15 }, { name: "Bank One", type: "debit" }];
     state.incomeLog = [{ id: "a", date: "2026-09-14", amount: 4950, target: "net:Alex" }];
@@ -70,4 +71,44 @@ test("statement in a month: the cycle that closed within it", function(){
   assert.deepEqual(statementInMonth(15, "2026-09"), { start: "2026-08-15", end: "2026-09-14" });
   assert.deepEqual(statementInMonth(1, "2026-09"), { start: "2026-09-01", end: "2026-09-30" });
   assert.equal(shiftMonth("2026-01", -1), "2025-12");
+});
+
+test("statement gaps use the prior observed balance, not the balance just imported on the closing day", function(){
+  withState(function(){
+    state.accounts = [{ id:"bank", name:"Bank One", type:"everyday", link:"asset:cash" }];
+    state.assets = [{ id:"cash", category:"Cash", amount:1000, history:[{ date:"2026-09-01", value:1000 }] }];
+    state.transactions = [
+      { date:"2026-09-01", amount:100, account:"Bank One" },
+      { date:"2026-09-20", amount:300, account:"Bank One" },
+      { date:"2026-09-25", amount:-20, account:"Bank One" },
+      { date:"2026-10-01", amount:400, account:"Bank One" }
+    ];
+    state.incomeLog = [{ date:"2026-09-27", amount:30, account:"Bank One" }];
+    const saved = recordBankStatement(state, state.accounts[0], {date:"2026-09-30", balance:900}, []);
+    assert.equal(setAccountBalance(state.accounts[0], 900, "2026-09-30"), true);
+    const [bank] = bankBalanceReview("2026-09");
+    assert.equal(bank.from, "2026-09-02");
+    assert.equal(bank.calculated, 750);
+    assert.equal(bank.gap, 150);
+    state.transfers = [{ date:"2026-09-28", from:"Savings", to:"Bank One", amount:150 }];
+    assert.equal(bankBalanceReview("2026-09")[0].gap, 0);
+    assert.equal(recordBankStatement(state, state.accounts[0], {date:"2026-09-29", balance:0}, []), null);
+    setBankStatement(state, saved.ym, saved.accountId, saved.before);
+    assert.equal(bankBalanceReview("2026-09")[0].statement, null);
+  });
+});
+
+test("a bank file can supply an independent opening balance before the first included movement", function(){
+  withState(function(){
+    state.accounts = [{ id:"bank", name:"Bank One", type:"savings" }];
+    state.transactions = [{ date:"2026-09-20", amount:300, account:"Bank One" }];
+    state.incomeLog = [];
+    const rows = [{ date:"2026-09-23", direction:"credit", amount:100, balance:800 },
+      { date:"2026-09-20", direction:"debit", amount:300, balance:700 }];
+    recordBankStatement(state, state.accounts[0], { date:"2026-09-23", balance:800 }, rows);
+    const [bank] = bankBalanceReview("2026-09");
+    assert.deepEqual(bank.opening, { date:"2026-09-20", balance:1000 });
+    assert.equal(bank.calculated, 700);
+    assert.equal(bank.gap, 100);
+  });
 });

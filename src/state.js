@@ -997,6 +997,18 @@ export var MIGRATION_STEPS = [
       }
     }
     for(const purchase of s.purchases || []) cleanId(purchase, "settlementAccountId");
+  } },
+  { n: 44, name: "bank statement balances in monthly review", run: function(s){
+    const valid = row => row && typeof row.balance === "number" && Number.isFinite(row.balance) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(row.date || "") && Number.isFinite(Date.parse(row.date)) &&
+      new Date(row.date).toISOString().slice(0, 10) === row.date;
+    for(const [ym, review] of Object.entries(s.monthReviews || {})){
+      if(!review?.bankStatements) continue;
+      review.bankStatements = Object.fromEntries(Object.entries(review.bankStatements).filter(([id, row]) =>
+        id.trim() && valid(row) && row.date.slice(0, 7) === ym
+      ).map(([id, row]) => [id, { date:row.date, balance:row.balance,
+        opening:valid(row.opening) && row.opening.date <= row.date ? row.opening : null }]));
+    }
   } }
 ];
 

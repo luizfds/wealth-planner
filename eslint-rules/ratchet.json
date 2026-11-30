@@ -52,7 +52,7 @@
   "stateWrites": 24
  },
  "src/components/homewiring.js": {
-  "persist": 4,
+  "persist": 2,
   "stateWrites": 1
  },
  "src/components/importwiring.js": {

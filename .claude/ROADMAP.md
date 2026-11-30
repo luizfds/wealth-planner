@@ -6133,5 +6133,5 @@ between forecasts, and show the entries behind settlement balances, cash lows an
 
 ## Close the month from bank statements (November 2026)
 
-`[~]` Compare closing balances with posted activity, confirm dated event item matches during
+`[x]` Compare closing balances with posted activity, confirm dated event item matches during
 bank import, and keep Monthly review’s checklist current as transactions are corrected.

@@ -5,7 +5,7 @@
 // added, so they're added in the same order.
 import { renderNotifBadge, followNotification } from "./notifpanel.js";
 import { markNotificationRead } from "../lib/notifications.js";
-import { markReviewed, setStatementAmount, monthLabel, monthBounds } from "../calc/monthreview.js";
+import { canReviewBankBalance, markReviewed, setBankStatement, setStatementAmount, monthLabel, monthBounds } from "../calc/monthreview.js";
 import { dismissWeekRecap } from "../calc/weekrecap.js";
 import { copyBenchmarkTemplateToClipboard } from "../lib/backup.js";
 import { localDateStr } from "../lib/format.js";
@@ -201,8 +201,7 @@ export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every con
       var was = !!(state.monthReviews[ym] && state.monthReviews[ym].done);
       setReviewMonth(ym);
       markReviewed(ym, !was, localDateStr());
-      persist();
-      renderMonthReview();
+      commit(["monthReviews"]);
       renderNotifBadge();
       if(!was) showToast(monthLabel(ym) + " reviewed");
     }
@@ -211,8 +210,22 @@ export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every con
     var acct = e.target.getAttribute("data-mr-statement");
     if(acct == null) return;
     setStatementAmount(reviewMonthShown(), acct, e.target.value);
-    persist();
-    renderMonthReview();
+    commit(["monthReviews"]);
+  });
+  monthReviewBody.addEventListener("submit", function(e){
+    if(!e.target.matches("[data-mr-bank-form]")) return;
+    e.preventDefault();
+    const account = state.accounts.find(row => row.id === e.target.querySelector("#mr-bank-account").value);
+    const date = e.target.querySelector("#mr-bank-date").value;
+    const amount = readInput(e.target.querySelector("#mr-bank-amount"));
+    if(!canReviewBankBalance(account) || !date || !amount || !e.target.reportValidity()) return;
+    const ym = reviewMonthShown();
+    if(date.slice(0, 7) !== ym || date > localDateStr()) return;
+    const prior = state.monthReviews?.[ym]?.bankStatements?.[account.id];
+    setBankStatement(state, ym, account.id, { date, balance:account.type === "credit" ? Math.abs(amount.value) : amount.value,
+      opening:prior?.date === date ? prior.opening : null });
+    commit(["monthReviews"]);
+    showToast("Statement balance saved");
   });
 }
 

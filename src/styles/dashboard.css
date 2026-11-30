@@ -388,6 +388,13 @@
 .mr-statement{ grid-template-columns:minmax(0,1fr) auto auto; }
 .mr-stmt-in{ display:flex; align-items:center; gap:4px; font-size:var(--fs-xs); color:var(--ink-soft); }
 .mr-stmt-in input{ width:100px; }
+.mr-statement > [data-sv]{ grid-column:1 / -1; justify-self:start; }
+.mr-bank{ margin:12px 0; }
+.mr-bank h4{ margin:0 0 6px; }
+.mr-bank-rows{ display:grid; gap:8px; padding:0; margin:0 0 8px; list-style:none; }
+.mr-bank-rows > li{ min-width:0; padding:8px; border:1px solid var(--border); border-radius:8px; }
+.mr-bank-rows p{ margin:4px 0; }
+.mr-bank details{ margin-bottom:6px; }
 .mr-checks{ margin:0 0 6px; padding-left:18px; font-size:var(--fs-sm); }
 .mr-summary{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:8px; }
 .mr-summary > div{ border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:var(--paper); display:flex; flex-direction:column; gap:2px; }

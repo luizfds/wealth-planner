@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   detectDateOrder, parseBankDate, parseBankAmount, looksLikeHeaderRow, detectColumns,
-  normaliseDescription, transactionKey, parseBankCsv, bankImportSummary, parseDiagnosis
+  normaliseDescription, transactionKey, parseBankCsv, bankImportSummary, parseDiagnosis, matchPlannedEventPayments
 } from "../src/calc/bank-import.js";
 import { parseCsv } from "../src/lib/backup.js";
 
@@ -376,4 +376,19 @@ test("money received and transfers already logged are possible duplicates, match
   // Too far apart is a different payment.
   var later = parseBankCsv(csv(["20/03/2026,EXAMPLE REALTY OWNER PMT,+1116.00"]), { existing: [], received: received, account: "Bank One" }).rows;
   assert.equal(later[0].possibleDuplicate, false);
+});
+
+test("planned payment matches are conservative and leave competing rows for the user", function(){
+  const debit = (key, description, amount, date = "2026-11-15") => ({key, rows:[{ direction:"debit", description, amount, date }]});
+  const sofa = { value:"setup/sofa", date:"2026-11-18", amount:-500, itemName:"Sofa", accountId:"savings" };
+  const charge = debit("sofa", "Example Sofa deposit", 300);
+  assert.equal(matchPlannedEventPayments([charge], [sofa], "savings").get("sofa"), sofa);
+  assert.equal(matchPlannedEventPayments([charge], [sofa], "another").size, 0);
+  assert.equal(matchPlannedEventPayments([debit("similar", "Furniture shop", 300)], [sofa], "savings").size, 0);
+  assert.equal(matchPlannedEventPayments([debit("exact", "Furniture shop", 500)], [sofa], "savings").size, 1);
+  assert.equal(matchPlannedEventPayments([debit("over", "Example Sofa", 700)], [sofa], "savings").size, 0);
+  assert.equal(matchPlannedEventPayments([charge, debit("duplicate", "Sofa shop", 500)], [sofa], "savings").size, 0);
+  assert.equal(matchPlannedEventPayments([charge], [sofa, {...sofa, value:"other/sofa"}], "savings").size, 0);
+  assert.equal(matchPlannedEventPayments([{...charge, transferHint:true}], [sofa], "savings").size, 0);
+  assert.equal(matchPlannedEventPayments([{...charge, rows:[...charge.rows, ...charge.rows]}], [sofa], "savings").size, 0);
 });

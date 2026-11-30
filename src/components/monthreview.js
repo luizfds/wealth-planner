@@ -1,9 +1,11 @@
-import { monthReview, reviewMonth, shiftMonth, monthBounds } from "../calc/monthreview.js";
+import { bankBalanceReview, monthReview, reviewMonth, shiftMonth, monthBounds } from "../calc/monthreview.js";
 import { accountBalance } from "../calc/accounts.js";
 import { state } from "../state.js";
 import { periodSelection, isPeriodToday, selectedMonth } from "../calc/ledger.js";
 import { transactionAccount, transactionCategory } from "./expenses.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
+import { fieldHtml } from "../lib/field.js";
+import { keepUi } from "../lib/keepui.js";
 import { escapeAttr } from "../lib/html.js";
 import { planProgress } from "../calc/planprogress.js";
 import { planStepWanted, planProgressHtml } from "./planprogress.js";
@@ -45,17 +47,21 @@ export function showPlanStep(){ var i = steps().findIndex(function(st){ return s
 export function dismissReviewIntro(){ introDismissed = true; }
 function anyReviewDone(){ return Object.keys(state.monthReviews || {}).some(function(k){ return state.monthReviews[k] && state.monthReviews[k].done; }); }
 
-function stepStatus(key, r, balances, plan){
+function stepStatus(key, r, balances, bank, plan){
   if(key === "plan") return plan && plan.attention ? "todo" : "ok";
   if(key === "income") return !r.income.length ? "skip" : r.missingIncome ? "todo" : "ok";
-  if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(function(s){ return s.gap == null || Math.abs(s.gap) >= 1; }) ? "todo" : "ok";
-  if(key === "balances") return !balances.length ? "skip" : balances.some(function(b){ return b.stale; }) ? "todo" : "ok";
+  if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(function(s){ return s.gap == null || s.gap !== 0; }) ? "todo" : "ok";
+  if(key === "balances"){
+    if(bank.some(b => b.statement && b.gap !== 0) || balances.some(b => b.stale)) return "todo";
+    return balances.length || bank.some(b => b.statement) ? "ok" : "skip";
+  }
   if(key === "checks") return r.checks.length ? "todo" : "ok";
   return r.done ? "ok" : "todo";
 }
 // Accounts with a balance, and whether it was updated on or after the month's last day.
-function balanceRows(ym){
+function balanceRows(ym, today){
   var end = monthBounds(ym).end;
+  if(today < end) end = today;
   return (state.accounts || []).map(function(a){
     var b = accountBalance(a);
     if(b.balance == null) return null;
@@ -63,12 +69,49 @@ function balanceRows(ym){
   }).filter(Boolean);
 }
 
+function statementTransactions(account, from, to){
+  return '<button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-account="' + escapeAttr(account) +
+    '" data-sv-from="' + escapeAttr(from) + '" data-sv-to="' + escapeAttr(to) +
+    '" aria-label="' + escapeAttr("Review transactions for " + account) + '">Review transactions</button>';
+}
+
+function bankBalancesHtml(bank, ym, today){
+  if(!bank.length) return "";
+  const statements = bank.filter(row => row.statement);
+  const rows = statements.map(row => {
+    const { account, statement, gap, calculated, opening, from, movements } = row;
+    const status = gap == null ? "Earlier balance needed" : gap === 0 ? "Matches" :
+      fmtCurrency2.format(Math.abs(gap)) + " difference";
+    const formatDate = date => escapeAttr(fmtDate(date, { year:true }));
+    const breakdown = gap == null ? '<p class="ledger-note">Record an earlier account balance to check the activity through this date.</p>' :
+      '<p class="ledger-note">From ' + fmtCurrency2.format(opening.balance) + ' on ' + formatDate(opening.date) +
+      ' · spending and refunds ' + fmtCurrency2.format(movements.spending) +
+      ' · money in ' + fmtCurrency2.format(movements.income) + ' · net transfers ' + fmtCurrency2.format(movements.transfers) + '</p>';
+    return '<li><b>' + escapeAttr(account.name) + '</b><p class="ledger-note">' + formatDate(statement.date) +
+      ' · Statement ' + fmtCurrency2.format(statement.balance) +
+      (calculated == null ? '' : ' · From logged activity ' + fmtCurrency2.format(calculated)) + '</p>' +
+      '<span class="mr-status' + (gap === 0 ? " ok" : " warn") + '" data-mr-gap="' + escapeAttr(account.id) + '">' + status + '</span>' +
+      breakdown + statementTransactions(account.name, from || monthBounds(ym).start, statement.date) + '</li>';
+  }).join("");
+  const bounds = monthBounds(ym), latest = today < bounds.end ? today : bounds.end;
+  return '<section class="mr-bank" aria-labelledby="mr-bank-title"><h4 id="mr-bank-title">Statement balances</h4>' +
+    (rows ? '<ul class="mr-bank-rows">' + rows + '</ul>' : '<p class="ledger-note">Import a statement with a closing balance or enter one here.</p>') +
+    '<details id="mr-bank-form"><summary>Record a statement balance</summary><form data-mr-bank-form><div class="fgrid">' +
+    fieldHtml({ id:"mr-bank-account", label:"Account", type:"select", required:true,
+      options:[{ value:"", label:"Choose an account" }].concat(bank.map(row => ({ value:row.account.id, label:row.account.name }))) }) +
+    fieldHtml({ id:"mr-bank-date", label:"Closing date", type:"date", value:latest, required:true, attrs:{ min:bounds.start, max:latest } }) +
+    fieldHtml({ id:"mr-bank-amount", label:"Closing balance ($)", type:"number", required:true, attrs:{ step:"0.01", inputmode:"decimal" } }) +
+    '</div><button class="btn btn-sm" type="submit">Save statement balance</button></form></details>' +
+    '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import a bank statement</button></section>';
+}
+
 export function monthReviewHtml(ym, today){
   today = today || localDateStr();
   ym = ym || reviewMonthShown();
   if(stepMonth !== ym){ stepMonth = ym; stepShown = 0; }
   var r = monthReview(ym, { accountOf: transactionAccount, categoryOf: transactionCategory, today: today });
-  var balances = balanceRows(ym);
+  var balances = balanceRows(ym, today);
+  var bank = bankBalanceReview(ym, { accountOf:transactionAccount });
   var head = '<div class="mr-head"><button type="button" class="icon-btn" data-mr-step="-1" aria-label="Previous month">‹</button>' +
     '<h2>' + escapeAttr(r.label) + '</h2>' +
     '<button type="button" class="icon-btn" data-mr-step="1" aria-label="Next month"' + (ym >= today.slice(0, 7) ? " disabled" : "") + '>›</button>' +
@@ -85,10 +128,10 @@ export function monthReviewHtml(ym, today){
   if(stepShown > STEPS_NOW.length - 1) stepShown = STEPS_NOW.length - 1;
   // "As of today": progress is about now, whichever month is being reviewed.
   var plan = STEPS_NOW.some(function(st){ return st.key === "plan"; }) ? planProgress(today) : null;
-  var statuses = STEPS_NOW.map(function(st){ return stepStatus(st.key, r, balances, plan); });
+  var statuses = STEPS_NOW.map(function(st){ return stepStatus(st.key, r, balances, bank, plan); });
   var progress = '<ol class="mr-steps" aria-label="Review steps">' + STEPS_NOW.map(function(st, i){
     var cls = (i === stepShown ? " is-current" : "") + " is-" + statuses[i];
-    return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : "") + '">' +
+    return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : " (to review)") + '">' +
       '<span>' + (statuses[i] === "ok" ? "✓" : (i + 1)) + '</span></button></li>';
   }).join("") + '</ol>' +
     '<div class="mr-bar"><div style="width:' + Math.round((stepShown + 1) / STEPS_NOW.length * 100) + '%"></div></div>';
@@ -101,13 +144,13 @@ export function monthReviewHtml(ym, today){
         (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
     }).join("") + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
   } else if(key === "cards"){
-    body = r.statements.length ? '<p class="mr-lede">Type each statement\'s total. A gap means charges that haven\'t been logged or imported yet.</p><div class="mr-rows">' + r.statements.map(function(st){
+    body = r.statements.length ? '<p class="mr-lede">Enter the total of purchases minus refunds for each card cycle. Check any difference against the statement.</p><div class="mr-rows">' + r.statements.map(function(st){
       var gap = st.gap == null ? '<small>waiting for the total</small>'
-        : Math.abs(st.gap) < 1 ? '<span class="mr-tick" aria-label="Matches">✓</span>'
+        : st.gap === 0 ? '<span class="mr-tick" aria-label="Matches">✓</span>'
         : '<small class="' + (st.gap > 0 ? "warn" : "") + '">' + fmtCurrency2.format(Math.abs(st.gap)) + (st.gap > 0 ? ' not logged yet' : ' more logged than billed') + '</small>';
       return '<div class="mr-row mr-statement"><span>' + escapeAttr(st.account) + '<small>' + escapeAttr(fmtDate(st.start)) + ' – ' + escapeAttr(fmtDate(st.end)) + ' · ' + fmtCurrency2.format(st.logged) + ' logged</small></span>' +
-        '<label class="mr-stmt-in">Statement $<input class="field-control" type="number" step="0.01" min="0" data-mr-statement="' + escapeAttr(st.account) + '" value="' + (st.statement != null ? st.statement : "") + '" aria-label="' + escapeAttr(st.account) + ' statement total"></label>' + gap + '</div>';
-    }).join("") + '</div>' + (r.statements.some(function(s){ return s.gap > 1; }) ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import the statement</button>' : '')
+        '<label class="mr-stmt-in">Statement $<input class="field-control" type="number" step="0.01" min="0" data-mr-statement="' + escapeAttr(st.account) + '" value="' + (st.statement != null ? st.statement : "") + '" aria-label="' + escapeAttr(st.account) + ' statement total"></label>' + gap + (st.gap ? statementTransactions(st.account, st.start, st.end) : '') + '</div>';
+    }).join("") + '</div>' + (r.statements.some(function(s){ return s.gap > 0; }) ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import the statement</button>' : '')
       : '<p class="mr-lede">No credit cards set up — add one on Accounts to reconcile its statement here.</p>';
   } else if(key === "balances"){
     var stale = balances.filter(function(b){ return b.stale; });
@@ -116,6 +159,7 @@ export function monthReviewHtml(ym, today){
         (b.stale ? '<span></span>' : '<span class="mr-tick" aria-label="Current">✓</span>') + '</div>';
     }).join("") + '</div>' + (stale.length ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Update on Accounts</button>' : '')
       : '<p class="mr-lede">No account has a balance yet — give each one its balance on Accounts and it\'s checked here every month.</p><button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Open Accounts</button>';
+    body += bankBalancesHtml(bank, ym, today);
   } else if(key === "plan"){
     body = '<p class="ledger-note pp-asof">As of today, ' + escapeAttr(fmtDate(today, { year: true })) + '.</p>' + planProgressHtml(plan);
   } else if(key === "checks"){
@@ -128,7 +172,11 @@ export function monthReviewHtml(ym, today){
       return '<div class="mr-row mr-cat"><span>' + escapeAttr(c.category) + '</span><b>' + money(c.actual) + '</b><small>of ' + money(c.planned) + '</small>' +
         '<small class="' + (d > 1 ? "warn" : "ok") + '">' + (Math.abs(d) < 1 ? "on plan" : (d > 0 ? "+" : "−") + money(Math.abs(d))) + '</small></div>';
     }).join("");
-    body = '<p class="mr-lede">' + (saved >= planSaved ? "You kept " + money(saved) + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : "You kept " + money(saved) + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
+    const outstanding = STEPS_NOW.flatMap((step, i) => step.key !== "summary" && statuses[i] === "todo" ?
+      ['<li><button type="button" class="btn btn-sm btn-ghost" data-mr-to="' + i + '">' + escapeAttr(step.title) + '</button></li>'] : []);
+    const checklist = outstanding.length ? '<div class="mr-bank"><h4>Still to review</h4><ul class="mr-bank-rows">' +
+      outstanding.join("") + '</ul></div>' : '<p class="ledger-note">The checks for this month are up to date.</p>';
+    body = checklist + '<p class="mr-lede">' + (saved >= planSaved ? "You kept " + money(saved) + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : "You kept " + money(saved) + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>planned ' + money(r.incomePlanned) + '</small></div>' +
       '<div><span>Money out</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
       '<div><span>Kept</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +
@@ -144,7 +192,8 @@ export function monthReviewHtml(ym, today){
       : '<button type="button" class="btn btn-primary" data-mr-to="' + (stepShown + 1) + '">' + (statuses[stepShown] === "todo" ? "Skip for now" : "Next") + '</button>') + '</div>';
   return head + progress + '<section class="mr-stepcard"><div class="mr-step-k">Step ' + (stepShown + 1) + ' of ' + STEPS_NOW.length + '</div><h3>' + STEPS_NOW[stepShown].title + '</h3>' + body + '</section>' + foot;
 }
-export function renderMonthReview(){
+export function renderMonthReview(){ return keepUi(drawMonthReview); }
+function drawMonthReview(){
   var el = typeof document !== "undefined" && document.getElementById("monthReviewBody");
   if(el) el.innerHTML = monthReviewHtml();
 }

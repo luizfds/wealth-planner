@@ -69,6 +69,13 @@ export function participants(group){
   return [{ id: HOUSEHOLD, name: "You" }].concat(group?.people || []);
 }
 
+export function eventPersonInUse(group, transfers, personId){
+  return group.purchases.some(purchase => purchase.paidBy === personId ||
+    purchase.shares.some(share => share.person === personId)) ||
+    transfers.some(row => row?.eventRepayment?.eventId === group.id &&
+      (row.eventRepayment.from === personId || row.eventRepayment.to === personId));
+}
+
 export function normaliseEventSharing(value){
   if(!Array.isArray(value)) return [];
   const text = value => typeof value === "string" && value.trim() !== "";

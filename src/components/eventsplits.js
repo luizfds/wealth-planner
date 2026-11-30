@@ -1,6 +1,6 @@
 import { state, commit, genId } from "../state.js";
 import { eventBudget } from "../calc/projects.js";
-import { allocateShares, cents, ensureSharing, saveSharedPurchase, HOUSEHOLD, householdShare, participants, recordRepayment, removeRepayment, sharedPurchaseFor, sharingFor, sharingSummary } from "../calc/eventsplits.js";
+import { allocateShares, cents, ensureSharing, eventPersonInUse, saveSharedPurchase, HOUSEHOLD, householdShare, participants, recordRepayment, removeRepayment, sharedPurchaseFor, sharingFor, sharingSummary } from "../calc/eventsplits.js";
 import { rowAccount, setRowAccount } from "../calc/accounts.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
@@ -134,13 +134,18 @@ function openSheet(title, event, opener = document.activeElement){
 function guestField(id){
   return fieldHtml({ id, label: "Name", placeholder: "Name of the person", attrs: { maxlength: 40 } });
 }
-function addGuest(eventId, value){
+function validateGuestName(group, value, personId = ""){
   const name = value.trim().replace(/\s+/g, " ");
   if(!name || name.length > 40) return { error: "Enter a name up to 40 characters." };
-  if(participants(sharingFor(state, eventId)).some(person => person.name.toLowerCase() === name.toLowerCase())){
+  if(participants(group).some(person => person.id !== personId && person.name.toLowerCase() === name.toLowerCase())){
     return { error: "That name is already in this event." };
   }
-  const person = { id: genId("guest"), name };
+  return { name };
+}
+function addGuest(eventId, value){
+  const result = validateGuestName(sharingFor(state, eventId), value);
+  if(result.error) return result;
+  const person = { id: genId("guest"), name: result.name };
   ensureSharing(state, eventId).people.push(person);
   commit(["eventSharing"]);
   return person;
@@ -150,25 +155,97 @@ function error(body, message){
 }
 const errorHtml = '<p class="field-error" data-share-error role="alert"></p>';
 
+function peopleRowHtml(group, person){
+  if(person.id === HOUSEHOLD) return "<li>You</li>";
+  const id = text(person.id);
+  const inUse = eventPersonInUse(group, state.transfers, person.id);
+  return '<li><span><b>' + text(person.name) + '</b>' + (inUse ? '<small>Used in a split or repayment</small>' : '') + '</span>' +
+    '<div class="event-share-person-actions"><button type="button" class="btn btn-sm" data-rename-person="' + id +
+    '" aria-label="' + text("Rename " + person.name) + '">Rename</button>' +
+    (inUse ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-remove-person="' + id +
+      '" aria-label="' + text("Remove " + person.name) + '">Remove</button>') + '</div></li>';
+}
+
 function openPeople(event){
   const ui = openSheet("People", event);
   if(!ui) return;
   ui.body.innerHTML = '<ul class="event-share-list" data-share-people></ul><form>' + guestField("eventGuestName") +
-    '<p class="ledger-note">Just a name. You choose who’s included for each purchase.</p>' + errorHtml +
+    '<p class="ledger-note" data-people-help>Just a name. You choose who’s included for each purchase.</p>' + errorHtml +
     '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-share-close>Done</button>' +
+    '<button type="button" class="btn btn-ghost" data-cancel-person hidden>Cancel rename</button>' +
     '<button type="submit" class="btn btn-primary">+ Add person</button></div></form>';
   const list = ui.body.querySelector("[data-share-people]");
-  const paint = () => { list.innerHTML = participants(sharingFor(state, event.id)).map(person => '<li>' + text(person.name) + '</li>').join(""); };
+  const form = ui.body.querySelector("form");
+  const input = form.querySelector("#eventGuestName");
+  const help = form.querySelector("[data-people-help]");
+  const submit = form.querySelector('button[type="submit"]');
+  const cancel = form.querySelector("[data-cancel-person]");
+  const group = () => sharingFor(state, event.id);
+  const paint = () => { const current = group(); list.innerHTML = participants(current).map(person => peopleRowHtml(current, person)).join(""); };
+  let editing = "";
+  function setEditor(person = null){
+    editing = person?.id || "";
+    input.value = person?.name || "";
+    submit.textContent = editing ? "Save name" : "+ Add person";
+    help.textContent = editing ? "This name appears on the person’s splits and repayments." : "Just a name. You choose who’s included for each purchase.";
+    cancel.hidden = !editing;
+    error(form, "");
+  }
+  function focusPerson(id){
+    (list.querySelector('[data-rename-person="' + CSS.escape(id) + '"]') || list.querySelector("[data-rename-person]") || input).focus();
+  }
   paint();
-  const input = ui.body.querySelector("#eventGuestName");
   input.focus();
-  input.addEventListener("input", () => error(ui.body, ""));
-  ui.body.querySelector("form").addEventListener("submit", e => {
+  input.addEventListener("input", () => error(form, ""));
+  cancel.addEventListener("click", () => {
+    const id = editing;
+    setEditor();
+    focusPerson(id);
+  });
+  list.addEventListener("click", e => {
+    const button = e.target.closest("[data-rename-person], [data-remove-person]");
+    if(!button) return;
+    if(!ui.valid()) return error(form, "Reopen the event to continue.");
+    const current = group();
+    const person = current?.people.find(row => row.id === (button.dataset.renamePerson || button.dataset.removePerson));
+    if(!person) return;
+    if(button.hasAttribute("data-rename-person")){
+      setEditor(person);
+      input.focus();
+      input.select();
+      return;
+    }
+    if(eventPersonInUse(current, state.transfers, person.id)) return error(form, "This person has a split or repayment on the event.");
+    current.people = current.people.filter(row => row !== person);
+    if(editing === person.id) setEditor();
+    commit(["eventSharing"]);
+    paint();
+    if(editing) input.focus();
+    else focusPerson(person.id);
+    showToast(person.name + " removed from " + event.name);
+  });
+  form.addEventListener("submit", e => {
     e.preventDefault();
-    if(!ui.valid()) return error(ui.body, "Reopen the event to continue.");
+    if(!ui.valid()) return error(form, "Reopen the event to continue.");
+    if(editing){
+      const current = group();
+      const person = current?.people.find(row => row.id === editing);
+      if(!person) return error(form, "This person is no longer in the event.");
+      const result = validateGuestName(current, input.value, person.id);
+      if(result.error) return error(form, result.error);
+      if(person.name !== result.name){
+        person.name = result.name;
+        commit(["eventSharing"]);
+        showToast("Name updated to " + person.name);
+      }
+      setEditor();
+      paint();
+      focusPerson(person.id);
+      return;
+    }
     const person = addGuest(event.id, input.value);
-    if(person.error) return error(ui.body, person.error);
-    paint(); input.value = ""; input.focus();
+    if(person.error) return error(form, person.error);
+    setEditor(); paint(); input.focus();
     showToast(person.name + " added to " + event.name);
   });
 }

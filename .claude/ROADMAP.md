@@ -6110,3 +6110,8 @@ assigning the credit. Leave credits that could fit several events for the user t
 
 `[x]` From Settle up, preview and copy a message for someone who still owes you. Use the amount
 still due and any repayments they already made to you for that event. Keep the group summary available.
+
+## Manage people on an event (November 2026)
+
+`[x]` Correct a person’s name while keeping their splits and repayment links. Remove people who
+have no purchases, shares or repayments on that event.

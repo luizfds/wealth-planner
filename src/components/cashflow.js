@@ -1,3 +1,4 @@
+import { eventBudget } from "../calc/projects.js";
 import { iconSvg } from "../lib/caticons.js";
 import { stackBarHtml } from "../lib/bars.js";
 import { budgetPlanData } from "../calc/budgetplan.js";
@@ -147,6 +148,14 @@ export function inRowHtml(e){
     '<button type="button" class="btn btn-danger btn-sm cf-row-del" data-cf-del-in="' + escapeAttr(e.ref) + '" aria-label="Delete this money-in record" title="Delete">' + BIN + '</button></div></div>';
 }
 export function transferRowHtml(e){
+  if(e.repayment){
+    var event = eventBudget(state, e.project);
+    return '<div class="m-row cf-row cf-transfer"><div class="m-row-summary cf-row-summary">' +
+      '<span class="cf-kind transfer" aria-hidden="true">⇄</span><div class="cf-row-main"><div class="m-row-name">' +
+      escapeAttr(e.label) + '</div><div class="m-row-sub">' + escapeAttr(e.account || e.toAccount) +
+      ' <span class="event-tag">' + escapeAttr(event ? event.name + " · Repayment" : "Event repayment") + '</span></div></div>' +
+      '<div class="m-row-amt cf-amt">' + (e.repaymentOut ? "−" : "+") + fmtCurrency2.format(e.amount) + '</div></div></div>';
+  }
   return '<div class="m-row cf-row cf-transfer"><div class="m-row-summary cf-row-summary">' +
     '<span class="cf-kind transfer" aria-hidden="true">⇄</span>' +
     '<div class="cf-row-main"><div class="m-row-name">' + escapeAttr(e.label) + '</div><div class="m-row-sub">' + escapeAttr(e.account || "?") + ' → ' + escapeAttr(e.toAccount || "?") + ' · <span class="cf-moved">moved, not spent</span></div></div>' +
@@ -421,9 +430,9 @@ export function txGridHtml(entries, opts){
     '<td class="num"><input type="number" step="0.01" class="txg-new-amount field-control field-compact" placeholder="0.00" aria-label="New transaction amount" title="Enter to add"></td></tr>';
   var rows = entries.map(function(e){
     if(e.kind !== "out"){
-      var sign = e.kind === "in" ? "+" : "";
-      return '<tr class="txg-ro txg-' + e.kind + '">' + (opts.picking ? '<td></td>' : '') + '<td>' + esc(fmtDate(e.date)) + '</td><td>' + esc(e.label) + '</td><td class="muted">' + (e.kind === "in" ? "money in" : "transfer") + '</td>' +
-        '<td class="muted">' + esc(e.kind === "transfer" ? (e.account || "?") + " → " + (e.toAccount || "?") : (e.account || "")) + '</td><td class="num">' + sign + fmtCurrency2.format(e.amount) + '</td></tr>';
+      var sign = e.repayment ? (e.repaymentOut ? "−" : "+") : e.kind === "in" ? "+" : "";
+      return '<tr class="txg-ro txg-' + e.kind + '">' + (opts.picking ? '<td></td>' : '') + '<td>' + esc(fmtDate(e.date)) + '</td><td>' + esc(e.label) + '</td><td class="muted">' + (e.repayment ? esc(eventBudget(state, e.project)?.name || "Event") + " · repayment" : e.kind === "in" ? "money in" : "transfer") + '</td>' +
+        '<td class="muted">' + esc(e.kind === "transfer" && !e.repayment ? (e.account || "?") + " → " + (e.toAccount || "?") : (e.account || e.toAccount || "")) + '</td><td class="num">' + sign + fmtCurrency2.format(e.amount) + '</td></tr>';
     }
     var t = opts.transactions[e.ref], i = e.ref;
     return '<tr class="txg-row" data-index="' + i + '">' +

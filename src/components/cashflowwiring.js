@@ -1,3 +1,4 @@
+import { openEventSplit } from "./eventsplits.js";
 import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
@@ -222,9 +223,14 @@ function performQuickLog(){
     if(amountEl) amountEl.focus();
     return;
   }
+  var sharing = quickLog.sign > 0 && !!quickLog.projectId && !!document.getElementById("quickLogShare")?.checked;
   var catEl = document.getElementById("quickLogCategory");
-  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "");
+  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing);
   if(!t) return;
+  if(sharing){
+    openEventSplit(quickLog.projectId, { draft:t, afterSave:requestCloseActiveOverlay });
+    return;
+  }
   requestCloseActiveOverlay();
   refreshAfterLedgerChange("shared");
   renderTransactions();
@@ -385,7 +391,7 @@ export function wireCashflowSheets(){
       var eventId = choice.dataset.eventChip || choice.dataset.eventAnswer || "";
       var lineId = choice.dataset.qlogChip || "";
       rerenderQuickLogPreservingInput(function(){
-        if(quickLog.projectId !== eventId) quickLog.eventItemId = "";
+        if(quickLog.projectId !== eventId){ quickLog.eventItemId = ""; quickLog.share = false; }
         quickLog.projectId = eventId;
         setQuickLogLink(lineId);
         renderQuickLogSheet();
@@ -444,6 +450,10 @@ export function wireCashflowSheets(){
   // being typed into, the same reason picking a chip patches in place.
   document.getElementById("quickLogRoot").addEventListener("change", function(e){
 
+    if(e.target.id === "quickLogShare"){
+      quickLog.share = e.target.checked;
+      document.querySelector("[data-qlog-submit]").textContent = quickLog.share ? "Continue to split" : "Log spend";
+    }
     if(e.target.id === "quickLogItem"){
       quickLog.eventItemId = e.target.value;
       updateQuickLogItemHint();

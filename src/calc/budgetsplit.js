@@ -1,3 +1,4 @@
+import { eventBudgetTransactions } from "./eventsplits.js";
 // ---------------- Essentials, Lifestyle and Set aside (November 2026) ----------------
 //
 // A budget line answers two questions, not one:
@@ -138,9 +139,9 @@ export function pots(lines, transactions, today, opts){
     .sort(function(a, b){ return b.pot.monthly - a.pot.monthly; });
 }
 // The trips that spent from a line (state.trips with this lineId), newest first: [{ trip, spent }].
-export function potTrips(line, trips, transactions){
+export function potTrips(line, trips, transactions, sharing){
   return (trips || []).filter(function(t){ return t && t.lineId === line.id; })
-    .map(function(t){ return { trip: t, spent: r2(tripSpend(t, (transactions || []).filter(function(x){ return x.linkedExpenseId === line.id; }))) }; })
+    .map(function(t){ return { trip: t, spent: r2(tripSpend(t, (sharing ? eventBudgetTransactions(sharing, t) : transactions || []).filter(function(x){ return x.linkedExpenseId === line.id; }))) }; })
     .sort(function(a, b){ return String(b.trip.from).localeCompare(String(a.trip.from)); });
 }
 

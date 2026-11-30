@@ -26,7 +26,7 @@ function editor(p){
   if(p.purchaseId && !links.some(function(b){ return b.id === p.purchaseId; })) links.push({ id: p.purchaseId, name: p.propertyName || "Linked property" });
   return '<form class="trip-form" data-furnishing><h2 class="section-title">' + (p.id ? "Edit budget" : "Add budget") + '</h2><div class="trip-form-grid">' +
     field("name", "Event name", p.name, "text", "required") +
-    field("budget","Budget ($)",p.budget,"number",'required min="0" step="0.01"') +
+    field("budget","Budget ($, optional)",p.budget,"number",'min="0" step="0.01"') +
     (p.id && !p.lineId ? '<p>Paid from savings</p>' : '<label class="field-label">Paid from<select class="field-control" name="lineId">' + (p.id ? "" : '<option value="">Savings</option>') + budgetLineOptgroupsHtml(p.lineId || "") + '</select></label>') +
     '</div><details><summary>Dates and property</summary><div class="trip-form-grid">' +
     field("from","Starts",p.from,"date","") + field("to","Ends",p.to,"date","") +

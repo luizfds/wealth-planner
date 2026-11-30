@@ -2516,3 +2516,29 @@
 .event-items [hidden], .tx-item-field[hidden]{ display:none; }
 .qlog-item label{ display:block; }
 .qlog-item select{ display:block; width:100%; margin-top:4px; }
+
+.event-sharing{ display:grid; gap:8px; border:1px solid var(--border); border-radius:12px; padding:10px 12px; }
+.event-share-heading, .event-share-balance{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.event-share-heading h4{ display:flex; align-items:center; gap:6px; margin:0; }
+.event-share-heading h2{ margin:0; }
+.event-share-balance{ padding:8px 10px; border-radius:9px; background:var(--good-wash); color:var(--good-ink); }
+.event-share-list{ padding:0; margin:6px 0; list-style:none; }
+.event-share-list li{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 10px; padding:7px 0; border-bottom:1px solid var(--border); }
+.event-share-list li span{ min-width:0; overflow-wrap:anywhere; }
+.event-share-list li small{ display:block; color:var(--ink-soft); }
+.event-share-row-amount{ margin-inline-start:auto; text-align:end; }
+.event-share-dialog{ width:min(520px, calc(100% - 20px)); }
+.event-share-dialog [data-share-body]{ margin-block-start:12px; }
+.event-share-dialog fieldset{ min-width:0; border:0; padding:0; margin:8px 0; }
+.event-share-members legend{ padding:0; font-weight:600; }
+.event-share-members div{ display:flex; flex-wrap:wrap; gap:6px; }
+.event-share-person, .qlog-share-toggle{ display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:5px 9px; border:1px solid var(--border); border-radius:10px; cursor:pointer; overflow-wrap:anywhere; }
+.event-share-person:has(:checked), .qlog-share-toggle:has(:checked){ background:var(--good-wash); color:var(--good-ink); }
+.qlog-share-toggle{ margin-block:6px; }
+.event-share-dialog form > details{ margin-bottom:8px; }
+.event-share-dialog summary{ align-content:center; cursor:pointer; min-height:44px; }
+.event-share-record{ margin:10px 0; padding:10px; border:1px solid var(--border); border-radius:10px; }
+.event-share-dialog [data-share-custom][hidden], .event-share-dialog [data-share-bank][hidden], .event-share-dialog [data-share-manual][hidden]{ display:none; }
+@media (max-width:650px){
+  .event-share-dialog{ margin:auto auto 0; width:100%; max-width:none; border-radius:16px 16px 0 0; padding-bottom:max(16px, env(safe-area-inset-bottom)); }
+}

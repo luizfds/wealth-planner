@@ -1,3 +1,4 @@
+import { eventBudgetTransactions, householdShare, sharedPurchaseFor } from "../calc/eventsplits.js";
 import { renderSubscriptions } from "./subscriptions.js";
 import { state, commit, genId } from "../state.js";
 import { CLASSES, FREQS, UNCATEGORISED, classWord } from "../constants.js";
@@ -887,7 +888,7 @@ export function openQuickLog(projectId, itemId){
   if(item) quickLog.eventItemId = item.id;
   renderQuickLogSheet();
   if(item){
-    var amount = Math.round(item.budget * 100) - (itemSpending(event, state.transactions).get(item.id) || 0);
+    var amount = Math.round(item.budget * 100) - (itemSpending(event, eventBudgetTransactions(state, event)).get(item.id) || 0);
     var input = document.getElementById("quickLogAmount");
     if(input && amount > 0){
       input.value = String(amount / 100);
@@ -941,7 +942,8 @@ function eventFundingHint(id,dateStr){
   var event = lineEvent || (state.projects || []).find(function(p){ return p.id === id; });
   var hint = "";
   if(event){
-    var spent = lineEvent ? tripSpend(event,state.transactions) : projectSpent(event,state.transactions);
+    var transactions = eventBudgetTransactions(state, event);
+    var spent = lineEvent ? tripSpend(event,transactions) : projectSpent(event,transactions);
     var left = tripLeft(event, spent, dateStr || localDateStr());
     hint = (line ? 'Files to ' + line.what : 'Paid from savings') +
       (left.budget > 0 ? ' · ' + fmtCurrency0.format(Math.abs(left.left)) + (left.over ? ' over' : ' left of ' + fmtCurrency0.format(left.budget)) : '') +
@@ -1014,7 +1016,7 @@ export function quickLogContextText(item){
 // the planned budget line is never touched, and the description stays empty unless the user
 // actually typed one (see transactionDisplayName). Returns the transaction so the caller can
 // name it in a confirmation toast.
-export function submitQuickLog(amount, note, dateStr, category){
+export function submitQuickLog(amount, note, dateStr, category, draft){
   if(!quickLog) return null;
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
   var t = {
@@ -1040,7 +1042,7 @@ export function submitQuickLog(amount, note, dateStr, category){
     fileProject(state, t, eventId);
     if(eventItem(eventBudget(state, eventId), quickLog.eventItemId)) t.eventItemId = quickLog.eventItemId;
   }
-  state.transactions.push(t);
+  if(!draft) state.transactions.push(t);
   return t;
 }
 // Shown only when nothing is linked: a transaction against a budget line already takes that
@@ -1224,6 +1226,8 @@ export function renderQuickLogSheet(){
       quickLogChipsHtml() +
       '<p class="qlog-context">' + escapeAttr(quickLogContextText(item)) + '</p>' +
       (event && event.items && event.items.length ? '<div class="qlog-item"><label>Item <span class="label-optional">(optional)</span><select id="quickLogItem" class="field-control">' + eventItemOptions(event, quickLog.eventItemId) + '</select></label><small id="quickLogItemHint" aria-live="polite"></small></div>' : '') +
+      (event && quickLog.sign > 0 ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
+        (quickLog.share ? ' checked' : '') + '> Split with friends</label>' : '') +
       quickLogRefundChipsHtml(item) +
       '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + escapeAttr(item ? "Note (optional)" : "What was it? (optional)") + '" aria-label="Note (optional)">' +
       quickLogMerchantChipsHtml(item) +
@@ -1231,7 +1235,7 @@ export function renderQuickLogSheet(){
       quickLogDateRowHtml() +
       '<div id="quickLogTrip">' + quickLogTripHtml(quickLog.date) + '</div>' +
       '<button type="button" class="btn review-log-btn qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
-        (quickLog.sign < 0 ? "Log refund" : "Log spend") + '</button>' +
+        (quickLog.sign < 0 ? "Log refund" : event && quickLog.share ? "Continue to split" : "Log spend") + '</button>' +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>Every field — account, link, description →</button>' +
     '</div></div>';
@@ -1514,6 +1518,7 @@ function transactionRowHtml(t, idx){
   var eventId = t.project || t.trip;
   var event = eventId && (state.projects || []).concat(state.trips || []).find(function(b){ return b.id === eventId; });
   var plannedItem = eventItem(event, t.eventItemId);
+  var share = sharedPurchaseFor(state, t);
   var propSub = propertySubHtml(t, state, propertyCacheFor());
   var summary = modernRowSummaryHtml({
     leadHtml: propSub ? '<span class="pm-icon' + (/is-ip/.test(propSub) ? ' is-ip' : '') + '" aria-hidden="true">⌂</span>' : categoryIconHtml(transactionCategory(t)),
@@ -1523,7 +1528,8 @@ function transactionRowHtml(t, idx){
     // November 2026: a property's money says which property and what for (calc/propertymoney.js).
     subLines: [propSub ? propSub + (transactionAccount(t) ? ' · ' + escapeAttr(transactionAccount(t)) : '') : transactionSummaryText(t), event ? '<span class="event-tag"><span class="visually-hidden">Event budget: </span>' + iconSvg("calendar",14) + ' ' + escapeAttr(event.name) + (plannedItem ? ' · ' + escapeAttr(plannedItem.name) : '') + '</span>' : ""],
     // November 2026: spending on no line says so beside its amount — it's kept out of the budget's figures.
-    amountHtml: fmtCurrency2.format(Number(t.amount) || 0) + (t.linkedExpenseId || propSub || event ? '' : '<small class="cf-tag">one-off</small>')
+    amountHtml: fmtCurrency2.format(Number(t.amount) || 0) + (share ? '<small class="cf-tag">Your share ' +
+      fmtCurrency2.format(householdShare(t.amount, share.shares) / 100) + '</small>' : '') + (t.linkedExpenseId || propSub || event ? '' : '<small class="cf-tag">one-off</small>')
   });
   // "Linked to" leads (not Description) and autoFocus (see openNewRowModal) lands there for a
   // freshly-added transaction — picking a budget line first, before typing anything, mirrors the
@@ -1553,6 +1559,8 @@ function transactionRowHtml(t, idx){
     (t.splitGroup
       ? '<button type="button" class="btn btn-ghost btn-sm" data-tx-unsplit="' + escapeAttr(t.splitGroup) + '">Merge split</button>'
       : '<button type="button" class="btn btn-ghost btn-sm" data-tx-split="' + idx + '">Split</button>') +
+    (event && t.id && !t.splitGroup && !t.forProperty && t.amount > 0 ? '<button type="button" class="btn btn-ghost btn-sm" data-level="advanced" data-sharing-tx="' +
+      escapeAttr(t.id) + '">' + (share ? "Edit shared split" : "Split with friends") + '</button>' : '') +
     '<button type="button" class="btn btn-danger btn-sm row-del" data-tx-del="' + idx + '">Delete</button>';
   var edit = modernRowEditHtml(fieldsHtml, actionsHtml);
   return modernRowShellHtml("tx", idx, modernTransactionRowOpen, summary, edit, { extraClass: "tx-row" + (t.splitGroup ? " is-split" : "") });

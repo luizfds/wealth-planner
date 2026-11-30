@@ -1,0 +1,381 @@
+import { state, commit, genId } from "../state.js";
+import { eventBudget } from "../calc/projects.js";
+import { allocateShares, cents, ensureSharing, saveSharedPurchase, HOUSEHOLD, householdShare, participants, recordRepayment, removeRepayment, sharedPurchaseFor, sharingFor, sharingSummary } from "../calc/eventsplits.js";
+import { rowAccount, setRowAccount } from "../calc/accounts.js";
+import { transactionDisplayName } from "../calc/ledger.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
+import { escapeAttr } from "../lib/html.js";
+import { fieldHtml } from "../lib/field.js";
+import { iconSvg } from "../lib/caticons.js";
+import { pushModalOverlay } from "../lib/overlaystack.js";
+import { showToast } from "../lib/toast.js";
+
+const text = escapeAttr;
+const money = amount => (amount % 100 ? fmtCurrency2 : fmtCurrency0).format(amount / 100);
+const option = (value, label) => ({ value, label });
+const numberAttrs = { min: "0.01", step: "0.01", inputmode: "decimal" };
+const names = new Intl.ListFormat("en-AU");
+let dialog;
+
+function eventButton(label, action, value, kind = ""){
+  return '<button type="button" class="btn btn-sm ' + text(kind) + '" data-sharing-' + action + '="' + text(value) + '">' + text(label) + '</button>';
+}
+function personName(group, id){
+  return participants(group).find(person => person.id === id)?.name || "Guest";
+}
+function paymentLabel(group, payment){
+  return personName(group, payment.from) + " → " + personName(group, payment.to);
+}
+function summary(group){
+  return sharingSummary(group, state.transactions, state.transfers);
+}
+
+export function eventSharingHtml(event){
+  const group = sharingFor(state, event.id);
+  const totals = group && summary(group);
+  const balance = totals?.balance || 0;
+  const status = balance ? (balance > 0 ? "You’re owed " : "You owe ") + money(Math.abs(balance)) : "You’re settled up";
+  const rows = totals?.rows.map(({ record, title, amount, refunds }) =>
+    '<li><span><b>' + text(title) + '</b><small>' + text(record.paidBy === HOUSEHOLD ? "You paid" : personName(group, record.paidBy) + " paid") +
+    (refunds.length ? ' · linked refund' : '') + '</small></span><span class="event-share-row-amount"><b>' + money(cents(amount)) +
+    '</b><small>Your share ' + money(householdShare(amount, record.shares)) + '</small></span>' +
+    eventButton("Edit", "edit", record.id, "btn-ghost") + '</li>').join("");
+  return '<section class="event-sharing" data-share-event="' + text(event.id) + '" aria-label="Split with friends for ' + text(event.name) + '" data-level="advanced">' +
+    '<div class="event-share-heading"><h4>' + iconSvg("calendar", 16) + ' Split with friends</h4>' +
+    eventButton(group?.people.length ? "Manage people" : "+ Add people", "people", event.id, "btn-ghost") + '</div>' +
+    (group?.people.length ? '<p class="ledger-note">' + text(names.format(participants(group).map(person => person.name))) + '</p>' : '') +
+    (totals?.rows.length || totals?.payments.length
+      ? '<div class="event-share-balance"><b>' + text(status) + '</b>' + eventButton("Settle up", "settle", event.id, "btn-primary") + '</div>' +
+        '<p class="ledger-note">Group total ' + money(totals.total) + ' · Your share ' + money(totals.share) +
+        ' · You paid ' + money(totals.paid) + (totals.cash !== totals.paid ? ' · Out of pocket now ' + money(totals.cash) : '') + '</p>'
+      : '') +
+    (rows ? '<ul class="event-share-list">' + rows + '</ul>' : '') +
+    '<div class="trip-actions">' + eventButton("+ Split a purchase", "add", event.id) + '</div></section>';
+}
+
+function openSheet(title, event){
+  if(dialog?.open) return null;
+  const opener = document.activeElement;
+  const sheet = document.createElement("dialog");
+  sheet.className = "app-dialog event-share-dialog";
+  sheet.setAttribute("aria-labelledby", "eventShareTitle");
+  sheet.innerHTML = '<header class="event-share-heading"><div><p class="ledger-note">' + text(event.name) +
+    '</p><h2 id="eventShareTitle">' + text(title) + '</h2></div><button type="button" class="icon-btn" aria-label="Close" data-share-close>×</button></header><div data-share-body></div>';
+  document.body.append(sheet);
+  let finish;
+  const closed = new Promise(resolve => { finish = resolve; });
+  const close = pushModalOverlay(() => {
+    dialog = null;
+    sheet.close();
+    sheet.remove();
+    if(opener?.isConnected) opener.focus();
+    finish();
+  });
+  sheet.addEventListener("cancel", e => { e.preventDefault(); close(); });
+  sheet.addEventListener("click", e => { if(e.target.closest("[data-share-close]")) close(); });
+  sheet.addEventListener("keydown", e => e.stopPropagation());
+  sheet.showModal();
+  dialog = sheet;
+  const body = sheet.querySelector("[data-share-body]");
+  const copiedState = state;
+  return { sheet, body, close, closed, valid: () => state === copiedState && !!eventBudget(state, event.id) };
+}
+
+function guestField(id){
+  return fieldHtml({ id, label: "Name", placeholder: "Name of the person", attrs: { maxlength: 40 } });
+}
+function addGuest(eventId, value){
+  const name = value.trim().replace(/\s+/g, " ");
+  if(!name || name.length > 40) return { error: "Enter a name up to 40 characters." };
+  if(participants(sharingFor(state, eventId)).some(person => person.name.toLowerCase() === name.toLowerCase())){
+    return { error: "That name is already in this event." };
+  }
+  const person = { id: genId("guest"), name };
+  ensureSharing(state, eventId).people.push(person);
+  commit(["eventSharing"]);
+  return person;
+}
+function error(body, message){
+  body.querySelector("[data-share-error]").textContent = message;
+}
+const errorHtml = '<p class="field-error" data-share-error role="alert"></p>';
+
+function openPeople(event){
+  const ui = openSheet("People", event);
+  if(!ui) return;
+  ui.body.innerHTML = '<ul class="event-share-list" data-share-people></ul><form>' + guestField("eventGuestName") +
+    '<p class="ledger-note">Just a name. You choose who’s included for each purchase.</p>' + errorHtml +
+    '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-share-close>Done</button>' +
+    '<button type="submit" class="btn btn-primary">+ Add person</button></div></form>';
+  const list = ui.body.querySelector("[data-share-people]");
+  const paint = () => { list.innerHTML = participants(sharingFor(state, event.id)).map(person => '<li>' + text(person.name) + '</li>').join(""); };
+  paint();
+  const input = ui.body.querySelector("#eventGuestName");
+  input.focus();
+  input.addEventListener("input", () => error(ui.body, ""));
+  ui.body.querySelector("form").addEventListener("submit", e => {
+    e.preventDefault();
+    if(!ui.valid()) return error(ui.body, "Reopen the event to continue.");
+    const person = addGuest(event.id, input.value);
+    if(person.error) return error(ui.body, person.error);
+    paint(); input.value = ""; input.focus();
+    showToast(person.name + " added to " + event.name);
+  });
+}
+
+function eligibleTransaction(event, tx){
+  return tx.id && cents(tx.amount) > 0 && !tx.forProperty && !tx.splitGroup &&
+    (!(tx.project || tx.trip) || (tx.project || tx.trip) === event.id);
+}
+function txLabel(tx){
+  return transactionDisplayName(tx, state.shared) + " · " + money(cents(tx.amount)) + " · " + fmtDate(tx.date);
+}
+
+// Quick Log passes an unsaved draft. Closing this sheet returns to the original editor
+// with all fields still in place. The bank row and its split are saved in one commit.
+export function openEventSplit(eventId, config = {}){
+  const event = eventBudget(state, eventId);
+  if(!event) return;
+  const group = sharingFor(state, event.id);
+  const record = group?.purchases.find(purchase => purchase.id === config.recordId ||
+    (config.transactionId && purchase.transactionId === config.transactionId));
+  const fixed = config.draft || (config.transactionId || record?.transactionId ? state.transactions.find(tx => tx.id === (config.transactionId || record.transactionId)) : null);
+  if((config.transactionId || record?.transactionId) && !fixed){ showToast("That purchase is no longer available."); return; }
+  const ui = openSheet(record ? "Edit shared purchase" : "Split a purchase", event);
+  if(!ui) return;
+
+  const candidates = state.transactions.filter(tx => eligibleTransaction(event, tx) && !sharedPurchaseFor(state, tx))
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 100);
+  const manual = record && !record.transactionId;
+  const chosen = new Set(record ? record.shares.map(part => part.person) : participants(group).map(person => person.id));
+  const customValues = new Map(record?.shares.map(part => [part.person, part.cents / 100]) || []);
+  const form = document.createElement("form");
+  form.innerHTML =
+    (fixed ? '<p class="event-share-balance"><b>' + text(fixed.what ? fixed.what + " · " + money(cents(fixed.amount)) : txLabel(fixed)) + '</b><span>You paid</span></p>' :
+      fieldHtml({ id:"sharePaidBy", label:"Who paid?", type:"select", value: record?.paidBy || HOUSEHOLD, options:participants(group).map(person => option(person.id, person.name)) })) +
+    '<div data-share-bank>' + fieldHtml({ id:"shareBankTx", label:"Transaction", type:"select", options:[option("", "Choose a transaction")].concat(candidates.map(tx => option(tx.id, txLabel(tx)))) }) + '</div>' +
+    '<div data-share-manual>' + fieldHtml({ id:"shareWhat", label:"Purchase", value:record?.what, attrs:{ maxlength:70 } }) +
+      '<div class="fgrid">' + fieldHtml({ id:"shareTotal", label:"Total", type:"number", value:record?.amount, attrs:numberAttrs }) +
+      fieldHtml({ id:"shareDate", label:"Date", type:"date", value:record?.date || localDateStr() }) + '</div></div>' +
+    '<fieldset class="event-share-members"><legend>Who was it for?</legend><div data-share-members></div></fieldset>' +
+    '<details><summary>+ Add person</summary>' + guestField("shareGuestName") +
+      '<button type="button" class="btn btn-sm" data-share-new-guest>Add to this event</button></details>' +
+    fieldHtml({ id:"shareMethod", label:"How to split", type:"select", value:record?.method || "equal", options:[option("equal", "Equally"), option("custom", "Custom amounts")] }) +
+    '<div data-share-custom class="fgrid"></div><p class="ledger-note" data-share-preview aria-live="polite"></p>' + errorHtml +
+    '<div class="app-dialog-actions">' +
+    (record ? eventButton("Remove split", "remove", record.id, "btn-danger") : '') +
+    '<button type="button" class="btn btn-ghost" data-share-close>' + (config.draft ? 'Back to Log spend' : 'Cancel') + '</button>' +
+    '<button type="submit" class="btn btn-primary">Save split</button></div>';
+  ui.body.append(form);
+  const get = id => form.querySelector("#" + id);
+  const method = get("shareMethod");
+  const payer = get("sharePaidBy");
+  const current = () => {
+    const paidBy = fixed ? HOUSEHOLD : payer.value;
+    const bank = fixed || state.transactions.find(tx => tx.id === get("shareBankTx").value);
+    const tx = paidBy === HOUSEHOLD ? bank : null;
+    return { paidBy, tx, amount: cents(tx ? tx.amount : paidBy === HOUSEHOLD ? 0 : get("shareTotal").value), people: participants(sharingFor(state, eventId)) };
+  };
+  if(manual) payer.value = record.paidBy;
+  function weights(){
+    return [...chosen].map(person => ({ person, cents: method.value === "equal" ? 1 : cents(customValues.get(person)) }));
+  }
+  function preview(){
+    const now = current();
+    const shares = method.value === "equal" ? allocateShares(now.amount, weights()) : weights();
+    form.querySelector("[data-share-preview]").textContent = now.amount && shares.length
+      ? shares.map(part => personName(sharingFor(state, eventId), part.person) + " " + money(part.cents)).join(" · ") : "";
+  }
+  function fields(){
+    const now = current();
+    form.querySelector("[data-share-bank]").hidden = !!fixed || !!record || now.paidBy !== HOUSEHOLD;
+    form.querySelector("[data-share-manual]").hidden = now.paidBy === HOUSEHOLD;
+    const custom = form.querySelector("[data-share-custom]");
+    custom.hidden = method.value !== "custom";
+    if(!custom.hidden){
+      const equal = allocateShares(now.amount, [...chosen].map(person => ({ person, cents: 1 })));
+      equal.forEach(part => { if(!customValues.has(part.person)) customValues.set(part.person, part.cents / 100); });
+      custom.innerHTML = now.people.filter(person => chosen.has(person.id)).map((person, index) =>
+        fieldHtml({ id:"shareCustom-" + index, label:person.name + " ($)", type:"number", value:customValues.get(person.id), attrs:{ ...numberAttrs, min:"0", "data-share-part":person.id } })).join("");
+    }
+    preview();
+  }
+  function members(){
+    form.querySelector("[data-share-members]").innerHTML = current().people.map(person =>
+      '<label class="event-share-person"><input type="checkbox" value="' + text(person.id) + '" data-share-member' +
+      (chosen.has(person.id) ? ' checked' : '') + '>' + text(person.name) + '</label>').join("");
+  }
+  members(); fields();
+  if(payer && record && manual) payer.disabled = true;
+  form.addEventListener("change", e => {
+    if(e.target.hasAttribute("data-share-member")){
+      if(e.target.checked) chosen.add(e.target.value); else chosen.delete(e.target.value);
+    }
+    if(e.target.matches("[data-share-member], #sharePaidBy, #shareMethod, #shareBankTx")) fields();
+  });
+  form.addEventListener("input", e => {
+    if(e.target.hasAttribute("data-share-part")) customValues.set(e.target.dataset.sharePart, e.target.value);
+    error(form, ""); preview();
+  });
+  form.addEventListener("click", e => {
+    if(e.target.closest("[data-share-new-guest]")){
+      if(!ui.valid()) return error(form, "Reopen the event to continue.");
+      const input = get("shareGuestName");
+      const person = addGuest(eventId, input.value);
+      if(person.error) return error(form, person.error);
+      if(payer){ const opt = document.createElement("option"); opt.value = person.id; opt.textContent = person.name; payer.append(opt); }
+      chosen.add(person.id); input.value = ""; members(); fields();
+      form.querySelector('[data-share-member][value="' + CSS.escape(person.id) + '"]').focus();
+      return;
+    }
+    if(!e.target.closest("[data-sharing-remove]") || !ui.valid()) return;
+    const saved = sharingFor(state, eventId);
+    saved.purchases = saved.purchases.filter(row => row.id !== record.id);
+    commit(["eventSharing"]); ui.close();
+    showToast("Split removed");
+  });
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    if(!ui.valid()) return error(form, "Reopen the event to continue.");
+    const now = current();
+    if(record && !sharingFor(state, eventId)?.purchases.includes(record)) return error(form, "Reopen this split to continue.");
+    if(now.paidBy === HOUSEHOLD && !now.tx) return error(form, "Choose a transaction.");
+    if(now.tx && (!eligibleTransaction(eventBudget(state, eventId), now.tx) ||
+        (!config.draft && !state.transactions.includes(now.tx)) || (sharedPurchaseFor(state, now.tx) && sharedPurchaseFor(state, now.tx) !== record))){
+      return error(form, "That purchase is already split or no longer available.");
+    }
+    const amount = now.amount, shares = weights();
+    const what = get("shareWhat").value.trim(), date = get("shareDate").value;
+    if(!Number.isSafeInteger(amount) || amount <= 0) return error(form, "Enter a positive amount.");
+    if(!now.tx && (!what || !date)) return error(form, "Enter a purchase name and date.");
+    if(!shares.length) return error(form, "Choose who the purchase was for.");
+    if(method.value === "custom" && (shares.some(part => part.cents < 0) || shares.reduce((sum, part) => sum + part.cents, 0) !== amount)){
+      return error(form, "Custom amounts must add up to " + money(amount) + ".");
+    }
+    const next = { id: record?.id || genId("split"), paidBy: now.paidBy, shares: shares.filter(part => part.cents > 0), method: method.value,
+      ...(now.tx ? { transactionId: now.tx.id } : { what, date, amount: amount / 100 }) };
+    commit(saveSharedPurchase(state, eventId, next, record, now.tx, config.draft));
+    ui.close();
+    if(config.afterSave) ui.closed.then(config.afterSave);
+    showToast(config.draft ? "Purchase logged and split" : "Split saved");
+  });
+}
+
+function bankSources(event, payment){
+  if(payment.from !== HOUSEHOLD && payment.to !== HOUSEHOLD) return [];
+  const incoming = payment.to === HOUSEHOLD;
+  const result = state.transactions.filter(tx => tx.id && !tx.forProperty && !tx.splitGroup && !tx.refundOf &&
+    !tx.receipts?.length && !sharedPurchaseFor(state, tx) &&
+    (!(tx.project || tx.trip) || (tx.project || tx.trip) === event.id) &&
+    (incoming ? tx.amount < 0 : tx.amount > 0)).map(row => ({ key: "transactions", row }));
+  if(incoming) result.push(...state.incomeLog.filter(tx => tx.amount > 0).map(row => ({ key: "incomeLog", row })));
+  return result.filter(({ row }) => cents(Math.abs(row.amount)) <= payment.amount)
+    .sort((a, b) => String(b.row.date || "").localeCompare(String(a.row.date || ""))).slice(0, 100);
+}
+
+function openSettlement(event){
+  const ui = openSheet("Settle up", event);
+  if(!ui) return;
+  const group = () => sharingFor(state, event.id);
+  let active = null, sources = [];
+  function paint(){
+    const totals = summary(group());
+    ui.body.innerHTML = '<h3>Who pays whom</h3>' +
+      (totals.due.length ? '<ul class="event-share-list">' + totals.due.map((payment, index) => '<li><span><b>' +
+        text(paymentLabel(group(), payment)) + '</b><small>Still to pay</small></span><b>' + money(payment.amount) + '</b>' +
+        eventButton("Record repayment", "record", index) + '</li>').join("") + '</ul>' : '<p class="ledger-note">Everyone has settled up.</p>') +
+      '<div data-share-record></div>' +
+      (totals.payments.length ? '<h3>Recorded repayments</h3><ul class="event-share-list">' + totals.payments.map(row => '<li><span><b>' +
+        text(paymentLabel(group(), row.eventRepayment)) + '</b><small>' + text(fmtDate(row.date)) + (row.eventRepayment.original ? ' · Bank transaction linked' : '') +
+        '</small></span><b>' + money(cents(row.amount)) + '</b>' + eventButton(row.eventRepayment.original ? "Unlink" : "Remove", "repayment-remove", row.id, "btn-danger") + '</li>').join("") + '</ul>' : '') +
+      '<div class="app-dialog-actions">' + eventButton("Copy group summary", "copy", event.id) +
+      '<button type="button" class="btn btn-primary" data-share-close>Done</button></div><div data-share-copy-text hidden></div>';
+  }
+  function record(activePayment){
+    active = activePayment;
+    sources = bankSources(event, active);
+    const household = active.from === HOUSEHOLD || active.to === HOUSEHOLD;
+    const accountOptions = [option("", "Event only")].concat(state.accounts.map(account => option(account.name, account.name)));
+    const box = ui.body.querySelector("[data-share-record]");
+    box.innerHTML = '<form class="event-share-record"><h3>Record repayment</h3><p class="ledger-note">' +
+      text(paymentLabel(group(), active)) + ' · ' + money(active.amount) + ' outstanding</p>' +
+      (sources.length ? fieldHtml({ id:"repaySource", label:"Match a transaction", type:"select",
+        options:[option("", "Record manually")].concat(sources.map(({ key, row }, index) => option(String(index), txLabel(row) + (key === "incomeLog" ? " · Money in" : "")))) }) : "") +
+      '<div data-share-repay-fields><div class="fgrid">' + fieldHtml({ id:"repayAmount", label:"Amount", type:"number", value:active.amount / 100, attrs:{ ...numberAttrs, max:String(active.amount / 100) } }) +
+      fieldHtml({ id:"repayDate", label:"Date", type:"date", value:localDateStr() }) + '</div>' +
+      (household ? fieldHtml({ id:"repayAccount", label:"Account", type:"select", options:accountOptions,
+        help:"Choose an account to include this payment in your balance." }) : "") + '</div>' + errorHtml +
+      '<div class="app-dialog-actions"><button type="submit" class="btn btn-primary">Save repayment</button></div></form>';
+    box.querySelector("#repaySource, #repayAmount").focus();
+  }
+  paint();
+  ui.body.addEventListener("change", e => {
+    if(e.target.id === "repaySource") ui.body.querySelector("[data-share-repay-fields]").hidden = e.target.value !== "";
+  });
+  ui.body.addEventListener("click", e => {
+    if(!ui.valid()) return;
+    const button = e.target.closest("button");
+    if(!button) return;
+    if(button.hasAttribute("data-sharing-record")){
+      const row = summary(group()).due[Number(button.dataset.sharingRecord)];
+      if(row) record(row);
+    }
+    if(button.hasAttribute("data-sharing-repayment-remove")){
+      const transfer = state.transfers.find(row => row.id === button.dataset.sharingRepaymentRemove && row.eventRepayment?.eventId === event.id);
+      if(!transfer) return;
+      const hadMatch = !!transfer.eventRepayment.original;
+      commit(removeRepayment(state, transfer));
+      active = null; paint();
+      ui.body.querySelector("[data-sharing-copy]").focus();
+      showToast(hadMatch ? "Bank transaction restored" : "Repayment removed");
+    }
+    if(button.hasAttribute("data-sharing-copy")){
+      const totals = summary(group());
+      const message = event.name + " · Settle up\n" + (totals.due.length ? totals.due.map(payment =>
+        (payment.from === HOUSEHOLD ? "I pay " + personName(group(), payment.to) : personName(group(), payment.from) +
+          " pays " + (payment.to === HOUSEHOLD ? "me" : personName(group(), payment.to))) + " " + money(payment.amount)).join("\n") : "Everyone has settled up.");
+      const fallback = () => {
+        if(!ui.sheet.open) return;
+        const box = ui.body.querySelector("[data-share-copy-text]");
+        box.hidden = false; box.innerHTML = fieldHtml({ id:"repaymentMessage", label:"Group summary", type:"textarea", value:message, readonly:true });
+        const field = box.querySelector("textarea"); field.focus(); field.select();
+      };
+      if(navigator.clipboard?.writeText) navigator.clipboard.writeText(message).then(() => showToast("Group summary copied"), fallback);
+      else fallback();
+    }
+  });
+  ui.body.addEventListener("submit", e => {
+    e.preventDefault();
+    const form = e.target;
+    if(!active || !ui.valid()) return error(form, "Reopen the event to continue.");
+    const pick = form.querySelector("#repaySource")?.value;
+    const source = pick ? sources[Number(pick)] : null;
+    const date = form.querySelector("#repayDate").value;
+    if(!source && !date) return error(form, "Enter a date.");
+    const amount = form.querySelector("#repayAmount").value;
+    const account = source ? rowAccount(source.row) : form.querySelector("#repayAccount")?.value;
+    const transfer = recordRepayment(state, event.id, { ...active, amount, date, account }, genId("repay"), source);
+    if(!transfer) return error(form, "Choose a valid repayment within the amount still owed.");
+    if(account) setRowAccount(transfer, active.from === HOUSEHOLD ? "from" : "to", account);
+    commit(source ? ["transfers", source.key] : ["transfers"]);
+    active = null; paint();
+    ui.body.querySelector("[data-sharing-copy]").focus();
+    showToast(source ? "Repayment linked to the bank transaction" : "Repayment saved");
+  });
+}
+
+export function wireEventSharing(){
+  document.addEventListener("click", e => {
+    const button = e.target.closest("[data-sharing-add], [data-sharing-people], [data-sharing-edit], [data-sharing-settle], [data-sharing-tx]");
+    if(!button) return;
+    const { sharingAdd, sharingPeople, sharingEdit, sharingSettle, sharingTx } = button.dataset;
+    const tx = sharingTx && state.transactions.find(row => row.id === sharingTx);
+    const id = sharingAdd || sharingPeople || sharingSettle || button.closest("[data-share-event]")?.dataset.shareEvent ||
+      (tx && (tx.project || tx.trip));
+    const event = eventBudget(state, id);
+    if(!event) return;
+    if(sharingPeople) return openPeople(event);
+    if(sharingSettle) return openSettlement(event);
+    openEventSplit(id, { recordId:sharingEdit, transactionId:sharingTx });
+  });
+}

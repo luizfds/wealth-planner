@@ -6081,3 +6081,9 @@ per trip, Yes pre-selected. Trips were a fold under Transactions that filed a tr
   puts back where it would have gone); what's already logged, one by one or all at once — replacing "Move N here" —
   and a To do on Today. The answer lives on the purchase (`trip`, `tripNo`), so nothing is asked twice.
 - Migration step 38: a trip's budget and month; older spending on a trip's line in its dates counts as answered yes.
+
+## Shared spending within an event (November 2026)
+
+`[x]` Approved from the interactive mock-up. Add names to an event, split purchases the household or a friend paid for,
+show the household share against the event budget, and record or link repayments. Keep the original bank amount and the
+existing Log spend fields. Review the implementation with sample data in a private preview.

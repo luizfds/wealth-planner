@@ -189,7 +189,7 @@ export function detailView(kind, id, today){
     var potHtml = "";
     if(line.irregular && !line.computed){
       var pot = potFor(line, state.transactions, today);
-      var trips = potTrips(line, state.trips, state.transactions);
+      var trips = potTrips(line, state.trips, state.transactions, state);
       potHtml = section("The pot", '<div class="dt-pot"><span>In the pot</span><b class="' + (pot.short ? "over" : "") + '">' + (pot.short ? money(-pot.balance) + " short" : money(pot.balance)) + '</b>' +
           '<small>' + money(pot.monthly) + ' a month goes in; spending comes out. Judged over the year, never against this month.</small>' +
           // Round 1, board 3: how far the pot goes at the rate it's spent, and last year against what a year puts by.

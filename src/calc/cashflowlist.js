@@ -47,8 +47,8 @@ export function cashflowEntries(opts){
       account: r.account || (tg && tg.account) || "", category: "Income", lineId: r.target || "", person: person, splitGroup: "", ref: r.id });
   });
   (state.transfers || []).forEach(function(x){
-    if(!x || !x.date) return;
-    out.push({ kind: "transfer", key: "x:" + x.id, date: x.date, amount: Number(x.amount) || 0, label: x.what || "Transfer",
+    if(!x || !x.date || (x.eventRepayment && !x.eventRepayment.bankRow && !x.from && !x.to)) return;
+    out.push({ kind: "transfer", project: x.eventRepayment?.eventId, repayment: !!x.eventRepayment, repaymentOut: x.eventRepayment?.from === "household", key: "x:" + x.id, date: x.date, amount: Number(x.amount) || 0, label: x.what || "Transfer",
       account: x.from || "", toAccount: x.to || "", category: "", lineId: "", person: "", splitGroup: "", ref: x.id });
   });
   return out.sort(function(a, b){ return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
@@ -118,7 +118,7 @@ export function periodSummary(entries){
       r.counts.out++;
       if(e.lineId){ r.budget += e.amount; r.counts.budget++; } else { r.oneoff += e.amount; r.oneoffCount++; r.counts.oneoff++; }
     } else if(e.kind === "in"){ r.in += e.amount; r.counts.in++; }
-    else if(e.kind === "transfer"){ r.moved += e.amount; r.movedCount++; r.counts.transfer++; }
+    else if(e.kind === "transfer"){ if(!e.repayment){ r.moved += e.amount; r.movedCount++; } r.counts.transfer++; }
   });
   ["budget", "oneoff", "property", "moved", "in"].forEach(function(k){ r[k] = Math.round(r[k] * 100) / 100; });
   return r;

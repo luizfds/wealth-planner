@@ -30,6 +30,10 @@ function personName(group, id){
 function paymentLabel(group, payment){
   return personName(group, payment.from) + " → " + personName(group, payment.to);
 }
+function repaymentsReceived(payments, person){
+  return payments.reduce((sum, { eventRepayment, amount }) =>
+    sum + (eventRepayment.from === person && eventRepayment.to === HOUSEHOLD ? cents(amount) : 0), 0);
+}
 function summary(group){
   return sharingSummary(group, state.transactions, state.transfers);
 }
@@ -319,6 +323,23 @@ function bankSources(event, payment){
     .sort((a, b) => String(b.row.date || "").localeCompare(String(a.row.date || ""))).slice(0, 100);
 }
 
+function settlementRowHtml(group, payment, index, payments){
+  const label = text(paymentLabel(group, payment));
+  const amount = money(payment.amount);
+  const record = eventButton("Record repayment", "record", index);
+  if(payment.to !== HOUSEHOLD){
+    return '<li><span><b>' + label + '</b><small>Still to pay</small></span><b>' + amount + '</b>' + record + '</li>';
+  }
+  const paid = repaymentsReceived(payments, payment.from);
+  const panelId = "eventReminder-" + index;
+  return '<li><span><b>' + label + '</b><small>' + (paid ? money(paid) + " received" : "No payments yet") + '</small></span>' +
+    '<span class="event-share-row-amount"><b>' + amount + '</b><small>Still to pay</small></span>' +
+    '<div class="event-share-due-actions"><button type="button" class="btn btn-sm event-share-remind" data-sharing-remind="' + text(payment.from) +
+    '" aria-expanded="false" aria-controls="' + panelId + '" aria-label="' + text("Preview reminder for " + personName(group, payment.from)) +
+    '">Preview reminder</button>' + record + '</div>' +
+    '<div id="' + panelId + '" class="event-share-reminder" hidden></div></li>';
+}
+
 function openSettlement(event, opener){
   const ui = openSheet("Settle up", event, opener);
   if(!ui) return;
@@ -327,9 +348,8 @@ function openSettlement(event, opener){
   function paint(){
     const totals = summary(group());
     ui.body.innerHTML = '<h3>Who pays whom</h3>' +
-      (totals.due.length ? '<ul class="event-share-list">' + totals.due.map((payment, index) => '<li><span><b>' +
-        text(paymentLabel(group(), payment)) + '</b><small>Still to pay</small></span><b>' + money(payment.amount) + '</b>' +
-        eventButton("Record repayment", "record", index) + '</li>').join("") + '</ul>' : '<p class="ledger-note">Everyone has settled up.</p>') +
+      (totals.due.length ? '<ul class="event-share-list">' + totals.due.map((payment, index) =>
+        settlementRowHtml(group(), payment, index, totals.payments)).join("") + '</ul>' : '<p class="ledger-note">Everyone has settled up.</p>') +
       '<div data-share-record></div>' +
       (totals.payments.length ? '<h3>Recorded repayments</h3><ul class="event-share-list">' + totals.payments.map(row => '<li><span><b>' +
         text(paymentLabel(group(), row.eventRepayment)) + '</b><small>' + text(fmtDate(row.date)) + (row.eventRepayment.original ? ' · Bank transaction linked' : '') +
@@ -337,7 +357,63 @@ function openSettlement(event, opener){
       '<div class="app-dialog-actions">' + eventButton("Copy group summary", "copy", event.id) +
       '<button type="button" class="btn btn-primary" data-share-close>Done</button></div><div data-share-copy-text hidden></div>';
   }
+  function closeReminder(restoreFocus = false){
+    const button = ui.body.querySelector('[data-sharing-remind][aria-expanded="true"]');
+    if(!button) return;
+    const panel = document.getElementById(button.getAttribute("aria-controls"));
+    button.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+    panel.replaceChildren();
+    if(restoreFocus) button.focus();
+  }
+  function previewReminder(button){
+    const wasOpen = button.getAttribute("aria-expanded") === "true";
+    closeReminder(wasOpen);
+    if(wasOpen) return;
+    const totals = summary(group());
+    const person = button.dataset.sharingRemind;
+    const payment = totals.due.find(row => row.from === person && row.to === HOUSEHOLD);
+    if(!payment) return;
+    const name = personName(group(), person);
+    const paid = repaymentsReceived(totals.payments, person);
+    const due = money(payment.amount);
+    const message = paid
+      ? "Hey " + name + ", thanks for sending " + money(paid) + " for " + event.name + ". There’s " + due + " left to settle."
+      : "Hey " + name + ", there’s " + due + " to settle with me for " + event.name + ". Could you send it when you get a chance? Thanks!";
+    const panel = document.getElementById(button.getAttribute("aria-controls"));
+    panel.innerHTML = fieldHtml({ id:"eventReminderMessage", label:"Message to copy", type:"textarea", value:message, attrs:{ rows:"4" } }) +
+      '<div class="app-dialog-actions"><button class="btn btn-sm" type="button" data-reminder-close>Close preview</button>' +
+      '<button class="btn btn-sm btn-primary" type="button" data-reminder-copy>Copy reminder</button></div>' +
+      '<p class="ledger-note" data-reminder-status role="status"></p>';
+    panel.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    const field = panel.querySelector("textarea");
+    const status = panel.querySelector("[data-reminder-status]");
+    field.addEventListener("input", () => { status.textContent = ""; });
+    panel.querySelector("[data-reminder-close]").addEventListener("click", () => closeReminder(true));
+    panel.querySelector("[data-reminder-copy]").addEventListener("click", async () => {
+      if(!ui.valid()) return;
+      const draft = field.value;
+      if(!draft.trim()){
+        status.textContent = "Enter a message to copy.";
+        field.focus();
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(draft);
+      } catch {
+        if(!field.isConnected || field.value !== draft || !ui.valid()) return;
+        field.focus();
+        field.select();
+        status.textContent = "Text selected. Use your device’s Copy command.";
+        return;
+      }
+      if(field.isConnected && field.value === draft && ui.valid()) status.textContent = "Copied to clipboard.";
+    });
+    field.focus();
+  }
   function record(activePayment){
+    closeReminder();
     active = activePayment;
     sources = bankSources(event, active);
     const household = active.from === HOUSEHOLD || active.to === HOUSEHOLD;
@@ -362,6 +438,7 @@ function openSettlement(event, opener){
     if(!ui.valid()) return;
     const button = e.target.closest("button");
     if(!button) return;
+    if(button.hasAttribute("data-sharing-remind")) return previewReminder(button);
     if(button.hasAttribute("data-sharing-record")){
       const row = summary(group()).due[Number(button.dataset.sharingRecord)];
       if(row) record(row);

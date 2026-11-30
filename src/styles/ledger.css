@@ -2554,6 +2554,12 @@
 .event-share-dialog form > details{ margin-bottom:8px; }
 .event-share-dialog summary{ align-content:center; cursor:pointer; min-height:44px; }
 .event-share-record{ margin:10px 0; padding:10px; border:1px solid var(--border); border-radius:10px; }
+.event-share-due-actions{ display:flex; flex-wrap:wrap; gap:6px; flex-basis:100%; }
+.event-share-due-actions .btn, .event-share-reminder .btn{ min-height:44px; }
+.event-share-due-actions .event-share-remind{ background:var(--good-wash); color:var(--good-ink); }
+.event-share-reminder{ flex-basis:100%; min-width:0; margin-block:2px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--good-wash); }
+.event-share-reminder [data-reminder-status]{ margin:0; }
+.event-share-reminder [data-reminder-status]:not(:empty){ margin-block-start:6px; }
 .event-share-dialog [data-share-custom][hidden], .event-share-dialog [data-share-bank][hidden], .event-share-dialog [data-share-manual][hidden]{ display:none; }
 @media (max-width:650px){
   .event-share-dialog{ margin:auto auto 0; width:100%; max-width:none; border-radius:16px 16px 0 0; padding-bottom:max(16px, env(safe-area-inset-bottom)); }

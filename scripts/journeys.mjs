@@ -8788,6 +8788,54 @@ const JOURNEYS = {
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem("wealthPlanner.v1")).transfers.some(row=>row.what==="Maya weekend transfer"));
     await go(page, "expenses", "data-expenses-sub", "trips");
     await card.getByText("You’re owed $200",{exact:true}).waitFor();
+  },
+  sharedcostbudget: async page => {
+    await page.clock.setFixedTime(new Date("2026-11-30T10:00:00"));
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      const line = state.shared.find(row => row.id === "demo-travel");
+      Object.assign(line,{irregular:true,amount:0,potFrom:"2026-10-31",potStart:1000});
+      state.transactions = state.transactions.filter(row=>row.linkedExpenseId!==line.id);
+      const id = "budget-weekend";
+      const shares = ["household","maya","ben"].map(person => ({person,cents:1}));
+      state.trips.push({id,name:"Weekend away",lineId:line.id,budget:400});
+      state.eventSharing.push({id,people:[{id:"maya",name:"Maya"},{id:"ben",name:"Ben"}],purchases:[
+        {id:"split-hotel",paidBy:"household",transactionId:"hotel",shares},
+        {id:"split-dinner",paidBy:"maya",amount:180,what:"Dinner",date:"2026-11-28",shares}
+      ]});
+      state.transactions.push({id:"hotel",trip:id,linkedExpenseId:line.id,what:"Example Hotel",date:"2026-11-25",account:"Credit Card",amount:600});
+      state.incomeLog.push({id:"ben",what:"Ben weekend repayment",date:"2026-12-06",account:"Everyday Account",amount:100,target:""});
+      commit(["trips","shared","eventSharing","transactions","incomeLog"]);
+    });
+    await go(page,"expenses","data-expenses-sub","budget");
+    const pot = page.locator('.bh-pot[data-detail-id="demo-travel"]');
+    if(!await pot.count()) await page.locator('[data-bs-more="pots"]').click();
+    await pot.getByText("$740 left",{exact:true}).waitFor();
+    await pot.getByText("$340 to collect",{exact:true}).waitFor();
+    await pot.click();
+    const detail = page.locator("#detailBody");
+    await detail.getByText("Shared purchases count at your share.",{exact:true}).waitFor();
+    await detail.getByText("−$260",{exact:true}).waitFor();
+    await go(page,"expenses","data-expenses-sub","trips");
+    const event = page.locator('[data-event-id="budget-weekend"]');
+    await event.getByRole("button",{name:"Settle up",exact:true}).click();
+    const sheet = page.locator(".event-share-dialog");
+    await sheet.locator("li",{hasText:"Ben → You"}).getByRole("button",{name:"Record repayment"}).click();
+    const source = sheet.locator('#repaySource option').filter({hasText:"Ben weekend repayment"});
+    await sheet.getByLabel("Match a transaction").selectOption(await source.getAttribute("value"));
+    await sheet.getByRole("button",{name:"Save repayment"}).click();
+    await sheet.getByText("Bank transaction linked",{exact:false}).waitFor();
+    await sheet.getByRole("button",{name:"Done",exact:true}).click();
+    await sheet.waitFor({state:"detached"});
+    await page.clock.setFixedTime(new Date("2026-12-06T10:00:00"));
+    await go(page,"expenses","data-expenses-sub","budget");
+    await pot.getByText("$740 left",{exact:true}).waitFor();
+    await pot.getByText("$240 to collect",{exact:true}).waitFor();
+    await go(page,"expenses","data-expenses-sub","trips");
+    await event.getByRole("button",{name:"Its transactions",exact:true}).click();
+    await page.getByText("Weekend away · Repayment",{exact:true}).waitFor();
+    await page.getByText("Your share $200.00",{exact:true}).waitFor();
+    check(await page.getByText("$600.00",{exact:true}).count()===1,"original bank charge changed");
   }
 };
 

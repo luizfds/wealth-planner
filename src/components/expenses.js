@@ -1,4 +1,4 @@
-import { eventBudgetTransactions, householdShare, sharedPurchaseFor } from "../calc/eventsplits.js";
+import { budgetTransactions, eventBudgetTransactions, householdShare, sharedPurchaseFor } from "../calc/eventsplits.js";
 import { renderSubscriptions } from "./subscriptions.js";
 import { state, commit, genId } from "../state.js";
 import { CLASSES, FREQS, UNCATEGORISED, classWord } from "../constants.js";
@@ -320,14 +320,14 @@ export function setLineView(key, value){
 // "Needs a look" filter shows: over its plan, nearly there with days to go, or a purchase that looks misfiled on it.
 // November 2026: words first, and a bar only once something's been spent — 38 bars reading "$0 of $201" buried the
 // three that mattered.
-export function lineStatus(item, strays){
+export function lineStatus(item, strays, transactions = budgetTransactions(state)){
   if(item.computed) return { target: 0, spent: 0, over: false, close: false, any: false, look: false, html: "" };
   // item.amount, not resolveSharedAmount(): the row's own headline "/mo" figure right next to this
   // is the un-overridden amount, as is the Actual vs. planned panel's, so reading the scenario
   // override here would make the two numbers on the same row disagree whenever one is set.
   var cycle = item.irregular ? reserveCycleFor(item) : budgetCycleFor(item, state.transactions);
   var target = Math.round(cycle.target * 100) / 100;
-  var spent = Math.round(spentInCycle(item, cycle) * 100) / 100;
+  var spent = Math.round(spentInCycle(item, cycle, transactions) * 100) / 100;
   var over = target > 0 && spent - target > 0.5;
   var close = !over && target > 0 && spent >= target * 0.85 && spent < target - 0.5 && !item.irregular;
   var misfiled = !!(strays && strays[item.id]);
@@ -343,8 +343,8 @@ export function lineStatus(item, strays){
   return { target: target, spent: spent, over: over, close: close, any: spent > 0.5, look: over || close || misfiled, html: html };
 }
 // What's been logged against this line inside its current billing window.
-function spentInCycle(item, cycle){
-  return transactionsInRange(state.transactions, cycle.start, cycle.end)
+function spentInCycle(item, cycle, transactions){
+  return transactionsInRange(transactions, cycle.start, cycle.end)
     .reduce(function(sum, t){ return t.linkedExpenseId === item.id ? sum + (Number(t.amount) || 0) : sum; }, 0);
 }
 // A group is collapsed unless it has been explicitly opened. Reading "absent means collapsed"
@@ -442,10 +442,11 @@ export function renderSharedGroups(){
   var strayList = currentStrays(), strayN = strayCountByLine(strayList);
   // November 2026: Needs a look / Spent this month / All, biggest first or A–Z (lineView). The group's own total stays its
   // whole plan whatever's shown; an ended line shows only under All, in its folded card.
+  var budgetRows = budgetTransactions(state);
   var scen = currentScenario(), status = {}, counts = { look: 0, spent: 0, all: 0 };
   var monthlyOf = function(item){ return periodsOf(resolveSharedAmount(item, scen), item.freq).monthly; };
   groups.forEach(function(g){ g.members.forEach(function(line){
-    var st = lineStatus(line.item, strayN);
+    var st = lineStatus(line.item, strayN, budgetRows);
     status[line.section + ":" + line.idx] = st;
     if(g.key === ENDED) return;
     counts.all++; if(st.look) counts.look++; if(st.any) counts.spent++;
@@ -1007,7 +1008,7 @@ export function quickLogContextText(item){
       : "Recorded as a refund on a one-off — it comes back off the month's total.";
   }
   if(!item) return "One-off spend — not counted against any budget line.";
-  var spent = transactionsInMonth(state.transactions, selectedMonth()).reduce(function(sum, t){ return t.linkedExpenseId === item.id ? sum + (Number(t.amount) || 0) : sum; }, 0);
+  var spent = transactionsInMonth(budgetTransactions(state), selectedMonth()).reduce(function(sum, t){ return t.linkedExpenseId === item.id ? sum + (Number(t.amount) || 0) : sum; }, 0);
   var planned = resolveSharedAmount(item, currentScenario());
   var monthlyPlanned = periodsOf(planned, item.freq).monthly;
   return fmtCurrency0.format(spent) + " of " + fmtCurrency0.format(monthlyPlanned) + " logged " + monthPhrase(selectedMonth());

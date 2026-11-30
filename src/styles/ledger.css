@@ -1842,6 +1842,7 @@
   .bh-pot b{ font-family: var(--font-num); font-size:var(--fs-lg); font-weight:600; }
   .bh-pot b.over{ color: var(--bad-ink); }
   .bh-pot small{ font-size:var(--fs-xs); color: var(--ink-soft); }
+  .bh-pot .bh-pot-repayments, .dt-pot .dt-pot-repayments{ color:var(--good-ink); font-weight:600; }
   .bh-in{ display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; font: inherit; color: var(--ink); text-align:left; cursor:pointer; }
   .bh-in:focus-visible{ outline:none; box-shadow: var(--focus-ring); }
   .bh-in > span:first-child{ display:flex; flex-direction:column; gap:2px; }

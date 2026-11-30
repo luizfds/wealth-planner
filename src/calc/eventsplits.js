@@ -98,25 +98,67 @@ export function purchaseLines(group, transactions){
   });
 }
 
-// A view of the rows for event budgets and planned items. The spending and account ledgers
-// retain the bank movements. Guest purchases contribute only the household's share.
+// Budget figures use a view of the costs on their purchase dates. The account and
+// transaction ledgers keep the bank movements, including separately dated repayments.
+function spendingWithShares(st, events){
+  const groups = (st.eventSharing || []).filter(group => group.purchases.length && events.has(group.id));
+  const transactions = st.transactions || [];
+  if(!groups.length) return transactions;
+  const byId = new Map(transactions.map(tx => [tx.id, tx]));
+  const shares = new Map();
+  const guestCosts = [];
+  const trips = new Set((st.trips || []).map(trip => trip.id));
+  for(const group of groups){
+    const event = events.get(group.id);
+    for(const row of group.purchases){
+      if(row.transactionId){
+        const tx = byId.get(row.transactionId);
+        if(tx && (tx.trip || tx.project) === event.id && cents(tx.amount) > 0) shares.set(tx.id, { eventId:event.id, parts:row.shares });
+      }else{
+        guestCosts.push({
+          [trips.has(event.id) ? "trip" : "project"]: event.id, linkedExpenseId: event.lineId || null,
+          date: row.date, what: row.what, amount: householdShare(row.amount, row.shares) / 100
+        });
+      }
+    }
+  }
+  return transactions.map(tx => {
+    const split = shares.get(cents(tx.amount) < 0 ? tx.refundOf : tx.id);
+    if(!split || (tx.trip || tx.project) !== split.eventId) return tx;
+    return { ...tx, amount: householdShare(tx.amount, split.parts) / 100 };
+  }).concat(guestCosts);
+}
+
 export function eventBudgetTransactions(st, event){
-  const group = sharingFor(st, event.id);
-  if(!group?.purchases.length) return st.transactions;
-  const active = purchaseLines(group, st.transactions);
-  const linked = new Map(active.filter(row => row.record.transactionId).map(row => [row.record.transactionId, row.record]));
-  const transactions = st.transactions.map(tx => {
-    if((tx.project || tx.trip) !== event.id) return tx;
-    const split = linked.get(cents(tx.amount) < 0 ? tx.refundOf : tx.id);
-    return split ? { ...tx, amount: householdShare(tx.amount, split.shares) / 100 } : tx;
-  });
-  active.filter(row => !row.record.transactionId).forEach(row => {
-    transactions.push({
-      [(st.trips || []).some(trip => trip.id === event.id) ? "trip" : "project"]: event.id, linkedExpenseId: event.lineId || null,
-      date: row.date, amount: householdShare(row.amount, row.record.shares) / 100
-    });
-  });
-  return transactions;
+  return spendingWithShares(st, new Map([[event.id, event]]));
+}
+
+export function budgetTransactions(st){
+  if(!st.eventSharing?.length) return st.transactions || [];
+  return spendingWithShares(st, new Map([...(st.trips || []), ...(st.projects || [])].map(event => [event.id, event])));
+}
+
+// Keep receivables and payables distinct when different events use the same pot.
+// Outstanding is as of the given day, including payments from later budget periods.
+export function sharedCostsByLine(st, today){
+  const byLine = new Map();
+  const groups = new Map((st.eventSharing || []).map(group => [group.id, group]));
+  if(!groups.size) return byLine;
+  const throughToday = tx => tx.date && tx.date <= today;
+  const transactions = (st.transactions || []).filter(throughToday);
+  const transfers = (st.transfers || []).filter(throughToday);
+  for(const event of st.trips || []){
+    const group = groups.get(event.id);
+    if(!group || !event.lineId) continue;
+    const datedGroup = { ...group, purchases: group.purchases.filter(row => row.transactionId || throughToday(row)) };
+    const { balance, rows } = sharingSummary(datedGroup, transactions, transfers);
+    if(!balance && !rows.length) continue;
+    const line = byLine.get(event.lineId) || { collect:0, pay:0 };
+    if(balance > 0) line.collect += balance;
+    else line.pay -= balance;
+    byLine.set(event.lineId, line);
+  }
+  return byLine;
 }
 
 export function sharingSummary(group, transactions, transfers){

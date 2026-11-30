@@ -12,6 +12,10 @@ import { showToast } from "../lib/toast.js";
 
 const text = escapeAttr;
 const money = amount => (amount % 100 ? fmtCurrency2 : fmtCurrency0).format(amount / 100);
+export function repaymentSummaryText(shared){
+  return [shared?.collect ? money(shared.collect) + " to collect" : "", shared?.pay ? money(shared.pay) + " to pay" : ""]
+    .filter(Boolean).join(" · ");
+}
 const option = (value, label) => ({ value, label });
 const numberAttrs = { min: "0.01", step: "0.01", inputmode: "decimal" };
 const names = new Intl.ListFormat("en-AU");

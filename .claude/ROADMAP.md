@@ -6090,6 +6090,6 @@ existing Log spend fields. Review the implementation with sample data in a priva
 
 ## Count shared event costs in Budget (November 2026)
 
-`[~]` Approved from the Holidays pot mock-up. Use the household share for each purchase in Budget and its pot
+`[x]` Approved from the Holidays pot mock-up. Use the household share for each purchase in Budget and its pot
 detail. Show outstanding event repayments alongside the pot. Apply repayments on their own dates and keep the
 cash amounts and bank transactions available as recorded.

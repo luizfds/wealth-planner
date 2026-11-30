@@ -11,6 +11,7 @@ import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { budgetLineSources } from "../calc/budgetsplit.js";
 import { billsForMonth, billsToConfirm } from "../calc/bills.js";
 import { autoPaysForMonth, autoPayLineIds } from "../calc/autopay.js";
+import { setRowAccount } from "../calc/accounts.js";
 import { renameAccount } from "../calc/accountlinks.js";
 import { scenarioIncomeRows } from "../calc/tax.js";
 import { fmtCurrency0, fmtCurrency2, fmtPercent0, fmtPercent1, localDateStr, fmtDate } from "../lib/format.js";
@@ -926,7 +927,7 @@ export function quickLogTrip(dateStr){
   if(item && item.id !== trip.lineId && !tripTakes(item, tripProtectedLineIds())) return null;
   return trip;
 }
-import { fileProject, projectSpent, eventBudget, eventItem, itemSpending } from "../calc/projects.js";
+import { availableEventBudgets, fileProject, projectSpent, eventBudget, eventItem, itemSpending, sharedEventForTransaction } from "../calc/projects.js";
 import { eventItemOptions } from "./eventitems.js";
 import { projectOptions } from "./furnishing.js";
 export function quickLogTripHtml(dateStr){
@@ -1037,11 +1038,18 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
   // mode rather than trusted to have been cleared by every path that could get here.
   if(quickLog.sign < 0 && quickLog.refundOf) t.refundOf = quickLog.refundOf;
   var trip = quickLogTrip(t.date);
-  var eventId = quickLog.projectId;
+  var sharedEvent = sharedEventForTransaction(state, t);
+  var eventId = sharedEvent?.id || quickLog.projectId;
   if(trip && !eventId) answerTrip(t, trip, false);
-  if(eventId){
-    fileProject(state, t, eventId);
-    if(eventItem(eventBudget(state, eventId), quickLog.eventItemId)) t.eventItemId = quickLog.eventItemId;
+  if(eventId && fileProject(state, t, eventId)){
+    var original = sharedEvent && state.transactions.find(row => row.id === t.refundOf);
+    var itemId = original?.eventItemId || quickLog.eventItemId;
+    var plannedItem = eventItem(eventBudget(state, eventId), itemId);
+    if(plannedItem){
+      t.eventItemId = itemId;
+      var paymentAccount = !sharedEvent && (state.accounts || []).find(row => row.id === plannedItem.paymentAccountId);
+      if(paymentAccount) setRowAccount(t, "account", paymentAccount.id);
+    }
   }
   if(!draft) state.transactions.push(t);
   return t;
@@ -1137,7 +1145,7 @@ function quickLogChipsHtml(){
   var ordered = quickLogChipOrder();
   var filter = (quickLog.chipFilter || "").trim();
   var hasMore = ordered.length > QUICK_LOG_CHIP_COUNT;
-  var events = (state.projects || []).concat(state.trips || []);
+  var events = availableEventBudgets(state, quickLog.projectId);
   var today = quickLog.date || localDateStr();
   var recent = new Map();
   (state.transactions || []).forEach(function(t){
@@ -1691,6 +1699,7 @@ export function addTransaction(){
 export function deleteTransaction(idx){
   var removed = state.transactions[idx];
   if(!removed) return;
+  if(sharedEventForTransaction(state, removed)){ showToast("Remove the shared link in Event budgets before deleting this transaction"); return; }
   state.transactions.splice(idx, 1);
   renderTransactions();
   renderActualVsPlannedPanel();

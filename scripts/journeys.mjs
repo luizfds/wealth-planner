@@ -8587,6 +8587,15 @@ const JOURNEYS = {
 
     await go(page,"expenses","data-expenses-sub","trips");
     const event = page.locator('[data-event-id="home-setup"]');
+    await event.getByText("Planned items",{exact:false}).click();
+    await event.getByRole("button",{name:"Edit Sofa",exact:true}).click();
+    const itemForm = event.locator("[data-event-item-form]");
+    const funding = itemForm.getByLabel("Pay from",{exact:true});
+    const accountId = await funding.locator("option").nth(1).getAttribute("value");
+    await funding.selectOption(accountId);
+    await itemForm.getByRole("button",{name:"Save item",exact:true}).click();
+    check(await stored(page,'state.projects.find(p=>p.id==="home-setup").items[0].paymentAccountId')===accountId,
+      "the event funding choice was not saved");
     await event.getByText("Compare payment dates",{exact:true}).click();
     const compare = event.locator("[data-compare-payment]");
     await compare.getByLabel("First payment date").fill("2026-11-20");
@@ -8596,7 +8605,23 @@ const JOURNEYS = {
       "payment comparison did not show both balances: "+await compare.locator("[data-payment-comparison]").innerText());
     check((await compare.innerText()).includes("buffer"),"payment comparison did not assess the buffer");
     check(await stored(page,'state.projects.find(p=>p.id==="home-setup").items[0].paymentDate')==="2026-12-15","comparing dates changed a planned payment");
+    check((await compare.innerText()).includes("on payment day"),"the comparison did not show the funding account's daily balance");
     await audit(compare);
+    await page.evaluate(async id => (await import("/src/components/searchwiring.js")).openDetail("account", id), accountId);
+    const payment = page.locator(".fc-list").getByRole("button",{name:"Home setup · Sofa",exact:true});
+    await payment.waitFor();
+    await payment.click();
+    await event.waitFor({ state:"visible" });
+    await event.getByRole("button",{name:"Log payment for Sofa",exact:true}).click();
+    await page.locator("#quickLogAmount").fill("1500");
+    await page.locator("[data-qlog-submit]").click();
+    const posted = 'state.transactions.find(tx=>tx.project==="home-setup" && tx.eventItemId==="sofa")';
+    await waited(page, id => JSON.parse(localStorage.getItem("wealthPlanner.v1")).transactions.some(tx=>
+      tx.project==="home-setup" && tx.eventItemId==="sofa" && tx.accountId===id), "the recorded item and funding account", accountId);
+    check(await stored(page,posted + ".amount")===1500,"the recorded amount is different");
+    await page.evaluate(async id => (await import("/src/components/searchwiring.js")).openDetail("account", id), accountId);
+    await page.locator("#acctForecastChart").waitFor();
+    check(!await payment.count(),"a recorded event payment remained in the daily forecast");
   },
   async firstimporttiming(page){
     const started = performance.now();
@@ -8981,6 +9006,10 @@ const JOURNEYS = {
     await dialog.getByLabel("Match a transaction").selectOption(option);
     await dialog.getByRole("button",{name:"Save repayment"}).click();
     await dialog.getByText("Bank transaction linked",{exact:false}).waitFor();
+    await dialog.getByText("How these balances were worked out",{exact:true}).click();
+    const breakdown = dialog.locator("[data-settlement-breakdown]");
+    await breakdown.getByText("Paid $600 · Share $260 · Sent $0 · Received $100",{exact:true}).waitFor();
+    await breakdown.getByRole("button",{name:"View transaction",exact:true}).waitFor();
     const benReminder = dialog.getByRole("button",{name:"Preview reminder for Ben",exact:true});
     const mayaReminder = dialog.getByRole("button",{name:"Preview reminder for Maya",exact:true});
     const draft = dialog.getByRole("textbox",{name:"Message to copy",exact:true});
@@ -9027,7 +9056,15 @@ const JOURNEYS = {
     await queue.waitFor({state:"detached"});
     check(await page.locator('#tripsBody [data-project-edit="new"]').evaluate(node=>node===document.activeElement),"focus was lost when the queue cleared");
     await page.locator(".trip-past > summary").click();
-    await page.locator('[data-event-id="settle-weekend"]').getByText("You’re settled up",{exact:true}).waitFor();
+    const pastEvent = page.locator('[data-event-id="settle-weekend"]');
+    await pastEvent.getByText("You’re settled up",{exact:true}).waitFor();
+    await pastEvent.getByRole("button",{name:"Archive Weekend away",exact:true}).click();
+    await page.getByText("Archived events",{exact:true}).click();
+    await pastEvent.getByText("You’re settled up",{exact:true}).waitFor();
+    check(await stored(page,'state.transactions.find(tx=>tx.id==="settle-hotel").trip')==="settle-weekend","archiving disconnected the charge");
+    check(await stored(page,'state.transfers.filter(tx=>tx.eventRepayment?.eventId==="settle-weekend").length')===3,"archiving lost repayment history");
+    await pastEvent.getByRole("button",{name:"Restore Weekend away",exact:true}).click();
+    await page.locator("[data-archived-events]").waitFor({state:"detached"});
   },
   manageeventpeople: async page => {
     await page.evaluate(async () => {

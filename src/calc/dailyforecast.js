@@ -14,6 +14,8 @@ import { rolledBalance } from "./accounts.js";
 import { cadenceOf } from "./recurring.js";
 import { nextCharge } from "./subscriptions.js";
 import { autoPayEvents, autoPayLineIds } from "./autopay.js";
+import { eventPaymentSchedule, settlementCommitments } from "./liquidity.js";
+import { isPropertyMoney, propertyCache } from "./propertymoney.js";
 
 function r2(n){ return Math.round(n * 100) / 100; }
 function addDays(iso, n){ var d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -21,12 +23,16 @@ function addMonthsYm(ym, n){ var y = Number(ym.slice(0, 4)), m = Number(ym.slice
 
 // inp: { start, today, days, events: [{ date, amount (+ in, − out), what, kind }], spendDaily, buffer }
 // → { points: [{ date, balance, events }], lowest: { date, balance }, below: first point under the buffer
-//    or null, end }. Day 0 is today, as it stands (today's events are already in today's balance).
+//    or null, end }. Day 0 applies outstanding commitments due today. Recorded movements are already in today's balance.
 export function dailyBalance(inp){
   var days = inp.days || 90, bal = Number(inp.start) || 0, spend = Number(inp.spendDaily) || 0;
   var byDate = {};
-  (inp.events || []).forEach(function(e){ if(e && e.date > inp.today) (byDate[e.date] = byDate[e.date] || []).push(e); });
-  var points = [{ date: inp.today, balance: r2(bal), events: [] }], lowest = points[0], below = null;
+  (inp.events || []).forEach(function(e){
+    if(e && (e.date > inp.today || (e.includeToday && e.date === inp.today))) (byDate[e.date] = byDate[e.date] || []).push(e);
+  });
+  const dueToday = byDate[inp.today] || [];
+  bal += dueToday.reduce((sum, entry) => sum + entry.amount, 0);
+  var points = [{ date: inp.today, balance: r2(bal), events: dueToday }], lowest = points[0], below = null;
   var buffer = inp.buffer != null && inp.buffer !== "" ? Number(inp.buffer) : null;
   if(buffer != null && bal < buffer) below = points[0];
   for(var i = 1; i <= days; i++){
@@ -79,6 +85,24 @@ export function forecastInputs(st, account, today, days, opts){
   var payFound = events.length > 0;
   var autoPays = autoPayEvents(st, name, today, end);
   events = events.concat(autoPays);
+  const futureEventsOnAccount = new Set((st.transactions || []).filter(tx => tx.project && tx.date > today &&
+    tx.date <= end && (tx.accountId === account.id || accountOf(tx) === name)).map(tx => tx.project));
+  for(const project of st.projects || []){
+    if(!futureEventsOnAccount.has(project.id) && !(project.items || []).some(item => item.paymentAccountId && item.paymentAccountId === account.id)) continue;
+    const { dated } = eventPaymentSchedule(st, project, today);
+    for(const entry of dated){
+      if(entry.accountId !== account.id || !entry.accountId || entry.date > end) continue;
+      const date = entry.date < today ? today : entry.date;
+      events.push({ ...entry, date, includeToday: !entry.transactionId });
+    }
+  }
+  const assignedPurchases = (st.purchases || []).filter(purchase => purchase.settlementAccountId && purchase.settlementAccountId === account.id);
+  for(const entry of settlementCommitments({ ...st, purchases: assignedPurchases }, today)){
+    if(entry.accountId && entry.accountId === account.id && entry.date >= today && entry.date <= end && entry.amount){
+      const { date, what, amount, kind, purchaseId } = entry;
+      events.push({ date, what, amount, kind, purchaseId, includeToday:true });
+    }
+  }
   // Bills from the calendar, month by month across the window.
   var billCount = 0;
   for(var ym = today.slice(0, 7); ym <= end.slice(0, 7); ym = addMonthsYm(ym, 1)){
@@ -101,10 +125,10 @@ export function forecastInputs(st, account, today, days, opts){
   (st.transactions || []).forEach(function(t){ if(t.linkedExpenseId) (byLine[t.linkedExpenseId] = byLine[t.linkedExpenseId] || []).push(t); });
   var billLine = {};
   items.forEach(function(i){ if(i && i.id && lineKind(i, byLine[i.id] || []) === "bill") billLine[i.id] = true; });
-  var from = addDays(today, -90), spent = 0;
+  var from = addDays(today, -90), spent = 0, property = propertyCache(st);
   (st.transactions || []).forEach(function(t){
     if(!t || !t.date || t.date <= from || t.date > today || accountOf(t) !== name) return;
-    if(t.linkedExpenseId && billLine[t.linkedExpenseId]) return;
+    if(t.project || isPropertyMoney(t, st, property) || (t.linkedExpenseId && billLine[t.linkedExpenseId])) return;
     spent += Number(t.amount) || 0;
   });
   return { start: start, events: events, spendDaily: r2(Math.max(0, spent) / 90), buffer: account.buffer, payFound: payFound, billCount: billCount + autoPays.length };
@@ -119,8 +143,21 @@ export function accountForecast(st, account, today, days, opts){
   return f;
 }
 // Everyday accounts whose lowest point in the next 90 days is under their buffer.
+export function supportsDailyForecast(account){
+  return ["everyday", "savings", "offset"].includes(account?.type);
+}
+
+export function forecastAccountOptions(st, selected){
+  const options = [{ value: "", label: "No account assigned" }];
+  for(const account of st.accounts || []){
+    if(supportsDailyForecast(account)) options.push({ value: account.id, label: account.name });
+  }
+  if(selected && !options.some(option => option.value === selected)) options.push({ value: selected, label: "Account unavailable" });
+  return options;
+}
+
 export function forecastWarnings(st, today, opts){
-  return (st.accounts || []).filter(function(a){ return a && a.type === "everyday" && a.buffer != null && a.buffer !== ""; }).map(function(a){
+  return (st.accounts || []).filter(function(a){ return supportsDailyForecast(a) && a.buffer != null && a.buffer !== ""; }).map(function(a){
     var f = accountForecast(st, a, today, 90, opts);
     return f && f.below ? { account: a, forecast: f } : null;
   }).filter(Boolean);

@@ -7,6 +7,7 @@ import { restoreFolds } from "../lib/folds.js";
 // card here — Today's hero style: the price and the days to settlement, what's paid so far, what's still to find,
 // the cash needed at settlement against the cash on hand, and its costs ticked off as they're paid — until "Settled"
 // makes it an ordinary property. Listeners: buyingwiring.js.
+import { forecastAccountOptions } from "../calc/dailyforecast.js";
 import { propertyEventsHtml } from "./propertymoney.js";
 import { state } from "../state.js";
 import { purchaseFigures, commonCostsToAdd, payingAccounts, LENDER_SOURCES, loanHoldsFees } from "../calc/purchase.js";
@@ -155,6 +156,9 @@ export function purchaseCardHtml(p, cash, today){
     fieldHtml({ id: id("rate"), label: "Loan rate", type: "number", box: true, value: p.rate, unit: "%", attrs: Object.assign({ min: "0", max: "25", step: "0.01", inputmode: "decimal" }, fa("rate")) }) +
     fieldHtml({ id: id("contractDate"), label: "Contract signed", type: "date", box: true, value: p.contractDate || "", attrs: fa("contractDate") }) +
     fieldHtml({ id: id("settlementDate"), label: "Settlement date", type: "date", box: true, value: p.settlementDate || "", attrs: fa("settlementDate") }) +
+    fieldHtml({ id: id("settlementAccountId"), label: "Settlement account", type: "select", box: true,
+      value: p.settlementAccountId || "", options: forecastAccountOptions(state, p.settlementAccountId),
+      attrs: fa("settlementAccountId"), help: "Optional. Include the cash to bring in this account’s 90-day forecast." }) +
     fieldHtml({ id: id("stateCode"), label: "State", type: "select", box: true, value: p.stateCode || "", options: [{ value: "", label: "Not set" }].concat(STATES.map(function(s){ return { value: s, label: s }; })), help: "For stamp duty.", attrs: fa("stateCode") }) +
     fieldHtml({ id: id("firstHome"), label: "First home buyer", type: "select", box: true, value: p.firstHome ? "yes" : "no", options: [{ value: "no", label: "No" }, { value: "yes", label: "Yes" }], attrs: fa("firstHome") }) +
   '</div></details>';
@@ -185,7 +189,7 @@ export function purchaseCardHtml(p, cash, today){
     '<button type="button" class="btn btn-danger btn-sm" data-buy-remove>Remove</button></div>';
   var funding = bar || borrowedLine ? '<details class="buy-fold buy-funding-fold" data-mobile-fold data-remember-fold open id="' +
     escapeAttr(id("funding")) + '"><summary>How the purchase is funded</summary><div class="buy-funding-body">' + bar + borrowedLine + '</div></details>' : "";
-  return '<section class="buy-card" data-purchase="' + escapeAttr(p.id) + '" data-part="property" aria-label="' + escapeAttr("Buying " + name) + '">' + hero +
+  return '<section id="buying-' + escapeAttr(p.id) + '" tabindex="-1" class="buy-card" data-purchase="' + escapeAttr(p.id) + '" data-part="property" aria-label="' + escapeAttr("Buying " + name) + '">' + hero +
     '<div class="buy-body">' + funding + tiles + suggestBannerHtml(stored, today) + propertyEventsHtml(p.id, state) + fields + '<details class="buy-fold" data-remember-fold id="' + escapeAttr(id('costs')) + '"><summary>Deposit and costs · ' + escapeAttr(said.join(' · ')) + '</summary>' + costs + '</details><details class="buy-fold" data-remember-fold id="' + escapeAttr(id('more')) + '"><summary>More detail and settlement</summary>' + reconHtml(p, f) + actions + '</details>' + '</div></section>';
 }
 

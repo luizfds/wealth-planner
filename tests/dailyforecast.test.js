@@ -72,3 +72,34 @@ test("an invented month from a household: the balance rolls, the bills land on t
     assert.equal(forecastWarnings(state, "2026-10-31").length, 0);
   } finally { setState(keep); }
 });
+
+test("the funding account sees event and Buying commitments once, linked payments reduce today's plan", function(){
+  const today = "2026-11-30";
+  const st = {
+    assets:[{ id:"saver-cash", what:"Savings", category:"Cash", amount:6000, history:[{date:today, value:6000}] },
+      { id:"other-cash", what:"Everyday", category:"Cash", amount:3000, history:[{date:today, value:3000}] }],
+    accounts:[{ id:"saver", name:"Savings", type:"savings", link:"asset:saver-cash" },
+      { id:"other", name:"Everyday", type:"everyday", link:"asset:other-cash" }],
+    projects:[{ id:"home", name:"Home setup", budget:1000, items:[
+      { id:"sofa", name:"Sofa", budget:900, paymentDate:"2026-12-06", paymentAccountId:"saver" },
+      { id:"chair", name:"Chair", budget:100, paymentDate:"2026-12-07" }
+    ] }],
+    purchases:[{ id:"buy", what:"Example home", price:100000, deposit:10000, loanAmount:89000, settlementDate:"2026-12-09", settlementAccountId:"saver",
+      costs:[{ id:"legal", amount:400 }] }],
+    transactions:[{ date:"2026-11-29", amount:400, forProperty:"buy", forCost:"legal", account:"Savings" },
+      { id:"deposit", date:"2026-11-28", amount:250, project:"home", eventItemId:"sofa", account:"Savings" }]
+  };
+  setState(migrateState(st));
+  const [account, other] = state.accounts;
+  const f = accountForecast(state, account, today, 12);
+  assert.deepEqual(f.points.flatMap(p => p.events).map(e => [e.date, e.amount]), [
+    ["2026-12-06", -650], ["2026-12-09", -1000]
+  ]);
+  assert.equal(f.spendDaily, 0, "event and property money do not inflate daily spending");
+  assert.equal(accountForecast(state, other, today, 12).points.flatMap(p => p.events).length, 0);
+  state.transactions.push({ id:"sofa", date:today, amount:650, project:"home", eventItemId:"sofa", account:"Savings" });
+  assert.deepEqual(accountForecast(state, account, today, 12).points.flatMap(p => p.events).map(e => e.amount), [-1000]);
+  state.transactions.pop();
+  state.projects[0].items[0].paymentDate = today;
+  assert.equal(accountForecast(state, account, today, 12).points[0].events[0].amount, -650);
+});

@@ -261,6 +261,19 @@ function budgetLinesDeductionHtml(person, fy, py, lines){
     (on ? '' : '<p class="ledger-note" style="margin-left:0">Left out — this year uses only the claims typed below.</p>');
 }
 
+function rentalSourcesHtml(property, logged, lines){
+  if(!logged.count) return "";
+  const labels = new Map(lines.map(line => [line.key, line.label]));
+  const entries = logged.entries.map(entry => {
+    const kind = entry.ref.kind === "tx" ? "transaction" : entry.ref.kind === "charge" ? "loan" : "property";
+    const id = kind === "transaction" ? entry.ref.id : kind === "loan" ? entry.ref.loanId : property.id;
+    return '<li><span>' + escapeAttr(fmtDate(entry.date, { year:true })) + ' · ' + escapeAttr(labels.get(entry.line) || "Rental schedule") +
+      ' · <button type="button" class="btn btn-sm btn-ghost" data-detail="' + kind + '" data-detail-id="' + escapeAttr(id) + '">' +
+      escapeAttr(entry.what) + '</button></span> <b>' + money(entry.amount) + '</b></li>';
+  });
+  return '<details data-rental-sources><summary>Entries behind the logged figures</summary><ul>' + entries.join("") + '</ul></details>';
+}
+
 function rentHtml(fy){
   var schedules = rentalSchedules(fy);
   if(!schedules.length) return "";
@@ -283,7 +296,7 @@ function rentHtml(fy){
         ? '<div class="ty-logged-bar"><span>' + logged.count + (logged.count === 1 ? ' entry' : ' entries') + ' logged for ' + fyLabel(fy) + (logged.wholeYear ? '' : ' so far') + '.</span>' +
             '<button type="button" class="btn btn-sm" data-ty-uselogged="' + escapeAttr(p.id) + '">Use logged figures</button></div>'
         : '<p class="ledger-note" style="margin-left:0">Nothing logged for this property in ' + fyLabel(fy) + ' yet — log its statements, rent and bills (against its cost lines) and they appear here line by line.</p>') +
-      '<div class="ty-rent-grid">' + rows + '</div>' +
+      rentalSourcesHtml(p, logged, sch.lines) + '<div class="ty-rent-grid">' + rows + '</div>' +
       '<div class="ty-ws">' + wsLine("Gross rent", money(sch.income)) + wsLine("Expenses", money(sch.expenses)) + wsLine("Net rent", money(sch.net), { strong: true }) + '</div>' +
     '</details>';
   }).join("");

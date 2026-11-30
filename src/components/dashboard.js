@@ -10,6 +10,8 @@ import { evidenceItems } from "./taxyear.js";
 import { scenarioTotals, savingsBreakdown, currentScenario, computeNetWorthSeries, totalNetWorthValue, actualAssetGrowthLastMonth, staleAssets, toAudAmount } from "../calc/engine.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { liquidityForecast } from "../calc/liquidity.js";
+import { accountBalance, rolledBalances } from "../calc/accounts.js";
+import { transactionAccount } from "./expenses.js";
 import { cashOnHand } from "./buying.js";
 import { pillsHtml, fieldHtml } from "../lib/field.js";
 import { emergencyFund } from "../calc/emergency.js";
@@ -533,12 +535,55 @@ export function liquidityInputs(months, stressPct){
   var hasCash = (state.assets || []).some(function(a){ return a.category === "Cash"; }) || (state.properties || []).some(function(p){ return (p.loans || []).some(function(l){ return Number(l.offsetBalance) > 0; }); });
   var reserve = null;
   try { reserve = emergencyFund().target; } catch(e){ reserve = null; }
-  return { months: months, startCash: hasCash ? cashOnHand() : null, projects: state.projects, transactions: state.transactions, purchases: state.purchases || [], loans: loans, stressPct: stressPct == null ? liqUi.stress : stressPct, reserveTarget: reserve, today: localDateStr() };
+  var today = localDateStr(), seen = new Set();
+  var accounts = (state.accounts || []).filter(account => {
+    const balance = accountBalance(account);
+    const source = balance.source;
+    if(balance.owed || (source?.kind !== "offset" && !(source?.kind === "asset" && source.record.category === "Cash")) ||
+      seen.has(account.link)) return false;
+    seen.add(account.link);
+    return true;
+  });
+  var rolled = rolledBalances(accounts, { today, accountOf: transactionAccount });
+  var movements = rolled.reduce((sum, row, i) => {
+    const source = accountBalance(accounts[i]).source;
+    return sum + (source.kind === "asset" ? toAudAmount(source.record, row.moved) : row.moved);
+  }, 0);
+  return { months: months, startCash: hasCash ? cashOnHand() + movements : null, projects: state.projects, transactions: state.transactions, eventSharing: state.eventSharing, accounts: state.accounts, purchases: state.purchases || [], loans: loans, stressPct: stressPct == null ? liqUi.stress : stressPct, reserveTarget: reserve, today: today };
 }
 function liquidityMonth(m){ return MONTH_NAMES[m.month - 1].slice(0, 3) + " " + String(m.year).slice(2); }
 function liquidityMoney(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); }
 function liquidityLowWhen(low){ return low.now ? "today" : "end of " + liquidityMonth(low); }
 function liquidityTone(f){ return f.shortfall > 0 ? "is-bad" : f.monthsUnderReserve > 0 ? "is-warn" : "is-good"; }
+export function cashSourceLinkHtml(entry, label){
+  if(entry.transactionId){
+    return '<button type="button" class="btn btn-sm btn-ghost" data-detail="transaction" data-detail-id="' + escapeAttr(entry.transactionId) + '">' +
+      escapeAttr(label) + '</button>';
+  }
+  if(!entry.eventId && !entry.purchaseId) return escapeAttr(label);
+  const page = entry.eventId ? "expenses/trips" : "properties";
+  const record = entry.eventId ? "event-budget-" + entry.eventId : "buying-" + entry.purchaseId;
+  return '<button type="button" class="btn btn-sm btn-ghost" data-go="' + page + '" data-go-record="' + escapeAttr(record) + '">' +
+    escapeAttr(label) + '</button>';
+}
+
+function liquidityLowBreakdown(f, money, label){
+  const end = f.months.findIndex(m => m.year === f.lowest.year && m.month === f.lowest.month);
+  if(f.startCash == null || f.lowest.now || end < 0) return "";
+  const months = f.months.slice(0, end + 1);
+  const entries = months.flatMap((month, index) =>
+    month.payments.concat(f.events.filter(event => event.index === index).map(event => ({
+      ...event, what: event.what + " · settlement", amount: -event.cashToBring
+    }))).map(entry => ({ ...entry, label: label(month) })));
+  const commitments = entries.reduce((sum, entry) => sum + entry.amount, 0);
+  const other = f.lowest.balance - f.startCash - commitments;
+  return '<details data-low-cash-breakdown><summary>What brings cash to this low point</summary><ul>' +
+    '<li>Starting cash <b>' + money(f.startCash) + '</b></li><li>Other forecast changes through ' + label(f.lowest) +
+    ' <b>' + money(other) + '</b></li>' + entries.map(entry => '<li>' + escapeAttr(entry.label) + ' · ' +
+      cashSourceLinkHtml(entry, entry.what) + ' <b>' + money(entry.amount) + '</b></li>').join("") +
+    '<li>Lowest month-end balance <b>' + money(f.lowest.balance) + '</b></li></ul></details>';
+}
+
 function liquidityHtml(f){
   if(!f.months.length) return "";
   var other = liqUi.compare && (state.scenarios || []).indexOf(liqUi.compare) !== -1 && liqUi.compare !== currentScenario() ? liqUi.compare : "";
@@ -574,7 +619,7 @@ function liquidityHtml(f){
     (scenarioOpts.length > 1 ? fieldHtml({ id: "liq-compare", label: "Set beside", type: "select", box: true, value: other, options: scenarioOpts, attrs: { "data-liq-compare": "1" } }) : '') + '</div>';
   var payments = f.months.filter(function(m){ return m.payments.length; }).map(function(m){
     return '<li><b>' + label(m) + '</b><ul>' + m.payments.map(function(payment){
-      return '<li>' + escapeAttr(payment.what) + ' · ' + money(payment.amount) + '</li>';
+      return '<li>' + cashSourceLinkHtml(payment, payment.what) + ' · ' + money(payment.amount) + '</li>';
     }).join("") + '</ul></li>';
   }).join("");
   var table = '<details class="liq-table"><summary>The numbers' + (f.assumptions.length || f.missing.length ? ' and what it assumes' : '') + '</summary>' +
@@ -584,7 +629,7 @@ function liquidityHtml(f){
     (payments ? '<p class="liq-k">Event payments by month</p><ul>' + payments + '</ul>' : '') +
     (f.missing.length ? '<p class="liq-k">Missing</p><ul>' + f.missing.map(function(x){ return '<li>' + escapeAttr(x) + '</li>'; }).join("") + '</ul>' : '') +
     (f.assumptions.length ? '<p class="liq-k">Assumed</p><ul>' + f.assumptions.map(function(x){ return '<li>' + escapeAttr(x) + '</li>'; }).join("") + '</ul>' : '') + '</details>';
-  return '<div class="liq">' + head + '<p class="liq-summary">' + escapeAttr(summary) + '</p>' + chart + notes.join("") + controls + table + '</div>';
+  return '<div class="liq">' + head + '<p class="liq-summary">' + escapeAttr(summary) + '</p>' + chart + notes.join("") + liquidityLowBreakdown(f, money, label) + controls + table + '</div>';
 }
 
 // v3.154.0: Insights' Upcoming bills panel is gone — the same list heads Home → Overview (Bills — next

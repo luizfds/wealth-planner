@@ -2,7 +2,10 @@ import "./_env.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { allocateShares, budgetTransactions, eventBudgetTransactions, eventPersonInUse, recordRepayment, removeRepayment, sharedCostsByLine, sharingSummary, suggestEventRepayment } from "../src/calc/eventsplits.js";
-import { tripSpend } from "../src/calc/trips.js";
+import { state as appState, setState } from "../src/state.js";
+import { budgetActualReport } from "../src/calc/reports.js";
+import { fileProject, availableEventBudgets } from "../src/calc/projects.js";
+import { removeTrip, tripSpend } from "../src/calc/trips.js";
 import { monthSplit, potFor } from "../src/calc/budgetsplit.js";
 
 function fixture(){
@@ -114,4 +117,27 @@ test("event people are kept when they paid, shared a purchase or appear on eithe
   ];
   for(const person of ["alex", "sam", "jules", "riley"]) assert.equal(eventPersonInUse(group, transfers, person), true);
   assert.equal(eventPersonInUse(group, transfers, "drew"), false);
+});
+
+test("shared refunds and repayments keep their event through edits, and Budget vs actual uses the same share", () => {
+  const { state, event, group } = fixture();
+  const shared = state.transactions[0];
+  const refund = { id:"refund", trip:event.id, refundOf:shared.id, linkedExpenseId:event.lineId, amount:-150, date:"2026-11-19" };
+  state.projects.push({ id:"new", budget:1000 });
+  state.transactions.push(refund);
+  const payment = recordRepayment(state,event.id, { from:"ben", to:"household", amount:30, date:"2026-11-22" }, "repay");
+  assert.ok(payment);
+  const before = sharingSummary(group, state.transactions, state.transfers);
+  assert.equal(fileProject(state, shared, "new"), false);
+  assert.equal(fileProject(state, refund, ""), false);
+  assert.equal(removeTrip(state, event.id), false);
+  event.archived = true;
+  assert.deepEqual(availableEventBudgets(state).map(e => e.id), ["new"]);
+  assert.equal(sharingSummary(group, state.transactions, state.transfers).balance, before.balance);
+  assert.equal(before.activity.get("household").received, 3000);
+  setState({ ...appState, ...state });
+  const report = budgetActualReport({ today:"2026-11-30", win:{ start:"2026-11-01", end:"2026-11-30", label:"November" },
+    budgetLines:[{ id:event.lineId, what:"Holidays", amount:400, freq:"Monthly" }] });
+  assert.equal(report.rows[0].cells.actual, 210);
+  assert.equal(shared.amount, 600);
 });

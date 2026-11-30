@@ -56,11 +56,11 @@ export function ensureSharing(st, eventId){
 }
 
 export function saveSharedPurchase(st, eventId, next, previous, tx, draft){
+  const refile = tx && (tx.project || tx.trip) !== eventId;
+  if(refile && !fileProject(st, tx, eventId)) return [];
   const group = ensureSharing(st, eventId);
   if(previous) group.purchases.splice(group.purchases.indexOf(previous), 1, next);
   else group.purchases.push(next);
-  const refile = tx && (tx.project || tx.trip) !== eventId;
-  if(refile) fileProject(st, tx, eventId);
   if(draft) st.transactions.push(draft);
   return refile || draft ? ["eventSharing", "transactions"] : ["eventSharing"];
 }
@@ -206,6 +206,7 @@ export function sharedCostsByLine(st, today){
 
 export function sharingSummary(group, transactions, transfers){
   const people = participants(group);
+  const activity = new Map(people.map(person => [person.id, { paid:0, share:0, sent:0, received:0 }]));
   const balances = new Map(people.map(person => [person.id, 0]));
   const change = (person, amount) => {
     if(balances.has(person)) balances.set(person, balances.get(person) + amount);
@@ -217,9 +218,13 @@ export function sharingSummary(group, transactions, transfers){
       const cost = cents(amount);
       total += cost;
       change(row.record.paidBy, cost);
+      const payer = activity.get(row.record.paidBy);
+      if(payer) payer.paid += cost;
       if(row.record.paidBy === HOUSEHOLD) paid += cost;
       allocateShares(cost, row.record.shares).forEach(part => {
         change(part.person, -part.cents);
+        const entry = activity.get(part.person);
+        if(entry) entry.share += part.cents;
         if(part.person === HOUSEHOLD) share += part.cents;
       });
     });
@@ -231,6 +236,9 @@ export function sharingSummary(group, transactions, transfers){
     const amount = cents(tx.amount);
     change(from, amount);
     change(to, -amount);
+    const fromEntry = activity.get(from), toEntry = activity.get(to);
+    if(fromEntry) fromEntry.sent += amount;
+    if(toEntry) toEntry.received += amount;
     if(from === HOUSEHOLD) cash += amount;
     if(to === HOUSEHOLD) cash -= amount;
   });
@@ -250,7 +258,7 @@ export function sharingSummary(group, transactions, transfers){
     if(!payer.amount) debtor++;
     if(!payee.amount) creditor++;
   }
-  return { rows, total, share, paid, cash, payments, due, balance: balances.get(HOUSEHOLD) || 0 };
+  return { rows, total, share, paid, cash, payments, due, activity, balance: balances.get(HOUSEHOLD) || 0 };
 }
 
 // A matched repayment uses the bank row's date, amount and account. Unlinking

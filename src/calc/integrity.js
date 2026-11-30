@@ -71,6 +71,19 @@ export function integrityChecks(st, today){
       detail: names(d2) + " — same name, amount and frequency. Separate rents (a granny flat, parking) with their own names are fine.", where: { page: "properties" } });
   });
 
+  // Older edits could leave a split behind when its transaction or event moved.
+  const eventIds = new Set((st.projects || []).concat(st.trips || []).map(event => event.id));
+  const eventTx = new Map((st.transactions || []).map(tx => [tx.id, tx]));
+  const disconnected = (st.eventSharing || []).filter(group => group.purchases.some(row => {
+    if(!eventIds.has(group.id)) return true;
+    if(!row.transactionId) return false;
+    const tx = eventTx.get(row.transactionId);
+    return (tx?.trip || tx?.project) !== group.id || !(Number(tx?.amount) > 0);
+  })).length + (st.transfers || []).filter(row => row.eventRepayment && !eventIds.has(row.eventRepayment.eventId)).length;
+  if(disconnected) add({ id: "int-event-history", severity: "warn", confidence: "certain", title: "Shared event history has a missing link",
+    detail: "A split or repayment is disconnected. Check the original event and transaction before settling the balance.",
+    where: { page: "expenses", sub: "trips", label: "Open event budgets" } });
+
   // ---- The same row at two amounts: one row edited on two devices and kept twice by a sync merge (calc/syncmerge.js
   // matches them by what they are now, but a household merged before has them). Same name, frequency and whose. ----
   var split = [];

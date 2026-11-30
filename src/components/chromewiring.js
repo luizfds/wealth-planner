@@ -229,13 +229,20 @@ export function wireNavigation(){
     if(!go) return;
     var parts = go.getAttribute("data-go").split("/"), page = parts[0], sub = parts[1];
     showPage(page);
-    if(!sub) return;
-    if(page === "expenses") showExpensesSubpage(sub, { replace: true });
-    else if(page === "tax") showTaxSubpage(sub, { replace: true });
-    else if(page === "plan") showPlanSubpage(sub, { replace: true });
-    else if(page === "assets") showAssetsSubpage(sub, { replace: true });
-    else if(page === "settings") showAccountsSubpage(sub, { replace: true });
-    else if(page === "dashboard") showDashboardSubpage(sub, { replace: true });
+    if(sub && page === "expenses") showExpensesSubpage(sub, { replace: true });
+    else if(sub && page === "tax") showTaxSubpage(sub, { replace: true });
+    else if(sub && page === "plan") showPlanSubpage(sub, { replace: true });
+    else if(sub && page === "assets") showAssetsSubpage(sub, { replace: true });
+    else if(sub && page === "settings") showAccountsSubpage(sub, { replace: true });
+    else if(sub && page === "dashboard") showDashboardSubpage(sub, { replace: true });
+    var record = go.getAttribute("data-go-record");
+    if(record) setTimeout(function(){
+      var el = document.getElementById(record);
+      if(!el) return;
+      for(var fold = el.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.focus({ preventScroll:true });
+    }, 300);
   });
   // ---------------- Page navigation ----------------
   document.getElementById("appNav").addEventListener("click", function(e){

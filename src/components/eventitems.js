@@ -3,6 +3,8 @@ import { tripSpend } from "../calc/trips.js";
 import { state, commit, genId } from "../state.js";
 import { eventBudget, eventItem, itemSpending, projectSpent } from "../calc/projects.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate } from "../lib/format.js";
+import { fieldHtml } from "../lib/field.js";
+import { forecastAccountOptions } from "../calc/dailyforecast.js";
 import { escapeAttr } from "../lib/html.js";
 
 function asCents(amount){
@@ -38,13 +40,16 @@ export function eventItemsHtml(event){
   var spent = itemSpending(event, eventBudgetTransactions(state, event));
   var allocated = items.reduce(function(sum, item){ return sum + asCents(item.budget); }, 0);
   var free = asCents(event.budget) - allocated;
+  const accounts = forecastAccountOptions(state);
   var rows = items.map(function(item){
     var used = spent.get(item.id) || 0;
-    var date = !event.lineId && item.paymentDate ? '<small>Payment planned for ' + escapeAttr(fmtDate(item.paymentDate, {year:true})) + '</small>' : "";
+    var account = accounts.find(option => item.paymentAccountId && option.value === item.paymentAccountId);
+    var date = !event.lineId && item.paymentDate ? '<small>Payment planned for ' + escapeAttr(fmtDate(item.paymentDate, {year:true})) +
+      (item.paymentAccountId ? ' · ' + escapeAttr(account?.label || "Account unavailable") : '') + '</small>'  : "";
     return '<li><span><b>' + escapeAttr(item.name) + '</b><small>' +
       (used ? money(used) + ' spent · ' + balance(asCents(item.budget) - used) : money(asCents(item.budget)) + ' planned') +
       '</small>' + date + '</span><div class="trip-actions">' +
-      (asCents(item.budget) > used ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) + '" data-book-item="' + escapeAttr(item.id) + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') + '<button type="button" class="btn btn-sm btn-ghost" data-edit-event-item="' + escapeAttr(item.id) + '" aria-label="Edit ' + escapeAttr(item.name) + '">Edit</button></div></li>';
+      (!event.archived && asCents(item.budget) > used ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) + '" data-book-item="' + escapeAttr(item.id) + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') + '<button type="button" class="btn btn-sm btn-ghost" data-edit-event-item="' + escapeAttr(item.id) + '" aria-label="Edit ' + escapeAttr(item.name) + '">Edit</button></div></li>';
   }).join("");
   return '<details class="event-items" data-event-items="' + escapeAttr(event.id) + '"><summary>Planned items' +
     (items.length ? ' <small>' + items.length + '</small>' : '') + '</summary>' +
@@ -52,7 +57,9 @@ export function eventItemsHtml(event){
     '<button type="button" class="btn btn-sm" data-add-event-item>+ Add item</button>' +
     '<form class="trip-form" data-event-item-form hidden><label>Item name<input class="field-control" name="name" required maxlength="70"></label>' +
     '<label>Planned amount ($)<input class="field-control" name="budget" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>' +
-    (!event.lineId ? '<label>Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' : "") +
+    (!event.lineId ? '<label>Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' +
+      fieldHtml({ id: "event-payment-account-" + event.id, label: "Pay from", type: "select", options: accounts,
+        help: "Add a date and an account to include the payment in that account’s 90-day forecast.", attrs: { name: "paymentAccountId" } }) : "") +
     '<div class="trip-actions"><button class="btn btn-sm btn-primary" type="submit">Save item</button> <button class="btn btn-sm" type="button" data-cancel-event-item>Cancel</button></div></form></details>';
 }
 
@@ -69,6 +76,14 @@ export function wireEventItems(body){
     form.elements.name.value = item ? item.name : "";
     form.elements.budget.value = item ? item.budget : "";
     if(form.elements.paymentDate) form.elements.paymentDate.value = item ? item.paymentDate || "" : "";
+    if(form.elements.paymentAccountId){
+      const select = form.elements.paymentAccountId;
+      const selected = item?.paymentAccountId || "";
+      if(selected && !Array.from(select.options).some(option => option.value === selected)){
+        select.add(new Option("Account unavailable", selected));
+      }
+      select.value = selected;
+    }
     form.dataset.itemId = item ? item.id : "";
     form.hidden = cancel;
     add.hidden = !cancel;
@@ -101,6 +116,10 @@ export function wireEventItems(body){
     if(form.elements.paymentDate){
       if(form.elements.paymentDate.value) item.paymentDate = form.elements.paymentDate.value;
       else delete item.paymentDate;
+    }
+    if(form.elements.paymentAccountId){
+      if(form.elements.paymentAccountId.value) item.paymentAccountId = form.elements.paymentAccountId.value;
+      else delete item.paymentAccountId;
     }
     form.hidden = true;
     form.parentElement.querySelector("[data-add-event-item]").hidden = false;

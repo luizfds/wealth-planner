@@ -78,6 +78,9 @@ test("the rental schedule from what's logged: each return line, nothing invented
   assert.equal(r.lines.insurance, 1200);
   assert.equal(r.lines.water, 190, "the water rates the agent paid, on the water line");
   assert.equal(r.lines.stationery, 40, "a claimed line at its deductible share");
+  const claim = r.entries.find(entry => entry.line === "stationery");
+  assert.equal(claim.ref.id, "t5");
+  assert.equal(claim.amount, r.lines.stationery);
   assert.equal(r.has.councilRates, undefined, "nothing logged: no figure, so the schedule keeps the plan");
   assert.equal(r.has.interest, undefined, "interest is worked out, never logged");
   assert.equal(r.wholeYear, false);

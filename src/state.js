@@ -983,6 +983,20 @@ export var MIGRATION_STEPS = [
       event.splitWithFriends = !!(event.splitWithFriends === true || hasSharedActivity(s, event.id) ||
         (event.splitWithFriends !== false && sharingFor(s, event.id)?.people.length));
     }
+  } },
+  { n: 43, name: "archived events and cash forecast accounts", run: function(s){
+    const cleanId = (record, key) => {
+      if(typeof record[key] !== "string" || !record[key].trim()) delete record[key];
+    };
+    for(const event of (s.projects || []).concat(s.trips || [])){
+      if(!event || typeof event !== "object") continue;
+      if(event.archived !== true) delete event.archived;
+      if(!Array.isArray(event.items)) continue;
+      for(const item of event.items){
+        if(item && typeof item === "object") cleanId(item, "paymentAccountId");
+      }
+    }
+    for(const purchase of s.purchases || []) cleanId(purchase, "settlementAccountId");
   } }
 ];
 

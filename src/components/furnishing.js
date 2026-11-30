@@ -2,15 +2,16 @@ import { state, commit, genId } from "../state.js";
 import { escapeAttr } from "../lib/html.js";
 import { fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
-import { compareProjectPaymentDates, projectPaymentOptions } from "../calc/liquidity.js";
+import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
+import { compareProjectPaymentDates, projectPaymentOptions, projectWithPaymentDate } from "../calc/liquidity.js";
 import { liquidityInputs } from "./dashboard.js";
 import { furnishingDecision } from "../calc/furnishing.js";
-import { projectSpent } from "../calc/projects.js";
-import { hasSharedActivity } from "../calc/eventsplits.js";
+import { availableEventBudgets, eventItem, projectSpent } from "../calc/projects.js";
+import { eventBudgetTransactions, hasSharedActivity } from "../calc/eventsplits.js";
 import { switchHtml } from "../lib/field.js";
 
 import { addTrip, updateTrip } from "../calc/trips.js";
-import { budgetLineOptgroupsHtml } from "./expenses.js";
+import { budgetLineOptgroupsHtml, transactionAccount } from "./expenses.js";
 
 var editing = null;
 var money = function(n){ return fmtCurrency2.format(n); };
@@ -20,7 +21,7 @@ function options(rows, selected){
   }).join("");
 }
 export function projectOptions(selected){
-  return '<option value="">No event budget</option>' + options((state.projects || []).concat(state.trips || []), selected);
+  return '<option value="">No event budget</option>' + options(availableEventBudgets(state, selected), selected);
 }
 function field(key, label, value, type, extra){
   return '<label class="field-label">' + label + '<input class="field-control" name="' + key + '" type="' + type + '" ' + extra +
@@ -49,7 +50,7 @@ function editor(p){
 }
 function decision(p){
   if(p.cash == null || p.buffer == null || p.budget == null) return "";
-  var d = furnishingDecision(p.budget, projectSpent(p,state.transactions), p.cash,p.buffer,p.price || 0);
+  var d = furnishingDecision(p.budget, projectSpent(p,eventBudgetTransactions(state, p)), p.cash,p.buffer,p.price || 0);
   return money(d.available) + " available before settlement." + (p.price == null ? "" : " Cash after buying: " + money(d.after) + ", " +
     money(Math.abs(d.bufferMargin)) + (d.bufferMargin < 0 ? " below" : " above") + " your buffer.");
 }
@@ -63,9 +64,9 @@ export function eventEditorHtml(event){ return editing === event.id ? editor(eve
 
 export function paymentEstimateHtml(event){
   var estimate = decision(event);
-  const choices = projectPaymentOptions(event, state.transactions);
+  const choices = projectPaymentOptions(event, eventBudgetTransactions(state, event));
   const comparison = choices.length ? '<details><summary>Compare payment dates</summary><form data-compare-payment="' + escapeAttr(event.id) + '">' +
-    '<p class="trip-note">Uses month-end balances in the 12-month cash forecast, including settlement and scheduled costs.</p>' +
+    '<p class="trip-note">Compares month-end cash, including settlement. Assign a payment account to also compare its daily balance.</p>' +
     '<label class="field-label">Payment<select class="field-control" name="paymentItem">' + options(choices.map(choice =>
       ({ id:choice.id, name:choice.name + " · " + money(choice.amount) })), choices[0].id) + '</select></label>' +
     '<div class="trip-form-grid">' + field("firstDate", "First payment date", localDateStr(), "date", "required") +
@@ -85,16 +86,25 @@ function showPaymentComparison(form){
   const comparison = compareProjectPaymentDates(inputs, project?.id, form.elements.paymentItem.value, dates);
   if(!comparison){ result.textContent = "Choose two dates from today within the 12-month forecast."; return; }
   const reserve = project.buffer ?? inputs.reserveTarget;
+  const itemId = form.elements.paymentItem.value;
+  const fundingId = eventItem(project, itemId)?.paymentAccountId;
+  const account = fundingId && (state.accounts || []).find(row => row.id === fundingId && supportsDailyForecast(row));
   const sameMonth = dates[0].slice(0,7) === dates[1].slice(0,7);
   const missing = [...new Set(comparison.flatMap(row => row.missing))];
-  result.innerHTML = (sameMonth ? '<p class="trip-note">Both dates fall in the same forecast month.</p>' : "") +
+  result.innerHTML = (sameMonth ? '<p class="trip-note">Both dates fall in the same forecast month. Month-end cash is the same.</p>' : "") +
     '<div class="trip-form-grid">' + comparison.map(row => {
       const when = row.lowest.now ? "today" : fmtDate(row.lowest.year + "-" + String(row.lowest.month).padStart(2,"0") + "-01", {year:true}).slice(2);
       const buffer = reserve > 0 ? '<small>' + (row.lowest.balance < reserve
         ? money(reserve - row.lowest.balance) + " below the " + money(reserve) + " buffer"
         : "At or above the " + money(reserve) + " buffer") + '</small>' : "";
+      const accountView = account ? accountForecast({ ...state, projects: state.projects.map(item => item === project ?
+        projectWithPaymentDate(item, itemId, row.date) : item) }, account, inputs.today, 90, { accountOf: transactionAccount }) : null;
+      const day = accountView?.points.find(point => point.date === row.date);
+      const daily = day ? '<br>' + escapeAttr(account.name) + ' on payment day ' + money(day.balance) +
+        '<br>Lowest in that account ' + money(accountView.lowest.balance) : account ?
+        '<br><small>Daily forecast needs a recorded balance and a date within 90 days.</small>' : '';
       return '<div class="event-share-balance"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
-        '<br>Lowest cash ' + money(row.lowest.balance) + ' · ' + escapeAttr(when) + (buffer ? '<br>' + buffer : '') + '</div></div>';
+        '<br>Lowest cash ' + money(row.lowest.balance) + ' · ' + escapeAttr(when) + (buffer ? '<br>' + buffer : '') + daily + '</div></div>';
     }).join("") + '</div>' + (missing.length ? '<ul class="trip-note">' + missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : "");
 }
 

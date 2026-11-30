@@ -8974,6 +8974,62 @@ const JOURNEYS = {
     const draft = await sheet.getByRole("textbox",{name:"Message to copy",exact:true}).inputValue();
     check(draft.includes("Benjamin Jones") && draft.includes("$100") && draft.includes("$240"),"reminder lost the rename or balance");
   },
+  copyeventpeople: async page => {
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      state.trips.push({id:"copy-from",name:"Weekend away",from:"2026-10-17",to:"2026-10-18",budget:600,lineId:"demo-travel",splitWithFriends:true});
+      state.projects.push(
+        {id:"copy-to",name:"Beach weekend",budget:400,splitWithFriends:true},
+        {id:"copy-other",name:"Family dinner",budget:200,splitWithFriends:true}
+      );
+      state.transactions.push({id:"copy-hotel",trip:"copy-from",what:"Example hotel",date:"2026-10-17",amount:680,linkedExpenseId:"demo-travel"});
+      state.eventSharing.push(
+        {id:"copy-from",people:[{id:"ben",name:"Ben"},{id:"maya",name:"Maya"},{id:"riley",name:"Riley"}],
+          purchases:[{id:"copy-stay",transactionId:"copy-hotel",paidBy:"household",shares:[{person:"household",cents:1},{person:"ben",cents:1}]}]},
+        {id:"copy-to",people:[{id:"target-riley",name:"  RILEY  "}],purchases:[]},
+        {id:"copy-other",people:[{id:"drew",name:"Drew"}],purchases:[]}
+      );
+      state.transfers.push({id:"copy-repayment",date:"2026-10-19",amount:100,what:"Example transfer",from:"",to:"Everyday Account",
+        eventRepayment:{eventId:"copy-from",from:"ben",to:"household"}});
+      commit(["trips","projects","transactions","eventSharing","transfers"]);
+    });
+    await go(page,"expenses","data-expenses-sub","trips");
+    const card = page.locator('[data-event-id="copy-to"]');
+    const sheet = page.locator(".event-share-dialog");
+    await card.getByRole("button",{name:"Manage people",exact:true}).click();
+    const picker = sheet.locator("[data-copy-people]");
+    const opener = picker.locator("summary");
+    const source = picker.getByLabel("From event",{exact:true});
+    const submit = picker.getByRole("button",{name:"Copy selected people",exact:true});
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("wealthPlanner.v1")));
+    const before = await saved();
+    await opener.click();
+    check(await submit.isDisabled(),"copy is available before a source or people have been chosen");
+    check(!await source.locator('option[value="copy-to"]').count(),"the current event was among its own sources");
+    await source.selectOption("copy-from");
+    const ben = picker.getByRole("checkbox",{name:"Ben",exact:true});
+    const maya = picker.getByRole("checkbox",{name:"Maya",exact:true});
+    check(await picker.getByRole("checkbox",{name:"Riley · Already on this event",exact:true}).isDisabled(),"a matching name could be copied twice");
+    check(!await picker.getByRole("checkbox",{name:"You",exact:true}).count(),"the household was offered for copying");
+    await maya.check();
+    await source.selectOption("copy-other");
+    await source.selectOption("copy-from");
+    check(!await maya.isChecked() && await submit.isDisabled(),"changing source retained a selection");
+    await ben.check();
+    check(JSON.stringify((await saved()).eventSharing)===JSON.stringify(before.eventSharing),"staging the copy saved immediately");
+    await submit.click();
+    await sheet.locator("[data-share-people]").getByText("Ben",{exact:true}).waitFor();
+    const after = await saved();
+    const roster = after.eventSharing.find(group=>group.id==="copy-to");
+    check(roster.people.length===2 && roster.people[1].id!=="ben" && roster.people[1].name==="Ben","copy included unselected people, duplicates or source IDs");
+    check(roster.purchases.length===0 && JSON.stringify(after.transfers)===JSON.stringify(before.transfers),"financial records were copied");
+    check(JSON.stringify(after.eventSharing.find(group=>group.id==="copy-from"))===
+      JSON.stringify(before.eventSharing.find(group=>group.id==="copy-from")),"copy changed the source event");
+    check(await opener.evaluate(node=>node===document.activeElement && !node.parentElement.open),"the copy picker stayed open or lost focus");
+    await opener.click();
+    await source.selectOption("copy-from");
+    check(await picker.getByRole("checkbox",{name:"Ben · Already on this event",exact:true}).isDisabled(),"copied person remained eligible");
+  },
   repaymentmatches: async page => {
     await page.clock.setFixedTime(new Date("2026-11-30T10:00:00"));
     await page.evaluate(async () => {

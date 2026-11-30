@@ -6130,3 +6130,8 @@ save or resume a bank statement review locally. Drive the first import with samp
 
 `[x]` Protect shared event history, reconcile household budget costs, share dated cash commitments
 between forecasts, and show the entries behind settlement balances, cash lows and rental totals.
+
+## Close the month from bank statements (November 2026)
+
+`[~]` Compare closing balances with posted activity, confirm dated event item matches during
+bank import, and keep Monthly review’s checklist current as transactions are corrected.

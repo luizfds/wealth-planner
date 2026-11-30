@@ -3,6 +3,8 @@ import { escapeAttr } from "../lib/html.js";
 import { fmtCurrency2 } from "../lib/format.js";
 import { furnishingDecision } from "../calc/furnishing.js";
 import { projectSpent } from "../calc/projects.js";
+import { hasSharedActivity } from "../calc/eventsplits.js";
+import { switchHtml } from "../lib/field.js";
 
 import { addTrip, updateTrip } from "../calc/trips.js";
 import { budgetLineOptgroupsHtml } from "./expenses.js";
@@ -24,11 +26,15 @@ function field(key, label, value, type, extra){
 function editor(p){
   var links = (state.purchases || []).concat(state.properties || []).map(function(b){ return { id: b.id, name: b.what }; });
   if(p.purchaseId && !links.some(function(b){ return b.id === p.purchaseId; })) links.push({ id: p.purchaseId, name: p.propertyName || "Linked property" });
+  var sharingInUse = p.id && hasSharedActivity(state, p.id);
   return '<form class="trip-form" data-furnishing><h2 class="section-title">' + (p.id ? "Edit budget" : "Add budget") + '</h2><div class="trip-form-grid">' +
     field("name", "Event name", p.name, "text", "required") +
     field("budget","Budget ($, optional)",p.budget,"number",'min="0" step="0.01"') +
     (p.id && !p.lineId ? '<p>Paid from savings</p>' : '<label class="field-label">Paid from<select class="field-control" name="lineId">' + (p.id ? "" : '<option value="">Savings</option>') + budgetLineOptgroupsHtml(p.lineId || "") + '</select></label>') +
-    '</div><details><summary>Dates and property</summary><div class="trip-form-grid">' +
+    '</div>' + switchHtml({ id:"eventSplitWithFriends", label:"Split with friends", checked:p.splitWithFriends === true,
+      sub:sharingInUse ? "This event has saved splits or repayments." : "Add people, share purchases and track repayments.",
+      attrs:sharingInUse ? { disabled:"disabled" } : undefined }) +
+    '<details><summary>Dates and property</summary><div class="trip-form-grid">' +
     field("from","Starts",p.from,"date","") + field("to","Ends",p.to,"date","") +
     '<label class="field-label">Linked property<select class="field-control" name="purchaseId"><option value="">None</option>' + options(links, p.purchaseId) + '</select></label>' +
     field("month","Forecast month for the rest",p.month,"month","") + '</div></details><details data-savings-only' + (p.lineId ? " hidden" : "") + '><summary>Spending and purchase estimate</summary><div class="trip-form-grid">' +
@@ -88,6 +94,7 @@ export function wireFurnishing(body, redraw){
     if(values.from && values.to && values.to < values.from){
       form.elements.to.setCustomValidity("End date must follow the start date."); form.elements.to.reportValidity(); return;
     }
+    values.splitWithFriends = form.querySelector("#eventSplitWithFriends").checked || hasSharedActivity(state, editing);
     if(values.lineId){
       var event = editing === "new" ? addTrip(state, values, function(){ return genId("trip"); }) : updateTrip(state, editing, values);
       event.purchaseId = values.purchaseId;

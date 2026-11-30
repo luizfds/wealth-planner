@@ -8729,7 +8729,7 @@ const JOURNEYS = {
   sharedevent: async page => {
     await page.evaluate(async () => {
       const {state,commit} = await import("/src/state.js");
-      state.trips.push({ id:"share-trip", name:"Weekend away", budget:400 });
+      state.trips.push({ id:"share-trip", name:"Weekend away", budget:400, splitWithFriends:true });
       state.incomeLog.push({ id:"repay-ben", amount:100, date:"2026-11-03", what:"Ben weekend repayment", target:"income:example" });
       commit(["trips","incomeLog"]);
     });
@@ -8798,7 +8798,7 @@ const JOURNEYS = {
       state.transactions = state.transactions.filter(row=>row.linkedExpenseId!==line.id);
       const id = "budget-weekend";
       const shares = ["household","maya","ben"].map(person => ({person,cents:1}));
-      state.trips.push({id,name:"Weekend away",lineId:line.id,budget:400});
+      state.trips.push({id,name:"Weekend away",lineId:line.id,budget:400,splitWithFriends:true});
       state.eventSharing.push({id,people:[{id:"maya",name:"Maya"},{id:"ben",name:"Ben"}],purchases:[
         {id:"split-hotel",paidBy:"household",transactionId:"hotel",shares},
         {id:"split-dinner",paidBy:"maya",amount:180,what:"Dinner",date:"2026-11-28",shares}
@@ -8842,8 +8842,8 @@ const JOURNEYS = {
     await page.evaluate(async () => {
       const {state,commit} = await import("/src/state.js");
       const party = ["household","maya","ben"].map(person=>({person,cents:1}));
-      state.trips.push({id:"settle-weekend",name:"Weekend away",from:"2026-11-13",to:"2026-11-15",budget:400,lineId:"demo-travel"});
-      state.projects.push({id:"settle-dinner",name:"Family dinner",from:"2026-11-23",budget:120});
+      state.trips.push({id:"settle-weekend",name:"Weekend away",from:"2026-11-13",to:"2026-11-15",budget:400,lineId:"demo-travel",splitWithFriends:true});
+      state.projects.push({id:"settle-dinner",name:"Family dinner",from:"2026-11-23",budget:120,splitWithFriends:true});
       state.transactions.push({id:"settle-hotel",what:"Example Hotel",trip:"settle-weekend",date:"2026-11-13",amount:600,linkedExpenseId:"demo-travel"});
       state.eventSharing.push(
         {id:"settle-weekend",people:[{id:"ben",name:"Ben"},{id:"maya",name:"Maya"}],purchases:[
@@ -8896,6 +8896,82 @@ const JOURNEYS = {
     check(await page.locator('#tripsBody [data-project-edit="new"]').evaluate(node=>node===document.activeElement),"focus was lost when the queue cleared");
     await page.locator(".trip-past > summary").click();
     await page.locator('[data-event-id="settle-weekend"]').getByText("You’re settled up",{exact:true}).waitFor();
+  },
+  repaymentmatches: async page => {
+    await page.clock.setFixedTime(new Date("2026-11-30T10:00:00"));
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      const shares = ["household","ben"].map(person => ({person,cents:1}));
+      state.trips.push({id:"match-weekend",name:"Weekend away",budget:400,lineId:"demo-travel",splitWithFriends:true});
+      state.projects.push(
+        {id:"match-beach",name:"Beach trip",budget:500,splitWithFriends:true},
+        {id:"match-solo",name:"Home refresh",budget:500,splitWithFriends:false}
+      );
+      state.transactions.push(
+        {id:"match-hotel",what:"Example Hotel",trip:"match-weekend",date:"2026-11-11",amount:680,linkedExpenseId:"demo-travel"},
+        {id:"match-cab",what:"Example Cab",project:"match-beach",date:"2026-11-12",amount:240}
+      );
+      for(const [id,transactionId] of [["match-weekend","match-hotel"],["match-beach","match-cab"]]){
+        state.eventSharing.push({id,people:[{id:"ben",name:"Ben"}],purchases:[{id:"example-split",transactionId,paidBy:"household",shares}]});
+      }
+      commit(["trips","projects","eventSharing","transactions"]);
+    });
+    await go(page,"expenses","data-expenses-sub","trips");
+    await page.getByRole("button",{name:"+ Add budget",exact:true}).click();
+    const editor = page.locator("[data-furnishing]");
+    await editor.getByLabel("Event name").fill("Garden party");
+    const newToggle = editor.getByRole("switch",{name:/Split with friends/});
+    check(!await newToggle.isChecked(),"a new event has sharing on by default");
+    await newToggle.check();
+    await editor.getByRole("button",{name:"Save budget",exact:true}).click();
+    await page.locator("[data-event-id]").filter({hasText:"Garden party"}).getByRole("button",{name:"+ Split a purchase",exact:true}).waitFor();
+    const solo = page.locator('[data-event-id="match-solo"]');
+    check(!await solo.getByRole("button",{name:"+ Split a purchase",exact:true}).count(),"solo event shows the split actions");
+    await solo.getByRole("button",{name:"Edit budget"}).click();
+    const toggle = solo.getByRole("switch",{name:/Split with friends/});
+    check(!await toggle.isChecked(),"sharing was on by default");
+    await toggle.check();
+    await solo.getByRole("button",{name:"Save budget",exact:true}).click();
+    await solo.getByRole("button",{name:"+ Split a purchase",exact:true}).waitFor();
+    await solo.getByRole("button",{name:"Edit budget"}).click();
+    await toggle.uncheck();
+    await solo.getByRole("button",{name:"Save budget",exact:true}).click();
+    check(!await solo.locator(".event-sharing").count(),"turning off sharing left it visible");
+    const weekend = page.locator('[data-event-id="match-weekend"]');
+    await weekend.getByRole("button",{name:"Edit budget"}).click();
+    const activeToggle = weekend.getByRole("switch",{name:/Split with friends/});
+    check(await activeToggle.isChecked() && await activeToggle.isDisabled(),"the editor let a recorded split be hidden");
+    await weekend.getByRole("button",{name:"Cancel",exact:true}).click();
+
+    await go(page,"expenses","data-expenses-sub","spending");
+    await page.locator("#bankImportCard > summary").click();
+    await page.locator("#bankImportFile").setInputFiles({
+      name:"Everyday Account sample.csv", mimeType:"text/csv",
+      buffer:Buffer.from("Date,Description,Debit,Credit\n2026-11-23,Ben weekend repayment,,100\n2026-11-25,Ben transfer,,80\n")
+    });
+    const review = page.locator("#bankImportPanel");
+    const clear = review.locator(".bank-import-group").filter({hasText:/Suggested repayment/});
+    const ambiguous = review.locator(".bank-import-group").filter({hasText:/2 possible repayments/});
+    await clear.getByText("Weekend away · Ben → You",{exact:true}).first().waitFor();
+    await ambiguous.getByText("2 possible repayments",{exact:true}).waitFor();
+    const ambiguousSelect = ambiguous.getByLabel("Goes to");
+    check(await clear.getByLabel("Goes to").inputValue()==="" && await ambiguousSelect.inputValue()==="","credits were assigned without review");
+    check(!await page.locator("#bankImportConfirmBtn").count(),"an unassigned credit was ready to import");
+    await clear.getByRole("button",{name:/Use match/}).click();
+    await clear.getByText("Match selected",{exact:false}).waitFor();
+    check(await clear.getByLabel("Goes to").evaluate(el=>el===document.activeElement),"accepting the match lost focus");
+    check(await st(page,'state.transfers.filter(row => row.eventRepayment).length')===0,"acceptance saved a repayment before import");
+    const beachOption = ambiguousSelect.locator("option",{hasText:"Beach trip · Ben → You"});
+    await ambiguousSelect.selectOption(await beachOption.getAttribute("value"));
+    await page.getByRole("button",{name:"Import 2 transactions",exact:true}).click();
+    await review.waitFor({state:"hidden"});
+    await page.locator("#toastWrap").getByText("Imported 2 event repayments",{exact:true}).waitFor();
+    await go(page,"expenses","data-expenses-sub","trips");
+    await page.locator("#eventSettlementQueue").getByText("$240 to collect",{exact:true}).waitFor();
+    await page.locator("#eventSettlementQueue").getByText("$40 to collect",{exact:true}).waitFor();
+    await solo.getByRole("button",{name:"Log purchase",exact:true}).click();
+    await page.locator(".qlog-panel").waitFor();
+    check(!await page.locator("#quickLogShare").count(),"solo event can enter the split flow from Log spend");
   }
 };
 

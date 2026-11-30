@@ -223,7 +223,7 @@ function performQuickLog(){
     if(amountEl) amountEl.focus();
     return;
   }
-  var sharing = quickLog.sign > 0 && !!quickLog.projectId && !!document.getElementById("quickLogShare")?.checked;
+  var sharing = quickLog.sign > 0 && eventBudget(state, quickLog.projectId)?.splitWithFriends === true && !!document.getElementById("quickLogShare")?.checked;
   var catEl = document.getElementById("quickLogCategory");
   var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing);
   if(!t) return;

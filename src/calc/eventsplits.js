@@ -10,6 +10,42 @@ export function sharingFor(st, eventId){
   return (st.eventSharing || []).find(group => group.id === eventId);
 }
 
+export function hasSharedActivity(st, eventId){
+  return !!(sharingFor(st, eventId)?.purchases.length ||
+    (st.transfers || []).some(row => row?.eventRepayment?.eventId === eventId));
+}
+
+/** @returns {string[]} */
+function repaymentWords(value){
+  return String(value || "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+}
+
+const genericEventWords = new Set(["and", "away", "event", "for", "from", "the", "trip", "transfer", "repayment", "payment", "bank", "credit", "osko", "payid"]);
+
+// Every row in a bank group must name a payer. Event words can disambiguate
+// that payer's balances. Check those words even when the named balance is too small.
+export function suggestEventRepayment(rows, choices, amount){
+  const candidates = choices.map(choice => {
+    const payer = repaymentWords(choice.payerName);
+    const eventWords = repaymentWords(choice.eventName).filter(word =>
+      word.length > 2 && !genericEventWords.has(word) && !payer.includes(word));
+    return { choice, payer, eventWords };
+  });
+  const matches = new Set();
+  let eventWord = "";
+  for(const row of rows){
+    const words = repaymentWords(row.description);
+    const description = " " + words.join(" ") + " ";
+    const named = candidates.filter(({ payer }) => payer.length && description.includes(" " + payer.join(" ") + " "));
+    const referenced = named.filter(candidate => candidate.eventWords.some(word => words.includes(word)));
+    const eligible = (referenced.length ? referenced : named).filter(({ choice }) => choice.amount >= amount);
+    if(!eligible.length) return { matches:[], eventWord:"" };
+    eligible.forEach(({ choice }) => matches.add(choice));
+    if(eligible.length === 1 && !eventWord) eventWord = eligible[0].eventWords.find(word => words.includes(word)) || "";
+  }
+  return { matches:[...matches], eventWord };
+}
+
 export function ensureSharing(st, eventId){
   const existing = sharingFor(st, eventId);
   if(existing) return existing;

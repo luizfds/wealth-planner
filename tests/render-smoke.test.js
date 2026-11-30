@@ -1334,9 +1334,9 @@ test("Event budgets shows remaining repayments across active, past and savings e
   const { tripsCardHtml } = await import("../src/components/trips.js");
   const saved = { projects:state.projects, trips:state.trips, eventSharing:state.eventSharing, transfers:state.transfers, transactions:state.transactions };
   try {
-    state.projects = [{id:"dinner",name:"Family dinner",budget:120}];
-    state.trips = [{id:"weekend",name:"Old <weekend>",from:"2026-11-13",to:"2026-11-15",budget:400},
-      {id:"guest-trip",name:"Guest trip",from:"2026-12-10",budget:0}];
+    state.projects = [{id:"dinner",name:"Family dinner",budget:120,splitWithFriends:true}];
+    state.trips = [{id:"weekend",name:"Old <weekend>",from:"2026-11-13",to:"2026-11-15",budget:400,splitWithFriends:true},
+      {id:"guest-trip",name:"Guest trip",from:"2026-12-10",budget:0,splitWithFriends:true}];
     state.transactions = [{id:"hotel",trip:"weekend",amount:600,date:"2026-11-13"}];
     state.transfers = [];
     state.eventSharing = [

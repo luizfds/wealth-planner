@@ -71,6 +71,7 @@ export function normaliseTrip(t, idFactory){
   var out = { id: t.id || (idFactory ? idFactory() : "trip" + Date.now().toString(36)), name: String(t.name || "Trip").trim() || "Trip", from: from, to: from ? to : "", lineId: t.lineId || "", budget: budget };
   if(Array.isArray(t.items)) out.items = t.items;
   if(t.purchaseId) out.purchaseId = t.purchaseId;
+  if(typeof t.splitWithFriends === "boolean") out.splitWithFriends = t.splitWithFriends;
   if(month) out.month = month;
   return out;
 }

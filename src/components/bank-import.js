@@ -1,6 +1,5 @@
-import { eventBudget } from "../calc/projects.js";
-import { cents, HOUSEHOLD, participants, recordRepayment, sharingSummary } from "../calc/eventsplits.js";
-import { fileProject } from "../calc/projects.js";
+import { eventBudget, fileProject } from "../calc/projects.js";
+import { cents, HOUSEHOLD, participants, recordRepayment, sharingSummary, suggestEventRepayment } from "../calc/eventsplits.js";
 // The bank-import review screen: drop a statement in, check what it worked out, confirm.
 //
 // Its own file rather than more of components/expenses.js, which is already 1,767 lines and twice
@@ -46,7 +45,8 @@ function genId(prefix){ return prefix + "_" + Math.random().toString(36).slice(2
 function groupRows(rows){
   var byKey = {}, order = [];
   rows.forEach(function(row){
-    var key = (row.tripId ? "trip:" + row.tripId + ":" : "") + (merchantKey(row.description) || "(no description)");
+    var prefix = row.direction === "credit" ? "credit:" : row.tripId ? "trip:" + row.tripId + ":" : "";
+    var key = prefix + (merchantKey(row.description) || "(no description)");
     if(!byKey[key]){
       byKey[key] = {
         key: key,
@@ -105,7 +105,7 @@ function markTransfers(groups, statementAccount, isCredit){
   var names = (state.accounts || []).map(function(a){ return a.name; });
   groups.forEach(function(g){
     if(g.choice.transferAccount){ g.source = g.source || "rule"; return; }
-    if(g.source === "rule" || g.choice.incomeTarget) return;
+    if(g.source === "rule" || g.choice.incomeTarget || g.choice.repayment) return;
     var t = detectTransfer(g.label, names, statementAccount, { accounts: state.accounts || [], transfers: state.transfers || [] });
     if(!t) return;
     g.transferHint = true;
@@ -231,7 +231,9 @@ export function setIncludePossibleDuplicates(include){
   if(!bankImport) return null;
   var previous = {};
   bankImport.groups.forEach(function(g){ previous[g.key] = g.choice; });
+  const creditGroups = bankImport.creditGroups;
   var rebuilt = rebuildBankImport(bankImport.parsed, bankImport.fileName, bankImport.rawRows, include);
+  rebuilt.creditGroups = creditGroups;
   rebuilt.groups.forEach(function(g){
     if(previous[g.key]){ g.choice = previous[g.key]; g.source = "chosen"; }
   });
@@ -263,37 +265,66 @@ function findGroup(key){
 export var RECEIVED_PREFIX = "received:";
 export var TRANSFER_PREFIX = "transfer:";
 const REPAYMENT_PREFIX = "event-repayment:";
-function repaymentChoices(g){
+function repaymentGroupCents(g){ return g.rows.reduce((sum, row) => sum + cents(row.amount), 0); }
+function repaymentChoices(g, minimum = repaymentGroupCents(g)){
   const choices = [];
   for(const group of (state.eventSharing || [])){
     const event = eventBudget(state, group.id);
-    if(!event) continue;
+    if(event?.splitWithFriends !== true) continue;
     const names = new Map(participants(group).map(person => [person.id, person.name]));
     for(const due of sharingSummary(group, state.transactions, state.transfers).due){
-      if((g.isCredit ? due.to : due.from) !== HOUSEHOLD || due.amount < cents(g.total)) continue;
-      choices.push({ ...due, eventId:event.id,
+      if((g.isCredit ? due.to : due.from) !== HOUSEHOLD || due.amount < minimum) continue;
+      choices.push({ ...due, eventId:event.id, eventName:event.name, payerName:names.get(due.from),
         value: REPAYMENT_PREFIX + JSON.stringify([event.id, due.from, due.to]),
         label: event.name + " · " + names.get(due.from) + " → " + names.get(due.to) });
     }
   }
   return choices;
 }
-function repaymentOptionsHtml(g){
-  const choices = repaymentChoices(g);
+function repaymentOptionsHtml(g, choices){
   return choices.length ? '<optgroup label="Event repayments">' + choices.map(choice =>
     '<option value="' + escapeAttr(choice.value) + '"' + (g.choice.repayment === choice.value ? ' selected' : '') + '>' +
     escapeAttr(choice.label) + '</option>').join("") + '</optgroup>' : '';
 }
+function repaymentHint(g, choices){
+  if(!g.isCredit || g.choice.incomeTarget || g.choice.transferAccount || !choices.length) return null;
+  return suggestEventRepayment(g.rows, choices, repaymentGroupCents(g));
+}
+function repaymentHintHtml(g, hint){
+  if(!hint?.matches.length) return "";
+  const { matches, eventWord } = hint;
+  if(matches.length > 1){
+    return '<div class="bank-repayment-hint is-ambiguous" data-bank-repayment-hint><div><strong>' + matches.length +
+      ' possible repayments</strong><p class="ledger-note">More than one balance fits. Check the bank description before choosing where it goes.</p></div></div>';
+  }
+  const match = matches[0];
+  const reason = eventWord ? match.payerName + ' and “' + eventWord + '” appear in the bank description.' :
+    match.payerName + ' appears in the bank description and the amount fits.';
+  return '<div class="bank-repayment-hint" data-bank-repayment-hint><div><strong>Suggested repayment</strong><b>' +
+    escapeAttr(match.label) + '</b><p class="ledger-note">' + escapeAttr(reason) + '</p></div>' +
+    (g.choice.repayment === match.value ? '<span class="bank-repayment-selected">✓ Match selected</span>' :
+      '<button type="button" class="btn btn-sm" data-bank-use-repayment="' + escapeAttr(g.key) +
+        '" aria-label="' + escapeAttr("Use match for " + g.label + ": " + match.label) + '">Use match</button>') + '</div>';
+}
+export function useBankRepaymentMatch(key){
+  const group = findGroup(key);
+  if(!group) return false;
+  const hint = repaymentHint(group, repaymentChoices(group, 0));
+  if(hint?.matches.length !== 1) return false;
+  setBankImportGroupLine(key, hint.matches[0].value);
+  return true;
+}
 export function setBankImportGroupLine(key, expenseId){
   var g = findGroup(key);
   if(!g) return;
+  const isRepayment = expenseId?.startsWith(REPAYMENT_PREFIX);
+  if(isRepayment && !repaymentChoices(g).some(choice => choice.value === expenseId)) return;
   delete g.choice.project;
   delete g.choice.repayment;
   g.choice.incomeTarget = null;
   g.choice.transferAccount = "";
   g.choice.newAccount = "";
-  if(expenseId && expenseId.startsWith(REPAYMENT_PREFIX)){
-    if(!repaymentChoices(g).some(choice => choice.value === expenseId)) return;
+  if(isRepayment){
     g.choice.repayment = expenseId;
     g.choice.linkedExpenseId = null; g.choice.newLine = null; g.choice.category = "";
     g.source = "chosen";
@@ -642,6 +673,10 @@ function bankImportGroupsHtml(){
 }
 
 function groupRowHtml(g){
+  const allRepayments = repaymentChoices(g, 0);
+  const repaymentHintContent = repaymentHintHtml(g, repaymentHint(g, allRepayments));
+  const groupAmount = repaymentGroupCents(g);
+  const repaymentOptions = repaymentOptionsHtml(g, allRepayments.filter(choice => choice.amount >= groupAmount));
   var badge = g.source === "rule"
     ? '<span class="bank-import-badge is-rule" title="From a rule you taught this app on an earlier import">learned</span>'
     : g.source === "name" ? '<span class="bank-import-badge" title="Matched to a budget line by name — worth a glance">guessed</span>'
@@ -664,7 +699,7 @@ function groupRowHtml(g){
         '<div class="m-row-sub">' + countLabel + ' · ' + (g.isCredit ? "+" : "") + fmtCurrency2.format(g.total) + '</div>' +
       '</div>' +
     '</div>' +
-    '<div class="bank-import-assign">' +
+    '<div class="bank-import-assign">' + repaymentHintContent +
       '<label class="bank-import-field"><span>Goes to</span>' +
         '<select class="bank-group-line field-control" data-bank-group="' + escapeAttr(g.key) + '">' +
           '<option value="">' + (g.isCredit ? "Don't import" : "Spending, not on a budget line") + '</option>' +
@@ -673,7 +708,7 @@ function groupRowHtml(g){
           (!g.isCredit ? '<optgroup label="Event budgets">' + (state.projects || []).concat(state.trips || []).map(function(p){
             return '<option value="project:' + escapeAttr(p.id) + '"' + (g.choice.project === p.id ? ' selected' : '') + '>' + escapeAttr(p.name) + '</option>';
           }).join("") + '</optgroup>' : "") +
-          repaymentOptionsHtml(g) + transferOptgroupHtml(g) +
+          repaymentOptions + transferOptgroupHtml(g) +
           budgetLineOptgroupsHtml(g.choice.linkedExpenseId) +
         '</select>' +
       '</label>' +
@@ -903,11 +938,16 @@ export function patchBankImportPanel(groupKey){
       if(nameEl) nameEl.appendChild(span);
     }
     row.classList.toggle("is-unplaced", !placed);
-    // Answering a trip's question changes the line: the list and the question follow it.
+    // Keep the dropdown and repayment hint in sync when a button changes the assignment.
     var lineSel = row.querySelector(".bank-group-line");
-    if(lineSel && g.choice.repayment) lineSel.value = g.choice.repayment;
-    else if(lineSel && g.choice.project) lineSel.value = "project:" + g.choice.project;
-    else if(lineSel && !g.choice.newLine && lineSel.value !== (g.choice.linkedExpenseId || "")) lineSel.value = g.choice.linkedExpenseId || "";
+    if(lineSel) lineSel.value = g.choice.repayment || (g.choice.project ? "project:" + g.choice.project :
+      g.choice.incomeTarget ? RECEIVED_PREFIX + g.choice.incomeTarget :
+      g.choice.transferAccount ? TRANSFER_PREFIX + (g.choice.newAccount ? NEW_ACCOUNT_MARK + g.choice.newAccount : g.choice.transferAccount) :
+      g.choice.newLine ? NEW_LINE_VALUE : g.choice.linkedExpenseId || "");
+    const hint = row.querySelector("[data-bank-repayment-hint]");
+    const hintHtml = g.isCredit ? repaymentHintHtml(g, repaymentHint(g, repaymentChoices(g, 0))) : "";
+    if(hint) hint.outerHTML = hintHtml;
+    else if(hintHtml) row.querySelector(".bank-import-assign")?.insertAdjacentHTML("afterbegin", hintHtml);
     var tripQ = row.querySelector(".bank-import-trip");
     if(tripQ) tripQ.outerHTML = tripQuestionHtml(g);
     // A line brings its category: the line of text and the list follow it.
@@ -960,7 +1000,7 @@ export function commitBankImport(inboxSource){
   const repayments = [];
   for(const g of chosenRepayments){
     const match = repaymentChoices(g).find(choice => choice.value === g.choice.repayment);
-    const amount = g.rows.reduce((sum, row) => sum + cents(row.amount), 0);
+    const amount = repaymentGroupCents(g);
     if(!match || amount > (remaining.get(match.value) ?? match.amount)){
       return { saved:false, problem:"Review the event repayments. The selected amounts exceed what’s still owed." };
     }
@@ -1118,10 +1158,11 @@ export function commitBankImport(inboxSource){
     if(lp.repayment) loan.bankRepayment = lp.repayment;
   }
   var saveRevision = bankSaveRevision;
+  const skippedCredits = bankImport.credits.length - assignedCreditRowCount();
   commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties"]);
   var saved = bankSaveRevision !== saveRevision;
   bankImport.saveFailed = saved ? null : { inboxSource: !!inboxSource, revision: saveRevision };
-  return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), balanceSet: balanceSet,
+  return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet,
            lineIds: createdLineIds, linesCreated: createdLineIds.length, receivedIds: receivedIds, reconciled: reconciled, accountIds: accountIds,
            refunds: refundGroups.reduce(function(n, g){ return n + g.rows.length; }, 0) };
 }

@@ -46,28 +46,35 @@ export function projectPaymentOptions(project, transactions){
   return choices;
 }
 
-export function projectWithPaymentDate(project, itemId, date){
+function projectWithPaymentDate(project, itemId, date){
   return itemId
     ? { ...project, items:(project.items || []).map(item => item.id === itemId ? { ...item, paymentDate:date } : item) }
     : { ...project, month:date.slice(0, 7) };
 }
 
-export function compareProjectPaymentDates(o, projectId, itemId, dates){
+// A hypothetical payment uses any remaining budget without a dated payment
+// first. It adds cash outflow for any excess and leaves the other items alone.
+function projectWithOneOffPayment(project, date, amount, accountId, unscheduled){
+  const budget = r2(num(project.budget) + Math.max(0, amount - unscheduled));
+  const payment = { id:Symbol("one-off payment"), name:"One-off payment", budget:amount, paymentDate:date, paymentAccountId:accountId };
+  return { ...project, budget, items:[...(project.items || []), payment] };
+}
+
+export function compareProjectPaymentDates(o, projectId, itemId, dates, oneOff = null){
   const project = (o.projects || []).find(p => p.id === projectId);
-  if(!project || dates.length !== 2 || !o.months.length || o.startCash == null ||
-    !projectPaymentOptions(project, eventBudgetTransactions(o, project)).some(choice => choice.id === itemId)) return null;
+  if(!project || project.archived || dates.length !== 2 || !o.months.length || o.startCash == null) return null;
+  const choices = projectPaymentOptions(project, eventBudgetTransactions(o, project));
+  if(!oneOff && !choices.some(choice => choice.id === itemId)) return null;
+  if(oneOff && (!Number.isFinite(oneOff.amount) || !(r2(oneOff.amount) > 0))) return null;
+  const unscheduled = choices.find(choice => choice.id === "")?.amount || 0;
   const start = o.months[0];
-  const indices = dates.map(date => {
-    const month = /^\d{4}-\d{2}-\d{2}$/.test(date) && ym(date);
-    const dateValue = Date.parse(date);
-    return month && Number.isFinite(dateValue) && new Date(dateValue).toISOString().slice(0,10) === date &&
-      date >= o.today ? idx(start, month) : -1;
-  });
+  const indices = dates.map(date => paymentDate(date) && date >= o.today ? idx(start, ym(date)) : -1);
   if(indices.some(i => i < 0 || i >= o.months.length)) return null;
   return dates.map((date, i) => {
-    const moved = projectWithPaymentDate(project, itemId, date);
+    const moved = oneOff ? projectWithOneOffPayment(project, date, r2(oneOff.amount), oneOff.accountId, unscheduled) :
+      projectWithPaymentDate(project, itemId, date);
     const forecast = liquidityForecast({ ...o, projects:o.projects.map(p => p === project ? moved : p) });
-    return { date, atPayment:forecast.months[indices[i]].balance, lowest:forecast.lowest, missing:forecast.missing };
+    return { date, project:moved, atPayment:forecast.months[indices[i]].balance, lowest:forecast.lowest, missing:forecast.missing };
   });
 }
 

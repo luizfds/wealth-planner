@@ -128,3 +128,33 @@ test("shared item choices use household cost while recorded future cash keeps th
   assert.ok(compareProjectPaymentDates(inputs,"furnish","sofa",["2026-11-27","2026-12-12"]));
   assert.deepEqual(liquidityForecast({ ...inputs, projects:[{ ...project, archived:true }] }).months.map(m => m.net), [-600, 0, 0]);
 });
+
+test("a one-off comparison moves unscheduled cash once and keeps the other payments", function(){
+  const event = { id:"home", name:"Home setup", budget:5000, month:"2027-01",
+    items:[{ id:"sofa", name:"Sofa", budget:1500, paymentDate:"2026-12-15" }] };
+  const inputs = { projects:[event], transactions:[], months:months(0,4), startCash:10000, today:"2026-11-15" };
+  const dates = ["2026-11-25","2027-01-05"];
+  function net(row){
+    return liquidityForecast({ ...inputs, projects:[row.project] }).months.map(month => month.net);
+  }
+  const comparison = compareProjectPaymentDates(inputs, "home", null, dates, {amount:900, accountId:"saver"});
+  assert.deepEqual(net(comparison[0]), [-900,-1500,-2600,0]);
+  assert.deepEqual(net(comparison[1]), [0,-1500,-3500,0]);
+  assert.equal(comparison[0].project.items[1].paymentAccountId, "saver");
+  const more = compareProjectPaymentDates(inputs, "home", null, dates, {amount:4000});
+  assert.deepEqual(net(more[0]), [-4000,-1500,0,0]);
+  assert.equal(event.budget, 5000);
+  assert.equal(event.items.length, 1);
+  assert.equal(event.items[0].paymentDate, "2026-12-15");
+});
+
+test("a one-off payment can be compared even if the event budget is unset or already allocated", function(){
+  const bare = { id:"home", name:"Home setup", budget:null };
+  const inputs = { projects:[bare], transactions:[], months:months(0,4), startCash:4000, today:"2026-11-15" };
+  const dates = ["2026-11-20","2027-01-05"];
+  const comparison = compareProjectPaymentDates(inputs, "home", null, dates, {amount:900});
+  assert.deepEqual(comparison.map(row => row.atPayment), [3100,3100]);
+  assert.equal(compareProjectPaymentDates(inputs, "home", null, dates, {amount:0}), null);
+  assert.equal(compareProjectPaymentDates(inputs, "home", null, dates, {amount:-1}), null);
+  assert.equal(compareProjectPaymentDates({...inputs, projects:[{...bare,archived:true}]}, "home", null, dates, {amount:900}), null);
+});

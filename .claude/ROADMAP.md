@@ -6138,5 +6138,5 @@ bank import, and keep Monthly review’s checklist current as transactions are c
 
 ## One event payment tool (November 2026)
 
-`[~]` Bring the quick purchase estimate and payment date comparison together. Support both planned
+`[x]` Bring the quick purchase estimate and payment date comparison together. Support both planned
 items and a new amount, keep saved assumptions, and compare without changing the payment plan.

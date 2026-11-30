@@ -8524,7 +8524,7 @@ const JOURNEYS = {
   async moneyworkflows(page){
     await page.evaluate(async () => {
       const {state,commit} = await import("/src/state.js");
-      state.projects.push({id:"home-setup",name:"Home setup",budget:4000,month:"2026-12",buffer:5000,
+      state.projects.push({id:"home-setup",name:"Home setup",budget:4000,month:"2026-12",cash:9000,buffer:5000,price:600,
         items:[{id:"sofa",name:"Sofa",budget:1500,paymentDate:"2026-12-15"}]});
       state.transactions.push(
         {id:"bulk-table",date:"2026-11-02",what:"Workflow sample table",amount:600},
@@ -8596,8 +8596,25 @@ const JOURNEYS = {
     await itemForm.getByRole("button",{name:"Save item",exact:true}).click();
     check(await stored(page,'state.projects.find(p=>p.id==="home-setup").items[0].paymentAccountId')===accountId,
       "the event funding choice was not saved");
-    await event.getByText("Compare payment dates",{exact:true}).click();
+    await event.getByText("Plan a payment",{exact:true}).click();
     const compare = event.locator("[data-compare-payment]");
+    const estimate = compare.locator("[data-payment-estimate]");
+    check(await compare.getByLabel("Payment amount ($)",{exact:true}).inputValue()==="600","the saved one-off amount was lost");
+    check((await estimate.innerText()).includes("Cash after payment $8,400.00"),"the saved quick cash estimate was lost");
+    await compare.getByLabel("Payment amount ($)",{exact:true}).fill("900");
+    await compare.getByLabel("Pay from (optional)",{exact:true}).selectOption(accountId);
+    await compare.getByLabel("First payment date").fill("2026-11-20");
+    await compare.getByLabel("Second payment date").fill("2026-12-20");
+    await compare.getByRole("button",{name:"Compare dates",exact:true}).click();
+    const result = compare.locator("[data-payment-comparison]");
+    check((await result.innerText()).includes("on payment day"),"the one-off forecast did not include the chosen account");
+    await audit(compare);
+    check(await stored(page,'state.projects.find(p=>p.id==="home-setup").items.length')===1,"the one-off comparison scheduled another purchase");
+    check(await stored(page,'state.projects.find(p=>p.id==="home-setup").price')===600,"comparing silently saved the draft amount");
+    await compare.getByRole("button",{name:"Save estimate inputs",exact:true}).click();
+    check(await stored(page,'state.projects.find(p=>p.id==="home-setup").price')===900,"the saved estimate did not retain the new amount");
+    await compare.getByLabel("Payment",{exact:true}).selectOption("sofa");
+    check(!await compare.getByLabel("Payment amount ($)",{exact:true}).isVisible(),"one-off fields stayed open for a planned item");
     await compare.getByLabel("First payment date").fill("2026-11-20");
     await compare.getByLabel("Second payment date").fill("2026-12-20");
     await compare.getByRole("button",{name:"Compare dates",exact:true}).click();

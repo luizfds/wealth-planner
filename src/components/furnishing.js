@@ -66,7 +66,7 @@ export function paymentEstimateHtml(event){
   const choices = projectPaymentOptions(event, state.transactions);
   const comparison = choices.length ? '<details><summary>Compare payment dates</summary><form data-compare-payment="' + escapeAttr(event.id) + '">' +
     '<p class="trip-note">Uses month-end balances in the 12-month cash forecast, including settlement and scheduled costs.</p>' +
-    '<label class="field-label">Payment<select class="field-control" name="item">' + options(choices.map(choice =>
+    '<label class="field-label">Payment<select class="field-control" name="paymentItem">' + options(choices.map(choice =>
       ({ id:choice.id, name:choice.name + " · " + money(choice.amount) })), choices[0].id) + '</select></label>' +
     '<div class="trip-form-grid">' + field("firstDate", "First payment date", localDateStr(), "date", "required") +
     field("secondDate", "Second payment date", "", "date", "required") + '</div>' +
@@ -82,7 +82,7 @@ function showPaymentComparison(form){
   const inputs = liquidityInputs(months, 0);
   if(inputs.startCash == null){ result.textContent = "Record a cash or offset balance to compare these dates."; return; }
   const dates = [form.elements.firstDate.value, form.elements.secondDate.value];
-  const comparison = compareProjectPaymentDates(inputs, project?.id, form.elements.item.value, dates);
+  const comparison = compareProjectPaymentDates(inputs, project?.id, form.elements.paymentItem.value, dates);
   if(!comparison){ result.textContent = "Choose two dates from today within the 12-month forecast."; return; }
   const reserve = project.buffer ?? inputs.reserveTarget;
   const sameMonth = dates[0].slice(0,7) === dates[1].slice(0,7);

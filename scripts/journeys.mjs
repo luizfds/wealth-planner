@@ -8592,7 +8592,8 @@ const JOURNEYS = {
     await compare.getByLabel("First payment date").fill("2026-11-20");
     await compare.getByLabel("Second payment date").fill("2026-12-20");
     await compare.getByRole("button",{name:"Compare dates",exact:true}).click();
-    check(await compare.getByText(/Month-end cash/).count()===2,"payment comparison did not show both balances");
+    check(await compare.locator("[data-payment-comparison] .event-share-balance").count()===2,
+      "payment comparison did not show both balances: "+await compare.locator("[data-payment-comparison]").innerText());
     check((await compare.innerText()).includes("buffer"),"payment comparison did not assess the buffer");
     check(await stored(page,'state.projects.find(p=>p.id==="home-setup").items[0].paymentDate')==="2026-12-15","comparing dates changed a planned payment");
     await audit(compare);

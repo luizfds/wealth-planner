@@ -6093,3 +6093,9 @@ existing Log spend fields. Review the implementation with sample data in a priva
 `[x]` Approved from the Holidays pot mock-up. Use the household share for each purchase in Budget and its pot
 detail. Show outstanding event repayments alongside the pot. Apply repayments on their own dates and keep the
 cash amounts and bank transactions available as recorded.
+
+## Outstanding repayments on Event budgets (November 2026)
+
+`[x]` Approved from the To settle mock-up. Show what to collect and what to pay at the top of Event budgets,
+including repayments for past events. Open the existing settle-up form from each row and clear settled events
+from the overview as repayments are recorded.

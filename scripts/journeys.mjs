@@ -8836,6 +8836,66 @@ const JOURNEYS = {
     await page.getByText("Weekend away · Repayment",{exact:true}).waitFor();
     await page.getByText("Your share $200.00",{exact:true}).waitFor();
     check(await page.getByText("$600.00",{exact:true}).count()===1,"original bank charge changed");
+  },
+  outstandingevents: async page => {
+    await page.clock.setFixedTime(new Date("2026-11-30T10:00:00"));
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      const party = ["household","maya","ben"].map(person=>({person,cents:1}));
+      state.trips.push({id:"settle-weekend",name:"Weekend away",from:"2026-11-13",to:"2026-11-15",budget:400,lineId:"demo-travel"});
+      state.projects.push({id:"settle-dinner",name:"Family dinner",from:"2026-11-23",budget:120});
+      state.transactions.push({id:"settle-hotel",what:"Example Hotel",trip:"settle-weekend",date:"2026-11-13",amount:600,linkedExpenseId:"demo-travel"});
+      state.eventSharing.push(
+        {id:"settle-weekend",people:[{id:"ben",name:"Ben"},{id:"maya",name:"Maya"}],purchases:[
+          {id:"hotel",transactionId:"settle-hotel",paidBy:"household",shares:party},
+          {id:"meal",what:"Dinner",paidBy:"maya",date:"2026-11-14",amount:180,shares:party}
+        ]},
+        {id:"settle-dinner",people:[{id:"jules",name:"Jules"}],purchases:[
+          {id:"example-meal",what:"Dinner",paidBy:"jules",date:"2026-11-23",amount:90,shares:[{person:"jules",cents:1},{person:"household",cents:1}]}
+        ]}
+      );
+      state.incomeLog.push({id:"settle-transfer",what:"Ben weekend repayment",date:"2026-11-30",amount:100,account:"Everyday Account",target:""});
+      commit(["trips","projects","transactions","eventSharing","incomeLog"]);
+    });
+    await go(page,"expenses","data-expenses-sub","trips");
+    const queue = page.locator("#eventSettlementQueue");
+    const weekend = queue.getByRole("button",{name:"Settle up for Weekend away",exact:true});
+    const dinner = queue.getByRole("button",{name:"Settle up for Family dinner",exact:true});
+    const dialog = page.locator(".event-share-dialog");
+    const close = async () => {
+      await dialog.getByRole("button",{name:"Done",exact:true}).click();
+      await dialog.waitFor({state:"detached"});
+    };
+    const pay = async label => {
+      await dialog.locator("li",{hasText:label}).getByRole("button",{name:"Record repayment"}).click();
+      await dialog.getByRole("button",{name:"Save repayment"}).click();
+    };
+    await queue.getByText("$340",{exact:true}).waitFor();
+    await queue.getByText("$45",{exact:true}).waitFor();
+    check(!await page.locator(".trip-past").evaluate(node=>node.open),"past events should start collapsed");
+    await weekend.click();
+    await dialog.locator("li",{hasText:"Ben → You"}).getByRole("button",{name:"Record repayment"}).click();
+    const option = await dialog.locator('#repaySource option').filter({hasText:"Ben weekend repayment"}).getAttribute("value");
+    await dialog.getByLabel("Match a transaction").selectOption(option);
+    await dialog.getByRole("button",{name:"Save repayment"}).click();
+    await dialog.getByText("Bank transaction linked",{exact:false}).waitFor();
+    await close();
+    await queue.getByText("$240",{exact:true}).waitFor();
+    check(await weekend.evaluate(node=>node===document.activeElement),"focus did not return to the updated event row");
+    await dinner.click();
+    await pay("You → Jules");
+    await close();
+    await dinner.waitFor({state:"detached"});
+    check(await weekend.evaluate(node=>node===document.activeElement),"focus did not move to the remaining event");
+    await weekend.click();
+    await pay("Maya → You");
+    await pay("Ben → You");
+    await dialog.getByText("Everyone has settled up.",{exact:true}).waitFor();
+    await close();
+    await queue.waitFor({state:"detached"});
+    check(await page.locator('#tripsBody [data-project-edit="new"]').evaluate(node=>node===document.activeElement),"focus was lost when the queue cleared");
+    await page.locator(".trip-past > summary").click();
+    await page.locator('[data-event-id="settle-weekend"]').getByText("You’re settled up",{exact:true}).waitFor();
   }
 };
 

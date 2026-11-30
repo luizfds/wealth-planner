@@ -147,7 +147,7 @@ function defineViews(){
   // On Cash flow it draws one block, Budget's property expenses (propertyExpensesModern).
   defineView("properties", ["properties", "expenses"], renderProperties, ["projects", "trips", "eventSharing", "properties", "balances", "shared", "transactions", "accounts", "income", "tax", "incomeLog"],
     { tabs: { expenses: ["expensesSub-budget"] } });
-  defineView("sharedGroups", ["expenses"], renderSharedGroups, ["shared", "transactions", "home", "categories", "categoryLooks", "properties", "accounts", "budgetGroupBy", "budgetGroupsCollapsed", "rollover", "yearBasis", "autoPayments", "tidyOk", "trips"]);
+  defineView("sharedGroups", ["expenses"], renderSharedGroups, ["shared", "transactions", "home", "categories", "categoryLooks", "properties", "accounts", "budgetGroupBy", "budgetGroupsCollapsed", "rollover", "yearBasis", "autoPayments", "tidyOk", "trips", "projects", "eventSharing"]);
   defineView("accounts", ["accounts"], renderAccounts, ["accounts", "balances", "assets", "debts", "properties", "transactions", "transfers", "incomeLog", "autoPayments", "savingsGoals"]);
   defineView("categories", ["settings"], renderCategories, ["categories", "categoryLooks", "shared", "transactions", "home", "properties"]);
   defineView("budgetGroupBy", ["expenses"], renderBudgetGroupByToggle, ["budgetGroupBy"]);
@@ -201,7 +201,7 @@ function defineViews(){
   // Drawn after the save, like the bell's badge: it reads every notification and all the advice, and doing that
   // inside each save took saving a transfer from about 225ms to over 400ms on the speed budget's slowed CPU (#267).
   defineView("attentionLine", ["expenses", "tax", "plan", "assets", "properties", "accounts", "networth"], function(){ renderAttentionLine(true); }, ["*"], { later: true });
-  defineView("budgetSplit", ["expenses"], renderBudgetSplit, ["shared", "transactions", "home", "properties", "purchases", "accounts", "transfers", "income", "incomeLog", "tidyOk", "scenarioChanges", "scenarios", "yearBasis", "noticesDismissed", "parts"], { tabs: { expenses: ["expensesSub-budget"] } });
+  defineView("budgetSplit", ["expenses"], renderBudgetSplit, ["shared", "transactions", "home", "properties", "purchases", "accounts", "transfers", "income", "incomeLog", "tidyOk", "scenarioChanges", "scenarios", "yearBasis", "noticesDismissed", "parts", "trips", "projects", "eventSharing"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("adjustPlan", ["expenses"], renderAdjust, ["shared", "transactions", "home", "properties", "scenarioChanges", "scenarios", "income", "tax"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("tidy", ["expenses"], renderTidy, ["transactions", "shared", "home", "properties", "tidyOk", "trips", "importRules"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("trim", ["expenses"], renderTrim, ["shared", "transactions", "home", "scenarioChanges", "scenarios"]);

@@ -1,3 +1,5 @@
+import { budgetTransactions, sharedCostsByLine } from "../calc/eventsplits.js";
+import { repaymentSummaryText } from "./eventsplits.js";
 import { ASSET_PAGE_TITLES } from "../constants.js";
 import { balanceForecastHtml, renderBalanceForecastChart } from "./dailyforecast.js";
 import { state } from "../state.js";
@@ -182,16 +184,21 @@ export function detailView(kind, id, today){
   if(kind === "line"){
     var line = budgetLineItems().find(function(l){ return l.id === id; });
     if(!line) return null;
-    var ltx = (state.transactions || []).filter(function(t){ return t.linkedExpenseId === id; });
+    var transactions = budgetTransactions(state);
+    var ltx = transactions.filter(function(t){ return t.linkedExpenseId === id; });
     var yearAgo = (Number(today.slice(0, 4)) - 1) + today.slice(4);
     var spent12 = ltx.filter(function(t){ return t.date > yearAgo && t.date <= today; }).reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0);
     // November 2026 (calc/budgetsplit.js): a set-aside line is a pot — what's in it, what went in and out, and the trips.
     var potHtml = "";
     if(line.irregular && !line.computed){
-      var pot = potFor(line, state.transactions, today);
+      var pot = potFor(line, transactions, today);
+      var shared = sharedCostsByLine(state, today).get(id);
+      var repayments = repaymentSummaryText(shared);
       var trips = potTrips(line, state.trips, state.transactions, state);
       potHtml = section("The pot", '<div class="dt-pot"><span>In the pot</span><b class="' + (pot.short ? "over" : "") + '">' + (pot.short ? money(-pot.balance) + " short" : money(pot.balance)) + '</b>' +
           '<small>' + money(pot.monthly) + ' a month goes in; spending comes out. Judged over the year, never against this month.</small>' +
+          (shared ? '<small>Shared purchases count at your share.</small>' : '') +
+          (repayments ? '<span class="dt-pot-repayments">' + escapeAttr(repayments) + '</span>' : '') +
           // Round 1, board 3: how far the pot goes at the rate it's spent, and last year against what a year puts by.
           (spent12 > 0 && !pot.short ? '<small class="dt-pot-health">' + (pot.balance >= spent12 / 12 ? 'On track — covers about ' + Math.max(1, Math.round(pot.balance / (spent12 / 12) * 2) / 2) + ' months of a typical year\'s spending' : 'Running low — less than a month of a typical year\'s spending') + '.</small>' : '') + '</div>' +
           (spent12 > 0 ? '<p class="dt-pot-year">The last 12 months you spent <b>' + money(spent12) + '</b> on it. ' + money(pot.monthly) + ' a month puts by ' + money(pot.monthly * 12) + (pot.monthly * 12 < spent12 * 0.95 ? ' — less than that, so the pot runs down.' : '.') + '</p>' : '') +
@@ -204,14 +211,14 @@ export function detailView(kind, id, today){
     // and every action (Make the plan typical, Edit, Log spend, Tidy).
     var scen = currentScenario();
     var planMonthly = periodsOf(resolveSharedAmount(line, scen), line.freq).monthly;
-    var typ = typicalMonthly(line, state.transactions, today, planMonthly);
+    var typ = typicalMonthly(line, transactions, today, planMonthly);
     var strayList = currentStrays(today).filter(function(x){ return x.fromLineId === id; });
-    var st = lineStatus(line, strayList.length ? (function(){ var o = {}; o[id] = strayList.length; return o; })() : null);
+    var st = lineStatus(line, strayList.length ? (function(){ var o = {}; o[id] = strayList.length; return o; })() : null, transactions);
     var chips = '<div class="dt-chips"><span>' + escapeAttr(line.classification ? classWord(line.classification) : "Other") + '</span><span>' + (line.irregular ? "Set aside" : "Every month") + '</span><span>Plan ' + money(planMonthly) + '/mo</span>' +
       (line.category ? '<span>' + escapeAttr(line.category) + '</span>' : '') + '</div>';
     var nowHtml = line.irregular || line.computed ? "" : section("This month", '<div class="dt-now"><b>' + money(st.spent) + '</b> <span>of ' + money(st.target) + '</span>' + st.html + '</div>');
     var typicalNote = typ.monthsSpent ? '<p class="dt-typical">Typically <b>' + money(typ.monthly) + '</b> a month' + (typ.monthsOver ? ' · over the plan in ' + typ.monthsOver + ' of ' + typ.months : '') + '</p>' : '';
-    var where = lineMerchants(state.transactions, id, { today: today }).slice(0, 6);
+    var where = lineMerchants(transactions, id, { today: today }).slice(0, 6);
     var strayKeys = {};
     strayList.forEach(function(x){ strayKeys[x.key] = budgetLineItems().find(function(l){ return l.id === x.toLineId; }); });
     var perMonth = Math.max(1, typ.months || 12);
@@ -221,7 +228,7 @@ export function detailView(kind, id, today){
       return '<li><span class="dt-where-name">' + escapeAttr(g.label) + (usual ? ' <span class="dt-usually">usually ' + escapeAttr(usual.what || "another line") + '</span>' : '') + '</span>' +
         '<span class="bh-track"><span class="bh-fill needs" style="width:' + (whereTop > 0 ? Math.round(g.total / whereTop * 100) : 0) + '%"></span></span><b>' + money(g.total / perMonth) + '</b></li>';
     }).join("") + '</ul>' : "";
-    var recent = ltx.slice().sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); });
+    var recent = (state.transactions || []).filter(function(t){ return t.linkedExpenseId === id; }).sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); });
     var yearStart = (Number(today.slice(0, 4)) - 1) + today.slice(4, 7) + "-01";
     var recentHtml = recent.length ? '<ul class="dt-recent">' + recent.slice(0, 4).map(function(t){
       return '<li><span>' + escapeAttr(fmtDate(t.date)) + '</span><span class="dt-recent-what">' + escapeAttr(transactionDisplayName(t, budgetLineItems())) + '</span><b>' + fmtCurrency2.format(Number(t.amount) || 0) + '</b></li>';

@@ -6087,3 +6087,9 @@ per trip, Yes pre-selected. Trips were a fold under Transactions that filed a tr
 `[x]` Approved from the interactive mock-up. Add names to an event, split purchases the household or a friend paid for,
 show the household share against the event budget, and record or link repayments. Keep the original bank amount and the
 existing Log spend fields. Review the implementation with sample data in a private preview.
+
+## Count shared event costs in Budget (November 2026)
+
+`[x]` Approved from the Holidays pot mock-up. Use the household share for each purchase in Budget and its pot
+detail. Show outstanding event repayments alongside the pot. Apply repayments on their own dates and keep the
+cash amounts and bank transactions available as recorded.

@@ -1,8 +1,9 @@
 import "./_env.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allocateShares, eventBudgetTransactions, recordRepayment, removeRepayment, sharingSummary } from "../src/calc/eventsplits.js";
+import { allocateShares, budgetTransactions, eventBudgetTransactions, recordRepayment, removeRepayment, sharedCostsByLine, sharingSummary } from "../src/calc/eventsplits.js";
 import { tripSpend } from "../src/calc/trips.js";
+import { monthSplit, potFor } from "../src/calc/budgetsplit.js";
 
 function fixture(){
   const event = { id:"weekend", lineId:"travel", budget:400 };
@@ -52,4 +53,41 @@ test("matching a partial repayment keeps account cash and restores the bank row 
   assert.deepEqual(removeRepayment(state,payment),["transfers","incomeLog"]);
   assert.deepEqual(state.incomeLog,[row]);
   assert.equal(state.transfers.length,0);
+});
+
+
+test("Budget charges each purchase month and keeps later repayments out of the pot arithmetic", () => {
+  const {state,event} = fixture();
+  const line = { id:event.lineId, irregular:true, freq:"Monthly", amount:0, potFrom:"2026-10-31", potStart:1000, classification:"Wants" };
+  const unrelated = { id:"other-expense", linkedExpenseId:"groceries", amount:50, date:"2026-11-04" };
+  state.transactions.push(unrelated);
+  const costs = budgetTransactions(state);
+  assert.equal(costs.find(row => row.id === "hotel").amount,200);
+  assert.equal(costs.find(row => row.what === "Dinner").amount,60);
+  assert.equal(costs.find(row => row.id === unrelated.id),unrelated);
+  assert.equal(state.transactions[0].amount,600);
+  assert.equal(state.transactions.length,2);
+  assert.equal(potFor(line,costs,"2026-11-30").balance,740);
+  assert.equal(monthSplit([{...line,irregular:false}],costs,"2026-11").lifestyle.spent,260);
+
+  recordRepayment(state,event.id,{from:"ben",to:"household",amount:100,date:"2026-12-06"},"later");
+  assert.equal(sharedCostsByLine(state,"2026-11-30").get(line.id).collect,34000);
+  assert.equal(sharedCostsByLine(state,"2026-12-06").get(line.id).collect,24000);
+  assert.equal(potFor(line,budgetTransactions(state),"2026-11-30").balance,740);
+  assert.equal(potFor(line,budgetTransactions(state),"2026-12-06").balance,740);
+  assert.equal(monthSplit([{...line,irregular:false}],budgetTransactions(state),"2026-12").lifestyle.spent,0);
+});
+
+test("a pot shows what to collect and what to pay on separate events", () => {
+  const {state,event} = fixture();
+  const other = {...event,id:"meal"};
+  state.trips.push(other);
+  state.eventSharing.push({id:other.id,people:[{id:"sam",name:"Sam"}],purchases:[
+    {id:"dinner",paidBy:"sam",amount:50,date:"2026-11-20",shares:[{person:"household",cents:1},{person:"sam",cents:1}]}
+  ]});
+  assert.deepEqual(sharedCostsByLine(state,"2026-11-30").get(event.lineId), {collect:34000,pay:2500});
+  assert.deepEqual(sharedCostsByLine(state,"2026-11-18").get(event.lineId), {collect:34000,pay:0});
+  state.trips = [];
+  assert.equal(budgetTransactions(state),state.transactions);
+  assert.equal(sharedCostsByLine(state,"2026-11-30").size,0);
 });

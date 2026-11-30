@@ -1,3 +1,5 @@
+import { budgetTransactions, sharedCostsByLine } from "../calc/eventsplits.js";
+import { repaymentSummaryText } from "./eventsplits.js";
 // ---------------- Money → Budget, the top: one answer first (November 2026) — calc/budgetsplit.js, calc/tidyinbox.js ----
 //
 // What's left for Lifestyle this month, a day, and whether it's on pace — the one figure to watch, since Essentials are
@@ -45,7 +47,10 @@ export function budgetSplitModel(today){
   var ym = selectedMonth();
   // A property's money (a purchase's deposit and costs) isn't the month's spending — not even "spent on no budget line".
   var pcache = propertyCache(state);
-  var spending = (state.transactions || []).filter(function(t){ return !isPropertyMoney(t, state, pcache); });
+  var budgetRows = budgetTransactions(state);
+  var isSpending = function(t){ return !isPropertyMoney(t, state, pcache); };
+  var rawSpending = (state.transactions || []).filter(isSpending);
+  var spending = budgetRows === state.transactions ? rawSpending : budgetRows.filter(isSpending);
   // The follow-up review: the plan is every line, a worked-out one included (Lines' legend counts it), so the card and the
   // legend say the same Lifestyle; the lines you can log against stay the ones the inbox looks at.
   var planLines = budgetLineItems(scen);
@@ -53,7 +58,7 @@ export function budgetSplitModel(today){
   var drift = [];
   try { drift = spendingDrift(trimReport({ today: today })); } catch(e){ drift = []; }
   var cards = inboxCards({ strays: currentStrays(today), hints: budgetHints(lines, state.transactions, { today: today, ok: state.tidyOk || {} }),
-    drift: drift, recurring: unbudgetedRecurring(spending, today), stopped: stoppedBills(lines, today),
+    drift: drift, recurring: unbudgetedRecurring(rawSpending, today), stopped: stoppedBills(lines, today),
     property: propertySuggestions(state, today, state.tidyOk || {}), propLines: lineSuggestions(state, state.tidyOk || {}), lines: lines, ok: state.tidyOk || {} })
     .filter(function(c){ return !budgetSplitUi.later[c.id]; });
   var income = incomeActuals(ym).filter(function(t){ return !t.irregular; });
@@ -62,7 +67,8 @@ export function budgetSplitModel(today){
   try { var here = viewItems({ page: "expenses", sub: "budget" }, today); notices = here.todo.concat(here.know); } catch(e){ notices = []; }
   return { ym: ym, today: today, lines: lines.length, split: split, notices: notices,
     pace: lifestylePace(planLines, spending, ym, today, { split: split }),
-    pots: pots(lines, state.transactions, today, { monthlyOf: monthlyOf }),
+    pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
+    sharedCosts: sharedCostsByLine(state, today),
     inbox: cards,
     upcoming: upcomingBills(lines, state.transactions, today, 7, { accounts: state.accounts, transfers: state.transfers }).filter(function(b){ return b.days >= 0; }),
     moneyIn: { planned: income.reduce(function(s, t){ return s + (Number(t.planned) || 0); }, 0), received: income.reduce(function(s, t){ return s + (Number(t.received) || 0); }, 0) } };
@@ -229,8 +235,11 @@ export function budgetSplitHtml(m){
   var potsHtml = '<section class="bh-sec"><h3>Pots <small>' + money(s.setAside.planned) + '/mo going in</small></h3>' +
     (m.pots.length ? '<div class="bh-pots">' + potList.map(function(x){
       var q = x.pot;
+      var shared = m.sharedCosts?.get(x.line.id);
+      var repayments = repaymentSummaryText(shared);
       return '<button type="button" class="bh-pot" data-detail="line" data-detail-id="' + escapeAttr(x.line.id) + '"><span class="bh-pot-name">' + escapeAttr(x.line.what || "Pot") + '</span>' +
-        '<b class="' + (q.short ? "over" : "") + '">' + (q.short ? money(-q.balance) + ' short' : money(q.balance)) + '</b><small>' + escapeAttr(classWord(x.line.classification)) + ' · ' + money(q.monthly) + '/mo</small></button>';
+        '<b class="' + (q.short ? "over" : "") + '">' + (q.short ? money(-q.balance) + ' short' : money(q.balance) + (shared ? " left" : "")) + '</b><small>' + escapeAttr(classWord(x.line.classification)) + ' · ' + money(q.monthly) + '/mo</small>' +
+        (repayments ? '<small class="bh-pot-repayments">' + escapeAttr(repayments) + '</small>' : '') + '</button>';
     }).join("") + '</div>' + (m.pots.length > POTS_SHOWN ? '<button type="button" class="link-btn" data-bs-more="pots">' + (budgetSplitUi.allPots ? "Show fewer" : "Show all " + m.pots.length) + '</button>' : '')
       : emptyStateHtml("No pots yet — trips, clothes or car upkeep fit here: open a line and choose Set aside.", { scroll: "#sharedGroups", label: "Go to the lines ↓" })) + '</section>';
   // 5. Money in, as one line.

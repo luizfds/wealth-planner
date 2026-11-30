@@ -6102,6 +6102,6 @@ from the overview as repayments are recorded.
 
 ## Event sharing opt-in and repayment matches (November 2026)
 
-`[~]` Put Split with friends in the event budget editor. Keep existing shared events accessible.
+`[x]` Put Split with friends in the event budget editor. Keep existing shared events accessible.
 Suggest repayments on bank credits when the payer and outstanding amounts fit, and ask before
 assigning the credit. Leave credits that could fit several events for the user to place.

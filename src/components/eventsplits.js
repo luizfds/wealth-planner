@@ -38,6 +38,7 @@ export function eventSharingSummaries(events){
   const byEvent = new Map((state.eventSharing || []).map(group => [group.id, group]));
   const totals = new Map();
   for(const event of events){
+    if(event.splitWithFriends !== true) continue;
     const group = byEvent.get(event.id);
     if(group) totals.set(event.id, summary(group));
   }
@@ -69,6 +70,7 @@ export function eventSettlementQueueHtml(events, summaries){
 }
 
 export function eventSharingHtml(event, totals){
+  if(event.splitWithFriends !== true) return "";
   const group = sharingFor(state, event.id);
   totals = totals || (group && summary(group));
   const balance = totals?.balance || 0;
@@ -122,7 +124,7 @@ function openSheet(title, event, opener = document.activeElement){
   dialog = sheet;
   const body = sheet.querySelector("[data-share-body]");
   const copiedState = state;
-  return { sheet, body, close, closed, valid: () => state === copiedState && !!eventBudget(state, event.id) };
+  return { sheet, body, close, closed, valid: () => state === copiedState && eventBudget(state, event.id)?.splitWithFriends === true };
 }
 
 function guestField(id){
@@ -179,7 +181,7 @@ function txLabel(tx){
 // with all fields still in place. The bank row and its split are saved in one commit.
 export function openEventSplit(eventId, config = {}){
   const event = eventBudget(state, eventId);
-  if(!event) return;
+  if(event?.splitWithFriends !== true) return;
   const group = sharingFor(state, event.id);
   const record = group?.purchases.find(purchase => purchase.id === config.recordId ||
     (config.transactionId && purchase.transactionId === config.transactionId));
@@ -417,7 +419,7 @@ export function wireEventSharing(){
     const id = sharingAdd || sharingPeople || sharingSettle || button.closest("[data-share-event]")?.dataset.shareEvent ||
       (tx && (tx.project || tx.trip));
     const event = eventBudget(state, id);
-    if(!event) return;
+    if(event?.splitWithFriends !== true) return;
     if(sharingPeople) return openPeople(event);
     if(sharingSettle) return openSettlement(event, button);
     openEventSplit(id, { recordId:sharingEdit, transactionId:sharingTx });

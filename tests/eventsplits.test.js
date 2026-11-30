@@ -1,7 +1,7 @@
 import "./_env.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allocateShares, budgetTransactions, eventBudgetTransactions, recordRepayment, removeRepayment, sharedCostsByLine, sharingSummary } from "../src/calc/eventsplits.js";
+import { allocateShares, budgetTransactions, eventBudgetTransactions, recordRepayment, removeRepayment, sharedCostsByLine, sharingSummary, suggestEventRepayment } from "../src/calc/eventsplits.js";
 import { tripSpend } from "../src/calc/trips.js";
 import { monthSplit, potFor } from "../src/calc/budgetsplit.js";
 
@@ -90,4 +90,18 @@ test("a pot shows what to collect and what to pay on separate events", () => {
   state.trips = [];
   assert.equal(budgetTransactions(state),state.transactions);
   assert.equal(sharedCostsByLine(state,"2026-11-30").size,0);
+});
+
+test("repayment suggestions use the payer, event reference and amount across every grouped credit", () => {
+  const weekend = { eventName:"Weekend away", payerName:"Ben", amount:26000 };
+  const beach = { eventName:"Beach trip", payerName:"Ben", amount:12000 };
+  const others = { eventName:"Weekend away", payerName:"Benjamin", amount:9000 };
+  const match = (amount, ...descriptions) => suggestEventRepayment(descriptions.map(description => ({ description })), [weekend, beach, others], amount);
+  assert.deepEqual(match(10000, "OSKO: BEN WEEKEND REPAYMENT"), { matches:[weekend], eventWord:"weekend" });
+  assert.deepEqual(match(8000, "Ben transfer").matches, [weekend, beach]);
+  assert.deepEqual(match(8000, "Benjamin transfer").matches, [others]);
+  assert.deepEqual(match(8000, "Weekend repayment").matches, []);
+  assert.deepEqual(match(14000, "Ben beach repayment").matches, [], "an explicit reference to a smaller balance should not suggest another event");
+  assert.deepEqual(match(10000, "Ben weekend", "Ben beach").matches, [weekend, beach]);
+  assert.deepEqual(match(10000, "Ben weekend", "Other payer").matches, []);
 });

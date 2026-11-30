@@ -407,3 +407,19 @@ test("step 41: old households gain an empty event sharing list and valid saved s
   assert.deepEqual(run(41, { eventSharing:[group, null, { id:"invalid", people:[null], purchases:[null] }] }).eventSharing,
     [group, { id:"invalid", people:[], purchases:[] }]);
 });
+
+test("step 42: shared events stay enabled and other event budgets require an opt-in", function(){
+  const projects = [{id:"solo"}, {id:"people"}, {id:"hidden-people", splitWithFriends:false},
+    {id:"history", splitWithFriends:false}, {id:"chosen", splitWithFriends:true}];
+  const trips = [{id:"split"}];
+  const data = { projects, trips, eventSharing:[
+    { id:"people", people:[{name:"Sam"}], purchases:[] },
+    { id:"hidden-people", people:[{name:"Sam"}], purchases:[] },
+    { id:"split", people:[], purchases:[{}] }
+  ], transfers:[{eventRepayment:{eventId:"history"}}] };
+  run(42, data);
+  assert.deepEqual(projects.map(event => event.splitWithFriends), [false, true, false, true, true]);
+  assert.equal(trips[0].splitWithFriends, true);
+  run(42, data);
+  assert.deepEqual(projects.map(event => event.splitWithFriends), [false, true, false, true, true]);
+});

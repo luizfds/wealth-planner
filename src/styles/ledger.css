@@ -984,6 +984,13 @@
   .bank-import-badge{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; padding:2px 6px; border-radius:999px; background: var(--paper-raised); color: var(--ink-soft); font-weight:600; }
   .bank-import-badge.is-rule{ background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good-ink); }
   .bank-import-assign{ display:grid; grid-template-columns:1fr; gap:8px; padding:0 12px 12px; }
+  .bank-repayment-hint{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px 12px; padding:8px 10px; border-radius:10px; background:var(--good-wash); color:var(--good-ink); }
+  .bank-repayment-hint.is-ambiguous{ background:color-mix(in srgb, var(--warn-ink) 10%, transparent); color:var(--warn-ink); }
+  .bank-repayment-hint > div{ flex:1 1 200px; min-width:0; overflow-wrap:anywhere; }
+  .bank-repayment-hint strong, .bank-repayment-selected{ font-size:var(--fs-xs); }
+  .bank-repayment-hint b{ display:block; color:var(--ink); }
+  .bank-repayment-hint p{ margin:2px 0 0; }
+  .bank-repayment-hint .btn{ min-height:44px; }
   .bank-import-field{ display:flex; flex-direction:column; gap:3px; min-width:0; }
   .bank-import-field > span{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); }
   /* "What this reads" / "Why N rows were skipped". A <details> so it costs nothing closed, and

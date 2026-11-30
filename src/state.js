@@ -1,4 +1,4 @@
-import { normaliseEventSharing } from "./calc/eventsplits.js";
+import { hasSharedActivity, normaliseEventSharing, sharingFor } from "./calc/eventsplits.js";
 import { STORAGE_KEY, HOME_CATEGORIES, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, OLD_DEFAULT_REG_FEES, INVEST_LEG_TYPES, DEFAULT_CATEGORIES, IP_CATEGORY } from "./constants.js";
 import { showToast } from "./lib/toast.js";
 // v3.172.0: a cycle (scenariochanges reads `state`), safe because neither module uses the other while loading.
@@ -975,6 +975,14 @@ export var MIGRATION_STEPS = [
   } },
   { n: 41, name: "shared event purchases and participants", run: function(s){
     s.eventSharing = normaliseEventSharing(s.eventSharing);
+  } },
+  { n: 42, name: "event sharing is an opt-in", run: function(s){
+    const events = (s.projects || []).concat(s.trips || []);
+    for(const event of events){
+      if(!event?.id) continue;
+      event.splitWithFriends = !!(event.splitWithFriends === true || hasSharedActivity(s, event.id) ||
+        (event.splitWithFriends !== false && sharingFor(s, event.id)?.people.length));
+    }
   } }
 ];
 

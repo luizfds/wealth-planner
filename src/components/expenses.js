@@ -1213,6 +1213,7 @@ export function renderQuickLogSheet(){
   }
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
   var event = eventBudget(state, quickLog.projectId);
+  var canShare = event?.splitWithFriends === true && quickLog.sign > 0;
   root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +
     // The heading follows the toggle. It is the first thing read on the way back to the sheet and
     // the last thing read on the way out of it, and a sheet titled "Log spend" over a button that
@@ -1227,7 +1228,7 @@ export function renderQuickLogSheet(){
       quickLogChipsHtml() +
       '<p class="qlog-context">' + escapeAttr(quickLogContextText(item)) + '</p>' +
       (event && event.items && event.items.length ? '<div class="qlog-item"><label>Item <span class="label-optional">(optional)</span><select id="quickLogItem" class="field-control">' + eventItemOptions(event, quickLog.eventItemId) + '</select></label><small id="quickLogItemHint" aria-live="polite"></small></div>' : '') +
-      (event && quickLog.sign > 0 ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
+      (canShare ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
         (quickLog.share ? ' checked' : '') + '> Split with friends</label>' : '') +
       quickLogRefundChipsHtml(item) +
       '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + escapeAttr(item ? "Note (optional)" : "What was it? (optional)") + '" aria-label="Note (optional)">' +
@@ -1236,7 +1237,7 @@ export function renderQuickLogSheet(){
       quickLogDateRowHtml() +
       '<div id="quickLogTrip">' + quickLogTripHtml(quickLog.date) + '</div>' +
       '<button type="button" class="btn review-log-btn qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
-        (quickLog.sign < 0 ? "Log refund" : event && quickLog.share ? "Continue to split" : "Log spend") + '</button>' +
+        (quickLog.sign < 0 ? "Log refund" : canShare && quickLog.share ? "Continue to split" : "Log spend") + '</button>' +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>Every field — account, link, description →</button>' +
     '</div></div>';
@@ -1560,7 +1561,7 @@ function transactionRowHtml(t, idx){
     (t.splitGroup
       ? '<button type="button" class="btn btn-ghost btn-sm" data-tx-unsplit="' + escapeAttr(t.splitGroup) + '">Merge split</button>'
       : '<button type="button" class="btn btn-ghost btn-sm" data-tx-split="' + idx + '">Split</button>') +
-    (event && t.id && !t.splitGroup && !t.forProperty && t.amount > 0 ? '<button type="button" class="btn btn-ghost btn-sm" data-level="advanced" data-sharing-tx="' +
+    (event?.splitWithFriends === true && t.id && !t.splitGroup && !t.forProperty && t.amount > 0 ? '<button type="button" class="btn btn-ghost btn-sm" data-level="advanced" data-sharing-tx="' +
       escapeAttr(t.id) + '">' + (share ? "Edit shared split" : "Split with friends") + '</button>' : '') +
     '<button type="button" class="btn btn-danger btn-sm row-del" data-tx-del="' + idx + '">Delete</button>';
   var edit = modernRowEditHtml(fieldsHtml, actionsHtml);

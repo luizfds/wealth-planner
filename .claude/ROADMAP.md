@@ -6120,3 +6120,8 @@ have no purchases, shares or repayments on that event.
 
 `[x]` In Manage people, choose another event and copy selected names into the current event.
 Skip names already on the list and add each copied person with a fresh event participant ID.
+
+## Everyday money workflows (November 2026)
+
+`[~]` File transactions to event budgets in bulk, compare two payment dates for an event expense, and
+save or resume a bank statement review locally. Drive the first import with sample data.

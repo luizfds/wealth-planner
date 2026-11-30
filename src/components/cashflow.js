@@ -167,11 +167,12 @@ export function selectBoxHtml(idx){
   return '<label class="cf-pick"><input type="checkbox" data-cf-pick="' + idx + '"' + (txSelect.picked[idx] ? " checked" : "") + ' aria-label="Select this transaction"></label>';
 }
 
-export function bulkBarHtml(lineOptionsHtml, accountOptionsHtml){
+export function bulkBarHtml(lineOptionsHtml, accountOptionsHtml, eventOptionsHtml = ""){
   var n = Object.keys(txSelect.picked).filter(function(k){ return txSelect.picked[k]; }).length;
   return '<div class="cf-bulk" role="region" aria-label="Edit selected transactions"><b>' + n + ' selected</b>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-cf-pick-all>Select all shown</button>' +
     '<label class="cf-filter"><span>Line</span><select class="field-control" data-cf-bulk="line"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + lineOptionsHtml + '</select></label>' +
+    (eventOptionsHtml ? '<label class="cf-filter"><span id="cfBulkEventLabel">Event budget</span><select class="field-control" aria-labelledby="cfBulkEventLabel" data-cf-bulk="event"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + eventOptionsHtml + '</select></label>' : '') +
     '<label class="cf-filter"><span>Account</span><select class="field-control" data-cf-bulk="account"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + accountOptionsHtml + '</select></label>' +
     '<label class="cf-filter"><span>Counts as</span><select class="field-control" data-cf-bulk="class"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option><option value="">As its line</option><option value="Needs">Essential</option><option value="Wants">Lifestyle</option></select></label>' +
     '<button type="button" class="btn btn-sm btn-primary" data-cf-bulk-apply' + (n ? "" : " disabled") + '>Apply</button>' +

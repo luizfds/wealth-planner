@@ -17,6 +17,47 @@ function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 function r2(n){ return Math.round(n * 100) / 100; }
 function ym(iso){ var m = /^(\d{4})-(\d{2})/.exec(String(iso || "")); return m ? { year: +m[1], month: +m[2] } : null; }
 function idx(start, at){ return (at.year - start.year) * 12 + (at.month - start.month); }
+function paymentRemaining(item, spentByItem){ return r2(Math.max(0, Number(item.budget) - (spentByItem.get(item.id) || 0) / 100)); }
+function itemMonth(item){
+  var at = ym(item.paymentDate);
+  return at && at.month >= 1 && at.month <= 12 ? at : null;
+}
+
+export function projectPaymentOptions(project, transactions){
+  const linked = transactions.filter(tx => tx.project === project.id);
+  const spent = itemSpending(project, linked);
+  let scheduled = 0;
+  const choices = (project.items || []).flatMap(item => {
+    const amount = paymentRemaining(item, spent);
+    if(!(amount > 0)) return [];
+    if(itemMonth(item)) scheduled += amount;
+    return [{ id:item.id, name:item.name, amount }];
+  });
+  const rest = r2(Math.max(0, projectRemaining(project, linked) - scheduled));
+  if(rest) choices.push({ id:"", name:"Remaining event budget", amount:rest });
+  return choices;
+}
+
+export function compareProjectPaymentDates(o, projectId, itemId, dates){
+  const project = (o.projects || []).find(p => p.id === projectId);
+  if(!project || dates.length !== 2 || !o.months.length || o.startCash == null ||
+    !projectPaymentOptions(project, o.transactions || []).some(choice => choice.id === itemId)) return null;
+  const start = o.months[0];
+  const indices = dates.map(date => {
+    const month = /^\d{4}-\d{2}-\d{2}$/.test(date) && ym(date);
+    const dateValue = Date.parse(date);
+    return month && Number.isFinite(dateValue) && new Date(dateValue).toISOString().slice(0,10) === date &&
+      date >= o.today ? idx(start, month) : -1;
+  });
+  if(indices.some(i => i < 0 || i >= o.months.length)) return null;
+  return dates.map((date, i) => {
+    const moved = itemId
+      ? { ...project, items:project.items.map(item => item.id === itemId ? { ...item, paymentDate:date } : item) }
+      : { ...project, month:date.slice(0, 7) };
+    const forecast = liquidityForecast({ ...o, projects:o.projects.map(p => p === project ? moved : p) });
+    return { date, atPayment:forecast.months[indices[i]].balance, lowest:forecast.lowest, missing:forecast.missing };
+  });
+}
 
 // Starting cash already reflects recorded payments through today. A future-dated payment uses its
 // recorded month and reduces the corresponding planned balance, just like an earlier payment.
@@ -26,10 +67,9 @@ function projectCashEntries(project, transactions, today, start, missing){
   var entries = [];
   var scheduled = 0;
   (project.items || []).forEach(function(item){
-    if(!item.paymentDate) return;
-    var at = ym(item.paymentDate);
-    if(!at || at.month < 1 || at.month > 12) return;
-    var amount = r2(Math.max(0, Number(item.budget) - (spentByItem.get(item.id) || 0) / 100));
+    var at = itemMonth(item);
+    if(!at) return;
+    var amount = paymentRemaining(item, spentByItem);
     if(!amount) return;
     scheduled += amount;
     entries.push({ index: Math.max(0, idx(start, at)), what: project.name + " · " + item.name, amount: -amount });

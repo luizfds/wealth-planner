@@ -6069,7 +6069,7 @@ that folds or moves something is mocked up first and keeps every control reachab
 **4. Carried over**
 - `[ ]` The errorsummarybounds journey's "context destroyed" — find the cause if it recurs after its one re-run.
 - `[ ]` #299, a screen reader on a real device (the owner's checklist).
-- `[ ]` The first five minutes as a timed journey: landing → setup → a first import.
+- `[x]` `firstimporttiming` measures landing → setup → a saved first statement with sample data.
 
 ## Trips planned, each with its own budget (November 2026)
 
@@ -6120,3 +6120,8 @@ have no purchases, shares or repayments on that event.
 
 `[x]` In Manage people, choose another event and copy selected names into the current event.
 Skip names already on the list and add each copied person with a fresh event participant ID.
+
+## Everyday money workflows (November 2026)
+
+`[x]` File transactions to event budgets in bulk, compare two payment dates for an event expense, and
+save or resume a bank statement review locally. Drive the first import with sample data.

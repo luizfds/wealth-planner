@@ -25,9 +25,9 @@ import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
 import { INBOX_DIR, inboxMessage } from "../calc/inbox.js";
 
-// Session-only. Nothing here is persisted until commitBankImport() — a half-reviewed import that
-// survived a reload would be a pile of decisions the user has no memory of making.
+// Active reviews stay in memory until explicitly saved for later or confirmed.
 export var bankImport = null;
+export const BANK_DRAFT_KEY = "wealthPlanner.bankReviewDraft";
 var bankRead = null;
 var bankSaveRevision = 0, watchingBankSaves = false;
 export function setBankRead(read){ bankRead = read; }
@@ -141,10 +141,11 @@ function takeLoanRows(suggested, statementAccount){
       repayment: bankRepaymentOf(suggested.filter(function(r){ return r.direction === "credit" && loanRowKind(r) === "repayment"; })) }
   };
 }
-function rebuildBankImport(parsed, fileName, rawRows, includePossibleDuplicates){
+function rebuildBankImport(parsed, fileName, rawRows, includePossibleDuplicates, accountOverride = null){
   var lines = loggableBudgetLineItems();
-  var keepAccount = bankImport && bankImport.fileName === (fileName || "") ? bankImport.account : null;
-  var statementAccount = keepAccount != null ? keepAccount : guessStatementAccount(fileName);
+  const previous = bankImport?.rawRows === rawRows ? bankImport : null;
+  var keepAccount = previous?.account ?? null;
+  var statementAccount = accountOverride ?? keepAccount ?? guessStatementAccount(fileName);
   var suggested = applySuggestions(parsed.rows, state.importRules, lines, { categories: state.categories });
   // v3.78.0: spending inside a trip's dates goes to the trip's line, ahead of the merchant rules —
   // except bills that happen to land on those days (see calc/trips.js tripTakes).
@@ -189,12 +190,15 @@ function rebuildBankImport(parsed, fileName, rawRows, includePossibleDuplicates)
     groups: markTransfers(groupRows(spend), statementAccount, false),
     // v3.64.0: the account this statement is for, its closing balance, and whether to set it.
     account: statementAccount,
+    draftId:previous?.draftId,
+    draftFromInbox:previous?.draftFromInbox,
+    changedDraftChoices:previous?.changedDraftChoices,
     // Item 243: a loan account's charges, drawdown and repayment (takeLoanRows), or null.
     loan: loanPart.loan,
     // Item 245: no loan account picked, but it reads like one — the review asks which loan.
     loanGuess: !loanPart.loan && looksLikeLoanStatement(suggested) && propertyLoans().length > 0,
     closing: closingBalance(parsed.rows),
-    setBalance: true,
+    setBalance: previous?.setBalance ?? true,
     duplicates: suggested.filter(function(r){ return r.duplicate; }),
     // Same date and amount as something already logged by hand, which carries no description to
     // compare against. Left out unless asked for — see the duplicate-detection comment in
@@ -245,6 +249,103 @@ export function clearBankImport(){
   bankImport = null;
   var panel = document.getElementById("bankImportPanel");
   if(panel){ panel.hidden = true; panel.innerHTML = ""; }
+  renderBankReviewDraft();
+}
+
+function readBankDraft(){
+  try {
+    const draft = JSON.parse(localStorage.getItem(BANK_DRAFT_KEY) || "null");
+    return draft?.version === 1 && typeof draft.id === "string" && typeof draft.fileName === "string" &&
+      Array.isArray(draft.rows) && draft.rows.every(row => Array.isArray(row) && row.every(cell => typeof cell === "string")) &&
+      Array.isArray(draft.assignments) ? draft : null;
+  } catch { return null; }
+}
+
+function rowKey(row){ return JSON.stringify([row.date, row.description, row.amount, row.direction]); }
+
+export function saveBankReviewDraft(fromInbox = false){
+  if(!bankImport?.parsed.headerOk || !bankImport.rawRows || bankImport.saveFailed) return "Open a statement review first.";
+  const prior = readBankDraft();
+  if(prior && prior.id !== bankImport.draftId) return "Discard the other saved review before saving this one.";
+  const groups = bankImport.groups.concat(bankImport.creditGroups);
+  const draft = { version:1, id:genId("bankdraft"), fileName:bankImport.fileName, rows:bankImport.rawRows,
+    account:bankImport.account, dateOrder:bankImport.parsed.dateOrder, setBalance:bankImport.setBalance,
+    fromInbox:!!(fromInbox || bankImport.draftFromInbox),
+    includedMaybes:bankImport.includePossibleDuplicates ? bankImport.possibleDuplicates.map(rowKey) : [],
+    assignments:groups.filter(g => g.source === "chosen").map(g => ({
+      key:g.key, value:groupLineValue(g.choice), category:g.choice.category || ""
+    })) };
+  try { localStorage.setItem(BANK_DRAFT_KEY, JSON.stringify(draft)); }
+  catch { return "This device couldn’t save the review. It’s still open."; }
+  clearBankImport();
+  return "";
+}
+
+export function discardBankReviewDraft(onlyId = null){
+  if(onlyId && readBankDraft()?.id !== onlyId) return false;
+  try { localStorage.removeItem(BANK_DRAFT_KEY); }
+  catch { return false; }
+  renderBankReviewDraft();
+  return true;
+}
+
+export function renderBankReviewDraft(){
+  const host = document.getElementById("bankReviewDraft");
+  if(!host) return;
+  const draft = readBankDraft();
+  host.hidden = !draft || draft.id === bankImport?.draftId;
+  host.innerHTML = host.hidden ? "" : '<div class="ledger-footer"><span class="ledger-note">Saved on this device · ' +
+    escapeAttr(draft.fileName || "Statement") + '</span>' + (bankRead || bankImport ? "" :
+      '<button type="button" class="btn btn-sm" data-bank-draft-resume>Resume review</button>') +
+    '<button type="button" class="btn btn-sm btn-ghost" data-bank-draft-discard>Discard saved review</button></div>';
+}
+
+function restoredChoice(g, value, lines, targets){
+  if(!value) return true;
+  if(value === NEW_LINE_VALUE) return !g.isCredit;
+  if(value.startsWith(REPAYMENT_PREFIX)) return repaymentChoices(g).some(choice => choice.value === value);
+  if(value.startsWith("project:")) return !!eventBudget(state, value.slice(8)) && !g.isCredit;
+  if(value.startsWith(RECEIVED_PREFIX)) return g.isCredit && targets.has(value.slice(RECEIVED_PREFIX.length));
+  if(value.startsWith(TRANSFER_PREFIX)){
+    const account = value.slice(TRANSFER_PREFIX.length);
+    return account.startsWith(NEW_ACCOUNT_MARK)
+      ? g.transferHint && account.slice(NEW_ACCOUNT_MARK.length) === newTransferAccountName(g.label) &&
+        !state.accounts.some(a => a.name.toLowerCase() === account.slice(NEW_ACCOUNT_MARK.length).toLowerCase())
+      : account !== bankImport.account && state.accounts.some(a => a.name === account);
+  }
+  return lines.has(value);
+}
+
+export function resumeBankReviewDraft(){
+  const draft = readBankDraft();
+  if(!draft || bankImport || bankRead) return false;
+  const account = state.accounts.some(row => row.name === draft.account) ? draft.account : "";
+  const parsed = parseBankCsv(draft.rows, { existing:state.transactions, received:state.incomeLog, transfers:state.transfers,
+    dateOrder:draft.dateOrder === "MDY" ? "MDY" : "DMY", account });
+  if(!parsed.headerOk) return false;
+  rebuildBankImport(parsed, draft.fileName, draft.rows, false, account);
+  const optedIn = new Set(Array.isArray(draft.includedMaybes) ? draft.includedMaybes : []);
+  if(optedIn.size && bankImport.possibleDuplicates.every(row => optedIn.has(rowKey(row)))){
+    rebuildBankImport(parsed, draft.fileName, draft.rows, true, account);
+  }
+  const lines = new Set(loggableBudgetLineItems().map(line => line.id));
+  const targets = new Set(incomeTargets().map(target => target.key));
+  const categories = new Set(sortedCategories());
+  let changed = 0;
+  for(const assignment of draft.assignments){
+    const g = findGroup(assignment?.key);
+    if(!g) continue;
+    if(typeof assignment.value !== "string" || !restoredChoice(g, assignment.value, lines, targets)){
+      setBankImportGroupLine(g.key, "");
+      setBankImportGroupCategory(g.key, "");
+      changed++;
+      continue;
+    }
+    setBankImportGroupLine(g.key, assignment.value);
+    if(catApplies(g)) setBankImportGroupCategory(g.key, categories.has(assignment.category) ? assignment.category : "");
+  }
+  Object.assign(bankImport, { draftId:draft.id, draftFromInbox:!!draft.fromInbox, changedDraftChoices:changed, setBalance:draft.setBalance !== false });
+  return true;
 }
 
 // ---------------- Editing a group ----------------
@@ -379,7 +480,7 @@ export function setBankImportGroupCategory(key, category){
   var g = findGroup(key);
   if(!g) return;
   g.choice.category = category || "";
-  if(g.choice.linkedExpenseId || g.choice.category) g.source = "chosen";
+  g.source = "chosen";
   bankImport.coverage = coverageOfGroups(bankImport.groups);
 }
 // Coverage recomputed off the groups once the user starts editing — coverageOf() reads per-row
@@ -445,6 +546,7 @@ function receivedOptgroupHtml(g){
 
 // ---------------- Render ----------------
 export function renderBankImportPanel(){
+  renderBankReviewDraft();
   var panel = document.getElementById("bankImportPanel");
   if(!panel) return;
   if(bankRead){
@@ -470,6 +572,11 @@ export function renderBankImportPanel(){
   }
   var s = bankImport.summary;
   var source = '<p class="ledger-note bank-import-source">Review ' + escapeAttr(bankImport.fileName || 'statement') + '</p>';
+  if(bankImport.draftId){
+    source += '<p class="ledger-note" role="status">Saved review reopened. Checked again against your current records.' +
+      (bankImport.changedDraftChoices ? ' Review the assignments whose destinations changed.' : '') + '</p>';
+    if(bankImport.draftFromInbox) source += '<p class="ledger-note">This file stays in your Statements folder after importing the saved review.</p>';
+  }
   if(!bankImport.parsed.headerOk){
     panel.innerHTML = source + bankImportFailureHtml() + bankImportActionsHtml(false);
     return;
@@ -911,8 +1018,17 @@ function bankImportActionsHtml(canImport){
     : "Record " + loanN + " on the loan";
   return '<div class="bank-import-actions">' +
     (canImport && n ? '<button type="button" class="btn btn-sm btn-primary" id="bankImportConfirmBtn">' + label + '</button>' : "") +
+    (canImport && bankImport.rawRows ? '<button type="button" class="btn btn-sm" data-bank-draft-save>Save review for later</button>' : '') +
     '<button type="button" class="btn btn-sm btn-ghost" id="bankImportCancelBtn">Cancel</button>' +
   '</div>';
+}
+
+function groupLineValue(choice){
+  if(choice.repayment) return choice.repayment;
+  if(choice.project) return "project:" + choice.project;
+  if(choice.incomeTarget) return RECEIVED_PREFIX + choice.incomeTarget;
+  if(choice.transferAccount) return TRANSFER_PREFIX + (choice.newAccount ? NEW_ACCOUNT_MARK + choice.newAccount : choice.transferAccount);
+  return choice.newLine ? NEW_LINE_VALUE : choice.linkedExpenseId || "";
 }
 
 // Updates one group's badge and the panel's counts after the user assigns it, without rebuilding
@@ -940,10 +1056,7 @@ export function patchBankImportPanel(groupKey){
     row.classList.toggle("is-unplaced", !placed);
     // Keep the dropdown and repayment hint in sync when a button changes the assignment.
     var lineSel = row.querySelector(".bank-group-line");
-    if(lineSel) lineSel.value = g.choice.repayment || (g.choice.project ? "project:" + g.choice.project :
-      g.choice.incomeTarget ? RECEIVED_PREFIX + g.choice.incomeTarget :
-      g.choice.transferAccount ? TRANSFER_PREFIX + (g.choice.newAccount ? NEW_ACCOUNT_MARK + g.choice.newAccount : g.choice.transferAccount) :
-      g.choice.newLine ? NEW_LINE_VALUE : g.choice.linkedExpenseId || "");
+    if(lineSel) lineSel.value = groupLineValue(g.choice);
     const hint = row.querySelector("[data-bank-repayment-hint]");
     const hintHtml = g.isCredit ? repaymentHintHtml(g, repaymentHint(g, repaymentChoices(g, 0))) : "";
     if(hint) hint.outerHTML = hintHtml;

@@ -18,6 +18,7 @@ import { pdfLines } from "../lib/pdftext.js";
 import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
+import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankRepaymentMatch } from "./bank-import.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
@@ -307,14 +308,29 @@ export function wirePayslip(){  document.addEventListener("change", function(e){
 }
 
 export function wireImports(){
-  onStateReplaced(cancelBankRead);
+  onStateReplaced(source => {
+    cancelBankRead();
+    if(source !== "adopted") discardBankReviewDraft();
+  });
   document.getElementById("expenseDownloadTemplateBtn").addEventListener("click", exportExpensesImportTemplateCsv);
   // The Budget, Income and Assets CSV imports: rowimport.js.
   wireRowImports();
   // ---------------- Spending: import a bank CSV ----------------
-  // Nothing here writes to state until bankImportConfirmBtn — the review panel is built entirely
-  // from the module's own session-only `bankImport`, so cancelling or navigating away leaves the
-  // transaction list exactly as it was.
+  // The review can be saved separately on this device. Confirming the import writes the transactions.
+  renderBankReviewDraft();
+  window.addEventListener("storage", e => { if(e.key === BANK_DRAFT_KEY) renderBankReviewDraft(); });
+  document.getElementById("bankReviewDraft").addEventListener("click", e => {
+    if(e.target.closest("[data-bank-draft-resume]")){
+      if(!resumeBankReviewDraft()){ showToast("Couldn’t reopen the saved review"); return; }
+      renderBankImportPanel();
+      focusBankRead();
+    }
+    if(e.target.closest("[data-bank-draft-discard]")){
+      if(!discardBankReviewDraft()){ showToast("Couldn’t discard the saved review"); return; }
+      document.getElementById("bankImportPickBtn").focus();
+      showToast("Saved review discarded");
+    }
+  });
   document.getElementById("bankImportPickBtn").addEventListener("click", function(){
     document.getElementById("bankImportFile").click();
   });
@@ -412,6 +428,14 @@ export function wireImports(){
       renderBankImportPanel();
       return;
     }
+    if(e.target.closest("[data-bank-draft-save]")){
+      const problem = saveBankReviewDraft(!!inbox.current);
+      if(problem){ showToast(problem); return; }
+      cancelBankRead();
+      document.querySelector("[data-bank-draft-resume]")?.focus();
+      showToast("Review saved on this device");
+      return;
+    }
     if(e.target.closest("[data-bank-save-export]")){ downloadBackupCopy().catch(function(){ showToast("Couldn’t download the unsaved copy. Keep this tab open and try again."); }); return; }
     if(e.target.closest("#bankImportCancelBtn, [data-bank-save-close]")){ cancelBankRead(); document.getElementById("bankImportPickBtn").focus(); return; }
     if(!e.target.closest("#bankImportConfirmBtn")) return;
@@ -422,6 +446,7 @@ export function wireImports(){
       renderBankImportPanel(); focusBankRead();
       return;
     }
+    if(bankImport.draftId) discardBankReviewDraft(bankImport.draftId);
     bankRequest = null; clearBankImport();
     if(inbox.current) inboxFileDone(inbox.current);
     refreshAfterBankImport();

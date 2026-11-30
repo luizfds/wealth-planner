@@ -2,12 +2,32 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { liquidityForecast } from "../src/calc/liquidity.js";
+import { compareProjectPaymentDates, liquidityForecast, projectPaymentOptions } from "../src/calc/liquidity.js";
 import { calcRepaymentMonthly } from "../src/calc/property.js";
 
 const months = (net, n) => Array.from({ length: n || 12 }, (_, i) => ({ year: 2026 + Math.floor((10 + i) / 12), month: (10 + i) % 12 + 1, net: net, items: [] }));
 const purchase = { id: "b1", what: "3 Example Ave", price: 640000, deposit: 64000, loanAmount: 576000, rate: 6, settlementDate: "2027-02-12",
   costs: [{ id: "a", what: "Transfer registration", amount: 2000, kind: "purchase" }, { id: "b", what: "Conveyancer", amount: 1500, kind: "purchase", paid: true }] };
+
+test("payment date comparisons move an existing cost once and preserve other planned costs and settlement", () => {
+  const project = { id:"home", name:"Home setup", budget:5500, month:"2027-01",
+    items:[{id:"sofa", name:"Sofa", budget:4000, paymentDate:"2026-12-15"}] };
+  const transactions = [{ project:"home", eventItemId:"sofa", amount:500, date:"2026-11-18" }];
+  const timeline = months(5000,5);
+  timeline[0].net = 1000;
+  const inputs = { months:timeline, startCash:10000, projects:[project], transactions,
+    purchases:[purchase], today:"2026-11-20" };
+  assert.deepEqual(projectPaymentOptions(project, transactions).map(choice=>choice.amount), [3500,1500]);
+  const comparison = compareProjectPaymentDates(inputs,"home","sofa",["2026-11-30","2027-03-15"]);
+  assert.equal(comparison[0].atPayment,7500);
+  assert.equal(comparison[0].lowest.balance,7500);
+  assert.ok(comparison[1].lowest.balance > comparison[0].lowest.balance);
+  const retained = compareProjectPaymentDates(inputs,"home","sofa",["2026-12-15","2026-12-31"]);
+  assert.ok(retained.every(result => result.atPayment === liquidityForecast(inputs).months[1].balance));
+  assert.equal(compareProjectPaymentDates(inputs,"home","sofa",["2026-11-19","2028-11-01"]),null);
+  assert.equal(compareProjectPaymentDates({...inputs,startCash:null},"home","sofa",["2026-11-30","2027-03-15"]),null);
+  assert.equal(project.items[0].paymentDate,"2026-12-15");
+});
 
 test("the balance carried month by month; settlement lands once, in its month; repayments start the month after", function(){
   const f = liquidityForecast({ months: months(1000), startCash: 20000, purchases: [purchase], loans: [], stressPct: 0, reserveTarget: 10000, today: "2026-11-20" });

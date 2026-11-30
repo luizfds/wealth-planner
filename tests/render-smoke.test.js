@@ -1330,6 +1330,43 @@ test("Money → Trips: each trip with its budget, the line's year shared out, pu
   } finally { Object.assign(state, keep); tripsUi.confirming = ""; }
 });
 
+test("Event budgets shows remaining repayments across active, past and savings events", async function(){
+  const { tripsCardHtml } = await import("../src/components/trips.js");
+  const saved = { projects:state.projects, trips:state.trips, eventSharing:state.eventSharing, transfers:state.transfers, transactions:state.transactions };
+  try {
+    state.projects = [{id:"dinner",name:"Family dinner",budget:120}];
+    state.trips = [{id:"weekend",name:"Old <weekend>",from:"2026-11-13",to:"2026-11-15",budget:400},
+      {id:"guest-trip",name:"Guest trip",from:"2026-12-10",budget:0}];
+    state.transactions = [{id:"hotel",trip:"weekend",amount:600,date:"2026-11-13"}];
+    state.transfers = [];
+    state.eventSharing = [
+      {id:"weekend",people:[{id:"maya",name:"Maya"},{id:"ben",name:"Ben"}],purchases:[
+        {id:"hotel-split",transactionId:"hotel",paidBy:"household",shares:["household","maya","ben"].map(person=>({person,cents:1}))},
+        {id:"dinner-split",what:"Dinner",paidBy:"maya",date:"2026-11-14",amount:180,shares:["household","maya","ben"].map(person=>({person,cents:1}))}
+      ]},
+      {id:"dinner",people:[{id:"jules",name:"Jules"}],purchases:[
+        {id:"guest-meal",what:"Dinner",paidBy:"jules",date:"2026-11-23",amount:90,shares:["household","jules"].map(person=>({person,cents:1}))}
+      ]},
+      {id:"guest-trip",people:[{id:"sam",name:"Sam"},{id:"alex",name:"Alex"}],purchases:[
+        {id:"guest-taxi",what:"Taxi",paidBy:"sam",date:"2026-11-25",amount:40,shares:["sam","alex"].map(person=>({person,cents:1}))}
+      ]}
+    ];
+    const queue = () => tripsCardHtml("2026-11-30").split('<ul class="trip-list">')[0];
+    assert.match(queue(), /To collect<\/dt><dd>\$340/);
+    assert.match(queue(), /To pay<\/dt><dd>\$45/);
+    assert.match(queue(), /aria-label="Settle up for Old &lt;weekend>"/);
+    assert.match(queue(), /Repayments between guests/);
+    assert.match(tripsCardHtml("2026-11-30"), /<details class="trip-past">[\s\S]*Old &lt;weekend>/);
+    state.transfers = [
+      {id:"repay-maya",amount:80,eventRepayment:{eventId:"weekend",from:"maya",to:"household"}},
+      {id:"repay-ben",amount:260,eventRepayment:{eventId:"weekend",from:"ben",to:"household"}},
+      {id:"repay-dinner",amount:45,eventRepayment:{eventId:"dinner",from:"household",to:"jules"}},
+      {id:"repay-taxi",amount:20,eventRepayment:{eventId:"guest-trip",from:"alex",to:"sam"}}
+    ];
+    assert.doesNotMatch(queue(), /eventSettlementQueue/);
+  } finally { Object.assign(state,saved); }
+});
+
 test("Property → rent panel: the statement form and the year's statements", async function(){
   const { rentPanelHtml } = await import("../src/components/properties.js");
   var p = { id: "p1", what: "1 Example St", kind: "IP", income: [{ what: "Rent", amount: 500, freq: "Weekly" }], expenses: [{ id: "wr", what: "Water rates" }],

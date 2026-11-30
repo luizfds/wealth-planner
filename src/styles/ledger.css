@@ -2519,6 +2519,14 @@
 .qlog-item select{ display:block; width:100%; margin-top:4px; }
 
 .event-sharing{ display:grid; gap:8px; border:1px solid var(--border); border-radius:12px; padding:10px 12px; }
+.event-settle-card{ margin:0 0 12px; border:1px solid var(--border); border-radius:12px; background:var(--paper); padding:10px 12px; }
+.event-settle-card h3{ margin:0; }
+.event-settle-totals{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; margin:8px 0; }
+.event-settle-totals > div{ padding:6px 10px; border:1px solid var(--border); border-radius:8px; }
+.event-settle-totals .collect{ color:var(--good-ink); background:var(--good-wash); }
+.event-settle-totals .pay{ color:var(--warn-ink); }
+.event-settle-totals dt{ font-size:var(--fs-xs); }
+.event-settle-totals dd{ margin:0; font:600 var(--fs-lg)/1.25 var(--font-num); }
 .event-share-heading, .event-share-balance{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
 .event-share-heading h4{ display:flex; align-items:center; gap:6px; margin:0; }
 .event-share-heading h2{ margin:0; }

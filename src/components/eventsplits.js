@@ -34,9 +34,43 @@ function summary(group){
   return sharingSummary(group, state.transactions, state.transfers);
 }
 
-export function eventSharingHtml(event){
+export function eventSharingSummaries(events){
+  const byEvent = new Map((state.eventSharing || []).map(group => [group.id, group]));
+  const totals = new Map();
+  for(const event of events){
+    const group = byEvent.get(event.id);
+    if(group) totals.set(event.id, summary(group));
+  }
+  return totals;
+}
+
+export function eventSettlementQueueHtml(events, summaries){
+  const outstanding = events.filter(event => summaries.get(event.id)?.due.length);
+  if(!outstanding.length) return "";
+  const totals = { collect:0, pay:0 };
+  const rows = outstanding.map(event => {
+    const { balance } = summaries.get(event.id);
+    const shared = { collect:Math.max(0, balance), pay:Math.max(0, -balance) };
+    totals.collect += shared.collect;
+    totals.pay += shared.pay;
+    const when = event.from ? fmtDate(event.from) + (event.to && event.to !== event.from ? " – " + fmtDate(event.to) : "") : "";
+    const what = repaymentSummaryText(shared) || "Repayments between guests";
+    return '<li data-settlement-event="' + text(event.id) + '"><span><b>' + text(event.name) + '</b><small>' +
+      (when ? text(when) + ' · ' : '') + text(what) + '</small></span>' +
+      '<button type="button" class="btn btn-sm" data-sharing-settle="' + text(event.id) + '" aria-label="' +
+      text("Settle up for " + event.name) + '">Settle up</button></li>';
+  });
+  return '<section class="event-settle-card" id="eventSettlementQueue" aria-labelledby="eventSettlementTitle" data-level="advanced">' +
+    '<div class="event-share-heading"><h3 id="eventSettlementTitle">To settle</h3><span class="ledger-note">' +
+      outstanding.length + (outstanding.length === 1 ? ' event' : ' events') + '</span></div>' +
+    '<dl class="event-settle-totals"><div class="collect"><dt>To collect</dt><dd>' + money(totals.collect) +
+    '</dd></div><div class="pay"><dt>To pay</dt><dd>' + money(totals.pay) + '</dd></div></dl>' +
+    '<ul class="event-share-list">' + rows.join("") + '</ul></section>';
+}
+
+export function eventSharingHtml(event, totals){
   const group = sharingFor(state, event.id);
-  const totals = group && summary(group);
+  totals = totals || (group && summary(group));
   const balance = totals?.balance || 0;
   const status = balance ? (balance > 0 ? "You’re owed " : "You owe ") + money(Math.abs(balance)) : "You’re settled up";
   const rows = totals?.rows.map(({ record, title, amount, refunds }) =>
@@ -57,9 +91,9 @@ export function eventSharingHtml(event){
     '<div class="trip-actions">' + eventButton("+ Split a purchase", "add", event.id) + '</div></section>';
 }
 
-function openSheet(title, event){
+function openSheet(title, event, opener = document.activeElement){
   if(dialog?.open) return null;
-  const opener = document.activeElement;
+  const fromQueue = opener?.closest("#eventSettlementQueue");
   const sheet = document.createElement("dialog");
   sheet.className = "app-dialog event-share-dialog";
   sheet.setAttribute("aria-labelledby", "eventShareTitle");
@@ -73,6 +107,12 @@ function openSheet(title, event){
     sheet.close();
     sheet.remove();
     if(opener?.isConnected) opener.focus();
+    else if(fromQueue){
+      const queue = document.getElementById("eventSettlementQueue");
+      const same = queue?.querySelector('[data-sharing-settle="' + CSS.escape(event.id) + '"]');
+      const next = same || queue?.querySelector("[data-sharing-settle]") || document.querySelector('#tripsBody [data-project-edit="new"], #tripsBody [data-project-cancel]');
+      next?.focus({ preventScroll:true });
+    }
     finish();
   });
   sheet.addEventListener("cancel", e => { e.preventDefault(); close(); });
@@ -277,8 +317,8 @@ function bankSources(event, payment){
     .sort((a, b) => String(b.row.date || "").localeCompare(String(a.row.date || ""))).slice(0, 100);
 }
 
-function openSettlement(event){
-  const ui = openSheet("Settle up", event);
+function openSettlement(event, opener){
+  const ui = openSheet("Settle up", event, opener);
   if(!ui) return;
   const group = () => sharingFor(state, event.id);
   let active = null, sources = [];
@@ -379,7 +419,7 @@ export function wireEventSharing(){
     const event = eventBudget(state, id);
     if(!event) return;
     if(sharingPeople) return openPeople(event);
-    if(sharingSettle) return openSettlement(event);
+    if(sharingSettle) return openSettlement(event, button);
     openEventSplit(id, { recordId:sharingEdit, transactionId:sharingTx });
   });
 }

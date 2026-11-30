@@ -1,4 +1,4 @@
-import { eventSharingHtml } from "./eventsplits.js";
+import { eventSharingHtml, eventSharingSummaries, eventSettlementQueueHtml } from "./eventsplits.js";
 import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { eventItemsHtml } from "./eventitems.js";
 import { eventBudgetsHeadingHtml, eventEditorHtml, paymentEstimateHtml } from "./furnishing.js";
@@ -86,7 +86,7 @@ function eventFiguresHtml(spent, left){
     (left.perDay != null ? ' · ' + eventMoney(left.perDay) + ' a day for ' + left.daysLeft + ' day' + (left.daysLeft === 1 ? '' : 's') : '') + '</p>';
 }
 
-function eventCardHtml(event, today, lineName, fromSavings){
+function eventCardHtml(event, today, lineName, fromSavings, sharing){
   var status = tripStatus(event, today);
   var transactions = eventBudgetTransactions(state, event);
   var spent = fromSavings ? Math.round(projectSpent(event, transactions) * 100) / 100 : tripSpend(event, transactions);
@@ -109,7 +109,7 @@ function eventCardHtml(event, today, lineName, fromSavings){
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +
     (fromSavings ? paymentEstimateHtml(event) : '') +
-    eventSharingHtml(event) + eventItemsHtml(event) + eventEditorHtml(event) +
+    eventSharingHtml(event, sharing) + eventItemsHtml(event) + eventEditorHtml(event) +
     '<div class="trip-actions">' +
       '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button><button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-trip="' + id + '">Its transactions</button>' +
       '<button type="button" class="btn btn-sm btn-ghost" data-project-edit="' + id + '">Edit budget<span class="visually-hidden"> for ' + name + '</span></button>' +
@@ -156,10 +156,13 @@ export function tripsCardHtml(today){
   var pastSpent = past.reduce(function(s, t){ return s + tripSpend(t, eventBudgetTransactions(state, t)); }, 0);
   var pastBudget = past.reduce(function(s, t){ return s + (Number(t.budget) || 0); }, 0);
   var projects = state.projects || [];
-  return eventBudgetsHeadingHtml() + (!now.length && !past.length && !projects.length ? '<p class="ledger-note">Add a budget for an event you’re saving or spending for.</p>' : '') +
-    '<ul class="trip-list">' + projects.map(function(event){ return eventCardHtml(event, today, lineName, true); }).join("") +
-    now.map(function(event){ return eventCardHtml(event, today, lineName, false); }).join("") + '</ul>' +
-    (past.length ? '<details class="trip-past"><summary><b>Past events</b><span>' + past.length + ' · ' + fmtCurrency0.format(pastSpent) + ' spent' + (pastBudget ? ' of ' + fmtCurrency0.format(pastBudget) : '') + '</span></summary><ul class="trip-list">' + past.map(function(t){ return eventCardHtml(t,today,lineName,false); }).join("") + '</ul></details>' : '') +
+  var events = projects.concat(trips);
+  var sharing = eventSharingSummaries(events);
+  return eventBudgetsHeadingHtml() + eventSettlementQueueHtml(events, sharing) +
+    (!now.length && !past.length && !projects.length ? '<p class="ledger-note">Add a budget for an event you’re saving or spending for.</p>' : '') +
+    '<ul class="trip-list">' + projects.map(function(event){ return eventCardHtml(event, today, lineName, true, sharing.get(event.id)); }).join("") +
+    now.map(function(event){ return eventCardHtml(event, today, lineName, false, sharing.get(event.id)); }).join("") + '</ul>' +
+    (past.length ? '<details class="trip-past"><summary><b>Past events</b><span>' + past.length + ' · ' + fmtCurrency0.format(pastSpent) + ' spent' + (pastBudget ? ' of ' + fmtCurrency0.format(pastBudget) : '') + '</span></summary><ul class="trip-list">' + past.map(function(t){ return eventCardHtml(t,today,lineName,false,sharing.get(t.id)); }).join("") + '</ul></details>' : '') +
     (trips.length ? lines.map(function(l){ return splitHtml(l,today,lineName); }).join("") : "");
 
 }

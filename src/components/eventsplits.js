@@ -134,10 +134,13 @@ function openSheet(title, event, opener = document.activeElement){
 function guestField(id){
   return fieldHtml({ id, label: "Name", placeholder: "Name of the person", attrs: { maxlength: 40 } });
 }
+const cleanGuestName = value => value.trim().replace(/\s+/g, " ");
+const guestNameKey = value => cleanGuestName(value).toLowerCase();
+const newGuest = name => ({ id: genId("guest"), name });
 function validateGuestName(group, value, personId = ""){
-  const name = value.trim().replace(/\s+/g, " ");
+  const name = cleanGuestName(value);
   if(!name || name.length > 40) return { error: "Enter a name up to 40 characters." };
-  if(participants(group).some(person => person.id !== personId && person.name.toLowerCase() === name.toLowerCase())){
+  if(participants(group).some(person => person.id !== personId && guestNameKey(person.name) === guestNameKey(name))){
     return { error: "That name is already in this event." };
   }
   return { name };
@@ -145,7 +148,7 @@ function validateGuestName(group, value, personId = ""){
 function addGuest(eventId, value){
   const result = validateGuestName(sharingFor(state, eventId), value);
   if(result.error) return result;
-  const person = { id: genId("guest"), name: result.name };
+  const person = newGuest(result.name);
   ensureSharing(state, eventId).people.push(person);
   commit(["eventSharing"]);
   return person;
@@ -166,22 +169,102 @@ function peopleRowHtml(group, person){
       '" aria-label="' + text("Remove " + person.name) + '">Remove</button>') + '</div></li>';
 }
 
+function peopleForCopy(sourceId, targetId){
+  if(!sourceId || sourceId === targetId || !eventBudget(state, sourceId)) return [];
+  const taken = new Set(participants(sharingFor(state, targetId)).map(person => guestNameKey(person.name)));
+  const seen = new Set();
+  const choices = [];
+  for(const person of sharingFor(state, sourceId)?.people || []){
+    const name = cleanGuestName(person.name);
+    const key = guestNameKey(name);
+    if(!name || name.length > 40 || seen.has(key)) continue;
+    seen.add(key);
+    choices.push({ id:person.id, name, alreadyHere:taken.has(key) });
+  }
+  return choices;
+}
+
+function wireCopyPeople(ui, event, paintRoster){
+  const dates = entry => entry.from || entry.month || "";
+  const sources = (state.projects || []).concat(state.trips || [])
+    .filter(entry => entry.id !== event.id && sharingFor(state, entry.id)?.people.length)
+    .sort((a, b) => dates(b).localeCompare(dates(a)) || a.name.localeCompare(b.name));
+  if(!sources.length) return () => {};
+  const picker = ui.body.querySelector("[data-copy-people]");
+  picker.innerHTML = '<summary>Copy people from another event</summary><form>' +
+    fieldHtml({ id:"copyPeopleEvent", label:"From event", type:"select", options:[option("", "Choose an event")].concat(sources.map(source =>
+      option(source.id, source.name + (source.from ? " · " + fmtDate(source.from, {year:true}) : "")))) }) +
+    '<fieldset class="event-share-members" hidden><legend>People to copy</legend><div data-copy-choices></div></fieldset>' +
+    '<p class="ledger-note" data-copy-empty hidden>No names available to copy from this event.</p>' + errorHtml +
+    '<div class="app-dialog-actions"><button type="submit" class="btn btn-sm btn-primary" disabled>Copy selected people</button></div></form>';
+  picker.hidden = false;
+  const form = picker.querySelector("form");
+  const source = picker.querySelector("select");
+  const fieldset = picker.querySelector("fieldset");
+  const list = picker.querySelector("[data-copy-choices]");
+  const empty = picker.querySelector("[data-copy-empty]");
+  const submit = picker.querySelector('button[type="submit"]');
+  const selected = () => new Set([...list.querySelectorAll("input:checked:not(:disabled)")].map(input => input.value));
+  function refresh(keepSelection = true){
+    const checked = keepSelection ? selected() : new Set();
+    const people = peopleForCopy(source.value, event.id);
+    fieldset.hidden = !people.length;
+    empty.hidden = !source.value || !!people.length;
+    list.innerHTML = people.map(person => '<label class="event-share-person"><input type="checkbox" value="' + text(person.id) + '"' +
+      (person.alreadyHere ? " disabled" : checked.has(person.id) ? " checked" : "") + '> <span>' + text(person.name) +
+      (person.alreadyHere ? ' · Already on this event' : '') + '</span></label>').join("");
+    submit.disabled = !list.querySelector("input:checked:not(:disabled)");
+  }
+  form.addEventListener("change", e => {
+    error(form, "");
+    if(e.target === source) refresh(false);
+    else submit.disabled = !list.querySelector("input:checked:not(:disabled)");
+  });
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    if(!ui.valid()) return error(form, "Reopen the event to continue.");
+    const checked = selected();
+    const names = peopleForCopy(source.value, event.id)
+      .filter(person => checked.has(person.id) && !person.alreadyHere).map(person => person.name);
+    if(!names.length){
+      refresh();
+      return error(form, "Choose people who aren’t already on this event.");
+    }
+    ensureSharing(state, event.id).people.push(...names.map(newGuest));
+    commit(["eventSharing"]);
+    paintRoster();
+    source.value = "";
+    refresh(false);
+    error(form, "");
+    picker.open = false;
+    picker.querySelector("summary").focus();
+    showToast(names.length + (names.length === 1 ? " person added to " : " people added to ") + event.name);
+  });
+  return refresh;
+}
+
 function openPeople(event){
   const ui = openSheet("People", event);
   if(!ui) return;
-  ui.body.innerHTML = '<ul class="event-share-list" data-share-people></ul><form>' + guestField("eventGuestName") +
+  ui.body.innerHTML = '<ul class="event-share-list" data-share-people></ul><details class="event-share-copy" data-copy-people hidden></details>' +
+    '<form data-manage-person>' + guestField("eventGuestName") +
     '<p class="ledger-note" data-people-help>Just a name. You choose who’s included for each purchase.</p>' + errorHtml +
     '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-share-close>Done</button>' +
     '<button type="button" class="btn btn-ghost" data-cancel-person hidden>Cancel rename</button>' +
     '<button type="submit" class="btn btn-primary">+ Add person</button></div></form>';
   const list = ui.body.querySelector("[data-share-people]");
-  const form = ui.body.querySelector("form");
+  const form = ui.body.querySelector("[data-manage-person]");
   const input = form.querySelector("#eventGuestName");
   const help = form.querySelector("[data-people-help]");
   const submit = form.querySelector('button[type="submit"]');
   const cancel = form.querySelector("[data-cancel-person]");
   const group = () => sharingFor(state, event.id);
-  const paint = () => { const current = group(); list.innerHTML = participants(current).map(person => peopleRowHtml(current, person)).join(""); };
+  function paintRoster(){
+    const current = group();
+    list.innerHTML = participants(current).map(person => peopleRowHtml(current, person)).join("");
+  }
+  const refreshCopy = wireCopyPeople(ui, event, paintRoster);
+  const paint = () => { paintRoster(); refreshCopy(); };
   let editing = "";
   function setEditor(person = null){
     editing = person?.id || "";

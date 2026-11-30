@@ -6115,3 +6115,8 @@ still due and any repayments they already made to you for that event. Keep the g
 
 `[x]` Correct a person’s name while keeping their splits and repayment links. Remove people who
 have no purchases, shares or repayments on that event.
+
+## Reuse people from another event (November 2026)
+
+`[~]` In Manage people, choose another event and copy selected names into the current event.
+Skip names already on the list and add each copied person with a fresh event participant ID.

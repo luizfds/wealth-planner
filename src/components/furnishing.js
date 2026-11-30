@@ -1,6 +1,9 @@
 import { state, commit, genId } from "../state.js";
 import { escapeAttr } from "../lib/html.js";
-import { fmtCurrency2 } from "../lib/format.js";
+import { fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
+import { monthlyCashFlowForecast } from "../calc/cashflow.js";
+import { compareProjectPaymentDates, projectPaymentOptions } from "../calc/liquidity.js";
+import { liquidityInputs } from "./dashboard.js";
 import { furnishingDecision } from "../calc/furnishing.js";
 import { projectSpent } from "../calc/projects.js";
 import { hasSharedActivity } from "../calc/eventsplits.js";
@@ -60,7 +63,39 @@ export function eventEditorHtml(event){ return editing === event.id ? editor(eve
 
 export function paymentEstimateHtml(event){
   var estimate = decision(event);
-  return estimate ? '<details><summary>Can I buy this now?</summary><p class="trip-note">' + estimate + '</p></details>' : "";
+  const choices = projectPaymentOptions(event, state.transactions);
+  const comparison = choices.length ? '<details><summary>Compare payment dates</summary><form data-compare-payment="' + escapeAttr(event.id) + '">' +
+    '<p class="trip-note">Uses month-end balances in the 12-month cash forecast, including settlement and scheduled costs.</p>' +
+    '<label class="field-label">Payment<select class="field-control" name="item">' + options(choices.map(choice =>
+      ({ id:choice.id, name:choice.name + " · " + money(choice.amount) })), choices[0].id) + '</select></label>' +
+    '<div class="trip-form-grid">' + field("firstDate", "First payment date", localDateStr(), "date", "required") +
+    field("secondDate", "Second payment date", "", "date", "required") + '</div>' +
+    '<div class="app-dialog-actions"><button class="btn btn-sm btn-primary" type="submit">Compare dates</button></div>' +
+    '<div data-payment-comparison aria-live="polite"></div></form></details>' : "";
+  return (estimate ? '<details><summary>Can I buy this now?</summary><p class="trip-note">' + estimate + '</p></details>' : "") + comparison;
+}
+
+function showPaymentComparison(form){
+  const result = form.querySelector("[data-payment-comparison]");
+  const project = state.projects.find(row => row.id === form.dataset.comparePayment);
+  const months = monthlyCashFlowForecast(12).months;
+  const inputs = liquidityInputs(months, 0);
+  if(inputs.startCash == null){ result.textContent = "Record a cash or offset balance to compare these dates."; return; }
+  const dates = [form.elements.firstDate.value, form.elements.secondDate.value];
+  const comparison = compareProjectPaymentDates(inputs, project?.id, form.elements.item.value, dates);
+  if(!comparison){ result.textContent = "Choose two dates from today within the 12-month forecast."; return; }
+  const reserve = project.buffer ?? inputs.reserveTarget;
+  const sameMonth = dates[0].slice(0,7) === dates[1].slice(0,7);
+  const missing = [...new Set(comparison.flatMap(row => row.missing))];
+  result.innerHTML = (sameMonth ? '<p class="trip-note">Both dates fall in the same forecast month.</p>' : "") +
+    '<div class="trip-form-grid">' + comparison.map(row => {
+      const when = row.lowest.now ? "today" : fmtDate(row.lowest.year + "-" + String(row.lowest.month).padStart(2,"0") + "-01", {year:true}).slice(2);
+      const buffer = reserve > 0 ? '<small>' + (row.lowest.balance < reserve
+        ? money(reserve - row.lowest.balance) + " below the " + money(reserve) + " buffer"
+        : "At or above the " + money(reserve) + " buffer") + '</small>' : "";
+      return '<div class="event-share-balance"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
+        '<br>Lowest cash ' + money(row.lowest.balance) + ' · ' + escapeAttr(when) + (buffer ? '<br>' + buffer : '') + '</div></div>';
+    }).join("") + '</div>' + (missing.length ? '<ul class="trip-note">' + missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : "");
 }
 
 export function eventBudgetsHeadingHtml(){
@@ -78,6 +113,7 @@ export function wireFurnishing(body, redraw){
     if(target) target.focus();
   });
   body.addEventListener("input", function(e){
+    e.target.closest("[data-compare-payment]")?.querySelector("[data-payment-comparison]").replaceChildren();
     var form = e.target.closest("[data-furnishing]");
     if(form) form.elements.to.setCustomValidity("");
     if(form) form.querySelector('[role="status"]').textContent = decision(Object.assign(read(form), {id:editing}));
@@ -86,6 +122,8 @@ export function wireFurnishing(body, redraw){
     if(e.target.matches("[data-furnishing] [name=lineId]")) e.target.form.querySelector("[data-savings-only]").hidden = !!e.target.value;
   });
   body.addEventListener("submit", function(e){
+    const comparison = e.target.closest("[data-compare-payment]");
+    if(comparison){ e.preventDefault(); showPaymentComparison(comparison); return; }
     var form = e.target.closest("[data-furnishing]");
     if(!form) return;
     e.preventDefault();

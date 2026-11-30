@@ -1,5 +1,6 @@
 import { eventItemOptions } from "./eventitems.js";
 import { fileProject, eventBudget, eventItem } from "../calc/projects.js";
+import { sharedPurchaseFor } from "../calc/eventsplits.js";
 // ---------------- Spending, wired (v3.206.1, item 237) ----------------
 //
 // Cash flow → Spending: the list's filters, money in, transfers, splits, bulk edit, the transaction table, trips,
@@ -175,16 +176,33 @@ function onCashflowListClick(e){
     var acctSel = document.querySelector('#transactionsTable [data-cf-bulk="account"]').value;
     var classEl = document.querySelector('#transactionsTable [data-cf-bulk="class"]');
     var classSel = classEl ? classEl.value : "__keep";
+    var eventId = document.querySelector('#transactionsTable [data-cf-bulk="event"]')?.value ?? "__keep";
     var changes = {};
+    var skipped = 0;
+    if(eventId !== "__keep"){
+      if(eventId && !eventBudget(state, eventId)){ showToast("Choose an event budget that still exists"); return; }
+      if(eventId && lineSel !== "__keep"){ showToast("Set Line to keep when assigning an event budget"); return; }
+      changes.eventId = eventId;
+      const eligible = idxs.filter(i => {
+        const tx = state.transactions[i];
+        return (tx.project || tx.trip || "") === eventId || (!tx.forProperty && !sharedPurchaseFor(state, tx));
+      });
+      skipped = idxs.length - eligible.length;
+      idxs = eligible;
+    }
     if(lineSel !== "__keep") changes.linkedExpenseId = lineSel;
     if(acctSel !== "__keep") changes.account = acctSel;
     if(classSel !== "__keep") changes.classification = classSel;
-    if(!Object.keys(changes).length){ showToast("Choose a line, an account or Essential/Lifestyle to set"); return; }
-    var before = idxs.map(function(i){ return { i: i, t: Object.assign({}, state.transactions[i]) }; });
+    if(!Object.keys(changes).length){ showToast("Choose a line, event budget, account or classification to set"); return; }
+    if(!idxs.length){ showToast(skipped ? "These transactions belong to a property or a shared split" : "Select transactions to update"); return; }
+    var before = idxs.map(function(i){ return { row: state.transactions[i], values: { ...state.transactions[i] } }; });
     var n = bulkEditTransactions(idxs, changes);
     txSelect.picked = {};
     afterTransactionsChange();
-    showUndoToast("Updated " + n + " transaction" + (n === 1 ? "" : "s"), function(){ before.forEach(function(x){ state.transactions[x.i] = x.t; }); afterTransactionsChange(); });
+    showUndoToast("Updated " + n + " transaction" + (n === 1 ? "" : "s") + (skipped ? " · " + skipped + " with property or split links skipped" : ""), function(){
+      before.forEach(function(x){ const i = state.transactions.indexOf(x.row); if(i !== -1) state.transactions[i] = x.values; });
+      afterTransactionsChange();
+    });
     return;
   }
   if(b.hasAttribute("data-cf-bulk-delete")){

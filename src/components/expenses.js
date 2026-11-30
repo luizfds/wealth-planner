@@ -1389,8 +1389,8 @@ export function sortedCategories(){
     return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true });
   });
 }
-function transactionLinkOptionsHtml(selectedId){
-  return '<option value=""' + (!selectedId ? " selected" : "") + '>— One-off (not linked) —</option>' +
+function transactionLinkOptionsHtml(selectedId, selectEmpty = true){
+  return '<option value=""' + (!selectedId && selectEmpty ? " selected" : "") + '>— One-off (not linked) —</option>' +
     budgetLineOptgroupsHtml(selectedId);
 }
 // Because deleteAccount() leaves the name on the rows that referenced it, a transaction can name an
@@ -1400,8 +1400,8 @@ function transactionLinkOptionsHtml(selectedId){
 // (The ledger rows' own account fields are free-text inputs with a datalist, so they never had
 // this problem; this select is the only place that did.) Keeping an explicit option for the
 // missing name is what makes "the name survives a delete" true rather than merely intended.
-export function transactionAccountOptionsHtml(selected){
-  var options = '<option value=""' + (!selected ? " selected" : "") + '>— No account —</option>';
+export function transactionAccountOptionsHtml(selected, selectEmpty = true){
+  var options = '<option value=""' + (!selected && selectEmpty ? " selected" : "") + '>— No account —</option>';
   var known = false;
   options += state.accounts.map(function(a){
     if(a.name === selected) known = true;
@@ -1633,7 +1633,8 @@ function drawTransactions(){
   if(totalEl) totalEl.textContent = fmtCurrency0.format(totals.out);
   var controlHtml = filterBarHtml(inScope, lines, { dateLabel:dateLabel, total: fmtCurrency0.format(totals.out), kinds: kindChipsHtml(period), scopeActive: !ownDates && transactionsRange !== 'month', scopeLabel: win ? win.label : 'All dates',
     scopeHtml: ownDates ? '<span class="cf-own-dates">Dates from the filter</span>' : transactionScopeControlHtml(transactionsRange) });
-  var bulk = txSelect.on ? bulkBarHtml(transactionLinkOptionsHtml(null), transactionAccountOptionsHtml("")) : "";
+  var bulk = txSelect.on ? bulkBarHtml(transactionLinkOptionsHtml(null, false), transactionAccountOptionsHtml("", false),
+    (state.projects?.length || state.trips?.length) ? projectOptions("") : "") : "";
   if(!shown.length){
     container.innerHTML = top + controlHtml + bulk +
       '<p class="ledger-note" style="margin:10px 0 0">' + (inScope.length ? "Nothing matches these filters." : "Nothing logged in " + escapeAttr(win ? win.label : "this window") + ". " +

@@ -1016,10 +1016,10 @@ export function onStateReplaced(fn){ replaced.push(fn); }
 // v3.298: counts every save and every replacement of the household, so what's worked out from it (the notifications, the
 // advice) can be kept while nothing has changed instead of being worked out again on every page change.
 export var stateVersion = 0;
-export function setState(newState){
+export function setState(newState, source = "replace"){
   stateVersion++;
   state = newState;
-  replaced.forEach(function(fn){ try { fn(); } catch(e){} });
+  replaced.forEach(function(fn){ try { fn(source); } catch(e){} });
 }
 
 // Session-only revision guard: an older tab must never overwrite a newer saved copy.
@@ -1067,7 +1067,7 @@ export function adoptStoredCopy(){
   lastSeen = stored;
   ownRevision = null;
   storageConflict = false;
-  setState(migrateState(parsed));
+  setState(migrateState(parsed), "adopted");
   adoptedListeners.forEach(function(fn){ try { fn(); } catch(e){} });
   return true;
 }

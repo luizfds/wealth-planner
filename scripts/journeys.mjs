@@ -8521,6 +8521,107 @@ const JOURNEYS = {
     const after = await st(page, "state.transactions.length");
     check(after === before + 2, "the CSV's two purchases didn't land (" + (after - before) + ")");
   },
+  async moneyworkflows(page){
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      state.projects.push({id:"home-setup",name:"Home setup",budget:4000,month:"2026-12",buffer:5000,
+        items:[{id:"sofa",name:"Sofa",budget:1500,paymentDate:"2026-12-15"}]});
+      state.transactions.push(
+        {id:"bulk-table",date:"2026-11-02",what:"Workflow sample table",amount:600},
+        {id:"bulk-lamp",date:"2026-11-02",what:"Workflow sample lamp",amount:100},
+        {id:"bulk-property",date:"2026-11-01",what:"Workflow sample inspection",amount:400,forProperty:"example-property"}
+      );
+      commit(["projects","transactions"]);
+    });
+    const audit = async root => {
+      if(!process.env.MONEY_WORKFLOW_AXE) return;
+      await page.evaluate(fs.readFileSync(process.env.MONEY_WORKFLOW_AXE,"utf8"));
+      const problems = await root.evaluate(async el => (await window.axe.run(el,{preload:false})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})));
+      check(!problems.length,"money workflow accessibility: "+JSON.stringify(problems));
+    };
+    await go(page,"expenses","data-expenses-sub","spending");
+    const table = page.locator("#transactionsTable");
+    await table.getByRole("button",{name:"Search transactions",exact:true}).click();
+    await table.getByRole("searchbox",{name:"Search transactions",exact:true}).fill("Workflow sample");
+    await table.getByRole("button",{name:"Clear filters",exact:true}).waitFor();
+    await table.getByRole("button",{name:"Transaction tools",exact:true}).click();
+    await table.getByRole("button",{name:"Select transactions",exact:true}).click();
+    const bulk = table.getByRole("region",{name:"Edit selected transactions"});
+    await bulk.getByRole("button",{name:"Select all shown",exact:true}).click();
+    await bulk.getByText("3 selected",{exact:true}).waitFor();
+    await bulk.getByLabel("Event budget",{exact:true}).selectOption("home-setup");
+    await audit(bulk);
+    await bulk.getByRole("button",{name:"Apply",exact:true}).click();
+    const filed = await stored(page,'state.transactions.filter(tx=>tx.id.startsWith("bulk-")).map(tx=>[tx.id,tx.project,tx.forProperty])');
+    check(filed.filter(row=>row[1]==="home-setup").length===2 && !filed.find(row=>row[0]==="bulk-property")[1],
+      "unexpected bulk event assignments: "+JSON.stringify(filed)+" · "+await page.locator("#toastWrap").innerText());
+    await page.locator("#toastWrap").getByRole("button",{name:"Undo",exact:true}).click();
+    check(await stored(page,'state.transactions.filter(tx=>tx.id.startsWith("bulk-") && tx.project==="home-setup").length')===0,"undo kept bulk event assignments");
+
+    const bank = page.locator("#bankImportCard");
+    if(!await bank.evaluate(el=>el.open)) await bank.locator("summary").first().click();
+    await page.setInputFiles("#bankImportFile",{name:"Example home statement.csv",mimeType:"text/csv",
+      buffer:Buffer.from("Date,Description,Debit,Credit\n2026-11-01,Example cabinet,130,\n2026-11-02,Example sofa,680,\n")});
+    const review = page.locator("#bankImportPanel");
+    const sofa = review.locator(".bank-import-group").filter({hasText:/Example sofa/i});
+    await sofa.getByLabel("Goes to").selectOption("project:home-setup");
+    await review.getByRole("button",{name:"Save review for later",exact:true}).click();
+    await page.getByRole("button",{name:"Resume review",exact:true}).waitFor();
+    await page.evaluate(async () => {
+      const {state,commit} = await import("/src/state.js");
+      state.transactions.push({id:"existing-cabinet",date:"2026-11-01",what:"Example cabinet",amount:130});
+      commit(["transactions"]);
+    });
+    await page.goto(base+"/index.html");
+    await ready(page,"the saved review after reopening the app");
+    await go(page,"expenses","data-expenses-sub","spending");
+    if(!await bank.evaluate(el=>el.open)) await bank.locator("summary").first().click();
+    await audit(page.locator("#bankReviewDraft"));
+    await page.getByRole("button",{name:"Resume review",exact:true}).click();
+    check(await sofa.getByLabel("Goes to").inputValue()==="project:home-setup","saved event assignment was lost");
+    check(await review.getByRole("button",{name:"Import 1 transaction",exact:true}).isVisible(),"a newly recorded bank duplicate was offered");
+    await audit(review);
+    await review.getByRole("button",{name:"Import 1 transaction",exact:true}).click();
+    check(!await page.evaluate(()=>localStorage.getItem("wealthPlanner.bankReviewDraft")),"successful import left a saved review");
+    check(await stored(page,'state.transactions.some(tx=>tx.project==="home-setup" && tx.amount===680)'),"resumed statement did not preserve its destination");
+
+    await go(page,"expenses","data-expenses-sub","trips");
+    const event = page.locator('[data-event-id="home-setup"]');
+    await event.getByText("Compare payment dates",{exact:true}).click();
+    const compare = event.locator("[data-compare-payment]");
+    await compare.getByLabel("First payment date").fill("2026-11-20");
+    await compare.getByLabel("Second payment date").fill("2026-12-20");
+    await compare.getByRole("button",{name:"Compare dates",exact:true}).click();
+    check(await compare.getByText(/Month-end cash/).count()===2,"payment comparison did not show both balances");
+    check((await compare.innerText()).includes("buffer"),"payment comparison did not assess the buffer");
+    check(await stored(page,'state.projects.find(p=>p.id==="home-setup").items[0].paymentDate')==="2026-12-15","comparing dates changed a planned payment");
+    await audit(compare);
+  },
+  async firstimporttiming(page){
+    const started = performance.now();
+    await page.goto(base+"/");
+    await page.waitForURL("**/about/");
+    await page.getByRole("link",{name:"Start with your own"}).click();
+    const setup = page.locator("#firstRunRoot");
+    await setup.locator('[data-fr="people.0.name"]').fill("Alex");
+    for(let step=1;step<=3;step++) await setup.locator("[data-fr-next]").click();
+    await setup.locator('[data-fr="housing.amount"]').fill("450");
+    await setup.locator("[data-fr-next]").click();
+    await setup.locator('[data-fr-finish="home"]').click();
+    await setup.locator('[role="dialog"]').waitFor({state:"detached"});
+    const tour = page.locator("#tourOffer");
+    if(await tour.isVisible()) await page.evaluate(async () => {
+      localStorage.setItem("wealthPlanner.tour","skipped");
+      document.getElementById("tourOffer").hidden = true;
+    });
+    const setupMs = Math.round(performance.now()-started);
+    await go(page,"expenses","data-expenses-sub","spending");
+    await page.setInputFiles("#bankImportFile",{name:"Example first statement.csv",mimeType:"text/csv",buffer:Buffer.from(STATEMENT_CSV)});
+    await page.getByRole("button",{name:"Import 2 transactions",exact:true}).click();
+    await eventually(async () => await st(page,"state.transactions.length")===2);
+    check(await stored(page,"state.transactions.length")===2,"the first statement was not saved");
+    console.log("First import timing · setup "+setupMs+"ms · landing through saved statement "+Math.round(performance.now()-started)+"ms");
+  },
   async pdf(page){
     await go(page, "expenses", "data-expenses-sub", "spending");
     const before = await st(page, "state.transactions.length");
@@ -9118,7 +9219,7 @@ if(process.env.SHARD){
   pick = pick.filter((_, i) => i % n === k - 1);
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({landing:name === "landing", blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }

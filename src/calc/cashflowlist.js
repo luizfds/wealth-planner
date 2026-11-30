@@ -1,6 +1,7 @@
 import { state, genId } from "../state.js";
 import { incomeTargets } from "./received.js";
 import { cleanMerchantName } from "./merchantbook.js";
+import { fileProject } from "./projects.js";
 
 // ---------------- One list of money in, out and between accounts (v3.59.0) ----------------
 //
@@ -170,12 +171,13 @@ export function unsplit(group){
 }
 
 // ---------------- Bulk edit ----------------
-// changes: { linkedExpenseId?, account?, category? } — a key present (even "") is applied.
+// Changes with a key present are applied, including "" to clear a line, account or event.
 export function bulkEditTransactions(indices, changes){
   var n = 0;
   indices.forEach(function(i){
     var t = state.transactions[i];
     if(!t) return;
+    if("eventId" in changes && (t.project || t.trip || "") !== changes.eventId) fileProject(state, t, changes.eventId);
     if("linkedExpenseId" in changes) t.linkedExpenseId = changes.linkedExpenseId || null;
     if("account" in changes) t.account = changes.account || "";
     if("category" in changes) t.category = changes.category || "";

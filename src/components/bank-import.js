@@ -1,4 +1,4 @@
-import { eventBudget, fileProject } from "../calc/projects.js";
+import { availableEventBudgets, eventBudget, fileProject } from "../calc/projects.js";
 import { cents, HOUSEHOLD, participants, recordRepayment, sharingSummary, suggestEventRepayment } from "../calc/eventsplits.js";
 // The bank-import review screen: drop a statement in, check what it worked out, confirm.
 //
@@ -304,7 +304,7 @@ function restoredChoice(g, value, lines, targets){
   if(!value) return true;
   if(value === NEW_LINE_VALUE) return !g.isCredit;
   if(value.startsWith(REPAYMENT_PREFIX)) return repaymentChoices(g).some(choice => choice.value === value);
-  if(value.startsWith("project:")) return !!eventBudget(state, value.slice(8)) && !g.isCredit;
+  if(value.startsWith("project:")) return availableEventBudgets(state).some(event => event.id === value.slice(8)) && !g.isCredit;
   if(value.startsWith(RECEIVED_PREFIX)) return g.isCredit && targets.has(value.slice(RECEIVED_PREFIX.length));
   if(value.startsWith(TRANSFER_PREFIX)){
     const account = value.slice(TRANSFER_PREFIX.length);
@@ -812,7 +812,7 @@ function groupRowHtml(g){
           '<option value="">' + (g.isCredit ? "Don't import" : "Spending, not on a budget line") + '</option>' +
           (g.isCredit ? "" : '<option value="' + NEW_LINE_VALUE + '"' + (g.choice.newLine ? " selected" : "") + '>+ New line "' + escapeAttr(suggestedLineName(g.key)) + '"</option>') +
           (g.isCredit ? receivedOptgroupHtml(g) : "") +
-          (!g.isCredit ? '<optgroup label="Event budgets">' + (state.projects || []).concat(state.trips || []).map(function(p){
+          (!g.isCredit ? '<optgroup label="Event budgets">' + availableEventBudgets(state).map(function(p){
             return '<option value="project:' + escapeAttr(p.id) + '"' + (g.choice.project === p.id ? ' selected' : '') + '>' + escapeAttr(p.name) + '</option>';
           }).join("") + '</optgroup>' : "") +
           repaymentOptions + transferOptgroupHtml(g) +

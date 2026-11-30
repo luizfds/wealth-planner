@@ -11,6 +11,9 @@
 import { eventItem, itemSpending, projectRemaining } from "./projects.js";
 import { purchaseFigures } from "./purchase.js";
 import { calcRepaymentMonthly } from "./property.js";
+import { eventBudgetTransactions } from "./eventsplits.js";
+import { accountById, accountByName } from "./accountlinks.js";
+import { purchaseFromTransactions } from "./propertymoney.js";
 
 /** @param {any} v */
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
@@ -18,8 +21,13 @@ function r2(n){ return Math.round(n * 100) / 100; }
 function ym(iso){ var m = /^(\d{4})-(\d{2})/.exec(String(iso || "")); return m ? { year: +m[1], month: +m[2] } : null; }
 function idx(start, at){ return (at.year - start.year) * 12 + (at.month - start.month); }
 function paymentRemaining(item, spentByItem){ return r2(Math.max(0, Number(item.budget) - (spentByItem.get(item.id) || 0) / 100)); }
+function paymentDate(value){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
+}
 function itemMonth(item){
-  var at = ym(item.paymentDate);
+  var at = ym(paymentDate(item.paymentDate));
   return at && at.month >= 1 && at.month <= 12 ? at : null;
 }
 
@@ -38,10 +46,16 @@ export function projectPaymentOptions(project, transactions){
   return choices;
 }
 
+export function projectWithPaymentDate(project, itemId, date){
+  return itemId
+    ? { ...project, items:(project.items || []).map(item => item.id === itemId ? { ...item, paymentDate:date } : item) }
+    : { ...project, month:date.slice(0, 7) };
+}
+
 export function compareProjectPaymentDates(o, projectId, itemId, dates){
   const project = (o.projects || []).find(p => p.id === projectId);
   if(!project || dates.length !== 2 || !o.months.length || o.startCash == null ||
-    !projectPaymentOptions(project, o.transactions || []).some(choice => choice.id === itemId)) return null;
+    !projectPaymentOptions(project, eventBudgetTransactions(o, project)).some(choice => choice.id === itemId)) return null;
   const start = o.months[0];
   const indices = dates.map(date => {
     const month = /^\d{4}-\d{2}-\d{2}$/.test(date) && ym(date);
@@ -51,43 +65,63 @@ export function compareProjectPaymentDates(o, projectId, itemId, dates){
   });
   if(indices.some(i => i < 0 || i >= o.months.length)) return null;
   return dates.map((date, i) => {
-    const moved = itemId
-      ? { ...project, items:project.items.map(item => item.id === itemId ? { ...item, paymentDate:date } : item) }
-      : { ...project, month:date.slice(0, 7) };
+    const moved = projectWithPaymentDate(project, itemId, date);
     const forecast = liquidityForecast({ ...o, projects:o.projects.map(p => p === project ? moved : p) });
     return { date, atPayment:forecast.months[indices[i]].balance, lowest:forecast.lowest, missing:forecast.missing };
   });
 }
 
-// Starting cash already reflects recorded payments through today. A future-dated payment uses its
-// recorded month and reduces the corresponding planned balance, just like an earlier payment.
-function projectCashEntries(project, transactions, today, start, missing){
-  var linked = transactions.filter(function(tx){ return tx.project === project.id; });
-  var spentByItem = itemSpending(project, linked);
-  var entries = [];
-  var scheduled = 0;
-  (project.items || []).forEach(function(item){
-    var at = itemMonth(item);
-    if(!at) return;
-    var amount = paymentRemaining(item, spentByItem);
-    if(!amount) return;
+// Keep cost and cash separate. The linked rows settle the item at the
+// household's share. An actual future bank movement is carried at its full
+// amount, and past movements are already part of the starting balance.
+export function eventPaymentSchedule(st, project, today){
+  const linked = eventBudgetTransactions(st, project).filter(tx => tx.project === project.id);
+  const spent = itemSpending(project, linked);
+  const dated = [];
+  let scheduled = 0;
+  for(const item of project.archived ? [] : project.items || []){
+    const date = paymentDate(item.paymentDate);
+    const amount = paymentRemaining(item, spent);
+    if(!date || !amount) continue;
     scheduled += amount;
-    entries.push({ index: Math.max(0, idx(start, at)), what: project.name + " · " + item.name, amount: -amount });
+    dated.push({ date, amount: -amount, accountId: item.paymentAccountId,
+      what: project.name + " · " + item.name, eventId: project.id, kind: "event" });
+  }
+  for(const tx of st.transactions || []){
+    if(!today || tx.project !== project.id || tx.date <= today || !paymentDate(tx.date)) continue;
+    const item = eventItem(project, tx.eventItemId);
+    const amount = r2(num(tx.amount));
+    if(!item || !amount) continue;
+    const account = accountByName(tx.account, st) || accountById(tx.accountId, st);
+    dated.push({ date: tx.date, amount: -amount, accountId: account?.id, transactionId: tx.id,
+      what: project.name + " · " + item.name + " (recorded)", eventId: project.id, kind: "event" });
+  }
+  return { dated, rest: project.archived ? 0 : r2(Math.max(0, projectRemaining(project, linked) - scheduled)) };
+}
+
+// Buying and both forecasts use the logged costs that have been paid through
+// today. The account is optional because some settlements use several accounts.
+export function settlementCommitments(st, today){
+  if(!st.purchases?.length) return [];
+  const recorded = { transactions: (st.transactions || []).filter(tx => !today || !tx.date || tx.date <= today) };
+  return (st.purchases || []).map(purchase => {
+    const figures = purchaseFigures(purchaseFromTransactions(recorded, purchase).purchase, today, null);
+    const name = purchase.what || "The home being bought";
+    return { purchase, figures, date: paymentDate(purchase.settlementDate),
+      what: name + " settles — cash to bring", name, amount: -r2(figures.cashNeeded),
+      accountId: purchase.settlementAccountId, purchaseId: purchase.id, kind: "settlement" };
   });
-  linked.forEach(function(tx){
-    var item = eventItem(project, tx.eventItemId);
-    if(!today || tx.date <= today || !item) return;
-    var at = ym(tx.date), amount = r2(num(tx.amount));
-    if(at && amount) entries.push({ index: idx(start, at), what: project.name + " · " + item.name + " (recorded)", amount: -amount });
-  });
-  var rest = r2(Math.max(0, projectRemaining(project, linked) - scheduled));
-  var fallback = ym(project.month);
+}
+
+function projectCashEntries(st, project, today, start, missing){
+  const { dated, rest } = eventPaymentSchedule(st, project, today);
+  const entries = dated.map(entry => ({ ...entry, index: Math.max(0, idx(start, ym(entry.date))) }));
+  const fallback = ym(project.month);
   if(rest && fallback && fallback.month >= 1 && fallback.month <= 12){
-    var monthIndex = idx(start, fallback);
-    // Preserve past event months for old budgets. In an item schedule, an overdue default
-    // belongs alongside other remaining payments in the first forecast month.
-    if(monthIndex >= 0 || scheduled) entries.push({ index: Math.max(0, monthIndex), what: project.name + (scheduled ? " · remaining budget" : ""), amount: -rest });
-  } else if(rest && (project.items || []).some(function(item){ return item.paymentDate; })){
+    const index = idx(start, fallback);
+    if(index >= 0 || dated.length) entries.push({ index: Math.max(0, index), eventId: project.id,
+      what: project.name + (dated.length ? " · remaining budget" : ""), amount: -rest });
+  }else if(rest && (project.items || []).some(item => item.paymentDate)){
     missing.push(project.name + " has remaining spending with no forecast month.");
   }
   return entries;
@@ -110,15 +144,15 @@ export function liquidityForecast(o){
 
   // Each purchase: its settlement month, the cash to bring, and the new loan's repayment after it.
   var events = [];
-  (o.purchases || []).forEach(function(p){
-    var f = purchaseFigures(p, today, null), at = ym(p.settlementDate), name = p.what || "The home being bought";
+  settlementCommitments(o, today).forEach(function(commitment){
+    var p = commitment.purchase, f = commitment.figures, at = ym(commitment.date), name = commitment.name;
     if(!at){ missing.push(name + " has no settlement date, so its cash to bring isn't placed in a month."); return; }
     var i = idx(start, at);
     if(i < 0 || i >= months.length){ if(i >= months.length) assumptions.push(name + " settles after these 12 months."); return; }
     var rate = num(p.rate) + stress;
     var repay = f.borrowed > 0 && num(p.rate) > 0 ? calcRepaymentMonthly(f.borrowed, rate, 30, "PI") : null;
     if(f.borrowed > 0 && repay == null) missing.push(name + " has no loan rate, so its repayments aren't counted.");
-    events.push({ index: i, what: name, cashToBring: r2(f.cashNeeded), repayment: repay == null ? 0 : r2(repay), loan: f.borrowed, toConfirm: f.toConfirm, unclassified: f.unclassified });
+    events.push({ index: i, date: commitment.date, purchaseId: p.id, what: name, cashToBring: r2(f.cashNeeded), repayment: repay == null ? 0 : r2(repay), loan: f.borrowed, toConfirm: f.toConfirm, unclassified: f.unclassified });
     if(f.toConfirm) assumptions.push(name + ": " + f.toConfirm + " cost" + (f.toConfirm === 1 ? " is" : "s are") + " still to come and counted as $0 until the bill.");
     if(repay != null) assumptions.push(name + ": a 30-year principal-and-interest loan of $" + Math.round(f.borrowed).toLocaleString("en-AU") + " at " + r2(rate) + "% from the month after settlement.");
     assumptions.push(name + ": anything that stops at settlement (rent you pay now, say) carries on unless its budget line has an end date.");
@@ -126,7 +160,7 @@ export function liquidityForecast(o){
 
   var projectEntries = new Map();
   (o.projects || []).forEach(function(project){
-    projectCashEntries(project, o.transactions || [], today, start, missing).forEach(function(entry){
+    projectCashEntries(o, project, today, start, missing).forEach(function(entry){
       if(!projectEntries.has(entry.index)) projectEntries.set(entry.index, []);
       projectEntries.get(entry.index).push(entry);
     });

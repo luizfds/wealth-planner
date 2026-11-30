@@ -440,6 +440,9 @@ export function openEventSplit(eventId, config = {}){
     }
     if(!e.target.closest("[data-sharing-remove]") || !ui.valid()) return;
     const saved = sharingFor(state, eventId);
+    if(state.transfers.some(row => row.eventRepayment?.eventId === eventId)){
+      return error(form, "Resolve the recorded repayments in Settle up before removing this split.");
+    }
     saved.purchases = saved.purchases.filter(row => row.id !== record.id);
     commit(["eventSharing"]); ui.close();
     showToast("Split removed");
@@ -464,7 +467,9 @@ export function openEventSplit(eventId, config = {}){
     }
     const next = { id: record?.id || genId("split"), paidBy: now.paidBy, shares: shares.filter(part => part.cents > 0), method: method.value,
       ...(now.tx ? { transactionId: now.tx.id } : { what, date, amount: amount / 100 }) };
-    commit(saveSharedPurchase(state, eventId, next, record, now.tx, config.draft));
+    const keys = saveSharedPurchase(state, eventId, next, record, now.tx, config.draft);
+    if(!keys.length) return error(form, "This transaction is linked to another event or property.");
+    commit(keys);
     ui.close();
     if(config.afterSave) ui.closed.then(config.afterSave);
     showToast(config.draft ? "Purchase logged and split" : "Split saved");
@@ -500,6 +505,27 @@ function settlementRowHtml(group, payment, index, payments){
     '<div id="' + panelId + '" class="event-share-reminder" hidden></div></li>';
 }
 
+function settlementBreakdownHtml(group, totals){
+  if(!totals.rows.length && !totals.payments.length) return "";
+  const people = participants(group).map(person => {
+    const { paid, share, sent, received } = totals.activity.get(person.id);
+    const net = paid - share + sent - received;
+    return '<li><span><b>' + text(person.name) + '</b><small>' +
+      'Paid ' + money(paid) + ' · Share ' + money(share) + ' · Sent ' + money(sent) + ' · Received ' + money(received) +
+      '</small></span><b>' + (net > 0 ? 'To collect ' + money(net) : net < 0 ? 'To pay ' + money(-net) : 'Settled') + '</b></li>';
+  });
+  const purchases = totals.rows.map(({ record, title, date, amount, refunds }) => {
+    const net = refunds.reduce((sum, tx) => sum + cents(tx.amount), cents(amount));
+    return '<li><span><b>' + text(title) + '</b><small>' + text(fmtDate(date)) + ' · ' + text(personName(group, record.paidBy)) +
+      ' paid' + (refunds.length ? ' · after refunds' : '') + '</small></span><b>' + money(net) + '</b>' +
+      (record.transactionId ? '<button type="button" class="btn btn-sm btn-ghost" data-breakdown-transaction="' + text(record.transactionId) + '">View transaction</button>' : '') +
+      '</li>';
+  });
+  return '<details data-settlement-breakdown><summary>How these balances were worked out</summary><ul class="event-share-list">' +
+    people.join("") + '</ul>' + (purchases.length ? '<h4>Shared purchases</h4><ul class="event-share-list">' +
+    purchases.join("") + '</ul>' : '') + '</details>';
+}
+
 function openSettlement(event, opener){
   const ui = openSheet("Settle up", event, opener);
   if(!ui) return;
@@ -507,15 +533,17 @@ function openSettlement(event, opener){
   let active = null, sources = [];
   function paint(){
     const totals = summary(group());
-    ui.body.innerHTML = '<h3>Who pays whom</h3>' +
+    const breakdownOpen = ui.body.querySelector("[data-settlement-breakdown]")?.open;
+    ui.body.innerHTML = '<h3>Who pays whom</h3>'  +
       (totals.due.length ? '<ul class="event-share-list">' + totals.due.map((payment, index) =>
         settlementRowHtml(group(), payment, index, totals.payments)).join("") + '</ul>' : '<p class="ledger-note">Everyone has settled up.</p>') +
-      '<div data-share-record></div>' +
+      settlementBreakdownHtml(group(), totals) + '<div data-share-record></div>' +
       (totals.payments.length ? '<h3>Recorded repayments</h3><ul class="event-share-list">' + totals.payments.map(row => '<li><span><b>' +
         text(paymentLabel(group(), row.eventRepayment)) + '</b><small>' + text(fmtDate(row.date)) + (row.eventRepayment.original ? ' · Bank transaction linked' : '') +
         '</small></span><b>' + money(cents(row.amount)) + '</b>' + eventButton(row.eventRepayment.original ? "Unlink" : "Remove", "repayment-remove", row.id, "btn-danger") + '</li>').join("") + '</ul>' : '') +
       '<div class="app-dialog-actions">' + eventButton("Copy group summary", "copy", event.id) +
       '<button type="button" class="btn btn-primary" data-share-close>Done</button></div><div data-share-copy-text hidden></div>';
+    if(breakdownOpen && ui.body.querySelector("[data-settlement-breakdown]")) ui.body.querySelector("[data-settlement-breakdown]").open = true;
   }
   function closeReminder(restoreFocus = false){
     const button = ui.body.querySelector('[data-sharing-remind][aria-expanded="true"]');
@@ -598,6 +626,14 @@ function openSettlement(event, opener){
     if(!ui.valid()) return;
     const button = e.target.closest("button");
     if(!button) return;
+    if(button.hasAttribute("data-breakdown-transaction")){
+      ui.close();
+      ui.closed.then(async () => {
+        const { openDetail } = await import("./searchwiring.js");
+        openDetail("transaction", button.dataset.breakdownTransaction);
+      });
+      return;
+    }
     if(button.hasAttribute("data-sharing-remind")) return previewReminder(button);
     if(button.hasAttribute("data-sharing-record")){
       const row = summary(group()).due[Number(button.dataset.sharingRecord)];

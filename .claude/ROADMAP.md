@@ -6125,3 +6125,8 @@ Skip names already on the list and add each copied person with a fresh event par
 
 `[x]` File transactions to event budgets in bulk, compare two payment dates for an event expense, and
 save or resume a bank statement review locally. Drive the first import with sample data.
+
+## Connecting financial workflows (November 2026)
+
+`[x]` Protect shared event history, reconcile household budget costs, share dated cash commitments
+between forecasts, and show the entries behind settlement balances, cash lows and rental totals.

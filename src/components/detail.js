@@ -1,6 +1,7 @@
 import { budgetTransactions, sharedCostsByLine } from "../calc/eventsplits.js";
 import { repaymentSummaryText } from "./eventsplits.js";
 import { ASSET_PAGE_TITLES } from "../constants.js";
+import { supportsDailyForecast } from "../calc/dailyforecast.js";
 import { balanceForecastHtml, renderBalanceForecastChart } from "./dailyforecast.js";
 import { state } from "../state.js";
 import { budgetLineItems, transactionCategory, transactionAccount, lineStatus } from "./expenses.js";
@@ -128,7 +129,7 @@ export function detailView(kind, id, today){
       html: facts([["Balance", money(rolled.balance)], ["Last recorded", bal.date ? money(bal.balance) + " on " + fmtDate(bal.date, { year: true }) : "Not yet"],
         ["Logged since", rolled.count ? rolled.count + " item" + (rolled.count === 1 ? "" : "s") + ", " + money(rolled.moved) : null], ["Person", escapeAttr(acct.person || "")], ["Its balance is", tied]]) +
         // v3.180.0 (item 206): an everyday account's next 90 days, day by day.
-        (acct.type === "everyday" ? section("The next 90 days", balanceForecastHtml(acct, today)) : "") +
+        (supportsDailyForecast(acct) ? section("The next 90 days", balanceForecastHtml(acct, today)) : "") +
         section("Spending on this account", monthlyChart(txs, today) + txTable(txs, { third: "Category" })) +
         section("Transfers", moves.length ? '<ul class="dt-list">' + moves.slice(-10).reverse().map(function(m){ return '<li>' + escapeAttr(fmtDate(m.date, { year: true })) + ' — ' + escapeAttr(m.from === acct.name ? "to " + m.to : "from " + m.from) + ' <b>' + money(m.amount) + '</b></li>'; }).join("") + '</ul>' : ""),
       edit: { label: "Manage on Bank accounts", to: { page: "accounts", scrollToId: "acct-card-" + id } } };
@@ -305,7 +306,7 @@ export function renderDetailPage(){
   if(title && v) title.textContent = v.kicker;
   if(detailTarget.kind === "account"){
     var fa = (state.accounts || []).find(function(a){ return a.id === detailTarget.id; });
-    if(fa && fa.type === "everyday") renderBalanceForecastChart(fa);
+    if(supportsDailyForecast(fa)) renderBalanceForecastChart(fa);
   }
   var host = document.getElementById("detailChart");
   if(host && v && v.history){

@@ -1,3 +1,4 @@
+import { eventBudget } from "../calc/projects.js";
 import { wireEventSharing } from "./eventsplits.js";
 import { wireEventItems } from "./eventitems.js";
 import { wireFurnishing } from "./furnishing.js";
@@ -9,7 +10,7 @@ import { state, commit } from "../state.js";
 import { withUndo } from "./redraw.js";
 import { removeTrip, answerTrips } from "../calc/trips.js";
 import { renderTrips, tripsUi, tripToConfirm } from "./trips.js";
-import { showToast } from "../lib/toast.js";
+import { showToast, showUndoToast } from "../lib/toast.js";
 
 export function wireTrips(){
   var body = document.getElementById("tripsBody");
@@ -42,12 +43,29 @@ export function wireTrips(){
       showToast(ids.length + " filed to " + t.name);
       return;
     }
+    var archive = e.target.closest("[data-event-archive]");
+    if(archive){
+      const event = eventBudget(state, archive.dataset.eventArchive);
+      if(!event) return;
+      const archived = event.archived === true;
+      const keys = [event.lineId ? "trips" : "projects"];
+      if(archived) delete event.archived;
+      else event.archived = true;
+      commit(keys);
+      showUndoToast(event.name + (archived ? " restored" : " archived · its history is kept"), () => {
+        if(eventBudget(state, event.id) !== event) return;
+        if(archived) event.archived = true;
+        else delete event.archived;
+        commit(keys);
+      });
+      return;
+    }
     var del = e.target.closest("[data-trip-del]");
     if(del){
       var id = del.getAttribute("data-trip-del");
       var trip2 = state.trips.find(function(x){ return x.id === id; });
       if(!trip2) return;
-      withUndo("Removed the trip “" + trip2.name + "” — its purchases stay on their lines", function(){ removeTrip(state, id); renderTrips(); });
+      withUndo("Removed the trip “" + trip2.name + "” — its purchases stay on their lines", function(){ if(!removeTrip(state, id)) return false; renderTrips(); });
     }
   });
   renderTrips();

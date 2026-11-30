@@ -181,9 +181,9 @@ export function actualFyFor(periodEnd, today){
 // propertyLedger by line; `last` is each line's latest entry and `byLine` how many entries make it.
 export function rentalLogged(p, fy, today, st, items){
   var win = fyWindow(fy);
-  var out = { lines: {}, has: {}, count: 0, last: {}, end: today < win.end ? today : win.end, wholeYear: today >= win.end };
+  var out = { lines: {}, has: {}, count: 0, last: {}, entries: [], end: today < win.end ? today : win.end, wholeYear: today >= win.end };
   if(today < win.start) return out;
-  var ledger = propertyLedger(p, win.start, out.end, st, items);
+  var ledger = out.entries = propertyLedger(p, win.start, out.end, st, items);
   ledger.forEach(function(e){
     out.lines[e.line] = r2((out.lines[e.line] || 0) + e.amount); out.has[e.line] = true;
     if(!out.last[e.line] || e.date > out.last[e.line]) out.last[e.line] = e.date;

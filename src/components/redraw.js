@@ -207,7 +207,7 @@ function defineViews(){
   defineView("trim", ["expenses"], renderTrim, ["shared", "transactions", "home", "scenarioChanges", "scenarios"]);
   defineView("recurring", ["expenses"], renderRecurring, ["transactions", "shared"]);
   defineView("budgetFromHistory", ["expenses"], renderBudgetFromHistory, ["transactions", "shared", "home", "properties", "purchases"]);
-  defineView("trips", ["expenses"], renderTrips, ["projects", "purchases", "trips", "eventSharing", "transactions", "transfers", "shared", "home", "properties", "yearBasis"], { tabs: { expenses: ["expensesSub-trips"] } });
+  defineView("trips", ["expenses"], renderTrips, ["projects", "purchases", "trips", "eventSharing", "transactions", "transfers", "shared", "home", "properties", "yearBasis", "accounts"], { tabs: { expenses: ["expensesSub-trips"] } });
   defineView("retirement", ["plan"], renderRetirement, ["*"]);
 }
 function renderAll(){

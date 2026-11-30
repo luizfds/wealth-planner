@@ -1,4 +1,5 @@
 import { spendingTransactions } from "./propertymoney.js";
+import { budgetTransactions } from "./eventsplits.js";
 import { state } from "../state.js";
 import { selectedYearWindow } from "./ledger.js";
 import { getTaxPeople, computePersonTax, currentTaxFy } from "./tax.js";
@@ -382,7 +383,7 @@ export function budgetActualReport(opts){
   var months = monthsOf(win, today);
   var lines = (opts.budgetLines || []).filter(function(l){ return l.id && !l.computed; });
   var byLine = {};
-  spendingTransactions(state).forEach(function(t){
+  spendingTransactions({ ...state, transactions: budgetTransactions(state) }).forEach(function(t){
     if(!t.linkedExpenseId || !t.date || t.date < win.start || t.date > win.end) return;
     var ym = t.date.slice(0, 7);
     var g = byLine[t.linkedExpenseId] = byLine[t.linkedExpenseId] || {};
@@ -409,7 +410,7 @@ export function budgetActualReport(opts){
     columns: [{ key: "line", label: "Line" }].concat(months.map(function(ym){ return { key: ym, label: ymLabel(ym), num: true }; }))
       .concat([{ key: "actual", label: "Spent", num: true }, { key: "plan", label: "Planned", num: true }, { key: "diff", label: "Over (−under)", num: true }]),
     rows: rows, wide: true, heat: true,
-    note: "Each month: spent less planned, red over and green under. Lines billed quarterly or yearly, or with no fixed timing, show what was spent each month unshaded and are judged on their total. Biggest differences first." };
+    note: "Shared purchases count your household’s share, as on Money → Budget. Each month: spent less planned, red over and green under. Lines billed quarterly or yearly, or with no fixed timing, show what was spent each month unshaded and are judged on their total. Biggest differences first." };
 }
 
 // The last 12 months against the 12 before, by the frame's grouping, and the merchants that moved most.

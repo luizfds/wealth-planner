@@ -1,5 +1,5 @@
 import { eventSharingHtml, eventSharingSummaries, eventSettlementQueueHtml } from "./eventsplits.js";
-import { eventBudgetTransactions } from "../calc/eventsplits.js";
+import { eventBudgetTransactions, hasSharedActivity } from "../calc/eventsplits.js";
 import { eventItemsHtml } from "./eventitems.js";
 import { eventBudgetsHeadingHtml, eventEditorHtml, paymentEstimateHtml } from "./furnishing.js";
 import { projectSpent } from "../calc/projects.js";
@@ -96,24 +96,27 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
   var timing = event.from || !fromSavings ? whenText(event, today) : "";
   var metadata = ['Paid from ' + funding, timing, event.propertyName].filter(Boolean).join(' · ');
   var pending = !fromSavings && status !== "planning" ? tripToConfirm(event) : [];
-  var open = !fromSavings && tripsUi.confirming === event.id;
+  var open = !event.archived && !fromSavings && tripsUi.confirming === event.id;
   var id = escapeAttr(event.id), name = escapeAttr(event.name);
   var timingSpend = !fromSavings && event.from
     ? '<p class="trip-note">Before event · ' + fmtCurrency0.format(tripSpend(event, transactions.filter(function(tx){ return tx.date < event.from; }))) +
       ' · During event · ' + fmtCurrency0.format(tripSpend(event, transactions.filter(function(tx){ return tx.date >= event.from && tx.date <= (event.to || event.from); }))) + '</p>'
     : '';
-  return '<li class="trip-row is-' + status + '" data-event-id="' + id + '"' + (fromSavings ? '' : ' data-trip-id="' + id + '"') + '>' +
+  return '<li id="event-budget-' + id + '" tabindex="-1" class="trip-row is-' + status + '" data-event-id="' + id + '"' + (fromSavings ? '' : ' data-trip-id="' + id + '"') + '>' +
     '<div class="trip-head"><div class="trip-main"><h3 class="section-title">' + name + '</h3><span>' + escapeAttr(metadata) + '</span></div>' +
-    '<span class="trip-status is-' + status + '">' + STATUS[status] + '</span></div>' +
+    '<span class="trip-status is-' + status + '">' + (event.archived ? "Archived" : STATUS[status]) + '</span></div>' +
     eventFiguresHtml(spent, left) + timingSpend +
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +
-    (fromSavings ? paymentEstimateHtml(event) : '') +
+    (fromSavings && !event.archived ? paymentEstimateHtml(event) : '') +
     eventSharingHtml(event, sharing) + eventItemsHtml(event) + eventEditorHtml(event) +
     '<div class="trip-actions">' +
-      '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button><button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-trip="' + id + '">Its transactions</button>' +
+      (event.archived ? "" : '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button>') +
+      '<button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-trip="' + id + '">Its transactions</button>' +
       '<button type="button" class="btn btn-sm btn-ghost" data-project-edit="' + id + '">Edit budget<span class="visually-hidden"> for ' + name + '</span></button>' +
-      (fromSavings ? '' : '<button type="button" class="btn btn-sm btn-danger" data-trip-del="' + id + '">Remove<span class="visually-hidden"> ' + name + '</span></button>') +
+      '<button type="button" class="btn btn-sm btn-ghost" data-event-archive="' + id + '">' +
+        (event.archived ? 'Restore' : 'Archive') + '<span class="visually-hidden"> ' + name + '</span></button>' +
+      (fromSavings || hasSharedActivity(state, event.id) ? '' : '<button type="button" class="btn btn-sm btn-danger" data-trip-del="' + id + '">Remove<span class="visually-hidden"> ' + name + '</span></button>') +
     '</div></li>';
 }
 
@@ -140,7 +143,8 @@ export function tripsCardHtml(today){
   today = today || localDateStr();
   var lineName = {};
   budgetLineItems().forEach(function(l){ lineName[l.id] = l.what; });
-  var trips = (state.trips || []).slice();
+  var allTrips = state.trips || [];
+  var trips = allTrips.filter(t => !t.archived);
   var order = { away: 0, coming: 1, planning: 2, past: 3 };
   trips.sort(function(a, b){
     var sa = tripStatus(a, today), sb = tripStatus(b, today);
@@ -151,19 +155,23 @@ export function tripsCardHtml(today){
   var now = trips.filter(function(t){ return tripStatus(t, today) !== "past"; });
   var past = trips.filter(function(t){ return tripStatus(t, today) === "past"; });
   var lines = [];
-  trips.forEach(function(t){ if(t.lineId && lines.indexOf(t.lineId) === -1) lines.push(t.lineId); });
+  allTrips.forEach(function(t){ if(t.lineId && lines.indexOf(t.lineId) === -1) lines.push(t.lineId); });
   if(!lines.length && defaultTripLine()) lines.push(defaultTripLine());
   var pastSpent = past.reduce(function(s, t){ return s + tripSpend(t, eventBudgetTransactions(state, t)); }, 0);
   var pastBudget = past.reduce(function(s, t){ return s + (Number(t.budget) || 0); }, 0);
-  var projects = state.projects || [];
-  var events = projects.concat(trips);
+  var allProjects = state.projects || [];
+  var projects = allProjects.filter(event => !event.archived);
+  var events = allProjects.concat(allTrips);
+  var archived = events.filter(event => event.archived);
   var sharing = eventSharingSummaries(events);
   return eventBudgetsHeadingHtml() + eventSettlementQueueHtml(events, sharing) +
     (!now.length && !past.length && !projects.length ? '<p class="ledger-note">Add a budget for an event you’re saving or spending for.</p>' : '') +
     '<ul class="trip-list">' + projects.map(function(event){ return eventCardHtml(event, today, lineName, true, sharing.get(event.id)); }).join("") +
     now.map(function(event){ return eventCardHtml(event, today, lineName, false, sharing.get(event.id)); }).join("") + '</ul>' +
     (past.length ? '<details class="trip-past"><summary><b>Past events</b><span>' + past.length + ' · ' + fmtCurrency0.format(pastSpent) + ' spent' + (pastBudget ? ' of ' + fmtCurrency0.format(pastBudget) : '') + '</span></summary><ul class="trip-list">' + past.map(function(t){ return eventCardHtml(t,today,lineName,false,sharing.get(t.id)); }).join("") + '</ul></details>' : '') +
-    (trips.length ? lines.map(function(l){ return splitHtml(l,today,lineName); }).join("") : "");
+    (archived.length ? '<details class="trip-past" data-archived-events><summary><b>Archived events</b><span>' + archived.length +
+      '</span></summary><ul class="trip-list">' + archived.map(event => eventCardHtml(event, today, lineName, !event.lineId, sharing.get(event.id))).join("") + '</ul></details>' : '') +
+    (allTrips.length ? lines.map(function(l){ return splitHtml(l,today,lineName); }).join("") : "");
 
 }
 

@@ -423,3 +423,13 @@ test("step 42: shared events stay enabled and other event budgets require an opt
   run(42, data);
   assert.deepEqual(projects.map(event => event.splitWithFriends), [false, true, false, true, true]);
 });
+
+test("step 43: preserves archive and forecast funding choices in older backups", function(){
+  const item = { id:"item", paymentDate:"2026-12-15", paymentAccountId:"saver" };
+  const project = { id:"project", archived:true, items:[item, { id:"other", paymentAccountId:17 }] };
+  const result = run(43, { projects:[project], trips:[{ id:"trip", archived:"no" }],
+    purchases:[{ id:"buy", settlementAccountId:"saver" }, { id:"older", settlementAccountId:"" }] });
+  assert.deepEqual(result.projects, [{ id:"project", archived:true, items:[item, { id:"other" }] }]);
+  assert.deepEqual(result.trips, [{ id:"trip" }]);
+  assert.deepEqual(result.purchases, [{ id:"buy", settlementAccountId:"saver" }, { id:"older" }]);
+});

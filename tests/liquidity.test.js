@@ -111,3 +111,20 @@ test("overdue event payments start this month and later payments don't fall into
   const f = liquidityForecast({ months: months(0, 3), projects: [project] });
   assert.deepEqual(f.months.map(m => m.net), [-300, -200, 0]);
 });
+
+test("shared item choices use household cost while recorded future cash keeps the bank amount", function(){
+  const project = { id:"furnish", name:"Home setup", budget:500, items:[
+    { id:"sofa", name:"Sofa", budget:500, paymentDate:"2026-12-12", paymentAccountId:"saver" }
+  ] };
+  const transactions = [{ id:"tx", project:"furnish", eventItemId:"sofa", date:"2026-11-24", amount:600, accountId:"saver" }];
+  const eventSharing = [{ id:"furnish", purchases:[{ transactionId:"tx", paidBy:"household",
+    shares:[{ person:"household", cents:1 }, { person:"guest", cents:1 }] }] }];
+  const inputs = { projects:[project], transactions, eventSharing, accounts:[{ id:"saver", name:"Savings" }],
+    months:months(0,3), today:"2026-11-20", startCash:2000 };
+  const f = liquidityForecast(inputs);
+  assert.deepEqual(f.months.map(m => m.net), [-600, -200, 0]);
+  assert.equal(f.months[0].payments[0].transactionId, "tx");
+  assert.equal(f.months[1].payments[0].accountId, "saver");
+  assert.ok(compareProjectPaymentDates(inputs,"furnish","sofa",["2026-11-27","2026-12-12"]));
+  assert.deepEqual(liquidityForecast({ ...inputs, projects:[{ ...project, archived:true }] }).months.map(m => m.net), [-600, 0, 0]);
+});

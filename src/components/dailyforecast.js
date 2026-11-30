@@ -6,6 +6,7 @@
 
 import { state } from "../state.js";
 import { accountForecast, forecastWarnings } from "../calc/dailyforecast.js";
+import { cashSourceLinkHtml } from "./dashboard.js";
 import { transactionAccount } from "./expenses.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -20,19 +21,20 @@ export function balanceForecastHtml(account, today){
   if(!f) return '<p class="ledger-note">Record this account\'s balance once (on Accounts) and its next 90 days are worked out from there.</p>';
   var buf = account.buffer != null && account.buffer !== "" ? Number(account.buffer) : null;
   var head = f.below
-    ? '<p class="fc-warn">' + (f.below.date === today ? 'Under your ' + money(buf) + ' buffer <b>now</b>' : 'Heading under your ' + money(buf) + ' buffer on <b>' + escapeAttr(fmtDate(f.below.date)) + '</b>') + ' — lowest <b>' + money(f.lowest.balance) + '</b> on ' + escapeAttr(fmtDate(f.lowest.date)) + '.</p>'
+    ? '<p class="fc-warn">' + (f.below.date === today ? 'Under your ' + money(buf) + ' buffer <b>' + (f.points[0].events.length ? 'today' : 'now') + '</b>' : 'Heading under your ' + money(buf) + ' buffer on <b>' + escapeAttr(fmtDate(f.below.date)) + '</b>') + ' — lowest <b>' + money(f.lowest.balance) + '</b> on ' + escapeAttr(fmtDate(f.lowest.date)) + '.</p>'
     : '<p class="fc-line">Lowest in the next 90 days: <b>' + money(f.lowest.balance) + '</b> on ' + escapeAttr(fmtDate(f.lowest.date)) + (buf != null ? ', above your ' + money(buf) + ' buffer' : '') + '. In 90 days: ' + money(f.end) + '.</p>';
   var upcoming = [];
-  f.points.forEach(function(p){ p.events.forEach(function(e){ upcoming.push({ date: p.date, what: e.what, amount: e.amount, kind: e.kind }); }); });
-  var list = upcoming.slice(0, 12).map(function(e){
-    return '<li><span>' + escapeAttr(fmtDate(e.date)) + '</span><span class="fc-what">' + escapeAttr(e.kind === "pay" ? (e.what && !/^net:/.test(e.what) ? (/^pay\b/i.test(e.what) ? e.what : "Pay — " + e.what) : "Pay") : e.what) + '</span><b class="' + (e.amount >= 0 ? "up" : "") + '">' + (e.amount >= 0 ? "+" : "") + money(e.amount) + '</b></li>';
+  f.points.forEach(function(p){ p.events.forEach(function(e){ upcoming.push(e); }); });
+  var list = upcoming.filter((entry, index) => index < 12 || entry.kind === "event" || entry.kind === "settlement").map(function(e){
+    const label = e.kind === "pay" ? (e.what && !/^net:/.test(e.what) ? (/^pay\b/i.test(e.what) ? e.what : "Pay — " + e.what) : "Pay") : e.what;
+    return '<li><span>' + escapeAttr(fmtDate(e.date)) + '</span><span class="fc-what">' + cashSourceLinkHtml(e, label) + '</span><b class="' + (e.amount >= 0 ? "up" : "") + '">' + (e.amount >= 0 ? "+" : "") + money(e.amount) + '</b></li>';
   }).join("");
   return head + '<div class="dt-chart" id="acctForecastChart"></div>' +
     '<label class="fc-buffer">Warn me below <input class="field-control" type="number" min="0" step="50" inputmode="decimal" data-acct-buffer="' + escapeAttr(account.id) + '" value="' + escapeAttr(buf == null ? "" : buf) + '" placeholder="a buffer, e.g. 500"></label>' +
     (list ? '<ul class="fc-list">' + list + '</ul>' : '') +
     '<p class="ledger-note" style="margin:6px 0 0">From today\'s balance: pay on the rhythm it has landed here before' + (f.payFound ? '' : ' (none logged into this account yet, so none is counted)') +
     ', ' + (f.billCount ? 'the bills paid from this account and card repayments it makes, on their days' : 'bills on their days (none paid from this account are on the calendar)') +
-    ', and day-to-day spending of about ' + money(f.spendDaily) + ' a day — its last 90 days, bills left out.</p>';
+    ', and day-to-day spending of about ' + money(f.spendDaily) + ' a day. Property and savings-funded event purchases are counted separately from day-to-day spending. Dated event and settlement payments appear here when assigned to this account.</p>';
 }
 export function renderBalanceForecastChart(account, today){
   var host = typeof document !== "undefined" && document.getElementById("acctForecastChart");

@@ -11,10 +11,13 @@
 // less often is a bill, not trip spending. Weekly lines (groceries, fuel, transport) and anything
 // irregular move. Pure: no state, no DOM.
 
+import { canFileEvent } from "./projects.js";
+import { hasSharedActivity } from "./eventsplits.js";
+
 var BILL_FREQS = ["Monthly", "Quarterly", "Half-yearly", "Yearly"];
 
 export function tripOn(date, trips){
-  var hits = (trips || []).filter(function(t){ return t && t.from && date >= t.from && date <= (t.to || t.from); });
+  var hits = (trips || []).filter(function(t){ return t && !t.archived && t.from && date >= t.from && date <= (t.to || t.from); });
   if(!hits.length) return null;
   // Overlapping trips: the shorter one is the more specific claim.
   hits.sort(function(a, b){ return spanDays(a) - spanDays(b); });
@@ -71,6 +74,7 @@ export function normaliseTrip(t, idFactory){
   var out = { id: t.id || (idFactory ? idFactory() : "trip" + Date.now().toString(36)), name: String(t.name || "Trip").trim() || "Trip", from: from, to: from ? to : "", lineId: t.lineId || "", budget: budget };
   if(Array.isArray(t.items)) out.items = t.items;
   if(t.purchaseId) out.purchaseId = t.purchaseId;
+  if(t.archived === true) out.archived = true;
   if(typeof t.splitWithFriends === "boolean") out.splitWithFriends = t.splitWithFriends;
   if(month) out.month = month;
   return out;
@@ -105,7 +109,7 @@ export function tripLeft(trip, spent, today){
 // The purchases on a trip's days still to answer: inside its dates, not on it already, not said to be something else,
 // not another trip's, and not a bill or a protected line (tripTakes).
 export function tripPending(trip, transactions, lines, protectedIds){
-  if(!trip || !trip.from || !trip.lineId) return [];
+  if(!trip || trip.archived || !trip.from || !trip.lineId) return [];
   var byId = {};
   (lines || []).forEach(function(l){ if(l && l.id) byId[l.id] = l; });
   return (transactions || []).filter(function(t){
@@ -158,6 +162,7 @@ export function updateTrip(st, id, fields){
   return st.trips[i];
 }
 export function removeTrip(st, id){
+  if(hasSharedActivity(st, id)) return false;
   var before = (st.trips || []).length;
   st.trips = (st.trips || []).filter(function(t){ return t && t.id !== id; });
   (st.transactions || []).forEach(function(t){
@@ -172,6 +177,10 @@ export function answerTrips(st, tripId, txIds, yes){
   var want = {};
   (txIds || []).forEach(function(id){ want[id] = true; });
   var n = 0;
-  (st.transactions || []).forEach(function(t){ if(t && want[t.id]){ answerTrip(t, trip, yes); n++; } });
+  (st.transactions || []).forEach(function(t){
+    if(!t || !want[t.id] || trip.archived || !canFileEvent(st, t, yes ? tripId : t.trip === tripId ? "" : t.project || t.trip || "")) return;
+    answerTrip(t, trip, yes);
+    n++;
+  });
   return n;
 }

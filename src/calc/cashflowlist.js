@@ -1,7 +1,7 @@
 import { state, genId } from "../state.js";
 import { incomeTargets } from "./received.js";
 import { cleanMerchantName } from "./merchantbook.js";
-import { fileProject } from "./projects.js";
+import { fileProject, sharedEventForTransaction } from "./projects.js";
 
 // ---------------- One list of money in, out and between accounts (v3.59.0) ----------------
 //
@@ -144,6 +144,7 @@ export function deleteTransfer(id){
 // budget line, so every total, chart and comparison already counts it correctly. parts:
 // [{ linkedExpenseId, amount, what? }]. Returns the new transactions, or null if the parts are empty.
 export function splitTransaction(idx, parts){
+  if(state.transactions[idx] && sharedEventForTransaction(state, state.transactions[idx])) return null;
   var t = state.transactions[idx];
   if(!t) return null;
   var clean = (parts || []).filter(function(p){ return Number(p.amount); });
@@ -162,6 +163,7 @@ export function unsplit(group){
   (state.transactions || []).forEach(function(t, i){ if(t.splitGroup === group) idxs.push(i); });
   if(idxs.length < 2) return null;
   var parts = idxs.map(function(i){ return state.transactions[i]; });
+  if(parts.some(t => sharedEventForTransaction(state, t))) return null;
   var total = parts.reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0);
   var merged = Object.assign({}, parts[0], { amount: Math.round(total * 100) / 100, linkedExpenseId: null });
   delete merged.splitGroup;
@@ -177,7 +179,7 @@ export function bulkEditTransactions(indices, changes){
   indices.forEach(function(i){
     var t = state.transactions[i];
     if(!t) return;
-    if("eventId" in changes && (t.project || t.trip || "") !== changes.eventId) fileProject(state, t, changes.eventId);
+    if("eventId" in changes && !fileProject(state, t, changes.eventId)) return;
     if("linkedExpenseId" in changes) t.linkedExpenseId = changes.linkedExpenseId || null;
     if("account" in changes) t.account = changes.account || "";
     if("category" in changes) t.category = changes.category || "";
@@ -188,6 +190,7 @@ export function bulkEditTransactions(indices, changes){
   return n;
 }
 export function bulkDeleteTransactions(indices){
-  var removed = indices.slice().sort(function(a, b){ return b - a; }).map(function(i){ return { index: i, t: state.transactions.splice(i, 1)[0] }; }).filter(function(x){ return x.t; });
+  var removed = indices.filter(i => state.transactions[i] && !sharedEventForTransaction(state, state.transactions[i]))
+    .sort(function(a, b){ return b - a; }).map(function(i){ return { index: i, t: state.transactions.splice(i, 1)[0] }; });
   return removed.reverse();
 }

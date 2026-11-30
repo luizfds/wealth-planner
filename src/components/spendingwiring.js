@@ -1,6 +1,5 @@
 import { eventItemOptions } from "./eventitems.js";
-import { fileProject, eventBudget, eventItem } from "../calc/projects.js";
-import { sharedPurchaseFor } from "../calc/eventsplits.js";
+import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransaction } from "../calc/projects.js";
 // ---------------- Spending, wired (v3.206.1, item 237) ----------------
 //
 // Cash flow → Spending: the list's filters, money in, transfers, splits, bulk edit, the transaction table, trips,
@@ -183,10 +182,7 @@ function onCashflowListClick(e){
       if(eventId && !eventBudget(state, eventId)){ showToast("Choose an event budget that still exists"); return; }
       if(eventId && lineSel !== "__keep"){ showToast("Set Line to keep when assigning an event budget"); return; }
       changes.eventId = eventId;
-      const eligible = idxs.filter(i => {
-        const tx = state.transactions[i];
-        return (tx.project || tx.trip || "") === eventId || (!tx.forProperty && !sharedPurchaseFor(state, tx));
-      });
+      const eligible = idxs.filter(i => canFileEvent(state, state.transactions[i], eventId));
       skipped = idxs.length - eligible.length;
       idxs = eligible;
     }
@@ -209,9 +205,10 @@ function onCashflowListClick(e){
     var del = pickedIndices();
     if(!del.length) return;
     var removed = bulkDeleteTransactions(del);
+    if(!removed.length){ showToast("Remove the shared links in Event budgets before deleting these transactions"); return; }
     txSelect.picked = {};
     afterTransactionsChange();
-    showUndoToast("Deleted " + removed.length + " transaction" + (removed.length === 1 ? "" : "s"), function(){ removed.forEach(function(x){ state.transactions.splice(x.index, 0, x.t); }); afterTransactionsChange(); });
+    showUndoToast("Deleted " + removed.length + " transaction" + (removed.length === 1 ? "" : "s") + (removed.length < del.length ? " · shared history kept" : ""), function(){ removed.forEach(function(x){ state.transactions.splice(x.index, 0, x.t); }); afterTransactionsChange(); });
     return;
   }
   if(b.hasAttribute("data-cf-split-add")){ splitEditing.parts.push({ linkedExpenseId: null, amount: "" }); renderTransactions(); return; }
@@ -221,6 +218,7 @@ function onCashflowListClick(e){
     var made = splitTransaction(splitEditing.idx, splitEditing.parts);
     splitEditing.idx = null; splitEditing.parts = [];
     if(made){ afterTransactionsChange(); showToast("Split into " + made.length + " transactions"); }
+    else { renderTransactions(); showToast("A split needs at least two non-zero amounts and an unshared transaction"); }
     return;
   }
 }
@@ -382,6 +380,7 @@ export function wireSpending(){
     if(sp){
       var idx = Number(sp.getAttribute("data-tx-split")), t = state.transactions[idx];
       if(!t) return;
+      if(sharedEventForTransaction(state, t)){ showToast("Remove the shared link in Event budgets before splitting"); return; }
       var half = Math.round((Number(t.amount) || 0) / 2 * 100) / 100;
       splitEditing.idx = idx;
       splitEditing.parts = [{ linkedExpenseId: t.linkedExpenseId || null, amount: half }, { linkedExpenseId: null, amount: Math.round(((Number(t.amount) || 0) - half) * 100) / 100 }];
@@ -396,6 +395,7 @@ export function wireSpending(){
       var merged = unsplit(un.getAttribute("data-tx-unsplit"));
       closeActiveModernRow();
       if(merged){ afterTransactionsChange(); showToast("Merged back into one transaction — link it to a line"); }
+      else showToast("Remove the shared links in Event budgets before merging");
     }
   });
   txTable = document.getElementById("transactionsTable");  // v3.167.0 (item 197): on a phone, swipe a transaction left for Edit, Split and Delete (with the
@@ -510,6 +510,7 @@ export function wireSpending(){
       var signIdx = Number(txSignBtn.getAttribute("data-tx-sign"));
       var signT = state.transactions[signIdx];
       if(!signT) return;
+      if(sharedEventForTransaction(state, signT)){ showToast("Remove the shared link in Event budgets before changing the payment type"); return; }
       signT.amount = -(Number(signT.amount) || 0);
       var signRow = txSignBtn.closest(".m-row");
       var signField = signRow && signRow.querySelector(".tx-amount");
@@ -559,6 +560,11 @@ export function wireSpending(){
       // #263: a cleared amount isn't $0 — said beside the field, nothing saved until it reads. Negative is a refund.
       var txRead = readInput(e.target, { empty: "Enter the amount — negative for a refund." });
       if(!txRead) return;
+      if(Math.sign(txRead.value) !== Math.sign(t.amount) && sharedEventForTransaction(state, t)){
+        e.target.value = t.amount;
+        showToast("Remove the shared link in Event budgets before changing the payment type");
+        return;
+      }
       t.amount = txRead.value;
       var totalEl = document.getElementById("totalTransactionsAmount");
       if(totalEl) totalEl.textContent = fmtCurrency0.format(state.transactions.reduce(function(s, x){ return s + (Number(x.amount) || 0); }, 0));
@@ -578,7 +584,11 @@ export function wireSpending(){
       if(amtEl) amtEl.textContent = fmtCurrency2.format(t.amount);
     }
     else if(e.target.classList.contains("tx-project")){
-      fileProject(state, t, e.target.value);
+      if(!fileProject(state, t, e.target.value)){
+        e.target.value = t.project || t.trip || "";
+        showToast("Resolve the shared split or property link before refiling this transaction");
+        return;
+      }
       var event = eventBudget(state, t.project || t.trip);
       var field = txRow && txRow.querySelector(".tx-item-field");
       if(field){

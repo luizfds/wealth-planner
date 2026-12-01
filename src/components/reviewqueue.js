@@ -28,7 +28,7 @@ export function txReviewHtml(){
   var queue = toReview(state.transactions, txReview.range);
   var head = function(sub){
     var month = txReview.range ? ' · ' + escapeAttr(monthLabel(txReview.range.start.slice(0, 7))) : '';
-    return '<div class="review-head"><h4 id="txrTitle">Review new transactions' + month + (sub ? ' <span class="txr-left">' + sub + '</span>' : '') + '</h4>' +
+    return '<div class="review-head"><h2 id="txrTitle">Review new transactions' + month + (sub ? ' <span class="txr-left">' + sub + '</span>' : '') + '</h2>' +
       '<button type="button" class="icon-btn" data-txr-close aria-label="Close">✕</button></div>';
   };
   if(!queue.length){

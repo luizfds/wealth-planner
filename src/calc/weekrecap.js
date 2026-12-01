@@ -54,7 +54,7 @@ export function usualWeek(transactions, start){
 }
 
 // The recap of the week `back` weeks before the last one (0 = the week just finished).
-// opts: { bills: upcomingBills-shaped rows due from today on, notice: { title, … } }.
+// opts: { notice: { title, … } }.
 export function weekRecap(transactions, today, opts){
   opts = opts || {};
   var w = recapWeek(today, opts.back);
@@ -63,14 +63,11 @@ export function weekRecap(transactions, today, opts){
   var usual = usualWeek(transactions, w.start);
   var biggest = rows.filter(function(t){ return (Number(t.amount) || 0) > 0; })
     .sort(function(a, b){ return (Number(b.amount) || 0) - (Number(a.amount) || 0) || (a.date < b.date ? -1 : 1); }).slice(0, 3);
-  // The week ahead, from today: bills only on the latest recap (an old week's "next week" has been).
-  var ahead = opts.back ? [] : (opts.bills || []).filter(function(b){ return !b.overdue && b.due >= today && b.due <= addDays(today, 6); });
   return {
     start: w.start, end: w.end, back: opts.back || 0,
     spent: spent, count: rows.length,
     usual: usual ? usual.amount : null, vsUsual: usual ? r2(spent - usual.amount) : null,
     biggest: biggest,
-    bills: ahead, billsTotal: r2(ahead.reduce(function(s, b){ return s + (Number(b.amount) || 0); }, 0)),
     notice: opts.back ? null : (opts.notice || null)
   };
 }

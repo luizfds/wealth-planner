@@ -6156,4 +6156,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## One payment queue on Today (December 2026)
 
-`[~]` Put bills and automatic-payment confirmations together in Needs you. Use the same payment actions from the bell, while keeping the Bills calendar and the account controls for automatic payments.
+`[x]` Put bills and automatic-payment confirmations together in Needs you. Today and the bell share the payment actions. A linked automatic payment takes the place of its manual bill, and only occurrences without a direct reminder appear in the bulk review. The Bills calendar and automatic-payment setup stay in Money and Accounts.

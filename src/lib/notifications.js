@@ -1,7 +1,7 @@
 import { state, stateVersion } from "../state.js";
 import { daysUntil, lastTransactionDateFor, transactionsInMonth, sumField } from "../calc/ledger.js";
 import { staleAssets } from "../calc/engine.js";
-import { fmtCurrency0, localDateStr, fmtDate } from "./format.js";
+import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "./format.js";
 import { MARKET_CURRENCY } from "../constants.js";
 import { getTaxPeople, computePersonTax } from "../calc/tax.js";
 import { lodgementStatus, taxYearRecord } from "../calc/taxyear.js";
@@ -11,10 +11,10 @@ import { sortedRateHistory, calcRepaymentMonthly } from "../calc/property.js";
 import { shiftMonth, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { toReview } from "../calc/reviewqueue.js";
 import { accountBalance } from "../calc/accounts.js";
-import { cardPaymentsForMonth, upcomingBills, billLineStatus, billsToConfirm } from "../calc/bills.js";
+import { cardPaymentsForMonth, upcomingBills, billLineStatus, billsToConfirm, billOccurrenceKey } from "../calc/bills.js";
 import { storageUsedChars, storageLevel, storageLineText } from "./storageuse.js";
 import { weekRecap, showWeekRecap } from "../calc/weekrecap.js";
-import { dueAutoPays } from "../calc/autopay.js";
+import { dueAutoPays, autoPayLineIds } from "../calc/autopay.js";
 import { householdSubscriptions, cancelReminders } from "../calc/subscriptions.js";
 import { cashRateMove } from "../calc/cashrate.js";
 import { reviewYear, yearHasData } from "../calc/yearreview.js";
@@ -81,20 +81,7 @@ export function markAllNotificationsRead(notifications){
 }
 
 // ---------------- Local notification sources ----------------
-// Shared expenses overdue or due within DUE_SOON_DAYS — one notification per (item, projected due
-// date) pair, so a bill that rolls to a new due date naturally comes back as unread even if the
-// previous occurrence was dismissed.
-//
-// Skips anything already logged today: nextDueDate() always projects the *next* occurrence after
-// the last transaction, and for a Weekly expense that next occurrence lands exactly DUE_SOON_DAYS
-// out — so without this check, logging one this morning immediately produces a fresh "Due in 7
-// days" notification for the same item, the moment it's paid. Same-day is a deliberately narrow
-// guard (not "logged recently enough for its own freq", which is reviewDueNotifications' job) —
-// it only silences the instant the log happens, not the genuine next-cycle reminder a few days
-// later.
-// Split out from dueBillNotifications() so reviewDueNotifications() can be told which lines are
-// already spoken for without re-deriving the predicate — two copies of "is this due soon" is
-// exactly how the two sources would drift back into disagreeing about the same line.
+// Bills and payment confirmations use the same dates and amounts as the calendar.
 // How far ahead a bill is said, by how often it comes: a week for one that comes monthly or more often, two weeks for a
 // quarterly or yearly one — the big, easy-to-forget bills (council rates, insurance) need the notice most.
 export function billLeadDays(freq){
@@ -110,130 +97,54 @@ function propertyBillLines(){
   });
   return out;
 }
-function dueBillPairs(){
-  // v3.94.1: the bills calendar's reading (calc/bills.js upcomingBills), so a cancelled line, a
-  // spending budget or a bill on a card is never "due" here. Card repayments have their own
-  // reminder (cardPaymentReminders) and are left to it.
-  var today = todayStr();
-  var byId = {};
-  var lines = state.shared.concat(propertyBillLines());
-  lines.forEach(function(i){ if(i.id) byId[i.id] = i; });
-  return upcomingBills(lines, state.transactions, today, 14, { accounts: state.accounts, transfers: state.transfers })
-    .filter(function(b){ return !b.card && !b.agent && byId[b.id] && b.days >= -7 && b.days <= billLeadDays(byId[b.id].freq); })
-    // One per line: the next date it's due, and whether an earlier one went unlogged.
-    .reduce(function(acc, b){
-      var x = acc.find(function(y){ return y.item.id === b.id; });
-      if(!x) acc.push(x = { item: byId[b.id], due: b.due, days: b.days, behind: false });
-      if(b.overdue) x.behind = true;
-      if(x.days < 0 && b.days >= 0){ x.due = b.due; x.days = b.days; }
-      return acc;
-    }, []);
+function billLines(){
+  return state.shared.concat(state.home?.[currentScenario()] || [], propertyBillLines());
 }
-function dueBillNotifications(pairs, toConfirm){
-  toConfirm = toConfirm || confirmSet(todayStr());
-  return (pairs || dueBillPairs())
-    .map(function(x){
-      var n = {
-        // Deliberately keyed on the projected due date only. `behind` changes the wording, not
-        // which occurrence this is about, so folding it into the id would resurface an already
-        // dismissed notification the moment a line slipped a period.
-        id: "duebill:" + x.item.id + ":" + x.due,
-        type: "duebill",
-        severity: x.behind ? "bad" : "warn",
-        title: x.item.what + (x.item.propertyName ? " — " + x.item.propertyName : ""),
-        // Carrying "and you haven't logged the last one" here is what lets reviewDueNotifications()
-        // stay quiet about this line without the app losing that fact — see its comment.
-        detail: "Due " + fmtDate(x.due) + " · " + fmtCurrency0.format(x.item.amount) + (x.item.freq ? " · " + String(x.item.freq).toLowerCase() : "") +
-          (x.behind ? " — the one before this still isn't logged" : ""),
-        date: x.due,
-        page: "expenses", sub: "bills"
-      };
-      // #415: when a payment of it has fallen due unlogged (today's, or one before), it opens the confirm sheet, where
-      // that payment waits, and counts on Spending's line, where payments are logged (the header button it replaces
-      // showed there). One still to come goes to the Bills calendar, as before.
-      if(toConfirm[x.item.id]){ n.action = "catchup"; n.sub = "spending"; }
-      // Due within three days (or past it) and not in the confirm sheet: the "Paid" sheet for it, filled in — a bill is
-      // often paid a day or two early. Further out, it opens the Bills calendar.
-      else if(x.days <= 3){ n.action = "billpaid"; n.line = x.item.id; n.due = x.due; }
-      return n;
-    });
+function dueBillPairs(lines, today){
+  var byId = new Map(lines.map(item => [item.id, item]));
+  var seen = new Set();
+  return upcomingBills(lines, state.transactions, today, 14, state).filter(b => {
+    var item = byId.get(b.id);
+    if(!item || b.card || b.days > billLeadDays(item.freq) || seen.has(b.id)) return false;
+    // The oldest pending occurrence gets the line's reminder. Its date is the action's target.
+    seen.add(b.id);
+    return true;
+  }).map(b => ({ ...b, item: byId.get(b.id) }));
 }
-// Shared expenses with no transaction logged recently enough against their own frequency —
-// matching expenses.js's own isDueForReview() (duplicated here as a plain predicate rather than
-// imported, so this file only depends on the pure calc layer, not a UI component). Items marked
-// item.irregular (Extras, property maintenance — a lumpy spend with no predictable schedule) are
-// excluded here and from dueBillNotifications() above: nagging for "a fresh entry" on a schedule
-// that was never real to begin with is exactly the false-alarm this flag exists to silence — see
-// expenses.js's renderActualVsPlannedPanel() for how these are compared against a budget instead.
-//
-// Collapsed into a single notification rather than one per item — this is the one source here
-// with no natural cap on how many can fire at once (dueBillNotifications is bounded by
-// DUE_SOON_DAYS, staleAssetNotifications by "30+ days", budgetNotifications is one per month by
-// construction), and every shared expense starts with no transactions logged against it, so a
-// brand-new budget (or Sample data, which never seeds transactions) used to mean one "X needs a
-// fresh entry" per line — the bell showing "9+" on the very first look at the app, all of it
-// saying the same thing. The id is a hash of the current *set* of due items (sorted so member
-// order doesn't matter) rather than each item's own id, so "mark read" stays read while that set
-// is unchanged and only resurfaces once it actually changes (an item newly falls due, or one
-// gets logged and drops out).
-// `alreadyBilled` is the set of item ids that dueBillNotifications() has already spoken for, and
-// leaving it out is how the same budget line ended up in the bell twice — once inside "N budget
-// lines need a fresh entry" and again as its own "Due 2026-09-22 · $50". On a real household that
-// was 2 of 7 notifications being repeats.
-//
-// The two are not independent facts. For a recurring line, "no transaction logged recently enough
-// for its own frequency" is *why* nextDueDate() has come around again — one underlying situation,
-// reported from two angles. The due-bill notification is the one that survives because it is
-// strictly more specific: it names the date and the amount, where the review group can only say
-// the line exists. Anything overdue for a fresh entry but not yet within DUE_SOON_DAYS still has
-// no due-bill notification, so it stays in the group and nothing is lost.
-//
-// Dropping the line from here would lose the "you are behind on logging" signal on its own, so it
-// does not travel alone: the surviving due-bill notification carries that fact in its own wording
-// and severity (see dueBillPairs' `behind`). Suppression without that would be a regression, not
-// a tidy-up.
-// The budget lines with a payment that fell due and isn't logged — what Cash flow's confirm sheet lists (calc/bills.js).
-function confirmSet(today){
-  var set = {};
-  billsToConfirm(state.shared, state.transactions, today, { accounts: state.accounts, transfers: state.transfers }).forEach(function(b){ set[b.id] = true; });
-  return set;
-}
-function reviewDueNotifications(alreadyBilled, toConfirm){
-  alreadyBilled = alreadyBilled || {};
-  var today0 = todayStr();
-  // v3.131.0: a line that has been logged before is waiting for an entry exactly when Review
-  // expenses would list a bill to confirm for it (calc/bills.js billsToConfirm) — its expected
-  // dates, its day of the month, paid from a card or by the property manager — rather than by a
-  // plain "last entry older than its frequency" test that disagreed with the list the notification
-  // sends you to. A line never logged has no expected date yet, so it still asks for a first entry.
-  toConfirm = toConfirm || confirmSet(today0);
-  var due = state.shared.filter(function(item){
-    if(item.irregular) return false;
-    if(alreadyBilled[item.id]) return false;
-    // v3.94.1: an ended line, a spending budget or a bill that stopped isn't waiting for an entry.
-    if(billLineStatus(item, state.transactions, today0) !== "bill") return false;
-    var lastDate = lastTransactionDateFor(state.transactions, item.id);
-    return lastDate ? !!toConfirm[item.id] : true;
+function dueBillNotifications(pairs){
+  return pairs.map(b => {
+    var item = b.item;
+    return {
+      id: "duebill:" + billOccurrenceKey(b), type: "duebill", severity: b.overdue ? "bad" : "warn",
+      title: item.what + (item.propertyName ? " — " + item.propertyName : ""),
+      detail: "Due " + fmtDate(b.due) + " · " + fmtCurrency0.format(b.amount) + (item.freq ? " · " + String(item.freq).toLowerCase() : "") +
+        (b.overdue ? " — this payment still isn't logged" : ""),
+      date: b.due, page: "expenses", sub: "bills",
+      ...(b.days <= 3 ? { action: "billpaid", line: b.id, due: b.due, amount: b.amount } : {})
+    };
   });
-  if(!due.length) return [];
-  // #415: a line that has been logged and fell due again is a bill to confirm — one tap opens the confirm sheet, the
-  // way Cash flow's header button used to. A line never logged still asks for its first entry.
-  var confirm = due.filter(function(item){ return toConfirm[item.id]; });
-  var fresh = due.filter(function(item){ return !toConfirm[item.id]; });
-  return confirmNotification(confirm).concat(freshEntryNotification(fresh));
 }
-// The ids keep the review: scheme (and the same set → the same id), so one already read stays read.
-function confirmNotification(due){
+function reviewDueNotifications(lines, pairs, today){
+  var pending = billsToConfirm(lines, state.transactions, today, state);
+  var represented = new Set(pairs.map(billOccurrenceKey));
+  var namedLines = new Set(pairs.concat(pending).map(b => b.id));
+  var managed = autoPayLineIds(state);
+  var fresh = state.shared.filter(item => !item.irregular && !item.computed && !managed[item.id] && !namedLines.has(item.id) &&
+    billLineStatus(item, state.transactions, today) === "bill" && !lastTransactionDateFor(state.transactions, item.id));
+  return confirmNotification(pending.filter(b => !represented.has(billOccurrenceKey(b))), today).concat(freshEntryNotification(fresh));
+}
+// Only dates without their own reminder are grouped. The same keys scope the bulk sheet.
+function confirmNotification(due, today){
   if(!due.length) return [];
+  var entries = due.map(billOccurrenceKey);
   return [{
-    id: "review:" + due.map(function(item){ return item.id; }).sort().join(","),
+    id: "review:" + entries.slice().sort().join(","),
     type: "review",
     severity: "warn",
     title: due.length === 1 ? "1 bill to confirm: " + due[0].what : due.length + " bills to confirm",
     detail: (due.length === 1 ? "It fell due with nothing logged" : due.slice(0, 3).map(function(item){ return item.what; }).join(", ") +
       (due.length > 3 ? " and " + (due.length - 3) + " more" : "") + " fell due with nothing logged") + " — confirm what was paid.",
-    date: todayStr(),
-    page: "expenses", sub: "spending", action: "catchup"
+    date: today, page: "expenses", sub: "spending", action: "catchup", entries: entries
   }];
 }
 function freshEntryNotification(due){
@@ -581,9 +492,9 @@ export function cardPaymentReminders(accounts, transactions, transfers, today){
 export function autoPayReminders(st, today){
   return dueAutoPays(st, today).map(function(p){
     return { id: "autopay:" + p.id + ":" + p.date, type: "bill", severity: p.days < -3 ? "warn" : "info",
-      title: p.what + " — " + fmtCurrency0.format(p.amount) + (p.days === 0 ? " today" : " on " + fmtDate(p.date)) + ": did it go through?",
-      detail: "Automatic, " + p.from + " → " + p.to + ". Confirm it on Today — yes records the transfer, or say it was a different amount or didn't happen.",
-      date: p.date, page: "dashboard", sub: "overview" };
+      title: p.what + " — " + fmtCurrency2.format(p.amount) + (p.days === 0 ? " today" : " on " + fmtDate(p.date)) + ": did it go through?",
+      detail: "Automatic, " + p.from + " → " + p.to + ". Confirm the amount that went through.",
+      date: p.date, page: "dashboard", sub: "overview", action: "autopay", line: p.id, due: p.date };
   });
 }
 function autoPayNotifications(){
@@ -766,17 +677,13 @@ export function getLocalNotifications(){
   return list.slice();
 }
 function computeLocalNotifications(){
-  // Computed once and shared: the due-bill pairs decide both their own notifications and which
-  // lines reviewDueNotifications() must stay quiet about (see its comment).
-  var pairs = dueBillPairs();
-  var billed = {};
-  pairs.forEach(function(x){ billed[x.item.id] = true; });
-  // #415: what the confirm sheet would list, worked out once for both (a save redraws the badge and the line).
-  var toConfirm = confirmSet(todayStr());
+  var today = todayStr();
+  var lines = billLines();
+  var pairs = dueBillPairs(lines, today);
   return [].concat(
     txReviewNotification(),
-    dueBillNotifications(pairs, toConfirm),
-    reviewDueNotifications(billed, toConfirm),
+    dueBillNotifications(pairs),
+    reviewDueNotifications(lines, pairs, today),
     staleAssetNotifications(),
     sharePricesNotifications(),
     backupReminderNotification(),

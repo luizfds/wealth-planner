@@ -9,8 +9,8 @@ import { strayCountByLine } from "../calc/tidy.js";
 import { loanRepaymentMonthly, ipProperties } from "../calc/property.js";
 import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { budgetLineSources } from "../calc/budgetsplit.js";
-import { billsForMonth, billsToConfirm } from "../calc/bills.js";
-import { autoPaysForMonth, autoPayLineIds } from "../calc/autopay.js";
+import { billsForMonth, billsToConfirm, billOccurrenceKey } from "../calc/bills.js";
+import { autoPaysForMonth } from "../calc/autopay.js";
 import { setRowAccount } from "../calc/accounts.js";
 import { renameAccount } from "../calc/accountlinks.js";
 import { scenarioIncomeRows } from "../calc/tax.js";
@@ -390,8 +390,8 @@ export function renderBillsCalendar(){
   if(!el) return;
   var ym = selectedMonth();
   // v3.196.0: an automatic payment shows on its days, in place of a Budget line it stands for.
-  var apLines = autoPayLineIds(state), today = localDateStr();
-  var data = billsForMonth(loggableBudgetLineItems().filter(function(i){ return !apLines[i.id]; }), state.transactions, ym, today, { accounts: state.accounts, transfers: state.transfers });
+  var today = localDateStr();
+  var data = billsForMonth(loggableBudgetLineItems(), state.transactions, ym, today, state);
   data.autoPays = autoPaysForMonth(state, ym, today).filter(function(p){ return p.status !== "before"; });
   el.innerHTML = billsCalendarHtml(data, ym);
   renderSubscriptions(); // v3.179.0 (item 205)
@@ -707,12 +707,13 @@ export var expenseReview = null;
 // paid by the property manager comes in with its statement, so it isn't offered. When a statement
 // later brings the same payment in, the import flags the hand-logged one (item 113).
 function billsDue(){
-  return billsToConfirm(loggableBudgetLineItems(currentScenario()), state.transactions, localDateStr(), { accounts: state.accounts, transfers: state.transfers });
+  return billsToConfirm(loggableBudgetLineItems(currentScenario()), state.transactions, localDateStr(), state);
 }
 // #415: bills to confirm are a To do (lib/notifications.js, action "catchup"), on the page's line and in the bell — not
 // a button in the header, which wrapped it to two rows and said the same thing a second time.
-export function openExpenseReview(){
+export function openExpenseReview(entries){
   var due = billsDue();
+  if(entries) due = due.filter(b => entries.includes(billOccurrenceKey(b)));
   if(!due.length){ showToast("Nothing to confirm — every bill that's fallen due has been logged."); return; }
   expenseReview = { bills: due.map(function(b, i){ return Object.assign({ key: i, checked: true }, b); }), confirmed: null };
   renderExpenseReviewPanel();
@@ -722,12 +723,13 @@ export function openExpenseReview(){
 export function openBillPaid(lineId, due, amount){
   var item = budgetLineItems(currentScenario()).find(function(i){ return i.id === lineId; });
   if(!item){ showToast("That bill's budget line isn't there any more."); return false; }
-  // Dated today — "Paid" is tapped as it's paid (the date is there to change); `due` says which payment it is. Paid from
-  // where it was paid from last time, else the line's own account, else the everyday account.
+  // For a missed payment, suggest its scheduled date, as in the bulk review. For a payment due
+  // today or later, suggest today. The paid date is editable in either case.
+  var today = localDateStr();
   var last = state.transactions.filter(function(t){ return t.linkedExpenseId === item.id && t.account; }).sort(function(a, b){ return a.date < b.date ? 1 : -1; })[0];
   var everyday = (state.accounts || []).find(function(a){ return a && a.type === "everyday"; });
   var from = (last && last.account) || item.account || (everyday ? everyday.name : "");
-  expenseReview = { single: true, account: from, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: due || localDateStr(), paidOn: localDateStr(), amount: Number(amount) || Number(item.amount) || 0 }], confirmed: null };
+  expenseReview = { single: true, account: from, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: due || today, paidOn: due && due < today ? due : today, amount: Number(amount) || Number(item.amount) || 0 }], confirmed: null };
   renderExpenseReviewPanel();
   return true;
 }

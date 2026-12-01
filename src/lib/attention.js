@@ -96,12 +96,11 @@ export function setNoticeDismissed(id, on, today){
 export function attentionItems(today){
   return { todo: todoItems(), know: knowItems(today) };
 }
-// Home's To do: the same items in the same words, most pressing first. Bills due and the week's recap are
-// To dos too, but Home's Bills and Your week cards beside this one already show them — and the year in review its own
-// card (#396). Filing imported transactions is routine work in the Budget inbox.
+// Needs you renders upcoming bills separately and includes automatic-payment actions here.
+// Reviews of the week, year, and imported transactions have their own places.
 var OUTSIDE_HOME_TODO = { duebill: true, bill: true, week: true, yearreview: true, txreview: true };
 export function homeTodoItems(){
-  return todoItems().filter(function(n){ return !OUTSIDE_HOME_TODO[n.type]; })
+  return todoItems().filter(function(n){ return n.action === "autopay" || !OUTSIDE_HOME_TODO[n.type]; })
     .map(function(n, i){ return { n: n, i: i }; })
     .sort(function(a, b){ return (SEVERITY_ORDER[a.n.severity] - SEVERITY_ORDER[b.n.severity]) || (a.i - b.i); })
     .map(function(x){ return x.n; });

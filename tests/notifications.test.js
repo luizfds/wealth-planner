@@ -132,6 +132,21 @@ test("a line due soon but logged on time says nothing about being behind", funct
     });
 });
 
+test("a recent unpaid bill has a direct action while the bulk review covers the other dates", function(){
+  withShared(
+    [{ id: "weekly", what: "Swimming lessons", amount: 40, freq: "Weekly", billKind: "bill" }],
+    [{ id: "paid", date: daysAgo(22), amount: 40, linkedExpenseId: "weekly" }],
+    function(){
+      var all = (changed(), getLocalNotifications());
+      var direct = all.find(n => n.id === "duebill:weekly:" + daysAgo(1));
+      var batch = all.find(n => n.action === "catchup");
+      assert.equal(direct.action, "billpaid");
+      assert.equal(direct.amount, 40);
+      assert.equal(direct.due, daysAgo(1));
+      assert.deepEqual(batch.entries, ["weekly:" + daysAgo(15), "weekly:" + daysAgo(8)]);
+    });
+});
+
 test("a line behind but not yet due soon stays in the review group", function(){
   withShared(
     // Monthly, last logged 40 days ago: one occurrence already missed (so behind), but the next

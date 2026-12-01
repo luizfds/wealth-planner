@@ -527,7 +527,12 @@ if(!SHOTS && EXTRAS){
         const offered = !!more && !more.hidden && more.parentElement === pageEl;
         let after = null;
         // The picker re-measures in the next frame (lib/sectionpicker.js); two frames, then read.
-        if(offered){ more.querySelector("[data-show-more]").click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 50));
+        if(offered){
+          more.querySelector("[data-show-more]").click();
+          // Show more enables 6 months inside Patterns. Opening the fold lets us check that the button is usable.
+          const patterns = pageEl.querySelector("#expensesSub-spending:not([hidden]) #patternsCard");
+          if(patterns) patterns.open = true;
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 50));
           after = [...pageEl.querySelectorAll('[data-level="advanced"]')].filter(e => !e.parentElement.closest("[hidden]") && !vis(e)).length; }
         return { shownNow, away, offered, after, controls };
       });

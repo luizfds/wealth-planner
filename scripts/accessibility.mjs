@@ -181,6 +181,8 @@ for(const width of widths)for(const scheme of schemes){
    await scan('recurring-rule-form');
    // #261: shared ledger fields, including their conditional tax controls and error state.
    // #278: scan the whole document with the row modal open, including background isolation.
+   // The default Needs a look filter can leave groceries out early in the month.
+   await page.locator('#sharedGroups [data-line-filter="all"]').click();
    const row=page.locator('[data-line-id="demo-groceries"]');
    await row.evaluate(el=>{const toggle=el.closest('.m-card').querySelector('[data-budget-group-toggle]');if(toggle?.getAttribute('aria-expanded')!=='true')toggle?.click();});
    await row.locator('[data-row-toggle]').first().click();

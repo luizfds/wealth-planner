@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { setAccountBalance } from "../src/calc/accounts.js";
 import { state } from "../src/state.js";
 import { bankBalanceReview, recordBankStatement, setBankStatement, monthReview, reviewMonth, statementInMonth, setStatementAmount, markReviewed, shiftMonth } from "../src/calc/monthreview.js";
+import { budgetActualReport, reportCsvRows } from "../src/calc/reports.js";
 
 // Monthly review (v3.54.0), invented household.
 function withState(fn){
-  var keys = ["income", "incomeLog", "transactions", "transfers", "accounts", "properties", "assets", "monthReviews", "taxYears", "tax"];
+  var keys = ["income", "incomeLog", "transactions", "transfers", "accounts", "properties", "purchases", "projects", "eventSharing", "assets", "monthReviews", "taxYears", "tax"];
   var keep = {}; keys.forEach(function(k){ keep[k] = state[k]; });
   try {
     state.income = [{ syntheticNetFor: "Alex", computed: true, what: "Alex — net", incomeType: "Net", amount: 5000, freq: "Monthly" },
@@ -54,6 +55,34 @@ test("a line that has ended, or not started, isn't in the month's plan", functio
       { id: "new", what: "New class", amount: 40, freq: "Monthly", category: "Fun", startDate: "2026-09-20" },
       { id: "late", what: "Ends late", amount: 25, freq: "Monthly", category: "Fun", endDate: "2026-09-30" }]);
     assert.equal(monthReview("2026-09", { items: more, categoryOf: cat(more), today: "2026-10-03" }).plannedSpend, 525);
+  });
+});
+
+test("the review and its Budget vs actual report share a posted-spending basis", function(){
+  withState(function(items){
+    state.purchases = [{ id:"purchase", what:"Example home" }];
+    state.projects = [{ id:"event", name:"Shared weekend" }];
+    state.eventSharing = [{ id:"event", purchases:[{ transactionId:"shared", shares:[{ person:"household", cents:5000 }, { person:"friend", cents:5000 }] }] }];
+    state.transactions.push(
+      { id:"shared", date:"2026-09-09", amount:100, project:"event", linkedExpenseId:"g", account:"Card One" },
+      { id:"refund", date:"2026-09-25", amount:-20, linkedExpenseId:"g" },
+      { id:"one-off", date:"2026-09-30", amount:25, category:"One-offs" },
+      { id:"reserve", date:"2026-09-08", amount:400, linkedExpenseId:"trip" },
+      { id:"deposit", date:"2026-09-11", amount:50000, forProperty:"purchase", forCost:"deposit" },
+      { id:"next-month", date:"2026-10-01", amount:900, linkedExpenseId:"g" }
+    );
+    const categoryOf = t => cat(items)(t) || t.category;
+    const review = monthReview("2026-09", { items, categoryOf, today:"2026-10-03" });
+    const report = budgetActualReport({ reviewMonth:"2026-09", budgetLines:items, categoryOf });
+    assert.equal(review.spent, 445);
+    assert.equal(review.plannedSpend, 500);
+    assert.equal(review.statements[0].logged, 520, "bank reconciliation uses the full posted card charge");
+    assert.equal(report.rows.find(r => r.cls === "total").cells.actual, review.spent);
+    assert.deepEqual(report.drillRows.get("category:Groceries").rows.map(t => t.id), ["2", "shared", "refund"]);
+    assert.deepEqual(report.drillRows.get("reserve").rows.map(t => t.id), ["reserve"]);
+    assert.deepEqual(reportCsvRows(report).rows.at(-1), ["Set-aside spending", 400, "", ""]);
+    const standard = budgetActualReport({ budgetLines:items, today:"2026-10-03", win: { start:"2026-09-01", end:"2026-09-30" } });
+    assert.equal(standard.rows.find(r => r.cells.line === "Groceries").cells.actual, 330, "the standard report still uses the household share");
   });
 });
 

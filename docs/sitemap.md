@@ -55,6 +55,8 @@ property against its suburb (growth, yield, rent).
 ### Monthly review — `/dashboard/review`
 A guided ten-minute check-in for a month (‹ month ›): each step says what's missing and takes you to fix it. **Checks**
 sit here: data problems (a name shared by two things, a stale balance…), each with *Open* and *Looks right*.
+The closing summary links to **Budget vs actual** in Reports for the same month, with categories and their transactions.
+Set-aside spending is listed separately from the monthly comparison.
 
 ## Money — `/expenses/<tab>` (Budget · Transactions · Bills · Income · Trips)
 

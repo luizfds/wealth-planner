@@ -6149,3 +6149,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Spending analysis in Reports (December 2026)
 
 `[x]` Bring Transaction Patterns into Spending in Reports. Preserve budget-line scope, same-days comparisons, merchant analysis and the relevant filters when starting from Transactions.
+
+## One detailed monthly spending breakdown (December 2026)
+
+`[x]` Keep the closeout summary and outstanding checks in Monthly review. Open the detailed budget breakdown for the same month, with cash reconciliation and reserve spending still distinct.

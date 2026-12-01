@@ -12,7 +12,8 @@ import { monthDetailUi, shownMonth as mdShownMonth } from "./monthdetail.js";
 import { renderMonthReview } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showTaxSubpage, syncReportRoute } from "./nav.js";
 import { startPlan, addDraft, cancelPlan, moveDraft, removeDraft, setDraftField, savePlanGoals } from "./nextyearplan.js";
-import { renderReports, reportShown, reportChooserAll, reportPrintHtml, reportCsv, reportFrame, pinReport, openSavedReport, unpinReport, reportChooserResultsHtml, rememberReport, reportDisplay, reportOpts, useSpendingFrame } from "./reports.js";
+import { renderReports, reportShown, reportChooserAll, reportPrintHtml, reportCsv, reportFrame, pinReport, openSavedReport, unpinReport, reportChooserResultsHtml, rememberReport, reportDisplay, reportOpts, useReportFrame } from "./reports.js";
+import { reviewMonth } from "../calc/monthreview.js";
 import { transactionScopeWindow, transactionsRange, trendDisplay, exportHouseholdTransactions } from "./expenses.js";
 import { currentTxFilter } from "./cashflow.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
@@ -97,7 +98,7 @@ function openSpendingReport(){
     var month = transactionScopeWindow("month", today);
     if(month.start.slice(0, 7) !== today.slice(0, 7)){ range = "custom"; from = month.start; to = month.end; }
   }
-  useSpendingFrame({ range: range, from: from, to: to, account: filter.account, category: filter.category,
+  useReportFrame("categories", { range: range, from: from, to: to, account: filter.account, category: filter.category,
     compare: range === "period" && filter.direction !== "oneoff" ? "budget" : "none",
     scope: filter.direction === "budget" || filter.direction === "oneoff" ? filter.direction : "all" });
   rememberReport("categories");
@@ -105,6 +106,13 @@ function openSpendingReport(){
 }
 
 export function wireReports(){
+  document.getElementById("monthReviewBody").addEventListener("click", function(e){
+    var link = e.target.closest("[data-review-budget-month]");
+    if(!link) return;
+    useReportFrame("budget", { range: "review", reviewMonth: link.dataset.reviewBudgetMonth });
+    rememberReport("budget");
+    showPage("reports");
+  });
   document.getElementById("expensesSub-spending").addEventListener("click", function(e){
     if(e.target.closest("[data-spending-report]")) openSpendingReport();
   });
@@ -135,8 +143,13 @@ export function wireReports(){
     }
     var k = e.target.getAttribute && e.target.getAttribute("data-rf");
     if(!k) return;
+    if(k === "reviewMonth"){
+      if(!e.target.value){ renderReports(); return; }
+      if(!e.target.reportValidity()) return;
+    }
     reportFrame[k] = e.target.value;
-    if(["group", "range", "scope", "from", "to"].includes(k)) reportFrame.open = {};
+    if(["group", "range", "scope", "from", "to", "reviewMonth"].includes(k)) reportFrame.open = {};
+    if(k === "range" && e.target.value === "review" && !reportFrame.reviewMonth) reportFrame.reviewMonth = reviewMonth();
     if(k === "range" && e.target.value === "custom" && !reportFrame.from){ var t0 = localDateStr(); reportFrame.to = t0; reportFrame.from = (Number(t0.slice(0, 4)) - 1) + t0.slice(4); }
     renderReports();
   });
@@ -189,7 +202,18 @@ export function wireReports(){
     if(e.target.closest("[data-report-pin]")){ var pinned = pinReport(); if(pinned){ persist(); showToast("Pinned: " + pinned.name); } else showToast("Already pinned."); renderReports(); return; }
     // v3.118.0: a group row opens (or closes) the transactions behind it.
     var drill = e.target.closest("[data-rf-drill]");
-    if(drill){ var dk = drill.getAttribute("data-rf-drill"); reportFrame.open = { ...reportFrame.open, [dk]: reportFrame.open[dk] !== true }; renderReports(); return; }
+    if(drill){
+      var dk = drill.dataset.rfDrill, opening = reportFrame.open[dk] !== true;
+      reportFrame.open = { ...reportFrame.open, [dk]: opening };
+      renderReports();
+      if(reportShown.key === "budget" && reportFrame.range === "review"){
+        var id = CSS.escape(dk);
+        var target = opening ? this.querySelector('[data-rp-drill-panel="' + id + '"] [data-rf-drill]') :
+          [...this.querySelectorAll('[data-rf-drill="' + id + '"]')].find(button => button.getClientRects().length);
+        if(target){ target.scrollIntoView({ block:"center" }); target.focus({ preventScroll:true }); }
+      }
+      return;
+    }
     // v3.81.0: Month in detail.
     var mdOpen = e.target.closest("[data-md-open]");
     if(mdOpen){ monthDetailUi.ym = mdOpen.getAttribute("data-md-open"); monthDetailUi.open = {}; reportShown.key = "month"; renderReports(); syncReportRoute(); return; }

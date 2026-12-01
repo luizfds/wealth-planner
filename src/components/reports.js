@@ -11,6 +11,7 @@ import { RANGES, COMPARES, GROUPS, rangeWindow, compareWindow, monthsIn } from "
 import { classWord } from "../constants.js";
 import { selectedYearWindow, periodsOf, transactionDisplayName, transactionClass, plannedToDateByCategory, resolveSharedAmount } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
+import { monthBounds, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { reportChartHtml, fitReportCharts } from "../lib/reportcharts.js";
 import { fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { yearEndHtml } from "./yearend.js";
@@ -27,14 +28,19 @@ import { nextYearPlanHtml } from "./nextyearplan.js";
 // (the page prints just the report) and downloadable as CSV.
 export var reportShown = { key: "cashflow" };
 // v3.118.0: the frame every report reads — which dates, compared with what, grouped how. Session-only.
-var defaultFrame = { range: "period", from: "", to: "", compare: "none", group: "category", scope: "all", account: "", category: "" };
+var defaultFrame = { range: "period", from: "", to: "", reviewMonth: "", compare: "none", group: "category", scope: "all", account: "", category: "" };
 export var reportFrame = { ...defaultFrame, open: {} };
 var SPENDING_SCOPES = [{key:"all", label:"All spending"}, {key:"budget", label:"On budget lines"}, {key:"oneoff", label:"One-offs"}];
 var SPENDING_RANGES = ["l6", "all"];
+var REVIEW_RANGE = { key: "review", label: "Monthly review" };
 
-export function useSpendingFrame(frame){
-  reportShown.key = "categories";
+export function useReportFrame(key, frame){
+  reportShown.key = key;
   Object.assign(reportFrame, defaultFrame, frame, { open: {} });
+}
+function rangeForReport(key, range){
+  if(range === "review" && key !== "budget") return "period";
+  return key !== "categories" && SPENDING_RANGES.includes(range) ? "period" : range;
 }
 
 function lineById(){ var m = {}; budgetLineItems().forEach(function(l){ if(l.id) m[l.id] = l; }); return m; }
@@ -78,16 +84,18 @@ export function reportOpts(today){
   var f = reportFrame;
   var spending = reportShown.key === "categories";
   var yearWin = selectedYearWindow(today);
-  var range = !spending && SPENDING_RANGES.includes(f.range) ? "period" : f.range;
+  var range = rangeForReport(reportShown.key, f.range);
+  var ym = range === "review" ? (/^\d{4}-(0[1-9]|1[0-2])$/.test(f.reviewMonth) ? f.reviewMonth : reviewMonth(today)) : null;
   var rows = spending ? spendingTransactions(state).filter(t =>
     (f.scope === "budget" ? !!t.linkedExpenseId : f.scope !== "oneoff" || !t.linkedExpenseId) &&
     (!f.account || transactionAccount(t) === f.account) && (!f.category || transactionCategory(t) === f.category)) : null;
   var firstDate = range === "all" ? rows.reduce((first, t) => t.date && t.date < first ? t.date : first, today) : undefined;
-  var win = rangeWindow(range, today, { yearWin: yearWin, from: f.from, to: f.to, firstDate: firstDate });
+  var win = ym ? { ...monthBounds(ym), label: monthLabel(ym) } : rangeWindow(range, today, { yearWin: yearWin, from: f.from, to: f.to, firstDate: firstDate });
   // Grouped by class, a report shows Essential / Lifestyle; the year's own maths (classOf) keeps the stored Needs/Wants.
   var groupOf = f.group === "class" ? (function(raw){ return function(t){ return classWord(raw(t)) || raw(t); }; })(groupFn("class")) : groupFn(f.group);
   var o = { today: today, win: win, categoryOf: transactionCategory, groupOf: groupOf, groupLabel: (GROUPS.find(function(g){ return g.key === f.group; }) || {}).label,
     classOf: groupFn("class"), budgetLines: budgetLineItems(), yearWin: yearWin };
+  if(ym){ o.reviewMonth = ym; return o; }
   if(spending){
     o.spendingRows = rows;
     o.spendingLabel = [labelOf(SPENDING_SCOPES, f.scope), f.account, f.category].filter(Boolean).join(" · ");
@@ -108,10 +116,12 @@ function frameControlsHtml(rep, opts){
   var sel = function(attr, list, value){ return '<select class="field-control" data-rf="' + attr + '">' + list.map(function(x){ return '<option value="' + x.key + '"' + (x.key === value ? " selected" : "") + '>' + escapeAttr(x.label) + '</option>'; }).join("") + '</select>'; };
   var spending = rep.key === "categories";
   var ranges = RANGES.filter(r => spending || !SPENDING_RANGES.includes(r.key)).map(r => r.key === "period" ? {key:r.key, label:"Selected year · " + (opts.yearWin || selectedYearWindow(opts.today)).label} : r);
-  var range = !spending && SPENDING_RANGES.includes(reportFrame.range) ? "period" : reportFrame.range;
+  if(rep.key === "budget") ranges.push(REVIEW_RANGE);
+  var range = rangeForReport(rep.key, reportFrame.range);
   return '<div class="rf-bar">' +
     '<label class="cf-filter"><span>Report dates</span>' + sel("range", ranges, range) + '</label>' +
-    (reportFrame.range === "custom" ? '<label class="cf-filter"><span>From</span><input class="field-control" type="date" data-rf="from" value="' + escapeAttr(reportFrame.from) + '"></label><label class="cf-filter"><span>To</span><input class="field-control" type="date" data-rf="to" value="' + escapeAttr(reportFrame.to) + '"></label>' : '') +
+    (range === "custom" ? '<label class="cf-filter"><span>From</span><input class="field-control" type="date" data-rf="from" value="' + escapeAttr(reportFrame.from) + '"></label><label class="cf-filter"><span>To</span><input class="field-control" type="date" data-rf="to" value="' + escapeAttr(reportFrame.to) + '"></label>' : '') +
+    (rep.reviewMonth ? '<label class="cf-filter"><span>Review month</span><input class="field-control" type="month" data-rf="reviewMonth" pattern="[0-9]{4}-(0[1-9]|1[0-2])" max="' + escapeAttr(opts.today.slice(0,7)) + '" value="' + escapeAttr(rep.reviewMonth) + '"></label>' : '') +
     (fr.compare ? '<label class="cf-filter"><span>Compare with</span>' + sel("compare", rep.key === "cashflow" ? COMPARES.filter(function(c){ return c.key !== "budget"; }) : COMPARES, reportFrame.compare) + '</label>' : '') +
     (fr.group ? '<label class="cf-filter"><span>Group by</span>' + sel("group", GROUPS, reportFrame.group) + '</label>' : '') +
     (spending ? '<label class="cf-filter"><span>Include</span>' + sel("scope", SPENDING_SCOPES, reportFrame.scope) + '</label>' : '') +
@@ -130,21 +140,23 @@ function spendingFilterChips(){
 }
 // Under the table: the transactions behind each opened row.
 function drillHtml(rep, opts){
-  if(rep.key !== "categories") return "";
+  if(!rep.drillRows && rep.key !== "categories") return "";
   var keys = Object.keys(reportFrame.open).filter(function(k){ return reportFrame.open[k]; });
+  var lines = opts.budgetLines || budgetLineItems();
   return keys.map(function(k){
     var end = opts.today < opts.win.end ? opts.today : opts.win.end;
-    var tx = (opts.spendingRows || spendingTransactions(state)).filter(function(t){ return t.date >= opts.win.start && t.date <= end && opts.groupOf(t) === k; })
-      .sort(function(a, b){ return a.date < b.date ? 1 : -1; });
+    var drill = rep.drillRows?.get(k);
+    var rows = rep.drillRows ? (drill?.rows || []).slice() : (opts.spendingRows || spendingTransactions(state)).filter(function(t){ return t.date >= opts.win.start && t.date <= end && opts.groupOf(t) === k; });
+    var tx = rows.sort((a, b) => b.date.localeCompare(a.date));
     if(!tx.length) return "";
-    return '<div class="rp-drill"><div class="rp-drill-head"><b>' + escapeAttr(k) + '</b> — ' + tx.length + ' transaction' + (tx.length === 1 ? '' : 's') +
+    return '<div class="rp-drill" data-rp-drill-panel="' + escapeAttr(k) + '"><div class="rp-drill-head"><b>' + escapeAttr(drill?.label || k) + '</b> — ' + tx.length + ' transaction' + (tx.length === 1 ? '' : 's') +
       // v3.168.0: by category, the same rows in Spending — a filter there, and a view to keep.
-      (reportFrame.group === "category" && k !== "Uncategorised" ? '<button type="button" class="btn btn-ghost btn-sm" data-sv data-sv-direction="' +
+      (rep.key === "categories" && reportFrame.group === "category" && k !== "Uncategorised" ? '<button type="button" class="btn btn-ghost btn-sm" data-sv data-sv-direction="' +
         escapeAttr(reportFrame.scope === "all" ? "out" : reportFrame.scope) + '" data-sv-account="' + escapeAttr(reportFrame.account) + '" data-sv-category="' + escapeAttr(k) +
         '" data-sv-from="' + escapeAttr(opts.win.start) + '" data-sv-to="' + escapeAttr(end) + '">Show in Transactions</button>' : '') +
       '<button type="button" class="btn btn-ghost btn-sm" data-rf-drill="' + escapeAttr(k) + '">Close</button></div>' +
-      '<table class="rp-table rp-drill-table"><tbody>' + tx.slice(0, 60).map(function(t){
-        return '<tr><td>' + escapeAttr(fmtDate(t.date)) + '</td><td>' + escapeAttr(transactionDisplayName(t, budgetLineItems())) + '</td><td class="num">' + fmtCurrency2.format(Number(t.amount) || 0) + '</td></tr>';
+      '<table class="rp-table rp-drill-table">' + (drill ? '<thead><tr><th scope="col">Date</th><th scope="col">Transaction</th><th scope="col" class="num">Amount</th></tr></thead>' : '') + '<tbody>' + tx.slice(0, 60).map(function(t){
+        return '<tr><td>' + escapeAttr(fmtDate(t.date)) + '</td><td>' + escapeAttr(transactionDisplayName(t, lines)) + '</td><td class="num">' + fmtCurrency2.format(Number(t.amount) || 0) + '</td></tr>';
       }).join("") + '</tbody></table>' + (tx.length > 60 ? '<p class="ledger-note">The 60 most recent of ' + tx.length + '.</p>' : '') + '</div>';
   }).join("");
 }
@@ -174,12 +186,13 @@ function chartOf(rep){
   if(!c || c.type !== "bars" || reportFrame.group !== "category" || !(rep.rows || []).some(function(r){ return r.drill; })) return c;
   return Object.assign({}, c, { items: c.items.map(function(x){ return Object.assign({}, x, { cat: x.label === "Uncategorised" ? "cat-c-9" : categoryColorClass(x.label) }); }) });
 }
-function reportRowName(r, c){
+function reportRowName(rep, r, c){
   var name = reportValue(r, c);
-  return r.ym ? '<button type="button" class="rp-month-link" data-md-open="' + escapeAttr(r.ym) + '">' + name + '</button>'
-    // November 2026: grouped by category, each row carries its category's icon and colour, as Spending draws it.
-    : r.drill ? (reportFrame.group === "category" ? categoryIconHtml(r.drill === "Uncategorised" ? "" : r.drill, { small: true }) : '') +
-      '<button type="button" class="rp-month-link" data-rf-drill="' + escapeAttr(r.drill) + '" aria-expanded="' + (reportFrame.open[r.drill] === true) + '">' + name + '</button>' : name;
+  if(r.ym) return '<button type="button" class="rp-month-link" data-md-open="' + escapeAttr(r.ym) + '">' + name + '</button>';
+  if(!r.drill) return name;
+  var isCategory = rep.reviewMonth ? r.drill.startsWith("category:") : reportFrame.group === "category";
+  return (isCategory ? categoryIconHtml(r.cells[c.key] === "Uncategorised" ? "" : r.cells[c.key], { small: true }) : '') +
+    '<button type="button" class="rp-month-link" data-rf-drill="' + escapeAttr(r.drill) + '" aria-expanded="' + (reportFrame.open[r.drill] === true) + '">' + name + '</button>';
 }
 function summaryFields(r, columns){
   return '<dl class="rp-summary-fields">' + columns.map(function(c){
@@ -196,7 +209,7 @@ export function reportSummaryHtml(rep){
   var remaining = selected ? [] : rep.columns.slice(1).filter(function(c){ return !primary.includes(c); });
   var selector = entities ? '<label class="rp-entity"><span>' + (rep.key === 'tax' ? 'Person' : 'Property') + '</span><select class="field-control" data-report-entity>' + entities.map(function(c){ return '<option value="' + escapeAttr(c.key) + '"' + (selected && selected.key === c.key ? ' selected' : '') + '>' + escapeAttr(c.label) + '</option>'; }).join('') + '</select></label>' : '';
   return '<div data-report-summary="' + escapeAttr(rep.key) + '">' + selector + '<div class="rp-summary-rows">' + rep.rows.map(function(r, index){
-    var title = reportRowName(r, rep.columns[0]);
+    var title = reportRowName(rep, r, rep.columns[0]);
     var headingOnly = r.cls === 'head' && rep.columns.slice(1).every(function(c){ return r.cells[c.key] == null || r.cells[c.key] === ''; });
     return '<section data-report-summary-row="' + escapeAttr(String(r.cells[rep.columns[0].key]) + '/' + index) + '" class="rp-summary-row' + (r.cls === 'total' ? ' rp-summary-total' : '') + '"><h3>' + title + '</h3>' + (headingOnly ? '' : summaryFields(r, primary) +
       (remaining.length ? '<details class="rp-row-details"><summary>Details<span class="visually-hidden"> for ' + reportValue(r, rep.columns[0]) + '</span></summary>' + summaryFields(r, remaining) + '</details>' : '')) + '</section>';
@@ -214,7 +227,7 @@ export function reportTableHtml(rep){
       return '<tr' + (r.cls ? ' class="' + r.cls + '"' : '') + '>' + rep.columns.map(function(c, i){
         var v = r.cells[c.key];
         // v3.81.0: a month row opens Month in detail; v3.118.0: a group row opens its transactions.
-        var inner = i === 0 ? reportRowName(r, c) : reportValue(r, c);
+        var inner = i === 0 ? reportRowName(rep, r, c) : reportValue(r, c);
         // v3.120.0: a heat-map cell (Budget vs actual) carries its shade.
         var heat = r.heat && r.heat[c.key] ? " heat" + (r.heat[c.key] > 0 ? "-p" : "-n") + Math.abs(r.heat[c.key]) : "";
         return (i === 0 ? '<th scope="row">' : '<td' + (c.num ? ' class="num' + (typeof v === "number" && v < 0 ? " neg" : "") + heat + '"' : '') + '>') + inner + (i === 0 ? '</th>' : '</td>');
@@ -293,7 +306,8 @@ function storyHtml(rep){ return rep.narrative && rep.narrative.length ? '<ul cla
 function labelOf(list, key){ var x = list.find(function(i){ return i.key === key; }); return x ? x.label : key; }
 export function savedReportName(rep, frame){
   var fr = rep.frame || {}, parts = [rep.title.replace(/ by .*$/, "")];
-  if(fr.range) parts.push(frame.range === "custom" ? rangeWindow("custom", localDateStr(), { from: frame.from, to: frame.to }).label : labelOf(RANGES, frame.range));
+  if(rep.reviewMonth) parts.push("Monthly review", rep.subtitle);
+  else if(fr.range) parts.push(frame.range === "custom" ? rangeWindow("custom", localDateStr(), { from: frame.from, to: frame.to }).label : labelOf(RANGES, rangeForReport(rep.key, frame.range)));
   if(fr.group) parts.push("by " + labelOf(GROUPS, frame.group).toLowerCase());
   if(rep.key === "categories"){
     if(frame.scope && frame.scope !== "all") parts.push(labelOf(SPENDING_SCOPES, frame.scope));
@@ -306,6 +320,8 @@ export function savedReportName(rep, frame){
 export function pinReport(){
   var rep = buildReport(reportShown.key, reportOpts());
   var frame = Object.fromEntries(Object.keys(defaultFrame).map(key => [key, reportFrame[key]]));
+  frame.range = rangeForReport(rep.key, frame.range);
+  if(rep.reviewMonth) frame.reviewMonth = rep.reviewMonth;
   var name = savedReportName(rep, frame);
   if(state.savedReports.some(function(r){ return r.name === name && r.key === reportShown.key; })) return null;
   var saved = { id: "rp" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name, key: reportShown.key, frame: frame };
@@ -478,11 +494,13 @@ var REPORT_NEEDS = {
 };
 export function reportIsEmpty(rep){
   if(!rep || !rep.rows || !rep.rows.length) return true;
+  if(rep.drillRows?.size) return false;
   var nums = rep.columns.filter(function(c){ return c.num; });
   if(!nums.length) return false;
   return rep.rows.every(function(r){ return nums.every(function(c){ var v = r.cells[c.key]; return v == null || v === "" || v === 0 || (typeof v === "number" && Math.abs(v) < 0.005); }); });
 }
 export function reportEmptyHtml(rep){
+  if(rep.reviewMonth) return emptyStateHtml("Add budget lines or log spending to see this month’s breakdown.", { go: "expenses/budget", label: "Go to Budget →", className: "rp-empty" });
   var need = REPORT_NEEDS[rep.key];
   return need ? emptyStateHtml(need[0], { go: need[1], label: need[2], className: "rp-empty" })
     : emptyStateHtml("Nothing to report yet for this one.", { done: true, className: "rp-empty" });

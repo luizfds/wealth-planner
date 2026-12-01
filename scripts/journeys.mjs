@@ -8727,6 +8727,31 @@ const JOURNEYS = {
     await balances.click();
     await gap.getByText("Matches",{exact:true}).waitFor();
     check((await balances.getAttribute("aria-label")).endsWith("(done)"),"fixing the missing credit did not clear the checklist item");
+
+    await month.locator(".mr-steps button").last().click();
+    const summary = month.locator(".mr-summary > div").filter({ hasText:"Monthly spending" });
+    const spent = await summary.locator("b").innerText();
+    const planned = (await summary.locator("small").innerText()).replace("planned ", "");
+    await month.getByRole("heading", {name:"Still to review",exact:true}).waitFor();
+    await month.getByRole("button", {name:"See spending breakdown →",exact:true}).click();
+    await page.waitForURL("**/reports/budget");
+    const spending = page.locator("#reportSheet");
+    check(await spending.getByLabel("Review month",{exact:true}).inputValue() === "2026-11", "the report lost the review month");
+    const total = spending.locator(".rp-summary-total");
+    check(await total.locator('[data-report-field="actual"] dd').innerText() === spent, "spending disagrees with the review");
+    check(await total.locator('[data-report-field="plan"] dd').innerText() === planned, "the plan disagrees with the review");
+    await spending.getByRole("button", {name:"Set-aside spending",exact:true}).click();
+    await spending.locator(".rp-drill").getByText("Example returned goods", {exact:true}).waitFor();
+
+    await spending.getByRole("button",{name:"Pin",exact:true}).click();
+    check(await stored(page,'state.savedReports.some(r => r.key==="budget" && r.frame.range==="review" && r.frame.reviewMonth==="2026-11")'), "the pinned report lost its month");
+    await spending.getByLabel("Review month",{exact:true}).fill("2026-10");
+    await spending.getByText(/1 Oct 2026 – 31 Oct 2026/).first().waitFor();
+    check(!await spending.locator(".rp-drill").count(), "the previous month's transactions remained open");
+    await page.goBack();
+    await page.waitForURL("**/dashboard/review");
+    await month.getByRole("heading",{name:"How did the month go?",exact:true}).waitFor();
+    check(await summary.locator("b").innerText() === spent, "changing the report month changed the closeout summary");
   },
   async firstimporttiming(page){
     const started = performance.now();

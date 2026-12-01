@@ -25,7 +25,7 @@ export function balanceForecastHtml(account, today){
     : '<p class="fc-line">Lowest in the next 90 days: <b>' + money(f.lowest.balance) + '</b> on ' + escapeAttr(fmtDate(f.lowest.date)) + (buf != null ? ', above your ' + money(buf) + ' buffer' : '') + '. In 90 days: ' + money(f.end) + '.</p>';
   var upcoming = [];
   f.points.forEach(function(p){ p.events.forEach(function(e){ upcoming.push(e); }); });
-  var list = upcoming.filter((entry, index) => index < 12 || entry.kind === "event" || entry.kind === "settlement").map(function(e){
+  var list = upcoming.filter((entry, index) => index < 12 || entry.kind === "event" || entry.kind === "settlement" || entry.kind === "purchase-bill").map(function(e){
     const label = e.kind === "pay" ? (e.what && !/^net:/.test(e.what) ? (/^pay\b/i.test(e.what) ? e.what : "Pay — " + e.what) : "Pay") : e.what;
     return '<li><span>' + escapeAttr(fmtDate(e.date)) + '</span><span class="fc-what">' + cashSourceLinkHtml(e, label) + '</span><b class="' + (e.amount >= 0 ? "up" : "") + '">' + (e.amount >= 0 ? "+" : "") + money(e.amount) + '</b></li>';
   }).join("");

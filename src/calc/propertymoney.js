@@ -46,12 +46,20 @@ export function cashPurchaseCosts(p){
   var lenderCosts = new Set((p.costs || []).filter(c => c.financed || c.withheld).map(c => c.id));
   return purchaseCostChoices(p, true).filter(c => !lenderCosts.has(c.id));
 }
+export function propertyPurchaseBills(p){
+  return (p?.purchaseBills || []).filter(bill => bill && bill.id);
+}
+export function purchaseBillBalance(st, p, bill, today){
+  const paid = purchasePaymentTotal(st.transactions, p.id, bill.id, today);
+  return { paid, remaining: Math.max(0, Math.round((num(bill.amount) - paid) * 100)) / 100 };
+}
 export function propertyPaymentChoices(st, purchasesOnly){
-  return propertyTargets(st).filter(x => x.kind === "purchase" || (!purchasesOnly && x.kind === "investment"));
+  return propertyTargets(st).filter(x => x.kind === "purchase" || propertyPurchaseBills(x.property).length || (!purchasesOnly && x.kind === "investment"));
 }
 export function propertyPaymentTarget(st, id, cost, purchasesOnly){
   var x = targetById(st, id);
   if(x?.kind === "purchase" && cashPurchaseCosts(x.purchase).some(c => c.id === cost)) return { type:"purchase", id, cost };
+  if(propertyPurchaseBills(x?.property).some(c => c.id === cost)) return { type:"property", id, cost };
   if(!purchasesOnly && x?.kind === "investment" && cost === "other") return { type:"property", id };
   if(!purchasesOnly && x?.kind === "investment" && (x.property.expenses || []).some(l => l.id === cost)) return { type:"property", id, lineId:cost };
   return null;
@@ -83,6 +91,7 @@ export function propertyOf(t, st, cache){
     var what = t.forWhat || "";
     if(x.kind === "purchase") what = t.forCost === "deposit" ? "Deposit" : t.forCost === "settlement" ? "Settlement payment" :
       ((x.purchase.costs || []).find(c => c.id === t.forCost)?.what || "Purchase cost");
+    else if(t.forCost && x.property?.purchaseBills?.length) what = propertyPurchaseBills(x.property).find(c => c.id === t.forCost)?.what || what;
     else if(t.linkedExpenseId && cache.ip[t.linkedExpenseId]) what = cache.ip[t.linkedExpenseId].line.what || "";
     else if(!what) what = x.kind === "investment" ? "Other cost" : "";
     // A purchase's money stays the property's after it settles (t.forCost kept), even on a home.
@@ -128,7 +137,7 @@ export function canLinkSettlementPayment(st, t, today, cache){
 export function settlementPaymentCandidates(st, p, today, expected, search){
   var cache = propertyCache(st);
   var query = lower(search).trim().replace(/[$,]/g, "");
-  var date = Date.parse(p.settlementDate || today);
+  var date = Date.parse(p.dueDate || p.settlementDate || today);
   var delay = t => Math.abs(Date.parse(t.date) - date);
   return (st.transactions || []).filter(t => canLinkSettlementPayment(st, t, today, cache) &&
     (query ? lower([t.what, t.bankWhat, t.account, t.date, t.amount].join(" ")).includes(query) : delay(t) <= 14 * 86400000))
@@ -166,9 +175,9 @@ export function purchaseFromTransactions(st, p, today){
 // opts.genId(prefix) for a new cost; opts.giveBack(purchase, cost) to put a hand-ticked cost's balance back.
 export function linkTransaction(st, t, target, opts){
   opts = opts || {};
-  var was = { linkedExpenseId: t.linkedExpenseId, forProperty: t.forProperty, forCost: t.forCost, category: t.category };
+  var was = { linkedExpenseId: t.linkedExpenseId, forProperty: t.forProperty, forCost: t.forCost, forWhat:t.forWhat, category: t.category };
   var undoMore = [];
-  delete t.forProperty; delete t.forCost;
+  delete t.forProperty; delete t.forCost; delete t.forWhat;
   if(target.type === "line"){ t.linkedExpenseId = target.lineId || null; }
   else if(target.type === "oneoff"){ t.linkedExpenseId = null; }
   else if(target.type === "purchase"){
@@ -189,10 +198,11 @@ export function linkTransaction(st, t, target, opts){
   } else if(target.type === "property"){
     t.forProperty = target.id;
     t.linkedExpenseId = target.lineId || null;
+    if(target.cost) t.forCost = target.cost;
   }
   return function(){
     undoMore.forEach(function(f){ f(); });
-    ["linkedExpenseId", "forProperty", "forCost", "category"].forEach(function(k){ if(was[k] === undefined) delete t[k]; else t[k] = was[k]; });
+    ["linkedExpenseId", "forProperty", "forCost", "forWhat", "category"].forEach(function(k){ if(was[k] === undefined) delete t[k]; else t[k] = was[k]; });
   };
 }
 
@@ -227,6 +237,9 @@ export function linkEffect(st, t, target){
   if(target.type === "property"){
     var y = targetById(st, target.id);
     if(!y) return { tone: "plain", lines: [] };
+    var bill = propertyPurchaseBills(y.property).find(c => c.id === target.cost);
+    if(bill) return { tone:"info", lines:[["✓", "Applies " + amt + " to " + bill.what + " for " + y.name + "."],
+      ["◦", "The bill and its payment stay with the property."]] };
     if(y.kind === "home") return { tone: "info", lines: [["✓", "For " + y.name + ". Your home's running costs are household spending — pick its budget line (rates, insurance) under Budget line to count it there."]] };
     var line = target.lineId ? (y.property.expenses || []).find(function(l){ return l.id === target.lineId; }) : null;
     return { tone: "info", lines: line

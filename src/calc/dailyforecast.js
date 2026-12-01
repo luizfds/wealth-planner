@@ -14,7 +14,7 @@ import { rolledBalance } from "./accounts.js";
 import { cadenceOf } from "./recurring.js";
 import { nextCharge } from "./subscriptions.js";
 import { autoPayEvents, autoPayLineIds } from "./autopay.js";
-import { eventPaymentSchedule, settlementCommitments } from "./liquidity.js";
+import { eventPaymentSchedule, purchaseBillCommitments, settlementCommitments } from "./liquidity.js";
 import { isPropertyMoney, propertyCache } from "./propertymoney.js";
 
 function r2(n){ return Math.round(n * 100) / 100; }
@@ -102,6 +102,9 @@ export function forecastInputs(st, account, today, days, opts){
       const { date, what, amount, kind, purchaseId } = entry;
       events.push({ date, what, amount, kind, purchaseId, includeToday:true });
     }
+  }
+  for(const entry of purchaseBillCommitments(st, today)){
+    if(entry.accountId === account.id && entry.date && entry.date <= end) events.push({ ...entry, includeToday:true });
   }
   // Bills from the calendar, month by month across the window.
   var billCount = 0;

@@ -6173,3 +6173,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Reconcile the deposit and settlement (December 2026)
 
 `[x]` Track the agreed deposit and linked payments, keep existing manual deposits until confirmed, and compare the final settlement statement with the calculated cash and the bank payment.
+
+## Carry bills due after settlement (December 2026)
+
+`[x]` Confirm which purchase costs will be paid separately, carry them onto Property → Money with their due dates, and reduce the forecast balance when a payment is logged or linked.

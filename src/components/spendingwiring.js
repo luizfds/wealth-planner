@@ -7,7 +7,7 @@ import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransa
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
 import { setAccountBalance, accountBalance } from "../calc/accounts.js";
-import { linkTransaction, targetById, purchaseCostChoices, propertyPaymentTarget } from "../calc/propertymoney.js";
+import { linkTransaction, targetById, purchaseCostChoices, propertyPurchaseBills, propertyPaymentTarget } from "../calc/propertymoney.js";
 import { txForUi, recordPropertyPayment } from "./propertymoney.js";
 import { addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions } from "../calc/cashflowlist.js";
 import { transactionDisplayName } from "../calc/ledger.js";
@@ -41,7 +41,8 @@ export async function openFullTransaction(draft, propertyMode, propertyId){
   if(await showPage("expenses") === false) return;
   showExpensesSubpage("spending", { replace:true });
   if(draft.amount && draft.forCost){
-    recordPropertyPayment(draft, { type:"purchase", id:draft.forProperty, cost:draft.forCost });
+    var target = propertyPaymentTarget(state, draft.forProperty, draft.forCost);
+    if(target?.type === "purchase") recordPropertyPayment(draft, target);
   }
   var idx = state.transactions.length;
   if(propertyMode){
@@ -113,13 +114,15 @@ function onTxForClick(b){
     // A home's running costs are its budget lines; an investment or a purchase waits for which line or cost.
     modernTransactionRowOpen[idx] = true; renderTransactions();
     var next = document.querySelector('#transactionsTable [data-tx-prop-for="' + pid + '"][data-tx-index="' + idx + '"]');
-    if(next && x && x.kind !== "home") next.focus({ preventScroll: true });
+    if(next && x) next.focus({ preventScroll: true });
     return true;
   }
   if(b.hasAttribute("data-tx-cost")){
     var forId = b.getAttribute("data-tx-prop-for"), cost = b.getAttribute("data-tx-cost"), px = targetById(state, forId);
-    var name = cost === "new" ? "a new cost" : ((purchaseCostChoices(px && px.purchase, true).find(function(c){ return c.id === cost; }) || {}).what || "a cost");
-    linkFromEditor(idx, { type: "purchase", id: forId, cost: cost }, "For " + (px ? px.name : "the purchase") + " — " + name);
+    if(!px) return true;
+    var choice = (px.purchase ? purchaseCostChoices(px.purchase, true) : propertyPurchaseBills(px.property)).find(c => c.id === cost);
+    if(choice || (px.purchase && cost === "new")) linkFromEditor(idx, { type:px.purchase ? "purchase" : "property", id:forId, cost },
+      "For " + px.name + " — " + (choice?.what || "a new cost"));
     return true;
   }
   if(b.hasAttribute("data-tx-propline")){

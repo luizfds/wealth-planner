@@ -7786,6 +7786,76 @@ const JOURNEYS = {
         state.transactions.some(t => t.id === "example-close" && t.forProperty === property.id && t.forWhat === "Settlement payment");
     })()`), 'the new property lost its statement or payment, or kept the old deposit asset');
   },
+  async carrypurchasebills(page){
+    await quiet(page);
+    const { id, account } = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const { localDateStr } = await import('/src/lib/format.js');
+      const p = addPurchase(state, { what:'4 Example Lane', kind:'PPOR', price:700000, deposit:50000,
+        loanAmount:650000, rate:6, settlementDate:localDateStr(), costs:[
+          { id:'example-legal', what:'Conveyancing', amount:1200, kind:'purchase' },
+          { id:'example-registration', what:'Transfer registration', amount:200, kind:'purchase' }
+        ] }, genId);
+      const account = state.accounts.find(a => a.name === 'Everyday Account');
+      state.transactions.push(
+        { id:'example-legal-first', date:localDateStr(), amount:400, what:'Example legal deposit',
+          account:account.name, forProperty:p.id, forCost:'example-legal' },
+        { id:'example-legal-last', date:localDateStr(), amount:500, what:'Example final legal invoice', account:account.name }
+      );
+      commit(['purchases', 'assets', 'transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      return { id:p.id, account:account.id };
+    });
+    await go(page, 'properties');
+    const buying = page.locator(`[data-purchase="${id}"]`);
+    const open = async fold => { if(!await fold.evaluate(el => el.open)) await fold.locator(':scope > summary').click(); };
+    await open(buying.locator('details[id$="-more"]'));
+    await buying.locator('[data-buy-settled]').click();
+    const sheet = page.locator('.settle-panel');
+    const calculated = sheet.locator('.settle-row').filter({ hasText:'Calculated cash at settlement' });
+    check((await calculated.innerText()).includes('$1,000'), 'the full expected amount was not in settlement');
+    await sheet.getByLabel('Pay Conveyancing separately', { exact:false }).check();
+    await sheet.getByLabel('Due date', { exact:true }).fill('2026-12-09');
+    await sheet.getByLabel('Pay from', { exact:true }).selectOption(account);
+    check((await calculated.innerText()).includes('$200'), 'a separately paid bill stayed in the settlement cash');
+    await sheet.locator('[data-settle-go]').click();
+    await sheet.waitFor({ state:'detached' });
+    const property = page.locator('.property-card').filter({ hasText:'4 Example Lane' });
+    const propertyId = await property.getAttribute('data-property-id');
+    const money = property.locator('[data-prop-tab][data-tab="money"]');
+    if(await money.getAttribute('aria-selected') !== 'true') await money.click();
+    const bill = property.locator('[data-property-bill="example-legal"]');
+    const billSummary = bill.locator(':scope > summary');
+    check(/\$800 remaining.*Due 9 Dec/s.test(await billSummary.innerText()), 'Money lost the due date or an earlier payment');
+    check(!await property.locator('[data-property-bill="example-registration"]').count(), 'a bill included in settlement was carried as still due');
+    check(await stored(page, `state.transactions.find(t => t.id === "example-legal-first").forProperty === "${propertyId}"`), 'the earlier payment stayed with the closed purchase');
+    const forecast = page.locator('#cashFlowForecastPanel .liq-table');
+    const forecastBill = forecast.getByRole('button', { name:'4 Example Lane · Conveyancing', exact:true });
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    await open(page.locator('#cashFlowForecastFold'));
+    await open(forecast);
+    check(/800/.test(await forecastBill.locator('..').innerText()), 'the December forecast did not carry the unpaid amount');
+
+    await go(page, 'properties');
+    if(await money.getAttribute('aria-selected') !== 'true') await money.click();
+    await open(bill);
+    await bill.getByRole('button', { name:'Log payment', exact:true }).click();
+    const quick = page.locator('#quickLogRoot');
+    check(await quick.locator('#quickLogAmount').inputValue() === '800' && await quick.getByLabel('Paid from').inputValue() === account, 'the bill payment failed to prefill its outstanding amount and account');
+    await quick.locator('#quickLogAmount').fill('300');
+    await quick.getByRole('button', { name:'Log payment', exact:true }).click();
+    await quick.getByRole('dialog').waitFor({state:'detached'});
+    check(/\$500 remaining/.test(await billSummary.innerText()), 'a part payment did not leave the rest due');
+    await open(bill.locator('.settle-bank'));
+    await bill.getByLabel('Search transactions').fill('Example final legal');
+    await bill.getByLabel('Transaction for Conveyancing').selectOption('example-legal-last');
+    await bill.getByRole('button', {name:'Link payment', exact:true}).click();
+    check(/Paid/.test(await billSummary.innerText()) && !await bill.getByRole('button',{name:'Log payment', exact:true}).count(), 'the linked payment did not clear the bill');
+    check(await stored(page, `state.transactions.filter(t => t.forProperty === "${propertyId}" && t.forCost === "example-legal").map(t => t.amount).join() === "400,500,300"`), 'linking duplicated the bank transaction or lost a payment');
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    check(!await forecastBill.count(), 'the paid bill stayed in the forecast');
+  },
   async purchaseinstalments(page){
     await quiet(page);
     const { id, account } = await page.evaluate(async () => {

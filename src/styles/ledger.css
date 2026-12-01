@@ -1177,6 +1177,18 @@
   .acct-field-wide{ grid-column: 1 / -1; }
   .acct-card-edit .acct-mgmt-name, .acct-card-edit .acct-mgmt-type, .acct-card-edit .acct-mgmt-day{ width:100%; flex:none; box-sizing:border-box; text-align:left; }
   .acct-card-del{ display:flex; justify-content:flex-end; }
+  .acct-cash-note{ margin:0 0 8px; }
+  .acct-cash-details{ border-top:1px solid var(--border); margin-top:10px; padding-top:8px; }
+  .acct-cash-fact, .acct-cash-links{ display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
+  .acct-link-cash{ color:var(--brass-strong); }
+  .acct-cash-fact > span{ flex:1 1 auto; }
+  .acct-cash-fact small{ display:block; color:var(--ink-soft); }
+  .acct-balance-history{ margin:6px 0 0; }
+  .acct-balance-history summary{ font-weight:600; cursor:pointer; }
+  .acct-balance-history ul{ list-style:none; margin:4px 0 0; padding:0; }
+  .acct-balance-history li{ display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid var(--border); }
+  .acct-balance-history time{ color:var(--ink-soft); }
+  .acct-balance-history b{ font-variant-numeric:tabular-nums; }
   .acct-loose-row{ display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px dashed var(--border); font-size:var(--fs-sm); }
   .acct-loose-row span{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .acct-loose-row b{ font-variant-numeric: tabular-nums; white-space:nowrap; }

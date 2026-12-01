@@ -12,9 +12,10 @@ import { addSavingsGoal } from "../calc/savegoals.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { readNumberField, markField, readInput } from "../lib/validate.js";
+import { confirmDialog, textDialog } from "../lib/dialogs.js";
 import { redraw } from "../lib/views.js";
 import { state, persist, commit, genId } from "../state.js";
-import { openAccounts, balanceEditing } from "./accounts.js";
+import { openAccounts, balanceEditing, renderCashHistory } from "./accounts.js";
 import { renderCanBuy } from "./canbuy.js";
 import { renderEmergencyFund, existingEmergencyGoal } from "./emergency.js";
 import { renderTransactions, renderActualVsPlannedPanel, renderAccounts, deleteAccount, renameAccountEverywhere } from "./expenses.js";
@@ -29,16 +30,57 @@ var goalsBody;
 
 // "Update balance" → Save: written to the record the balance lives in (calc/accounts.js), so net
 // worth, runway and the projections move with it.
-function saveAccountBalance(idx){
-  var a = state.accounts[idx];
-  var inp = document.querySelector('#accountsTable .acct-bal-input[data-acct-index="' + idx + '"]');
+function saveAccountBalance(inp, idx, cashLink){
+  var source = cashLink && resolveLink(cashLink);
+  if(cashLink && (!source || !["asset", "offset"].includes(source.kind) || state.accounts.some(acct => acct.link === cashLink))) return;
+  var a = source ? { id: cashLink, link: cashLink, name: source.label, type: source.kind === "offset" ? "offset" : "savings" } : state.accounts[idx];
   if(!a || !inp) return;
-  if(inp.value === "" || isNaN(Number(inp.value))){ inp.focus(); return; }
-  if(!setAccountBalance(a, inp.value)){ showToast("Pick the loan this offset sits against first"); return; }
+  var balance = readInput(inp, { empty: "Enter the balance", ...(a.type === "offset" ? { min: 0, range: "An offset balance must be zero or more" } : {}) });
+  if(!balance){ inp.focus(); return; }
+  if(!setAccountBalance(a, balance.value)){ showToast("Pick the loan this offset sits against first"); return; }
   delete balanceEditing[a.id];
-  renderAll();
   commit(["accounts", "assets", "debts", "properties"]);
-  showToast("Updated " + (a.name || "the account") + " to " + fmtCurrency0.format(Number(inp.value)));
+  document.getElementById((cashLink ? "cash-card-" : "acct-card-") + a.id)?.querySelector("[data-acct-bal], [data-cash-update]")?.focus({ preventScroll: true });
+  showToast("Updated " + (a.name || "the account") + " to " + fmtCurrency0.format(balance.value));
+}
+
+async function editCashRate(link){
+  var src = resolveLink(link);
+  if(src?.kind !== "asset") return;
+  var rate = await textDialog("Annual interest before tax for " + src.label + ". Leave blank if you do not know it.",
+    src.record.interestRate == null ? "" : String(src.record.interestRate), {
+      title: "Edit interest rate", label: "Interest rate (% p.a.)", accept: "Save",
+      validate: function(value){
+        var text = value.trim();
+        return text && (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text) || Number(text) > 25)
+          ? "Enter a rate from 0% to 25%, with up to two decimal places." : "";
+      }
+    });
+  if(rate === null || resolveLink(link)?.record !== src.record) return;
+  if(rate.trim()) src.record.interestRate = Number(rate);
+  else delete src.record.interestRate;
+  commit(["assets"]);
+}
+
+async function adoptAccount(link, type){
+  var src = resolveLink(link);
+  if(!src || state.accounts.some(acct => acct.link === link)) return;
+  if((src.kind === "asset" || src.kind === "offset") &&
+    !(await confirmDialog("Create an account for " + src.label + " using its existing balance and history.",
+      { title: "Link cash to an account", accept: "Create linked account" }))) return;
+  if(resolveLink(link)?.record !== src.record || state.accounts.some(acct => acct.link === link)) return;
+  var base = src.label.replace(/ — offset$/, " offset");
+  var name = base, suffix = 2;
+  while(state.accounts.some(acct => acct.name === name)) name = base + " " + suffix++;
+  var id = genId("acct");
+  state.accounts.push({ id: id, name: name, type: type || "savings", statementStartDay: 1, link: link });
+  if(openAccounts[link]) openAccounts[id] = true;
+  delete openAccounts[link];
+  delete balanceEditing[link];
+  commit(["accounts"]);
+  var card = document.getElementById("acct-card-" + id);
+  if(card){ card.scrollIntoView({ block: "nearest" }); card.querySelector(".acct-card-toggle")?.focus({ preventScroll: true }); }
+  showToast("Added " + name + " to Accounts");
 }
 // v3.129.0: Plan → Goals — the emergency fund and savings goals (from Accounts), Can we buy? and
 // where financial independence stands.
@@ -87,15 +129,28 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
   // November 2026 (the owner): adding asks one question at a time — what kind, its name, today's balance
   // (addflowwiring.js). An account's other details (a card's limit, its statement day) are on it once it's added.
   document.getElementById("addAccountBtn").addEventListener("click", function(){ openAddFlow("account"); });
+  document.getElementById("accountsCashHistory").addEventListener("toggle", function(e){ if(e.target.open) renderCashHistory(); });
   document.getElementById("accountsTable").addEventListener("keydown", function(e){
-    if(e.key === "Enter" && e.target.classList.contains("acct-bal-input")){ e.preventDefault(); saveAccountBalance(Number(e.target.getAttribute("data-acct-index"))); }
-    if(e.key === "Escape" && e.target.classList.contains("acct-bal-input")){ var id = (state.accounts[Number(e.target.getAttribute("data-acct-index"))] || {}).id; delete balanceEditing[id]; renderAccounts(); }
+    if(!e.target.classList.contains("acct-bal-input")) return;
+    var idx = Number(e.target.getAttribute("data-acct-index")), link = e.target.getAttribute("data-cash-balance");
+    if(e.key === "Enter"){ e.preventDefault(); saveAccountBalance(e.target, idx, link); }
+    if(e.key === "Escape"){ delete balanceEditing[link || state.accounts[idx]?.id]; renderAccounts(); }
   });
   document.addEventListener("click", function(e){
     var delAcctBtn = e.target.closest("[data-acct-del]");
     if(delAcctBtn){ deleteAccount(Number(delAcctBtn.getAttribute("data-acct-del"))); updateAccountSuggestions(); return; }
     var tog = e.target.closest("[data-acct-toggle]");
     if(tog){ var tid = tog.getAttribute("data-acct-toggle"); openAccounts[tid] = !openAccounts[tid]; renderAccounts(); return; }
+    var rate = e.target.closest("[data-acct-rate]");
+    if(rate){ editCashRate(rate.getAttribute("data-acct-rate")); return; }
+    var cashUpdate = e.target.closest("[data-cash-update]");
+    if(cashUpdate){
+      var cashKey = cashUpdate.getAttribute("data-cash-update");
+      balanceEditing[cashKey] = true; renderAccounts();
+      var cashInput = document.getElementById("cash-card-" + cashKey)?.querySelector(".acct-bal-input");
+      if(cashInput){ cashInput.focus(); cashInput.select(); }
+      return;
+    }
     var balBtn = e.target.closest("[data-acct-bal]");
     if(balBtn){
       var bid = balBtn.getAttribute("data-acct-bal");
@@ -106,17 +161,15 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
     }
     var cancelBal = e.target.closest("[data-acct-bal-cancel]");
     if(cancelBal){ delete balanceEditing[cancelBal.getAttribute("data-acct-bal-cancel")]; renderAccounts(); return; }
-    var saveBal = e.target.closest("[data-acct-bal-save]");
-    if(saveBal){ saveAccountBalance(Number(saveBal.getAttribute("data-acct-bal-save"))); return; }
+    var saveBal = e.target.closest("[data-acct-bal-save], [data-cash-save]");
+    if(saveBal){
+      saveAccountBalance(saveBal.closest(".acct-bal-edit")?.querySelector(".acct-bal-input"),
+        Number(saveBal.getAttribute("data-acct-bal-save")), saveBal.getAttribute("data-cash-save"));
+      return;
+    }
     var adopt = e.target.closest("[data-acct-adopt]");
     if(adopt){
-      var link = adopt.getAttribute("data-acct-adopt");
-      var src = resolveLink(link);
-      state.accounts.push({ id: genId("acct"), name: src ? src.label.replace(/ — offset$/, " offset") : "Account", type: adopt.getAttribute("data-acct-adopt-type") || "savings", statementStartDay: 1, link: link });
-      updateAccountSuggestions();
-      renderAll();
-      commit(["accounts", "assets", "debts", "properties"]);
-      showToast("Added " + (src ? src.label : "the account") + " to Accounts");
+      adoptAccount(adopt.getAttribute("data-acct-adopt"), adopt.getAttribute("data-acct-adopt-type"));
       return;
     }
   });

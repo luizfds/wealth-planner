@@ -647,12 +647,18 @@
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Accounts</h2></div>
             </summary>
             <div class="ledger-body">
-              <p class="ledger-note help" style="margin-left:0">Each account's balance is stored where net worth already reads it — a bank account's in Cash, an offset's on its loan, a card's or loan's in Debts — so updating it here updates everything. A credit card also has a statement cycle (set its start day, e.g. 15 for a 15th–14th cycle) and an optional limit, which only feeds "available" and never counts as owed.</p>
+              <p class="ledger-note help" style="margin-left:0">Balances you update here also update net worth and forecasts. A credit card has a statement cycle (set its start day, e.g. 15 for a 15th–14th cycle) and an optional limit used to show available credit.</p>
               <div id="accountsTable"></div>
               <div class="ledger-footer">
                 <button class="btn btn-sm" id="addAccountBtn">+ Add account</button>
               </div>
             </div>
+          </details>
+          <details class="ledger" id="accountsCashHistory" hidden>
+            <summary>
+              <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Cash over time</h2></div>
+            </summary>
+            <div class="ledger-body" id="accountsCashChart"></div>
           </details>
           <!-- #413: debts outside a property loan, from Investments → Summary — cards and loans already live here. -->
           <details class="ledger" open>

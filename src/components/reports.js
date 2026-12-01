@@ -294,8 +294,8 @@ export function offsetCompareHtml(c, print){
       (Math.abs(l.gain) < 1 ? "about the same." : fmtCurrency0.format(Math.abs(l.gain)) + " a year " + (l.gain > 0 ? "more" : "less") + ".")) + '</li>';
   }).join("") + '</ul>';
   if(c.missing.length){
-    var text = "No interest rate on " + c.missing.join(", ") + ", so " + (c.missing.length === 1 ? "it isn't" : "they aren't") + " compared. Add it on Investments → Cash.";
-    out += print ? '<p class="yr-detail">' + escapeAttr(text) + '</p>' : emptyStateHtml(text, { go: "assets/Cash", label: "Go to Cash →", className: "yr-empty" });
+    var text = "No interest rate on " + c.missing.join(", ") + ", so " + (c.missing.length === 1 ? "it isn't" : "they aren't") + " compared. Add it in Bank accounts.";
+    out += print ? '<p class="yr-detail">' + escapeAttr(text) + '</p>' : emptyStateHtml(text, { go: "accounts", label: "Go to Bank accounts →", className: "yr-empty" });
   }
   return out + '<p class="yr-detail">Estimates. Access, bonus-rate conditions and fees differ by account, and money in an offset is only as reachable as the account allows. Redraw isn\'t counted as cash. Nothing here is looked up — the rates are the ones you entered.</p></div>';
 }

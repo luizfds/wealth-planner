@@ -6160,4 +6160,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Cash in Bank accounts (December 2026)
 
-`[~]` Bring cash balance updates, interest rates, offsets, unlinked cash and recorded cash history together in Bank accounts. Keep shortcuts from Net worth and preserve the balances and history when linking cash to an account.
+`[x]` Bring cash balance updates, interest rates, offsets, unlinked cash and recorded cash history together in Bank accounts. Cash rows in Net worth open their Bank accounts cards. Linking cash uses the existing balance record and history.

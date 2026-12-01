@@ -32,7 +32,7 @@ function settleHost(){
 }
 function renderSettle(){
   var host = settleHost(), p = settleUi.open && findPurchase(settleUi.open);
-  host.innerHTML = p ? settlementSheetHtml(purchaseFromTransactions(state, p).purchase, state, rentLines(), purchaseCardFigures(p)) : "";
+  host.innerHTML = p ? settlementSheetHtml(p, state, rentLines(), purchaseCardFigures(p)) : "";
   return host;
 }
 function openSettle(p){
@@ -44,7 +44,7 @@ function openSettle(p){
 }
 function settleNow(p){
   var rents = rentLines().filter(function(r){ return settleUi.endRent[r.ref] !== false; });
-  var fed = purchaseFromTransactions(state, p).purchase;
+  var fed = purchaseFromTransactions(state, p, localDateStr()).purchase;
   var name = p.what || "The home";
   settleUi.open = null;
   requestCloseActiveOverlay();

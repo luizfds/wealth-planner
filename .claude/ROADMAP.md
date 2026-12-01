@@ -6168,4 +6168,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Purchase costs paid in instalments (December 2026)
 
-`[~]` Keep the invoice total, payments and outstanding balance together on Buying. Prefill the remaining balance for the next payment and carry it into settlement and the cash forecasts.
+`[x]` Keep the invoice total, payments and outstanding balance together on Buying. Prefill the remaining balance for the next payment and carry it into settlement and the cash forecasts.

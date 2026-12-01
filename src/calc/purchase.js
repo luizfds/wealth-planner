@@ -134,16 +134,19 @@ export function purchaseFigures(p, today, cashOnHand){
   var price = Math.max(0, num(p.price)), deposit = Math.max(0, num(p.deposit)), loan = Math.max(0, num(p.loanAmount));
   var costs = (p.costs || []).map(function(c){
     var kind = costKind(c), financed = kind === "loan" && !!c.financed;
-    return { id: c.id, what: c.what || "Cost", amount: costAmount(p, c), paid: !!c.paid, auto: !!c.auto, kind: kind, financed: financed,
-      withheld: financed || !!c.withheld, tbc: !!c.tbc, unclassified: costUnclassified(c) };
+    var amount = costAmount(p, c), withheld = financed || !!c.withheld;
+    var paidAmount = withheld ? 0 : c.paidAmount ?? (c.paid ? amount : 0);
+    var remaining = withheld ? 0 : Math.max(0, Math.round(amount * 100) - Math.round(paidAmount * 100)) / 100;
+    return { id: c.id, what: c.what || "Cost", amount: amount, paid: !!c.paid, paidAmount, remaining, byTx: c.byTx || 0, auto: !!c.auto,
+      kind: kind, financed: financed, withheld: withheld, tbc: !!c.tbc, unclassified: costUnclassified(c) };
   });
   var sum = function(list){ return list.reduce(function(s, c){ return s + c.amount; }, 0); };
   // Added to the loan: borrowed at settlement, not paid in cash — so neither paid nor still to pay. Taken out of the
   // loan money by the lender: the same, but not borrowed on top.
   var financed = sum(costs.filter(function(c){ return c.financed; }));
   var withheld = sum(costs.filter(function(c){ return c.withheld; }));
-  var costsPaid = sum(costs.filter(function(c){ return c.paid && !c.withheld; }));
-  var costsToPay = sum(costs.filter(function(c){ return !c.paid && !c.withheld; }));
+  var costsPaid = Math.round(costs.reduce((sum, c) => sum + c.paidAmount, 0) * 100) / 100;
+  var costsToPay = Math.round(costs.reduce((sum, c) => sum + c.remaining, 0) * 100) / 100;
   // The lender's gross loan, when its letter's been typed; else the loan and what's added to it.
   var ownGross = loan + financed, lenderGross = Math.max(0, num(p.grossLoan));
   var borrowed = lenderGross > 0 ? lenderGross : ownGross;

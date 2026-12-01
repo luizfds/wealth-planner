@@ -3245,9 +3245,14 @@ test("property money: What it's for, a property's Money, the settlement check an
   var sheet = pmv.settlementSheetHtml(pm.purchaseFromTransactions(st, st.purchases[0]).purchase, st, [{ ref: "shared:0", what: "Rent", last: "2026-11-01" }], f);
   assert.match(sheet, /Cost base<\/span><b>\$800,500/);
   assert.match(sheet, /data-settle-endrent="shared:0" checked/);
+  const purchase = { ...st.purchases[0], costs:[{ id:"bp", what:"Building & pest inspection", amount:1200, kind:"purchase" }] };
+  const { purchaseFigures } = await import("../src/calc/purchase.js");
+  const partPaid = purchaseFigures(pm.purchaseFromTransactions(st, purchase).purchase, "2026-11-23", null);
+  const partialSheet = pmv.settlementSheetHtml(purchase, st, [], partPaid);
+  assert.match(partialSheet, /Building &amp; pest inspection<small class="is-tx">1 transaction · 9 Nov · \$700 remaining<\/small><\/span><b>\$1,200/);
   assert.match(pmv.propertyAsideHtml(st, "2026-11-23", function(){ return f; }), /\$60,500 paid <small>of \$90,500/);
   assert.match(pmv.costTransactionsHtml(st, st.purchases[0], "bp"), /data-buy-unlink="0"/);
-  [html, money, sheet].forEach(function(h){ assert.doesNotMatch(h, /undefined|NaN/); });
+  [html, money, sheet, partialSheet].forEach(function(h){ assert.doesNotMatch(h, /undefined|NaN/); });
   pmv.txForUi.mode = {}; pmv.txForUi.prop = {};
 });
 

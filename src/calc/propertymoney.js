@@ -12,6 +12,8 @@
 // Property money that isn't a household line — a purchase's deposit and costs, an investment's costs — is kept out of
 // spending: it's a property's, not the month's. Pure: the state is passed in; functions that change it return an undo.
 
+import { costAmount, costKind } from "./purchase.js";
+
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 function lower(s){ return String(s || "").toLowerCase(); }
 
@@ -116,20 +118,25 @@ export function costTransactions(st, purchaseId, costId){
   return ((st && st.transactions) || []).filter(function(t){ return t && t.forProperty === purchaseId && t.forCost === costId && num(t.amount) !== 0; })
     .sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 }
-// A purchase as its transactions say: each cost paid by a transaction takes its amount and date from it (a copy — the
-// stored costs aren't changed). → { purchase, linked: { costId: [t] }, count, paidByTx }.
-export function purchaseFromTransactions(st, p){
+// Add the payments to a copy of the purchase. The expected total stays in place unless actual payments exceed it.
+export function purchaseFromTransactions(st, p, today){
   var linked = {}, count = 0, paidByTx = 0;
   ((st && st.transactions) || []).forEach(function(t){
-    if(!t || t.forProperty !== p.id || !t.forCost || !num(t.amount)) return;
+    if(!t || t.forProperty !== p.id || !t.forCost || !num(t.amount) || (today && t.date && t.date > today)) return;
     (linked[t.forCost] = linked[t.forCost] || []).push(t); count++; paidByTx += num(t.amount);
   });
   var copy = Object.assign({}, p, { costs: (p.costs || []).map(function(c){
     var txs = linked[c.id];
-    if(!txs) return c;
-    var sum = Math.round(txs.reduce(function(s, t){ return s + num(t.amount); }, 0) * 100) / 100;
-    return sum > 0 ? Object.assign({}, c, { paid: true, amount: sum, auto: false, tbc: false, byTx: txs.length }) :
-      Object.assign({}, c, { paid: false });
+    if(!txs || c.withheld || (c.financed && costKind(c) === "loan")) return c;
+    var paidCents = Math.max(0, txs.reduce(function(sum, t){ return sum + Math.round(num(t.amount) * 100); }, 0));
+    var expectedCents = Math.round(costAmount(p, c) * 100);
+    return Object.assign({}, c, {
+      amount: Math.max(expectedCents, paidCents) / 100,
+      paidAmount: paidCents / 100,
+      paid: paidCents > 0 && paidCents >= expectedCents && !c.tbc,
+      auto: !!c.auto && paidCents <= expectedCents,
+      byTx: txs.length
+    });
   }) });
   return { purchase: copy, linked: linked, count: count, paidByTx: Math.round(paidByTx * 100) / 100 };
 }
@@ -180,12 +187,15 @@ export function linkEffect(st, t, target){
     if(target.cost === "new") return { tone: "info", lines: [["+", "Adds “" + (t.what || "this") + "” to the " + x.name + " purchase's costs, paid — " + amt + " on " + on + "."], ["◦", "Not spending: kept out of your budget and this month's figures."]] };
     var choice = purchaseCostChoices(x.purchase).find(function(c){ return c.id === target.cost; }) || { what: "A cost" };
     var already = costTransactions(st, x.id, target.cost).filter(function(o){ return o !== t; });
+    var cost = (x.purchase.costs || []).find(c => c.id === target.cost);
+    var expected = cost ? Math.round(costAmount(x.purchase, cost) * 100) : 0;
+    var partPaid = cost && (cost.tbc || expected > Math.round(num(t.amount) * 100) || num(t.amount) <= 0);
     var lines = already.length
       ? [["!", choice.what + " already has " + already.length + " transaction" + (already.length === 1 ? "" : "s") + " (" + already.map(function(o){ return shortDate(o.date); }).join(", ") + "). Link this too if it's another part of it."]]
-      : [["✓", "Marks " + choice.what + " paid on the " + x.name + " purchase — " + amt + " on " + on + "."]];
+      : [["✓", partPaid ? "Applies " + amt + " to " + choice.what + " on the " + x.name + " purchase — " + on + "." :
+        "Marks " + choice.what + " paid on the " + x.name + " purchase — " + amt + " on " + on + "."]];
     lines.push(["◦", "Not spending: kept out of your budget and this month's figures."]);
-    var c = (x.purchase.costs || []).find(function(cc){ return cc.id === target.cost; });
-    if(c && num(c.paidTaken) > 0) lines.push(["◦", "It was ticked Paid by hand from an account — that's given back, since the bank already has it."]);
+    if(cost && num(cost.paidTaken) > 0) lines.push(["◦", "It was ticked Paid by hand from an account — that's given back, since the bank already has it."]);
     else lines.push(["◦", "No account's balance changes — the bank already has it."]);
     return { tone: already.length ? "warn" : "info", lines: lines };
   }
@@ -315,11 +325,11 @@ export function propertyYear(st, id, win, opts){
 
 // At settlement: the purchase's costs as its transactions say, for the new property's cost base and the loan's
 // borrowing costs; and the transactions that move to the property. → { costBase, rows: [{ what, amount, note }], txs }.
-export function settlementCheck(st, p){
-  var f = purchaseFromTransactions(st, p);
-  var rows = (f.purchase.costs || []).filter(function(c){ return (c.kind || "purchase") !== "loan"; }).map(function(c){
+export function settlementCheck(st, p, today){
+  var f = purchaseFromTransactions(st, p, today);
+  var rows = (f.purchase.costs || []).filter(function(c){ return costKind(c) !== "loan"; }).map(function(c){
     var txs = f.linked[c.id] || [];
-    return { what: c.what || "Cost", amount: c.byTx ? num(c.amount) : null, raw: c, note: txs.length ? txs.length + " transaction" + (txs.length === 1 ? "" : "s") + " · " + txs.map(function(t){ return shortDate(t.date); }).join(", ") : c.paid ? "ticked paid" : "no transaction yet" };
+    return { what: c.what || "Cost", amount: c.byTx ? costAmount(f.purchase, c) : null, raw: c, note: txs.length ? txs.length + " transaction" + (txs.length === 1 ? "" : "s") + " · " + txs.map(function(t){ return shortDate(t.date); }).join(", ") : c.paid ? "ticked paid" : "no transaction yet" };
   });
   var txs = ((st.transactions) || []).filter(function(t){ return t && t.forProperty === p.id; });
   return { rows: rows, txs: txs, linkedCount: f.count };

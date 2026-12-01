@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { propertyTargets, propertyOf, isPropertyMoney, purchaseFromTransactions, linkTransaction, linkEffect, propertySuggestions, lineSuggestions,
   setLineProperty, moveToProperty, settlementCheck, costTransactions, propertyYear, spendingTransactions } from "../src/calc/propertymoney.js";
+import { purchaseFigures } from "../src/calc/purchase.js";
+import { settlementCommitments } from "../src/calc/liquidity.js";
 
 // Invented household: buying 1 Example St (a home), owning 2 Sample Rd (an investment).
 function household(){
@@ -47,6 +49,40 @@ test("linking a purchase's cost: it reads as the property's, its cost is paid fr
   undo();
   assert.ok(!("forProperty" in t) && !("forCost" in t));
   assert.equal(propertyOf(t, st), null);
+});
+
+test("an instalment leaves the rest of the invoice in the settlement forecast", function(){
+  const st = household(), p = st.purchases[0], cost = p.costs[1];
+  cost.amount = 1200;
+  const add = (date, amount) => st.transactions.push({ date, amount, forProperty:p.id, forCost:cost.id });
+  const figures = today => purchaseFigures(purchaseFromTransactions(st, p, today).purchase, today, null);
+  const balance = today => {
+    const f = figures(today);
+    return [f.costsPaid, f.costsToPay, f.costs.find(c => c.id === cost.id).paid];
+  };
+
+  add("2026-11-10", 400);
+  add("2026-12-10", 800);
+  assert.deepEqual(balance("2026-11-20"), [400, 800, false]);
+  const plan = settlementCommitments(st, "2026-11-20")[0];
+  assert.equal(plan.figures.costsToPay, 800);
+  assert.equal(plan.amount, -(p.price - p.deposit + 800), "the settlement month includes just the unpaid part");
+  assert.equal(settlementCheck(st, p, "2026-11-20").rows.find(r => r.raw.id === cost.id).amount, 1200);
+  assert.match(linkEffect({ ...st, transactions:[] }, { amount:400 }, { type:"purchase", id:p.id, cost:cost.id }).lines[0][1], /Applies \$400.00 to Conveyancer/);
+
+  cost.amount = 400;
+  assert.deepEqual(balance("2026-11-20"), [400, 0, true], "a lower final total can close the balance");
+  cost.amount = 1200;
+  assert.deepEqual(balance("2026-12-10"), [1200, 0, true]);
+  add("2026-12-11", -0.25);
+  assert.deepEqual(balance("2026-12-11"), [1199.75, 0.25, false], "a refund reopens the unpaid amount to the cent");
+  cost.amount = 1100;
+  assert.equal(figures("2026-12-11").costs.find(c => c.id === cost.id).amount, 1199.75, "linked actuals can exceed the estimate");
+  cost.tbc = true;
+  assert.deepEqual(balance("2026-12-11"), [1199.75, 0, false], "a cost with an unknown total stays open");
+  assert.equal(figures("2026-12-11").toConfirm, 1);
+  assert.equal(figures("2026-12-11").financed, 600);
+  assert.equal(cost.amount, 1100, "figures leave the stored estimate alone");
 });
 
 test("a new cost from a transaction; a hand-ticked cost's account balance given back", function(){

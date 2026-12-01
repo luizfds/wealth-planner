@@ -427,8 +427,7 @@ function householdName(){ var p = getTaxPeople(); return p.length ? p.slice(0, -
 function reportSubtitle(rep, opts){
   var subtitle = rep.subtitle || '';
   if(!rep.frame || !rep.frame.range) return subtitle;
-  var end = rep.key === "categories" && opts.win.start <= opts.today && opts.today < opts.win.end ? opts.today : opts.win.end;
-  var dates = fmtDate(opts.win.start, {year:true}) + ' – ' + fmtDate(end, {year:true});
+  var dates = fmtDate(opts.win.start, {year:true}) + ' – ' + fmtDate(opts.win.end, {year:true});
   return subtitle.indexOf(dates) !== -1 ? subtitle : subtitle + (subtitle ? ' · ' : '') + dates;
 }
 function printTitleHtml(rep, opts){

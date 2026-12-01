@@ -10,7 +10,7 @@ import { keepUi } from "../lib/keepui.js";
 // added, so they're added in the same order.
 import { renderNotifBadge } from "./notifpanel.js";
 import { defineSection, defineRowAction } from "../lib/sections.js";
-import { answerAutoPay, makeAutoPay } from "../calc/autopay.js";
+import { answerAutoPay, dueAutoPays, makeAutoPay } from "../calc/autopay.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { setTakeHomeAdjust } from "../calc/takehome.js";
@@ -20,7 +20,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, commit, genId } from "../state.js";
 import { billsView } from "./cashflow.js";
 import { renderAssets } from "./assets.js";
-import { autoPayView } from "./autopay.js";
+import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
 import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOverride, resetScenarioOverride, copyScenarioAmountToAll, openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, openBillPaid, isSingleBillReview, singleBillName, renderTransactions, renderActualVsPlannedPanel, loggableBudgetLineItems, renderBillsCalendar, openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogContextText, quickLog, renderAccounts, budgetLineItems, quickLogTripHtml } from "./expenses.js";
@@ -39,7 +39,7 @@ import { renderSharedGroups, modernSharedRowOpen, openScenarioOverridePanel } fr
 import { personBreakdownHtml, renderIncomeGroups, patchOpenRowBreakdowns, patchIncomeGroupTotals, patchSyntheticIncomeRows, patchIncomeAfterTax, patchIncomeSuperNotes, modernIncomeRowOpen } from "./income.js";
 import { renderProjectionsWhenSeen } from "./projections.js";
 import { renderTotals, updatePersonSuggestions } from "./redraw.js";
-import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
+import { pushActiveOverlay, pushModalOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 
 var quickLogBtn;
 
@@ -286,14 +286,62 @@ function submitReceived(){
 function subNote(key){ if(!state.subscriptionNotes) state.subscriptionNotes = {}; return (state.subscriptionNotes[key] = state.subscriptionNotes[key] || {}); }
 function tidySubNote(key){ var n = state.subscriptionNotes[key]; if(n && !n.cancelBy && !n.ignored) delete state.subscriptionNotes[key]; }
 // ---------------- Automatic payments (v3.196.0, item 231) ----------------
-// Set up on an account's card; answered on Home. calc/autopay.js does the recording.
+// Set up on an account's card; Needs you and the bell open the same confirmation.
 function afterAutoPay(){ commit(["autoPayments", "transfers"]); }
-function answerAndUndo(id, date, answer, said){
-  var r = answerAutoPay(state, id, date, answer, genId);
+function answerAndUndo(p, answer, said){
+  var before = p.ap.amount;
+  var r = answerAutoPay(state, p.id, p.date, answer, genId);
   if(!r) return;
-  autoPayView.other = "";
+  var savedAmount = p.ap.amount, savedAnswer = p.ap.answers[p.date];
   afterAutoPay();
-  showUndoToast(said, function(){ answerAutoPay(state, id, date, { undo: true }); afterAutoPay(); });
+  showUndoToast(said, function(){
+    var latest = state.autoPayments.find(ap => ap.id === p.id);
+    if(latest?.answers?.[p.date] !== savedAnswer) return;
+    answerAutoPay(state, p.id, p.date, { undo: true });
+    if(answer.keep && latest.amount === savedAmount) latest.amount = before;
+    afterAutoPay();
+  });
+}
+
+export function openAutoPayConfirmation(id, date, opener){
+  var pending = () => dueAutoPays(state, localDateStr()).find(p => p.id === id && p.date === date);
+  var payment = pending();
+  if(!payment || document.querySelector("dialog[open]")) return;
+  var dialog = document.createElement("dialog");
+  dialog.className = "app-dialog";
+  dialog.setAttribute("aria-labelledby", "autoPayConfirmTitle");
+  dialog.setAttribute("aria-describedby", "autoPayConfirmDetails");
+  dialog.innerHTML = autoPayConfirmationHtml(payment, false);
+  document.body.append(dialog);
+  var close = pushModalOverlay(function(){
+    dialog.close(); dialog.remove();
+    var focus = opener?.isConnected && opener.getClientRects().length ? opener : [...document.querySelectorAll(".notif-bell-btn")].find(el => el.getClientRects().length);
+    if(focus) focus.focus({ preventScroll:true });
+  });
+  function answer(fields, label){
+    var p = pending();
+    if(p) answerAndUndo(p, fields, label);
+    close();
+  }
+  dialog.addEventListener("cancel", function(e){ e.preventDefault(); close(); });
+  dialog.addEventListener("click", function(e){
+    if(e.target.closest("[data-ap-cancel]")){ close(); return; }
+    if(e.target.closest("[data-ap-yes]")){ answer({ paid:true }, "Recorded as a transfer"); return; }
+    if(e.target.closest("[data-ap-skip]")){ answer({ skipped:true }, "Automatic payment marked as skipped"); return; }
+    if(!e.target.closest("[data-ap-other]")) return;
+    dialog.innerHTML = autoPayConfirmationHtml(payment, true);
+    var amount = dialog.querySelector(".ap-other-amount");
+    amount.focus(); amount.select();
+  });
+  dialog.addEventListener("submit", function(e){
+    e.preventDefault();
+    var amount = dialog.querySelector(".ap-other-amount");
+    if(!amount || !amount.reportValidity()) return;
+    var keep = dialog.querySelector(".ap-other-keep").checked;
+    answer({ paid:true, amount:amount.valueAsNumber, keep:keep }, "Recorded " + fmtCurrency2.format(amount.valueAsNumber) + (keep ? " and updated the scheduled amount" : ""));
+  });
+  dialog.showModal();
+  dialog.querySelector("[data-ap-cancel]").focus();
 }
 
 export function wireOverrides(){  document.getElementById("scenarioOverrideRoot").addEventListener("click", function(e){
@@ -341,8 +389,8 @@ export function wireOverrides(){  document.getElementById("scenarioOverrideRoot"
 }
 
 // Bills to confirm, from the bell, Home's To do or a page's line (#415: their "catchup" action).
-export function openBillsToConfirm(){
-  openExpenseReview();
+export function openBillsToConfirm(entries){
+  openExpenseReview(entries);
   // openExpenseReview() can no-op (nothing due for review, or no expenses at all — see its own
   // early-return toasts), so check the panel actually rendered before claiming a history entry.
   if(document.querySelector("[data-review-backdrop]")) pushActiveOverlay(closeExpenseReview);
@@ -352,7 +400,7 @@ function openBillPaidSheet(btn){
   if(openBillPaid(btn.getAttribute("data-bill-paid"), btn.getAttribute("data-bill-due"), btn.getAttribute("data-bill-amount"))) pushActiveOverlay(closeExpenseReview);
 }
 // The same, from a To do or the bell (a bill that's due): its line's own amount.
-export function openBillPaidFor(lineId, due){ if(openBillPaid(lineId, due)) pushActiveOverlay(closeExpenseReview); }
+export function openBillPaidFor(lineId, due, amount){ if(openBillPaid(lineId, due, amount)) pushActiveOverlay(closeExpenseReview); }
 export function wireCashflowSheets(){
   document.addEventListener("click", function(e){
     var paid = e.target.closest && e.target.closest("[data-bill-paid]");
@@ -614,27 +662,6 @@ export function wireAutoPay(){  document.addEventListener("click", function(e){
       afterAutoPay();
       showUndoToast("Deleted the automatic payment — transfers it recorded stay", function(){ state.autoPayments.splice(di, 0, gone); afterAutoPay(); });
       return;
-    }
-    var b = e.target.closest("[data-ap-yes],[data-ap-skip],[data-ap-other],[data-ap-other-save],[data-ap-other-cancel]");
-    if(!b) return;
-    var id = b.getAttribute("data-ap-id"), date = b.getAttribute("data-ap-date");
-    if(b.hasAttribute("data-ap-other-cancel")){ autoPayView.other = ""; renderHomeSummary(); return; }
-    if(b.hasAttribute("data-ap-other")){
-      autoPayView.other = id + "|" + date; renderHomeSummary();
-      var inp = document.querySelector("#homeSummary .ap-other-amount"); if(inp){ inp.focus(); inp.select(); }
-      return;
-    }
-    if(b.hasAttribute("data-ap-skip")){ answerAndUndo(id, date, { skipped: true }, "Marked as not gone through — nothing recorded"); return; }
-    if(b.hasAttribute("data-ap-yes")){ answerAndUndo(id, date, { paid: true }, "Recorded as a transfer"); return; }
-    var row = b.closest(".ap-due-row");
-    var amt = Number((row.querySelector(".ap-other-amount") || {}).value);
-    if(!(amt > 0)){ showToast("Type the amount that went out"); return; }
-    var keep = !!(row.querySelector(".ap-other-keep") || {}).checked;
-    answerAndUndo(id, date, { paid: true, amount: amt, keep: keep }, "Recorded " + fmtCurrency2.format(amt) + (keep ? " — and the amount from now on" : ""));
-  });
-  document.addEventListener("keydown", function(e){
-    if(e.key === "Enter" && e.target.classList && e.target.classList.contains("ap-other-amount")){
-      var save = e.target.closest(".ap-due-row").querySelector("[data-ap-other-save]"); if(save) save.click();
     }
   });
   document.addEventListener("change", function(e){

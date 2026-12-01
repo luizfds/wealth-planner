@@ -13,10 +13,9 @@ var KEY = "wealthPlanner.homeLayout";
 export var HOME_CARDS = [
   { key: "glance", label: "Net worth (the card at the top)", group: "strip" },
   { key: "standing", label: "Where you stand (left this month, cash low point, runway, rates)", group: "strip" },
-  { key: "autopay", label: "Automatic payments to confirm (on the day)", group: "strip" },
   { key: "lowbal", label: "Balance ahead (when an account nears its buffer)", group: "strip" },
   // Needs you is the bills due this week and the to-dos in one card (it was "Bills — next 2 weeks" and "To do").
-  { key: "needs", label: "Needs you — bills this week and to-dos", group: "cards" },
+  { key: "needs", label: "Needs you — bills, automatic payments and to-dos", group: "cards" },
   { key: "month", label: "This month", group: "cards" },
   { key: "nw", label: "Net worth — where to start (until something is entered)", group: "cards" },
   { key: "goals", label: "Goals (under the cards)", group: "strip" },

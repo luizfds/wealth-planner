@@ -1,4 +1,7 @@
 import { freqStepMonths, periodsOf, isActiveOn, isoDayNumber } from "./ledger.js";
+import { autoPayLineIds } from "./autopay.js";
+
+export function billOccurrenceKey(b){ return b.id + ":" + b.due; }
 
 // ---------------- The bills calendar (v3.60.0) ----------------
 //
@@ -168,7 +171,7 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
 // bill: { id, what, amount, date, paid, overdue, estimated, card, payOn, agent }. agent: the property
 // manager account that pays it out of the rent (never overdue, never upcoming). card: the credit card it's
 // charged to (from its latest payment), payOn: that card's repayment the charge goes out with.
-// opts: { accounts, transfers } — without them nothing is grouped on a card.
+// opts.accounts and opts.transfers support card repayments. opts.autoPayments supplies the lines managed automatically.
 export function billsForMonth(items, transactions, ym, today, opts){
   opts = opts || {};
   var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
@@ -181,8 +184,9 @@ export function billsForMonth(items, transactions, ym, today, opts){
   var agents = {};
   (opts.accounts || []).forEach(function(a){ if(a && a.type === "agent" && a.name) agents[a.name] = true; });
   var days = {}, undated = [], spending = [], kinds = [], stopped = [], kindById = {}, total = 0, paidTotal = 0, cardTotal = 0, agentTotal = 0;
+  var managed = autoPayLineIds(opts);
   (items || []).forEach(function(i){
-    if(!i.id || i.irregular || i.computed) return;
+    if(!i.id || i.irregular || i.computed || managed[i.id]) return;
     // Ended before the month began, or not started by its end: not this month's business.
     if((i.endDate && i.endDate < start) || (i.startDate && i.startDate > end)) return;
     var logged = (byLine[i.id] || []).slice().sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });

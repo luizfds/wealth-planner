@@ -38,7 +38,7 @@ function ordinal(n){ var s = ["th", "st", "nd", "rd"], v = n % 100; return n + (
 
 // Bills not paid for a while with no end date (calc/bills.js), as of today's month — about now, not the header's.
 function stoppedBills(lines, today){
-  try { return billsForMonth(lines, state.transactions, today.slice(0, 7), today, { accounts: state.accounts, transfers: state.transfers }).stopped || []; } catch(e){ return []; }
+  try { return billsForMonth(lines, state.transactions, today.slice(0, 7), today, state).stopped || []; } catch(e){ return []; }
 }
 // Everything the top of Budget shows, worked out once.
 export function budgetSplitModel(today){
@@ -76,7 +76,7 @@ export function budgetSplitModel(today){
     pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
     sharedCosts: sharedCostsByLine(state, today),
     inbox: cards,
-    upcoming: upcomingBills(lines, state.transactions, today, 7, { accounts: state.accounts, transfers: state.transfers }).filter(function(b){ return b.days >= 0; }),
+    upcoming: upcomingBills(lines, state.transactions, today, 7, state).filter(function(b){ return b.days >= 0; }),
     moneyIn: { planned: income.reduce(function(s, t){ return s + (Number(t.planned) || 0); }, 0), received: income.reduce(function(s, t){ return s + (Number(t.received) || 0); }, 0) } };
 }
 

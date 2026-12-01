@@ -10,7 +10,7 @@ import { renderMonthReview, showPlanStep } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, currentView } from "./nav.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { openCashRateDialog } from "./cashrate.js";
-import { openBillsToConfirm, openBillPaidFor } from "./cashflowwiring.js";
+import { openBillsToConfirm, openBillPaidFor, openAutoPayConfirmation } from "./cashflowwiring.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
 import { reportShown, rememberReport, renderReports } from "./reports.js";
 
@@ -101,9 +101,9 @@ export function refreshNotifPanel(){ if(notifPanelOpen) renderNotifPanelContent(
 // Where a To do is done. One function for the bell's rows and Home's To do, which carry the same attributes.
 export function followNotification(el){
   followItem({ id: el.getAttribute("data-notif-id"), page: el.getAttribute("data-notif-page"), sub: el.getAttribute("data-notif-sub"),
-    action: el.getAttribute("data-notif-action"), fy: el.getAttribute("data-notif-fy"), line: el.getAttribute("data-notif-line"), due: el.getAttribute("data-notif-due") });
+    action: el.getAttribute("data-notif-action"), fy: el.getAttribute("data-notif-fy"), line: el.getAttribute("data-notif-line"), due: el.getAttribute("data-notif-due") }, el);
 }
-function followItem(n){
+function followItem(n, opener){
   var page = n.page, sub = n.sub, action = n.action, fy = n.fy;
   markNotificationRead(n.id);
   renderNotifBadge();
@@ -111,9 +111,18 @@ function followItem(n){
   if(action === "backup"){ var exp = document.getElementById("exportBtn"); if(exp) exp.click(); return; }
   if(action === "txreview"){ openTransactionReviewInbox(); return; }
   // #415: bills that fell due with nothing logged — the confirm sheet, over whatever page is showing.
-  if(action === "catchup"){ openBillsToConfirm(); return; }
+  if(action === "catchup"){
+    var batch = getNotifications().find(item => item.id === n.id);
+    if(batch) openBillsToConfirm(batch.entries);
+    return;
+  }
   // A bill that's due: the "Paid" sheet for it, filled in — over whatever page is showing.
-  if(action === "billpaid" && n.line){ openBillPaidFor(n.line, n.due); return; }
+  if(action === "billpaid" && n.line){
+    var bill = getNotifications().find(item => item.id === n.id);
+    if(bill) openBillPaidFor(n.line, n.due, bill.amount);
+    return;
+  }
+  if(action === "autopay"){ openAutoPayConfirmation(n.line, n.due, opener); return; }
   // The cash-rate form is a dialog over whatever page is showing — no navigation, which would close it again.
   if(action === "cashrate"){ openCashRateDialog(); return; }
   // #400: next year's plan — the month review, at its plan step.

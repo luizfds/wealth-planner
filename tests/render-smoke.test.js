@@ -1971,16 +1971,15 @@ test("Budget grouped Flexible: three totals, what's left, a Roll over per catego
   } finally { state.shared = keep.shared; state.transactions = keep.transactions; state.rollover = keep.rollover; }
 });
 
-test("weekCardHtml draws the week, its biggest three, bills and the notice", async function(){
+test("weekCardHtml draws the week, its biggest entries and the notice", async function(){
   var { weekCardHtml } = await import("../src/components/home.js");
   var html = weekCardHtml("2026-10-28", { start: "2026-10-19", end: "2026-10-25", back: 0, spent: 386.5, count: 4, usual: 250, vsUsual: 136.5,
-    biggest: [{ date: "2026-10-25", amount: 310, what: "Peak Fitness" }], bills: [{ what: "Power", due: "2026-10-29", days: 1, amount: 120 }], billsTotal: 120,
+    biggest: [{ date: "2026-10-25", amount: 310, what: "Peak Fitness" }],
     notice: { title: "Something to look at", go: { page: "plan" } } });
   assert.match(html, /data-home-card="week"/);
   assert.match(html, /\$387/);
   assert.match(html, /\$137 more than your usual week/);
   assert.match(html, /Peak Fitness/);
-  assert.match(html, /Power/);
   assert.match(html, /Something to look at/);
   assert.doesNotMatch(html, /undefined|NaN/);
 });
@@ -2327,23 +2326,26 @@ test("the timeline strip lists each change at its year", async function(){
   Object.assign(state, { scenarioChanges: was.ch, purchase: was.purchase, invest: was.invest, fire: was.fire });
 });
 
-test("automatic payments: the Home card asks, the account's card sets them up (v3.196.0)", async function(){
+test("automatic payments: Needs you links to confirmation and accounts handle setup (v3.196.0)", async function(){
   var S = await import("../src/state.js"), setState = S.setState;
-  var { autoPayCardHtml, accountAutoPaysHtml, autoPayView } = await import("../src/components/autopay.js");
+  var { autoPayConfirmationHtml, accountAutoPaysHtml } = await import("../src/components/autopay.js");
   var keep = S.state;
   try {
     setState(Object.assign({}, keep, {
       accounts: [{ name: "Bank One Everyday", type: "everyday" }, { name: "Home Loan", type: "loan" }], transfers: [], shared: [{ id: "l1", what: "Loan repayment" }],
       autoPayments: [{ id: "ap1", what: "Loan repayment", from: "Bank One Everyday", to: "Home Loan", amount: 1850, freq: "Monthly", start: "2026-10-15", asksFrom: "2026-10-01", answers: {} }]
     }));
-    var html = autoPayCardHtml("2026-10-15");
-    assert.match(html, /data-home-card="autopay"/);
-    assert.match(html, /Yes, \$1,850\.00/);
-    assert.match(html, /data-ap-skip/);
-    assert.equal(autoPayCardHtml("2026-10-14"), "");
-    autoPayView.other = "ap1|2026-10-15";
-    assert.match(autoPayCardHtml("2026-10-15"), /ap-other-amount[\s\S]*The amount from now on/);
-    autoPayView.other = "";
+    var { homeSummaryHtml } = await import("../src/components/home.js");
+    var { autoPayReminders } = await import("../src/lib/notifications.js");
+    var { dueAutoPays } = await import("../src/calc/autopay.js");
+    var todos = autoPayReminders(S.state, "2026-10-15");
+    var html = homeSummaryHtml("2026-10-15", { todos, know: false });
+    assert.match(html, /data-home-card="needs"[\s\S]*data-notif-action="autopay" data-notif-line="ap1" data-notif-due="2026-10-15"/);
+    assert.equal((html.match(/did it go through/g) || []).length, 1);
+    var payment = dueAutoPays(S.state, "2026-10-15")[0];
+    assert.match(autoPayConfirmationHtml(payment, false), /Yes, \$1,850\.00/);
+    assert.match(autoPayConfirmationHtml(payment, false), /data-ap-skip/);
+    assert.match(autoPayConfirmationHtml(payment, true), /ap-other-amount[\s\S]*The amount from now on/);
     var acct = accountAutoPaysHtml(S.state.accounts[1], "2026-10-01");
     assert.match(acct, /data-ap-field="from"[\s\S]*Bank One Everyday/);
     assert.match(acct, /Next on/);

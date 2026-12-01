@@ -32,11 +32,12 @@ The household at a glance. Cards can be arranged (*Arrange*, `lib/homelayout.js`
 - **Net worth hero** (`nw`) — net worth, change since a date, the line from recorded balances (sparkline spans ≥20%).
 - **Where you stand** (`standing`/`glance`) — left this month, lowest cash in the next 12 months (settlement
   included), emergency runway, what a 2% rate rise costs.
-- **Needs you** (`needs`) — bills this week with *Paid*, to-dos (rate changes, stale balances, the monthly review,
-  suggested lines). The Today tab's dot shows only for a late bill or an urgent to-do.
+- **Needs you** (`needs`) — bills this week with *Paid*, automatic-payment confirmations, and to-dos (rate changes,
+  stale balances, the monthly review, suggested lines). The bell opens the same payment forms. The Today tab's dot
+  shows only for a late bill or an urgent to-do.
 - **This month** (`month`) — spent and received against plan, with *See spending*.
 - **Your week** (`week`) — the weekly recap from each Monday (folded).
-- **Automatic payments** (`autopay`), **Low balance** (`lowbal`), **Goals** (`goals`), **Savings** (`savings`),
+- **Low balance** (`lowbal`), **Goals** (`goals`), **Savings** (`savings`),
   **Tax** (`tax`), **Year in review** (`yearreview`) — shown when they have something to say.
 - **Plans** — scenarios compared (`scenarios`, advanced), projected net worth (`projected`, advanced), financial
   independence (`fi`, advanced); *Cash-flow and reserve risks*, *Compare monthly trade-offs* folds.

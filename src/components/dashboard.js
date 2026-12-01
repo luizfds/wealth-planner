@@ -431,7 +431,15 @@ function drawDashboardStats(){
     lastTile;
   // #266: through keepUi — Home's tiles redraw on edits elsewhere and on the app's own price and cash-rate reads, and a
   // plain swap closed an open "Compare monthly trade-offs" and dropped focus to the page body.
-  keepUi(function(){ el.innerHTML = statsHtml; applyHomeLayout(); });
+  keepUi(function(){
+    // Background figure updates must keep what Show more revealed during this visit.
+    var revealed = new Set(Array.from(el.querySelectorAll("[data-shown][data-home-card]"), tile => tile.getAttribute("data-home-card")));
+    el.innerHTML = statsHtml;
+    el.querySelectorAll('[data-level="advanced"][data-home-card]').forEach(function(tile){
+      if(revealed.has(tile.getAttribute("data-home-card"))) tile.setAttribute("data-shown", "");
+    });
+    applyHomeLayout();
+  });
   renderSavingsBreakdown(active);
 }
 

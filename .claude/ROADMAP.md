@@ -6153,3 +6153,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## One detailed monthly spending breakdown (December 2026)
 
 `[x]` Keep the closeout summary and outstanding checks in Monthly review. Open the detailed budget breakdown for the same month, with cash reconciliation and reserve spending still distinct.
+
+## One payment queue on Today (December 2026)
+
+`[x]` Put bills and automatic-payment confirmations together in Needs you. Today and the bell share the payment actions. A linked automatic payment takes the place of its manual bill, and only occurrences without a direct reminder appear in the bulk review. The Bills calendar and automatic-payment setup stay in Money and Accounts.

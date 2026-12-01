@@ -23,7 +23,6 @@ import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpag
 import { renderGoalsTab } from "./accountswiring.js";
 import { chooseScenario, withUndo } from "./redraw.js";
 import { renameScenario, cloneScenario, deleteScenario, renderHomeBody, homeBlockCollapsed } from "./scenarios.js";
-import { openTxReview } from "./spendingwiring.js";
 import { renderPeopleTab } from "./taxwiring.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
@@ -373,7 +372,6 @@ export function wireHomeSummary(){
     if(!b) return;
     var go = b.getAttribute("data-home-go"), sub = b.getAttribute("data-home-sub"), fy = b.getAttribute("data-home-fy");
     if(go === "backup"){ var exp = document.getElementById("exportBtn"); if(exp) exp.click(); return; }
-    if(go === "txreview"){ openTxReview(); return; }
     if(go === "dashboard"){
       showDashboardSubpage(sub || "overview");
       if(sub === "review") renderMonthReview();

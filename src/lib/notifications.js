@@ -719,8 +719,8 @@ export function cancelByNotifications(today){
 function txReviewNotification(){
   var waiting = toReview(state.transactions).length;
   if(!waiting) return [];
-  return [{ id: "txreview:" + waiting, type: "txreview", severity: "warn", title: waiting + " new transaction" + (waiting === 1 ? "" : "s") + " to review",
-    detail: "Imported rows nobody has looked at yet — confirm each one's budget line.", date: todayStr(), page: "expenses", sub: "spending", action: "txreview" }];
+  return [{ id: "txreview:" + waiting, type: "txreview", severity: "info", title: waiting + " new transaction" + (waiting === 1 ? "" : "s") + " to review",
+    detail: "Open the Budget inbox to check where the imported transactions were filed.", date: todayStr(), page: "expenses", sub: "budget", action: "txreview" }];
 }
 function staleAccountNotifications(){
   var today = todayStr();

@@ -9,6 +9,7 @@ import { keepUi } from "../lib/keepui.js";
 import { escapeAttr } from "../lib/html.js";
 import { planProgress } from "../calc/planprogress.js";
 import { planStepWanted, planProgressHtml } from "./planprogress.js";
+import { reviewCount, transactionReviewTitle } from "./reviewqueue.js";
 
 // ---------------- Home → Review (v3.54.0) ----------------
 // calc/monthreview.js gathers the month; this lays it out as four numbered parts, each saying
@@ -47,7 +48,7 @@ export function showPlanStep(){ var i = steps().findIndex(function(st){ return s
 export function dismissReviewIntro(){ introDismissed = true; }
 function anyReviewDone(){ return Object.keys(state.monthReviews || {}).some(function(k){ return state.monthReviews[k] && state.monthReviews[k].done; }); }
 
-function stepStatus(key, r, balances, bank, plan){
+function stepStatus(key, r, balances, bank, plan, waiting){
   if(key === "plan") return plan && plan.attention ? "todo" : "ok";
   if(key === "income") return !r.income.length ? "skip" : r.missingIncome ? "todo" : "ok";
   if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(function(s){ return s.gap == null || s.gap !== 0; }) ? "todo" : "ok";
@@ -55,7 +56,7 @@ function stepStatus(key, r, balances, bank, plan){
     if(bank.some(b => b.statement && b.gap !== 0) || balances.some(b => b.stale)) return "todo";
     return balances.length || bank.some(b => b.statement) ? "ok" : "skip";
   }
-  if(key === "checks") return r.checks.length ? "todo" : "ok";
+  if(key === "checks") return r.checks.length || waiting ? "todo" : "ok";
   return r.done ? "ok" : "todo";
 }
 // Accounts with a balance, and whether it was updated on or after the month's last day.
@@ -128,7 +129,9 @@ export function monthReviewHtml(ym, today){
   if(stepShown > STEPS_NOW.length - 1) stepShown = STEPS_NOW.length - 1;
   // "As of today": progress is about now, whichever month is being reviewed.
   var plan = STEPS_NOW.some(function(st){ return st.key === "plan"; }) ? planProgress(today) : null;
-  var statuses = STEPS_NOW.map(function(st){ return stepStatus(st.key, r, balances, bank, plan); });
+  var range = monthBounds(ym);
+  var waiting = reviewCount(range);
+  var statuses = STEPS_NOW.map(function(st){ return stepStatus(st.key, r, balances, bank, plan, waiting); });
   var progress = '<ol class="mr-steps" aria-label="Review steps">' + STEPS_NOW.map(function(st, i){
     var cls = (i === stepShown ? " is-current" : "") + " is-" + statuses[i];
     return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : " (to review)") + '">' +
@@ -164,7 +167,11 @@ export function monthReviewHtml(ym, today){
     body = '<p class="ledger-note pp-asof">As of today, ' + escapeAttr(fmtDate(today, { year: true })) + '.</p>' + planProgressHtml(plan);
   } else if(key === "checks"){
     body = r.checks.length ? '<p class="mr-lede">' + r.checks.length + " thing" + (r.checks.length === 1 ? " looks" : "s look") + ' off in your data:</p><ul class="mr-checks">' + r.checks.slice(0, 6).map(function(c){ return '<li>' + escapeAttr(c.title) + '</li>'; }).join("") + '</ul>' +
-      '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="checks">Open Checks</button>' : '<p class="mr-lede">Nothing to fix.</p>';
+      '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="checks">Open Checks</button>' : '';
+    if(waiting) body += '<div class="mr-bank"><p class="mr-lede">' + transactionReviewTitle(waiting) + ' for ' + escapeAttr(r.label) + '.</p>' +
+      '<button type="button" class="btn btn-sm btn-primary" data-txr-open data-txr-from="' + escapeAttr(range.start) +
+      '" data-txr-to="' + escapeAttr(range.end) + '">Review transactions</button></div>';
+    if(!body) body = '<p class="mr-lede">Nothing to fix.</p>';
   } else {
     var saved = r.incomeReceived - r.spent, planSaved = r.incomePlanned - r.plannedSpend;
     var top = r.categories.slice(0, 6).map(function(c){

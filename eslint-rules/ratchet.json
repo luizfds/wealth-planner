@@ -116,7 +116,7 @@
   "stateWrites": 6
  },
  "src/components/spendingwiring.js": {
-  "persist": 11,
+  "persist": 7,
   "stateWrites": 5
  },
  "src/components/taxwiring.js": {

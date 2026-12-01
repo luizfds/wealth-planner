@@ -27,7 +27,6 @@ import { afterReceivedChange } from "./cashflowwiring.js";
 import { trendDisplay, showPatternSpan, renderTransactions, addTransaction, deleteTransaction, renderActualVsPlannedPanel, setTransactionsShowAll, setTransactionsRange, modernTransactionRowOpen, transactionSummaryText, visibleSpendingIndices, budgetLineItems } from "./expenses.js";
 import { firstRun, firstRunHtml } from "./firstrun.js";
 import { offerTour } from "./tourwiring.js";
-import { renderHomeSummary } from "./home.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
 import { receiptHolder } from "./receipts.js";
 import { txReview, txReviewHtml, reviewBannerHtml } from "./reviewqueue.js";
@@ -310,20 +309,40 @@ function renderTxReview(){
   txReviewRoot.innerHTML = txReview.open ? txReviewHtml() : "";
   var card = txReviewRoot.querySelector("[data-txr-card]");
   if(card) onHorizontalSwipe(card, { onSwipeRight: function(){ txrKeep(); }, onSwipeLeft: function(){ txrChange(); } });
-  var f = txReviewRoot.querySelector("[data-txr-keep], [data-txr-save], [data-txr-rule='always'], [data-txr-close]");
+  var f = txReviewRoot.querySelector(".txr-actions .btn-primary");
   if(f) f.focus({ preventScroll: true });
 }
-function openTxReview(){
-  txReview.open = true; txReview.mode = "card"; txReview.choice = null; txReview.kept = 0;
-  renderTxReview(); pushActiveOverlay(closeTxReviewUi);
+function openTxReview(button){
+  if(txReview.open) return;
+  var range = button.dataset.txrFrom ? { start: button.dataset.txrFrom, end: button.dataset.txrTo } : null;
+  var fromBudget = !!button.closest("#budgetSplitBody");
+  var fallback = range ? '#monthReviewBody [aria-current="step"]' : fromBudget ? "#moneyReviewInbox" : "#quickLogBtn";
+  Object.assign(txReview, { open: true, range: range, mode: "card", choice: null, kept: 0 });
+  renderTxReview();
+  pushActiveOverlay(function(){
+    txReview.open = false; txReview.range = null; renderTxReview();
+    var target = button.isConnected ? button : document.querySelector(fallback);
+    if(!target && fromBudget) target = document.getElementById("budgetSplitCard");
+    if(target && target.getClientRects().length) target.focus({ preventScroll: true });
+  });
 }
-function closeTxReviewUi(){
-  txReview.open = false; renderTxReview();
-  renderTransactions(); renderActualVsPlannedPanel(); renderTxReviewBanner(); renderHomeSummary();
+function txrCurrent(){ return toReview(state.transactions, txReview.range)[0]; }
+function finishTxReview(n, touched){
+  txReview.kept += n;
+  txReview.mode = "card"; txReview.choice = null;
+  if(n) commit(touched);
+  renderTxReview();
 }
-function txrCurrent(){ return toReview(state.transactions)[0]; }
-function txrKeep(){ var t = txrCurrent(); if(!t || txReview.mode !== "card") return; keepTransaction(t); txReview.kept++; persist(); renderTxReview(); }
-function txrChange(){ if(!txrCurrent() || txReview.mode !== "card") return; txReview.mode = "change"; renderTxReview(); }
+function txrKeep(){
+  var t = txrCurrent();
+  if(!t || txReview.mode !== "card") return;
+  keepTransaction(t); finishTxReview(1, ["transactions"]);
+}
+function txrChange(){
+  var t = txrCurrent();
+  if(!t || txReview.mode !== "card") return;
+  txReview.editingId = t.id; txReview.mode = "change"; renderTxReview();
+}
 function afterReceiptChange(){ persist(); renderTransactions(); rerenderTableFor("shared"); renderTaxYear(); }
 
 export function wireSpending(){
@@ -719,25 +738,31 @@ export function wireReviewQueue(){
     if(e.target.closest("[data-txr-keep]")){ txrKeep(); return; }
     if(e.target.closest("[data-txr-change]")){ txrChange(); return; }
     if(e.target.closest("[data-txr-back]")){ txReview.mode = "card"; renderTxReview(); return; }
-    if(e.target.closest("[data-txr-keepall]")){ var n = keepAll(state.transactions); txReview.kept += n; persist(); renderTxReview(); showToast("Kept " + n + " as filed"); return; }
+    if(e.target.closest("[data-txr-keepall]")){
+      var n = keepAll(state.transactions, txReview.range);
+      finishTxReview(n, ["transactions"]);
+      if(n) showToast("Kept " + n + " as filed");
+      return;
+    }
     if(e.target.closest("[data-txr-save]")){
+      var t = txrCurrent();
+      if(!t || t.id !== txReview.editingId){ finishTxReview(0); return; }
       var line = txReviewRoot.querySelector("[data-txr-line]").value, cat = txReviewRoot.querySelector("[data-txr-cat]").value;
       txReview.choice = { linkedExpenseId: line || null, category: line ? "" : cat };
       // Something to file it to, and a shop to learn: ask whether it's always so. Otherwise just file it.
-      var t = txrCurrent();
       if((line || cat) && ruleOfferFor(t)){ txReview.mode = "rule"; renderTxReview(); return; }
-      refileTransaction(t, txReview.choice); txReview.kept++; txReview.mode = "card"; persist(); renderTxReview(); return;
+      refileTransaction(t, txReview.choice); finishTxReview(1, ["transactions"]); return;
     }
     var rule = e.target.closest("[data-txr-rule]");
     if(rule){
       var cur = txrCurrent();
-      refileTransaction(cur, txReview.choice); txReview.kept++;
+      if(!cur || cur.id !== txReview.editingId){ finishTxReview(0); return; }
+      refileTransaction(cur, txReview.choice);
       if(rule.getAttribute("data-txr-rule") === "always"){
-        var also = applyRuleFromReview(state.importRules, state.transactions, cur, txReview.choice, function(){ return genId("rule"); });
-        txReview.kept += also;
+        var also = applyRuleFromReview(state.importRules, state.transactions, cur, txReview.choice, function(){ return genId("rule"); }, txReview.range);
+        finishTxReview(also + 1, ["transactions", "importRules"]);
         showToast("Rule saved" + (also ? " · " + also + " more filed the same way" : ""));
-      }
-      txReview.mode = "card"; txReview.choice = null; persist(); renderTxReview();
+      } else finishTxReview(1, ["transactions"]);
     }
   });
   document.addEventListener("keydown", function(e){
@@ -746,7 +771,10 @@ export function wireReviewQueue(){
     else if(e.key === "ArrowLeft" || e.key === "c"){ e.preventDefault(); txrChange(); }
   });
   document.addEventListener("keydown", function(e){ if(e.key === "Escape" && txReview.open) requestCloseActiveOverlay(); });
-  document.addEventListener("click", function(e){ if(e.target.closest("[data-txr-open]")) openTxReview(); });
+  document.addEventListener("click", function(e){
+    var button = e.target.closest("[data-txr-open]");
+    if(button) openTxReview(button);
+  });
 }
 
 export function wireReceipts(){
@@ -788,4 +816,4 @@ export function wireReceipts(){
   setTimeout(function(){ pruneReceipts(state).catch(function(){}); }, 4000);
 }
 
-export { firstRunRoot, openTxReview, renderFirstRun, renderTxReviewBanner, saveTransfer };
+export { firstRunRoot, renderFirstRun, renderTxReviewBanner, saveTransfer };

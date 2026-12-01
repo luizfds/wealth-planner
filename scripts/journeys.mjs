@@ -9329,6 +9329,77 @@ const JOURNEYS = {
     await solo.getByRole("button",{name:"Log purchase",exact:true}).click();
     await page.locator(".qlog-panel").waitFor();
     check(!await page.locator("#quickLogShare").count(),"solo event can enter the split flow from Log spend");
+  },
+
+  async moneyreviewinbox(page){
+    await page.clock.setFixedTime(new Date("2026-12-04T10:00:00"));
+    await page.evaluate(async () => {
+      const { state, commit } = await import("/src/state.js");
+      state.transactions.push({ id:"december-coffee", date:"2026-12-01", what:"Creekside Coffee", amount:15, reviewed:false });
+      commit(["transactions"]);
+    });
+    await go(page,"expenses","data-expenses-sub","spending");
+    const bank = page.locator("#bankImportCard");
+    if(!await bank.evaluate(el => el.open)) await bank.locator("summary").first().click();
+    await page.setInputFiles("#bankImportFile",{
+      name:"Everyday account November.csv", mimeType:"text/csv",
+      buffer:Buffer.from("Date,Description,Debit,Credit\n2026-11-01,Creekside Coffee,12,\n2026-11-30,Harbour Ferries,22,\n")
+    });
+    const review = page.locator("#bankImportPanel");
+    const ferry = review.locator(".bank-import-group").filter({hasText:/Harbour Ferries/i});
+    await ferry.getByLabel("Goes to").selectOption("demo-travel");
+    await review.getByRole("button",{name:"Save review for later",exact:true}).click();
+    await page.locator("#bankReviewDraft [data-bank-draft-resume]").waitFor();
+
+    await go(page,"expenses","data-expenses-sub","budget");
+    const inbox = page.locator("#moneyReviewInbox");
+    const imports = page.locator('[data-review-section="imports"]');
+    const draft = imports.locator('[data-review-row="bank-review-draft"]');
+    const pending = imports.locator('[data-review-row="imported-transactions-review"]');
+    await inbox.click();
+    await draft.locator("summary").click();
+    await pending.getByText("1 new transaction to review",{exact:true}).waitFor();
+    await draft.getByText("Saved statement · On this device",{exact:true}).waitFor();
+    await draft.getByText("Everyday account November.csv",{exact:true}).waitFor();
+    await draft.locator("[data-bank-draft-resume]").click();
+    await page.waitForURL("**/expenses/spending");
+    check(await ferry.getByLabel("Goes to").inputValue()==="demo-travel","inbox resume lost a saved destination");
+    check(await bank.evaluate(el => el.contains(document.activeElement)),"inbox resume did not focus the statement review");
+    await review.getByRole("button",{name:"Import 2 transactions",exact:true}).click();
+    await review.waitFor({state:"hidden"});
+
+    await page.goBack();
+    await page.waitForURL("**/expenses/budget");
+    await pending.getByText("3 new transactions to review",{exact:true}).waitFor();
+    check(!await draft.count(),"the imported draft still appeared in the inbox");
+    await go(page,"dashboard","data-dashboard-sub","review");
+    const month = page.locator("#monthReviewBody");
+    const start = month.getByRole("button",{name:"Start the review"});
+    if(await start.isVisible()) await start.click();
+    const checks = month.locator('.mr-steps [data-mr-to="3"]');
+    await checks.click();
+    await month.getByText("2 new transactions to review for November 2026.",{exact:true}).waitFor();
+    const queueButton = month.locator("[data-txr-open]");
+    await queueButton.click();
+    const queue = page.locator("#txReviewRoot");
+    await queue.getByRole("heading",{name:/November 2026 2 to go/}).waitFor();
+    await queue.getByRole("button",{name:"Keep all 2",exact:true}).click();
+    await queue.getByRole("button",{name:"Done",exact:true}).click();
+    await queueButton.waitFor({state:"hidden"});
+    check(await stored(page,'state.transactions.filter(t=>t.reviewed===false).map(t=>t.id).join()')==="december-coffee",
+      "reviewing November also changed transactions from another month");
+    check(await checks.evaluate(el => el === document.activeElement),"the scoped queue did not return focus to Monthly review");
+
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    check(!await page.locator('#page-dashboard [data-notif-action="txreview"], #page-dashboard [data-txr-open]:visible').count(),
+      "the routine review was repeated on Today");
+    await page.locator(".notif-bell-btn:visible").first().click();
+    await page.locator('#notifPanel [data-notif-action="txreview"]').click();
+    await page.waitForURL("**/expenses/budget");
+    await pending.locator("[data-txr-open]").click();
+    await queue.getByRole("button",{name:"Keep",exact:true}).click();
+    await queue.getByRole("button",{name:"Done",exact:true}).click();
+    await imports.waitFor({state:"hidden"});
   }
 };
 

@@ -6143,5 +6143,5 @@ items and a new amount, keep saved assumptions, and compare without changing the
 
 ## One Money review inbox (December 2026)
 
-`[~]` Bring saved statement reviews and imported transactions to check into the Budget inbox.
+`[x]` Bring saved statement reviews and imported transactions to check into the Budget inbox.
 Give Monthly review a shortcut to the same transaction queue for the month being reviewed.

@@ -42,3 +42,20 @@ test("keep all clears the queue", function(){
   assert.equal(keepAll(r), 3);
   assert.equal(toReview(r).length, 0);
 });
+
+test("a month review only keeps and refiles rows inside its inclusive date range", function(){
+  const range = { start: "2026-09-01", end: "2026-09-30" };
+  const r = rows();
+  r[2].date = range.end;
+  r.push({ ...r[0], id: "october", date: "2026-10-01" });
+  assert.deepEqual(toReview(r, range).map(t => t.id), ["t2", "t1", "t3"]);
+
+  const choice = { category: "Eating out" }, rules = [];
+  refileTransaction(r[0], choice);
+  assert.equal(applyRuleFromReview(rules, r, r[0], choice, () => "rule-1", range), 1);
+  assert.equal(r[2].category, "Eating out");
+  assert.ok(matchRule(r[4].what, rules));
+  assert.equal(r[4].category, "Shopping");
+  assert.equal(keepAll(r, range), 1);
+  assert.deepEqual(toReview(r).map(t => t.id), ["october"]);
+});

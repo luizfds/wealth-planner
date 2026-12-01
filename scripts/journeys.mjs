@@ -3392,6 +3392,11 @@ const JOURNEYS = {
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
     check(await page.locator('.today-more [data-dashboard-sub="insights"]').isHidden() && await page.locator('.today-more [data-dashboard-sub="review"]').isVisible(), 'Today: Insights should go, the monthly review stay');
     check(await page.locator('[data-home-card="projected"]').isHidden(), 'Today still shows the projected net worth tile');
+    await page.locator('#showMoreHere [data-show-more]').click();
+    const projected = page.locator('[data-home-card="projected"]');
+    check(await projected.isVisible(), 'Show more did not reveal projected net worth');
+    await page.evaluate(async () => (await import('/src/components/dashboard.js')).renderDashboardStats());
+    check(await projected.isVisible(), 'a dashboard refresh hid the figures Show more revealed');
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
     check(await page.locator('[data-spending-report]').isVisible(), 'Simple mode lost the Spending report shortcut');
     await go(page, 'networth');

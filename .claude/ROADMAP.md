@@ -6135,3 +6135,8 @@ between forecasts, and show the entries behind settlement balances, cash lows an
 
 `[x]` Compare closing balances with posted activity, confirm dated event item matches during
 bank import, and keep Monthly review’s checklist current as transactions are corrected.
+
+## One event payment tool (November 2026)
+
+`[x]` Bring the quick purchase estimate and payment date comparison together. Support both planned
+items and a new amount, keep saved assumptions, and compare without changing the payment plan.

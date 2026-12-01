@@ -2,13 +2,14 @@ import { state, commit, genId } from "../state.js";
 import { escapeAttr } from "../lib/html.js";
 import { fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
-import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
-import { compareProjectPaymentDates, projectPaymentOptions, projectWithPaymentDate } from "../calc/liquidity.js";
+import { accountForecast, forecastAccountOptions, supportsDailyForecast } from "../calc/dailyforecast.js";
+import { compareProjectPaymentDates, projectPaymentOptions } from "../calc/liquidity.js";
 import { liquidityInputs } from "./dashboard.js";
 import { furnishingDecision } from "../calc/furnishing.js";
 import { availableEventBudgets, eventItem, projectSpent } from "../calc/projects.js";
 import { eventBudgetTransactions, hasSharedActivity } from "../calc/eventsplits.js";
-import { switchHtml } from "../lib/field.js";
+import { fieldHtml, switchHtml } from "../lib/field.js";
+import { showToast } from "../lib/toast.js";
 
 import { addTrip, updateTrip } from "../calc/trips.js";
 import { budgetLineOptgroupsHtml, transactionAccount } from "./expenses.js";
@@ -41,53 +42,102 @@ function editor(p){
     '<details><summary>Dates and property</summary><div class="trip-form-grid">' +
     field("from","Starts",p.from,"date","") + field("to","Ends",p.to,"date","") +
     '<label class="field-label">Linked property<select class="field-control" name="purchaseId"><option value="">None</option>' + options(links, p.purchaseId) + '</select></label>' +
-    field("month","Forecast month for the rest",p.month,"month","") + '</div></details><details data-savings-only' + (p.lineId ? " hidden" : "") + '><summary>Spending and purchase estimate</summary><div class="trip-form-grid">' +
+    field("month","Forecast month for the rest",p.month,"month","") + '</div></details><details data-savings-only' + (p.lineId ? " hidden" : "") + '><summary>Earlier spending</summary>' +
     field("spent","Already spent outside linked transactions ($)",p.spent,"number",'min="0" step="0.01"') +
-    field("cash","Expected cash after settlement before this purchase ($)",p.cash,"number",'step="0.01"') +
-    field("buffer","Cash buffer to keep ($)",p.buffer,"number",'min="0" step="0.01"') +
-    field("price","Try a purchase ($)",p.price,"number",'min="0" step="0.01"') +
-    '</div><p role="status"></p></details><button class="btn" type="submit">Save budget</button> <button class="btn" type="button" data-project-cancel>Cancel</button></form>';
-}
-function decision(p){
-  if(p.cash == null || p.buffer == null || p.budget == null) return "";
-  var d = furnishingDecision(p.budget, projectSpent(p,eventBudgetTransactions(state, p)), p.cash,p.buffer,p.price || 0);
-  return money(d.available) + " available before settlement." + (p.price == null ? "" : " Cash after buying: " + money(d.after) + ", " +
-    money(Math.abs(d.bufferMargin)) + (d.bufferMargin < 0 ? " below" : " above") + " your buffer.");
+    '</details><button class="btn" type="submit">Save budget</button> <button class="btn" type="button" data-project-cancel>Cancel</button></form>';
 }
 function read(form){
   var data = Object.fromEntries(new FormData(form));
-  ["budget","spent","cash","buffer","price"].forEach(function(k){ data[k] = data[k] === "" ? null : Number(data[k]); });
+  ["budget","spent"].forEach(function(k){ data[k] = data[k] === "" ? null : Number(data[k]); });
   data.name = data.name.trim();
   return data;
 }
 export function eventEditorHtml(event){ return editing === event.id ? editor(event) : ""; }
 
+const ONE_OFF = "one-off";
+function oneOffSelected(form){ return form.elements.paymentItem.value === ONE_OFF; }
+function optionalAmount(input){ return input.value === "" ? null : Number(input.value); }
+function paymentChoices(event){ return projectPaymentOptions(event, eventBudgetTransactions(state, event)); }
+
+function manualEstimate(event, amount, cash, buffer){
+  if(cash == null || buffer == null) return "Enter expected cash and a buffer for a quick estimate.";
+  if(![cash, buffer, amount ?? 0].every(value => Number.isFinite(Number(value))) || buffer < 0 || amount < 0){
+    return "Enter a valid cash figure, a buffer and a payment amount.";
+  }
+  const decision = furnishingDecision(event.budget, projectSpent(event, eventBudgetTransactions(state, event)), cash, buffer, amount || 0);
+  const available = money(decision.available) + " available above your buffer" +
+    (decision.remaining == null ? "." : " and within the event budget.");
+  if(amount == null) return available;
+  const atBuffer = decision.bufferMargin === 0 ? "at your buffer" :
+    money(Math.abs(decision.bufferMargin)) + (decision.bufferMargin < 0 ? " below" : " above") + " your buffer";
+  return available + " Cash after payment " + money(decision.after) + " · " + atBuffer + "." +
+    (decision.budgetMargin < 0 ? " " + money(-decision.budgetMargin) + " over the event budget." : "");
+}
+
 export function paymentEstimateHtml(event){
-  var estimate = decision(event);
-  const choices = projectPaymentOptions(event, eventBudgetTransactions(state, event));
-  const comparison = choices.length ? '<details><summary>Compare payment dates</summary><form data-compare-payment="' + escapeAttr(event.id) + '">' +
-    '<p class="trip-note">Compares month-end cash, including settlement. Assign a payment account to also compare its daily balance.</p>' +
-    '<label class="field-label">Payment<select class="field-control" name="paymentItem">' + options(choices.map(choice =>
-      ({ id:choice.id, name:choice.name + " · " + money(choice.amount) })), choices[0].id) + '</select></label>' +
-    '<div class="trip-form-grid">' + field("firstDate", "First payment date", localDateStr(), "date", "required") +
-    field("secondDate", "Second payment date", "", "date", "required") + '</div>' +
+  const choices = paymentChoices(event);
+  const manual = event.price != null || choices.length === 0;
+  const base = "payment-" + event.id + "-";
+  const optionList = choices.map(choice => ({ value:choice.id, label:choice.name + " · " + money(choice.amount) }));
+  optionList.push({ value:ONE_OFF, label:"Enter a one-off amount" });
+  const amount = manual ? event.price : choices[0]?.amount;
+  const settlement = (state.purchases || []).find(row => row.id === event.purchaseId)?.settlementDate;
+  return '<details id="' + escapeAttr(base + "tool") + '"><summary>Plan a payment</summary><form class="event-payment-form" data-compare-payment="' + escapeAttr(event.id) + '">' +
+    fieldHtml({ id:base + "payment", label:"Payment", type:"select", options:optionList,
+      value:manual ? ONE_OFF : choices[0]?.id, attrs:{ name:"paymentItem" } }) +
+    '<div class="trip-form-grid" data-one-off-fields' + (manual ? "" : " hidden") + '>' +
+    fieldHtml({ id:base + "amount", label:"Payment amount ($)", type:"number", value:event.price, disabled:!manual,
+      attrs:{ name:"paymentAmount", min:"0", step:"0.01", inputmode:"decimal" } }) +
+    fieldHtml({ id:base + "account", label:"Pay from (optional)", type:"select", options:forecastAccountOptions(state), disabled:!manual,
+      attrs:{ name:"fundingAccount" } }) + '</div>' +
+    '<p class="trip-note" data-one-off-note' + (manual ? "" : " hidden") + '>Uses event budget without a payment date first. Any extra is added to the forecast comparison.</p>' +
+    (settlement ? '<p class="trip-note">Linked settlement on ' + escapeAttr(fmtDate(settlement, {year:true})) + '.</p>' : '') +
+    '<div class="trip-form-grid">' +
+    fieldHtml({ id:base + "first-date", label:"First payment date", type:"date", value:localDateStr(), required:true, attrs:{ name:"firstDate" } }) +
+    fieldHtml({ id:base + "second-date", label:"Second payment date", type:"date", required:true, attrs:{ name:"secondDate" } }) + '</div>' +
     '<div class="app-dialog-actions"><button class="btn btn-sm btn-primary" type="submit">Compare dates</button></div>' +
-    '<div data-payment-comparison aria-live="polite"></div></form></details>' : "";
-  return (estimate ? '<details><summary>Can I buy this now?</summary><p class="trip-note">' + estimate + '</p></details>' : "") + comparison;
+    '<div data-payment-comparison aria-live="polite"></div>' +
+    '<details id="' + escapeAttr(base + "estimate") + '"' + (event.cash != null ? " open" : "") + '><summary>Quick cash estimate</summary>' +
+    '<div class="trip-form-grid">' +
+    fieldHtml({ id:base + "cash", label:"Expected cash after settlement before this payment ($)", type:"number", value:event.cash,
+      attrs:{ name:"manualCash", step:"0.01", inputmode:"decimal" } }) +
+    fieldHtml({ id:base + "buffer", label:"Cash buffer to keep ($)", type:"number", value:event.buffer,
+      attrs:{ name:"cashBuffer", min:"0", step:"0.01", inputmode:"decimal" } }) + '</div>' +
+    '<p class="trip-note">This estimate uses your cash figure. The buffer also applies to the date comparison.</p>' +
+    '<p class="trip-note" data-payment-estimate role="status">' + escapeAttr(manualEstimate(event, amount, event.cash, event.buffer)) + '</p>' +
+    '<button type="button" class="btn btn-sm" data-payment-save>Save estimate inputs</button></details></form></details>';
+}
+
+function updatePaymentForm(form){
+  const manual = oneOffSelected(form);
+  form.querySelector("[data-one-off-fields]").hidden = !manual;
+  form.querySelector("[data-one-off-note]").hidden = !manual;
+  form.elements.paymentAmount.disabled = !manual;
+  form.elements.fundingAccount.disabled = !manual;
+  form.querySelector("[data-payment-comparison]").replaceChildren();
+  const event = state.projects.find(row => row.id === form.dataset.comparePayment);
+  if(!event) return;
+  const amount = manual ? optionalAmount(form.elements.paymentAmount) :
+    paymentChoices(event).find(choice => choice.id === form.elements.paymentItem.value)?.amount;
+  form.querySelector("[data-payment-estimate]").textContent = manualEstimate(event, amount,
+    optionalAmount(form.elements.manualCash), optionalAmount(form.elements.cashBuffer));
 }
 
 function showPaymentComparison(form){
   const result = form.querySelector("[data-payment-comparison]");
+  const manual = oneOffSelected(form);
+  const amount = optionalAmount(form.elements.paymentAmount);
+  if(manual && !(amount > 0)){ result.textContent = "Enter a payment amount above zero."; form.elements.paymentAmount.focus(); return; }
   const project = state.projects.find(row => row.id === form.dataset.comparePayment);
   const months = monthlyCashFlowForecast(12).months;
   const inputs = liquidityInputs(months, 0);
   if(inputs.startCash == null){ result.textContent = "Record a cash or offset balance to compare these dates."; return; }
   const dates = [form.elements.firstDate.value, form.elements.secondDate.value];
-  const comparison = compareProjectPaymentDates(inputs, project?.id, form.elements.paymentItem.value, dates);
-  if(!comparison){ result.textContent = "Choose two dates from today within the 12-month forecast."; return; }
-  const reserve = project.buffer ?? inputs.reserveTarget;
   const itemId = form.elements.paymentItem.value;
-  const fundingId = eventItem(project, itemId)?.paymentAccountId;
+  const fundingId = manual ? form.elements.fundingAccount.value : eventItem(project, itemId)?.paymentAccountId;
+  const comparison = compareProjectPaymentDates(inputs, project?.id, itemId, dates, manual ? { amount, accountId:fundingId } : null);
+  if(!comparison){ result.textContent = "Choose two dates from today within the 12-month forecast."; return; }
+  const reserve = optionalAmount(form.elements.cashBuffer) ?? inputs.reserveTarget;
   const account = fundingId && (state.accounts || []).find(row => row.id === fundingId && supportsDailyForecast(row));
   const sameMonth = dates[0].slice(0,7) === dates[1].slice(0,7);
   const missing = [...new Set(comparison.flatMap(row => row.missing))];
@@ -97,13 +147,13 @@ function showPaymentComparison(form){
       const buffer = reserve > 0 ? '<small>' + (row.lowest.balance < reserve
         ? money(reserve - row.lowest.balance) + " below the " + money(reserve) + " buffer"
         : "At or above the " + money(reserve) + " buffer") + '</small>' : "";
-      const accountView = account ? accountForecast({ ...state, projects: state.projects.map(item => item === project ?
-        projectWithPaymentDate(item, itemId, row.date) : item) }, account, inputs.today, 90, { accountOf: transactionAccount }) : null;
+      const accountView = account ? accountForecast({ ...state, projects: state.projects.map(item => item === project ? row.project : item) }, account, inputs.today, 90, { accountOf: transactionAccount }) : null;
       const day = accountView?.points.find(point => point.date === row.date);
       const daily = day ? '<br>' + escapeAttr(account.name) + ' on payment day ' + money(day.balance) +
         '<br>Lowest in that account ' + money(accountView.lowest.balance) : account ?
         '<br><small>Daily forecast needs a recorded balance and a date within 90 days.</small>' : '';
-      return '<div class="event-share-balance"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
+      const tone = row.lowest.balance < 0 || (day && accountView.lowest.balance < 0) ? " is-bad" : row.lowest.balance < reserve ? " is-warn" : "";
+      return '<div class="event-share-balance event-payment-result' + tone + '"><div><b>' + escapeAttr(fmtDate(row.date, {year:true})) + '</b><br>Month-end cash ' + money(row.atPayment) +
         '<br>Lowest cash ' + money(row.lowest.balance) + ' · ' + escapeAttr(when) + (buffer ? '<br>' + buffer : '') + daily + '</div></div>';
     }).join("") + '</div>' + (missing.length ? '<ul class="trip-note">' + missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : "");
 }
@@ -115,6 +165,18 @@ export function eventBudgetsHeadingHtml(){
 }
 export function wireFurnishing(body, redraw){
   body.addEventListener("click", function(e){
+    var savePayment = e.target.closest("[data-payment-save]");
+    if(savePayment){
+      const form = savePayment.form;
+      const project = state.projects.find(row => row.id === form.dataset.comparePayment);
+      if(!project || ![form.elements.cashBuffer, form.elements.manualCash, form.elements.paymentAmount].every(input => input.reportValidity())) return;
+      project.cash = optionalAmount(form.elements.manualCash);
+      project.buffer = optionalAmount(form.elements.cashBuffer);
+      if(oneOffSelected(form)) project.price = optionalAmount(form.elements.paymentAmount);
+      commit(["projects"]);
+      showToast("Payment estimate inputs saved");
+      return;
+    }
     var edit = e.target.closest("[data-project-edit]");
     if(!edit && !e.target.closest("[data-project-cancel]")) return;
     editing = edit ? edit.dataset.projectEdit : null;
@@ -123,10 +185,10 @@ export function wireFurnishing(body, redraw){
     if(target) target.focus();
   });
   body.addEventListener("input", function(e){
-    e.target.closest("[data-compare-payment]")?.querySelector("[data-payment-comparison]").replaceChildren();
-    var form = e.target.closest("[data-furnishing]");
+    const payment = e.target.closest("[data-compare-payment]");
+    if(payment) updatePaymentForm(payment);
+    const form = e.target.closest("[data-furnishing]");
     if(form) form.elements.to.setCustomValidity("");
-    if(form) form.querySelector('[role="status"]').textContent = decision(Object.assign(read(form), {id:editing}));
   });
   body.addEventListener("change", function(e){
     if(e.target.matches("[data-furnishing] [name=lineId]")) e.target.form.querySelector("[data-savings-only]").hidden = !!e.target.value;

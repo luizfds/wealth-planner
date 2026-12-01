@@ -2,7 +2,7 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { propertyTargets, propertyOf, isPropertyMoney, purchaseFromTransactions, linkTransaction, linkEffect, propertySuggestions, lineSuggestions,
-  setLineProperty, moveToProperty, settlementCheck, settlementPaymentCandidates, costTransactions, propertyYear, spendingTransactions, propertyPaymentTarget } from "../src/calc/propertymoney.js";
+  setLineProperty, moveToProperty, settlementCheck, settlementPaymentCandidates, costTransactions, propertyYear, spendingTransactions, propertyPaymentTarget, purchaseBillBalance } from "../src/calc/propertymoney.js";
 import { nextDepositPayment, purchaseFigures, separatePurchaseBills, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
 import { liquidityForecast, purchaseBillCommitments, settlementCommitments } from "../src/calc/liquidity.js";
 import { forecastInputs } from "../src/calc/dailyforecast.js";
@@ -175,6 +175,46 @@ test("a separate purchase bill follows the property and is forecast once for the
   assert.deepEqual(purchaseBillCommitments(st, today), []);
   undo();
   assert.equal(purchaseBillCommitments(st, "2026-12-10")[0].date, "2026-12-10", "an overdue bill stays in the forecast");
+});
+
+test("an unconfirmed invoice stays open and the forecast uses only a known estimate or final amount", function(){
+  const st = household(), p = st.purchases[0], today = "2026-11-20";
+  p.loanAmount = 740000;
+  p.costs = [
+    { id:"estimate", what:"Conveyancing", amount:1200, tbc:true, kind:"purchase" },
+    { id:"unknown", what:"Post-settlement search", amount:0, tbc:true, kind:"purchase" }
+  ];
+  const existing = { id:"first", date:today, amount:200, forProperty:p.id, forCost:"unknown" };
+  st.transactions.push(existing);
+  const fed = purchaseFromTransactions(st, p, today).purchase;
+  const when = {dueDate:"2026-12-09", accountId:"everyday"};
+  const { bills, figures } = separatePurchaseBills(purchaseFigures(fed, today, null),
+    new Map([["estimate",when], ["unknown",when]]));
+  assert.equal(figures.cashAtSettlement, 0);
+  assert.equal(figures.unpricedSeparateBills, 1);
+  assert.deepEqual(bills.map(bill => [bill.amount, bill.invoicePending]), [[1200,true], [null,true]]);
+  const property = settlePurchase(st, fed, today, key => key);
+  property.purchaseBills = bills;
+  moveToProperty(st, p.id, property.id, p);
+  const months = [{ year:2026, month:11, net:0 }, { year:2026, month:12, net:0 }];
+  const forecast = () => liquidityForecast({ ...st, today, months, startCash:10000 });
+  assert.equal(forecast().months[1].net, -1200);
+  assert.match(forecast().missing.join(), /Post-settlement search needs a confirmed invoice total/);
+  const [estimate, unknown] = bills;
+  assert.deepEqual(purchaseBillBalance(st,property,unknown,today), { paid:200, remaining:0, pending:true, open:true });
+  const account = { id:"everyday", name:"Everyday", type:"everyday" };
+  const accountForecast = forecastInputs(st, account, today, 90);
+  assert.deepEqual(accountForecast.events.filter(e => e.kind === "purchase-bill").map(e => e.amount), [-1200]);
+  assert.deepEqual(accountForecast.unpricedPurchaseBills.map(e => e.what), ["1 Example St · Post-settlement search"]);
+  st.transactions.push({ id:"invoice", date:today, amount:950, forProperty:property.id, forCost:estimate.id });
+  assert.equal(forecast().months[1].net,-250);
+  estimate.amount = 950;
+  delete estimate.invoicePending;
+  unknown.amount = 480;
+  delete unknown.invoicePending;
+  assert.equal(purchaseBillBalance(st,property,estimate,today).open,false);
+  assert.equal(forecast().months[1].net,-280);
+  assert.equal(forecast().missing.some(text => text.includes("confirmed invoice total")),false);
 });
 
 test("a new cost from a transaction; a hand-ticked cost's account balance given back", function(){

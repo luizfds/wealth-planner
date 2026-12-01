@@ -476,3 +476,20 @@ test("step 46: preserves carried bills and clears invalid dates and duplicate ID
   run(46, s);
   assert.equal(JSON.stringify(s), once);
 });
+
+test("step 47: preserves pending, estimated, confirmed and zero invoice totals", function(){
+  const s = { properties:[{ purchaseBills:[
+    { id:"pending", amount:null, dueDate:"2026-12-09" },
+    { id:"estimate", amount:1200, invoicePending:true },
+    { id:"confirmed", amount:950.125 },
+    { id:"waived", amount:0, invoicePending:false }
+  ] }] };
+  const migrateBills = () => { run(46, s); run(47, s); };
+  migrateBills();
+  assert.deepEqual(s.properties[0].purchaseBills.map(bill => [bill.id,bill.amount,bill.invoicePending]), [
+    ["pending", null, true], ["estimate", 1200, true], ["confirmed", 950.13, undefined], ["waived", 0, undefined]
+  ]);
+  const once = JSON.parse(JSON.stringify(s));
+  migrateBills();
+  assert.deepEqual(s, once);
+});

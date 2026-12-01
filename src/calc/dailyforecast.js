@@ -103,8 +103,11 @@ export function forecastInputs(st, account, today, days, opts){
       events.push({ date, what, amount, kind, purchaseId, includeToday:true });
     }
   }
+  const unpricedPurchaseBills = [];
   for(const entry of purchaseBillCommitments(st, today)){
-    if(entry.accountId === account.id && entry.date && entry.date <= end) events.push({ ...entry, includeToday:true });
+    if(entry.accountId !== account.id || !entry.date || entry.date > end) continue;
+    if(entry.amount) events.push({ ...entry, includeToday:true });
+    else if(entry.pending) unpricedPurchaseBills.push(entry);
   }
   // Bills from the calendar, month by month across the window.
   var billCount = 0;
@@ -134,7 +137,8 @@ export function forecastInputs(st, account, today, days, opts){
     if(t.project || isPropertyMoney(t, st, property) || (t.linkedExpenseId && billLine[t.linkedExpenseId])) return;
     spent += Number(t.amount) || 0;
   });
-  return { start: start, events: events, spendDaily: r2(Math.max(0, spent) / 90), buffer: account.buffer, payFound: payFound, billCount: billCount + autoPays.length };
+  return { start: start, events: events, spendDaily: r2(Math.max(0, spent) / 90), buffer: account.buffer, payFound: payFound,
+    billCount: billCount + autoPays.length, unpricedPurchaseBills };
 }
 
 export function accountForecast(st, account, today, days, opts){
@@ -143,7 +147,7 @@ export function accountForecast(st, account, today, days, opts){
   if(inp.start == null) return null;
   var f = dailyBalance({ start: inp.start, today: today, days: days, events: inp.events, spendDaily: inp.spendDaily, buffer: inp.buffer });
   f.spendDaily = inp.spendDaily; f.payFound = inp.payFound; f.billCount = inp.billCount; f.account = account.name;
-  return f;
+  return { ...f, unpricedPurchaseBills:inp.unpricedPurchaseBills };
 }
 // Everyday accounts whose lowest point in the next 90 days is under their buffer.
 export function supportsDailyForecast(account){

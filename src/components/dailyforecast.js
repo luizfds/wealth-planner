@@ -25,9 +25,12 @@ export function balanceForecastHtml(account, today){
     : '<p class="fc-line">Lowest in the next 90 days: <b>' + money(f.lowest.balance) + '</b> on ' + escapeAttr(fmtDate(f.lowest.date)) + (buf != null ? ', above your ' + money(buf) + ' buffer' : '') + '. In 90 days: ' + money(f.end) + '.</p>';
   var upcoming = [];
   f.points.forEach(function(p){ p.events.forEach(function(e){ upcoming.push(e); }); });
-  var list = upcoming.filter((entry, index) => index < 12 || entry.kind === "event" || entry.kind === "settlement" || entry.kind === "purchase-bill").map(function(e){
+  var list = upcoming.filter((entry, index) => index < 12 || entry.kind === "event" || entry.kind === "settlement" || entry.kind === "purchase-bill")
+    .concat(f.unpricedPurchaseBills).sort((a, b) => a.date.localeCompare(b.date)).map(function(e){
     const label = e.kind === "pay" ? (e.what && !/^net:/.test(e.what) ? (/^pay\b/i.test(e.what) ? e.what : "Pay — " + e.what) : "Pay") : e.what;
-    return '<li><span>' + escapeAttr(fmtDate(e.date)) + '</span><span class="fc-what">' + cashSourceLinkHtml(e, label) + '</span><b class="' + (e.amount >= 0 ? "up" : "") + '">' + (e.amount >= 0 ? "+" : "") + money(e.amount) + '</b></li>';
+    const pending = e.kind === "purchase-bill" && e.pending && !e.amount;
+    return '<li><span>' + escapeAttr(fmtDate(e.date)) + '</span><span class="fc-what">' + cashSourceLinkHtml(e, label) + '</span><b class="' +
+      (!pending && e.amount >= 0 ? "up" : "") + '">' + (pending ? "Amount pending" : (e.amount >= 0 ? "+" : "") + money(e.amount)) + '</b></li>';
   }).join("");
   return head + '<div class="dt-chart" id="acctForecastChart"></div>' +
     '<label class="fc-buffer">Warn me below <input class="field-control" type="number" min="0" step="50" inputmode="decimal" data-acct-buffer="' + escapeAttr(account.id) + '" value="' + escapeAttr(buf == null ? "" : buf) + '" placeholder="a buffer, e.g. 500"></label>' +

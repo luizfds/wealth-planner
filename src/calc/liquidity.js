@@ -121,10 +121,10 @@ export function settlementCommitments(st, today){
 
 export function purchaseBillCommitments(st, today){
   return (st.properties || []).flatMap(p => propertyPurchaseBills(p).flatMap(bill => {
-    const { remaining } = purchaseBillBalance(st, p, bill, today);
-    if(!remaining) return [];
+    const { remaining, pending, open } = purchaseBillBalance(st, p, bill, today);
+    if(!open) return [];
     const due = paymentDate(bill.dueDate);
-    return [{ date:due && due < today ? today : due, amount:-remaining, accountId:bill.accountId, propertyId:p.id,
+    return [{ date:due && due < today ? today : due, amount:remaining ? -remaining : 0, pending, accountId:bill.accountId, propertyId:p.id,
       kind:"purchase-bill", what:(p.what || "Property") + " · " + bill.what }];
   }));
 }
@@ -182,9 +182,13 @@ export function liquidityForecast(o){
     });
   });
   for(const entry of purchaseBillCommitments(o, today)){
+    if(entry.pending && !entry.amount) missing.push(entry.what + " needs a confirmed invoice total.");
     const due = ym(entry.date);
     if(!due){ missing.push(entry.what + " needs a due date for the forecast."); continue; }
+    if(!entry.amount) continue;
     const i = Math.max(0, idx(start, due));
+    if(i >= months.length) continue;
+    if(entry.pending) assumptions.push(entry.what + " is forecast at the estimated balance until the invoice is confirmed.");
     if(!projectEntries.has(i)) projectEntries.set(i, []);
     projectEntries.get(i).push(entry);
   }

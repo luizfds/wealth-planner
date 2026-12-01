@@ -455,8 +455,8 @@ export function wireCashflowSheets(){
     var p = state.properties.find(row => row.id === id);
     var bill = p?.purchaseBills?.find(row => row.id === button.dataset.purchaseBillPay);
     if(!bill) return;
-    var amount = purchaseBillBalance(state, p, bill, localDateStr()).remaining;
-    if(amount > 0) openQuickLogSheet(null, null, { id, cost:bill.id, amount, accountId:bill.accountId });
+    var balance = purchaseBillBalance(state, p, bill, localDateStr());
+    if(balance.open) openQuickLogSheet(null, null, { id, cost:bill.id, amount:balance.pending ? 0 : balance.remaining, accountId:bill.accountId });
   });
   document.addEventListener("click", function(e){
     var button = e.target.closest("[data-buy-log-payment]");

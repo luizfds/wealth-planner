@@ -6180,4 +6180,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Confirm purchase invoices after settlement (December 2026)
 
-`[~]` Carry separately paid bills while their total is pending. Confirm or correct the invoice in Property → Money and apply the existing payments against the amount.
+`[x]` Carry separately paid bills while their total is pending. Confirm or correct the invoice in Property → Money and apply the existing payments against the amount.

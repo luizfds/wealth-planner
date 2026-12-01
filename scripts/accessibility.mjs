@@ -19,7 +19,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
 const axe=fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'),'utf8');
 const results=[];
-const views=[['dashboard','dashboard-sub','overview'],['dashboard','dashboard-sub','insights'],['expenses','expenses-sub','budget'],['expenses','expenses-sub','income'],['expenses','expenses-sub','spending'],['expenses','expenses-sub','trips'],['plan','plan-sub','scenarios'],['plan','plan-sub','projections'],['networth',null,null],['assets','assets-sub','Cash'],['assets','assets-sub','Offsets'],['assets','assets-sub','Super'],['assets','assets-sub','Vehicle'],['tax','tax-sub','year'],['tax','tax-sub','returns'],['tax','tax-sub','people'],['plan','plan-sub','goals'],['reports','report','cashflow'],['reports','report','networth']];
+const views=[['dashboard','dashboard-sub','overview'],['dashboard','dashboard-sub','insights'],['expenses','expenses-sub','budget'],['expenses','expenses-sub','income'],['expenses','expenses-sub','spending'],['expenses','expenses-sub','trips'],['plan','plan-sub','scenarios'],['plan','plan-sub','projections'],['networth',null,null],['assets','assets-sub','Cash'],['assets','assets-sub','Offsets'],['assets','assets-sub','Super'],['assets','assets-sub','Vehicle'],['tax','tax-sub','year'],['tax','tax-sub','returns'],['tax','tax-sub','people'],['plan','plan-sub','goals'],['reports','report','cashflow'],['reports','report','categories'],['reports','report','networth']];
 views.push(['assets','assets-sub','Shares'], ['properties',null,null], ['reports','report','invest'], ['reports','report','property']);
 const widths=process.env.A11Y_WIDTHS ? process.env.A11Y_WIDTHS.split(',').map(Number) : [390,1280];
 const schemes=process.env.A11Y_SCHEMES ? process.env.A11Y_SCHEMES.split(',') : ['light','dark'];
@@ -86,16 +86,14 @@ for(const width of widths)for(const scheme of schemes){
    await page.evaluate(()=>document.querySelectorAll('.app-page:not([hidden]) details').forEach(d=>{d.open=true;}));
   }
   await scan(pg+'/'+sub);
-  if(pg==='expenses' && sub==='spending'){
+  if(pg==='reports' && sub==='categories'){
+   await page.locator('#reportSpendingHistory > summary').click();
    const numbers=page.locator('.trend-numbers');
    if(await numbers.count()){
-    if(!await page.locator("#patternsCard").evaluate(d=>d.open)) await page.locator("#patternsCard > summary").click();
-    await page.locator('[data-pattern-span="six"]').click(); // Patterns shows one span at a time (November 2026)
-    await page.evaluate(() => document.querySelectorAll('.pat-more').forEach(d => { d.open = true; }));
     await numbers.evaluate(d=>d.open=true);
     if(width<768)await page.locator('[data-trend-month]').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
-    await scan('spending-numbers/default', '.trend-number-reading');
-    if(width<768){await page.locator('[data-trend-full-toggle]').check();await page.locator('[data-trend-full-toggle]').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));await scan('spending-numbers/full-table', '.trend-number-reading');await page.locator('[data-trend-full-toggle]').uncheck();}
+    await scan('spending-history/default', '.trend-number-reading');
+    if(width<768){await page.locator('[data-trend-full-toggle]').check();await page.locator('[data-trend-full-toggle]').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));await scan('spending-history/full-table', '.trend-number-reading');await page.locator('[data-trend-full-toggle]').uncheck();}
    }
   }
   // #413: Investments → Summary's purchase funding is under Net worth's list, folded; its four figures went.

@@ -128,7 +128,6 @@
   .groupby-option:focus-visible{ box-shadow: var(--focus-ring); outline:none; }
   .groupby-option.is-selected{ background: var(--brass-wash); color: var(--brass-strong); }
   .cat-chart-title{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); font-weight:600; margin-bottom:7px; }
-  #spendCategoryChart[hidden]{ display:none; }
   .rule-legend{ display:flex; gap:16px; flex-wrap:wrap; font-size:var(--fs-xs); }
   .rule-legend-item{ display:flex; align-items:center; gap:6px; color: var(--ink-soft); }
   .rule-legend b{ color: var(--ink); font-weight:600; font-family:var(--font-num); font-variant-numeric: tabular-nums; }
@@ -148,7 +147,7 @@
 
   /* ---------------- Ledger tables ---------------- */
   .ledgers{ display:flex; flex-direction:column; gap:12px; }
-  /* November 2026: on a wide screen Transactions is the list on the left, Trips, Import and Patterns beside it. */
+  /* November 2026: on a wide screen Transactions is the list on the left, with Import beside it. */
   @media (min-width:1100px){
     .tx-ledgers{ display:grid; grid-template-columns: minmax(0,1fr) minmax(320px,380px); align-items:start; }
     .tx-ledgers > .record-list{ grid-column:1; grid-row: 1 / span 6; }
@@ -944,25 +943,6 @@
     display:inline-block; padding:1px 7px; border-radius:100px; font-size:var(--fs-xs); font-weight:600;
     background: var(--brass-wash); color: var(--brass-strong);
   }
-
-  /* ---------------- This year so far ----------------
-     A flat name/bar/amount/share row rather than the .m-card treatment the Budget tab uses: this
-     is a read-only rollup, nothing here expands or is editable, and at 390px four aligned columns
-     read faster than a stack of cards. */
-  .year-cat-rows{ display:flex; flex-direction:column; gap:2px; margin-top:12px; }
-  .year-cat-row{ display:flex; align-items:center; gap:10px; padding:5px 2px; font-size:var(--fs-sm); }
-  .year-cat-name{
-    flex:0 1 auto; min-width:0; font-weight:600; color: var(--ink); line-height:1.25;
-  }
-  /* The bar takes the slack so the two numeric columns stay right-aligned with each other
-     whatever the category names do. */
-  .year-cat-bar{ flex:1 1 0; min-width:32px; height:6px; border-radius:100px; background: var(--paper-sunken); overflow:hidden; }
-  .year-cat-fill{ display:block; height:100%; background: var(--brass); border-radius:100px; }
-  .year-cat-amt{ flex:none; font-family:var(--font-num); font-weight:600; min-width:72px; text-align:right; }
-  .year-cat-pct{ flex:none; font-size:var(--fs-xs); color: var(--ink-soft); min-width:38px; text-align:right; }
-  /* v3.32.0: the bar is spent against planned; over plan turns the fill and the amount to --bad. */
-  .year-cat-row.over .year-cat-fill{ background: var(--bad); }
-  .year-cat-row.over .year-cat-amt{ color: var(--bad-ink); }
 
   /* An ended row's amount: still shown (you have to see it to extend or delete the row) but
      struck through, because sumField no longer counts it in any total. Without this the list
@@ -2418,32 +2398,10 @@
   .bh-all-suggest-head small{ font-size:var(--fs-xs); color: var(--ink-soft); }
   .bh-all-suggest[open] > summary{ margin-bottom:12px; }
   .bh-all-suggest > .ledger + .ledger{ margin-top:12px; }
-  .pat-head{ display:flex; flex-direction:column; gap:4px; padding:12px 14px; margin:0 0 10px; border:1px solid var(--border); border-radius: var(--inner-radius); background: var(--paper-raised); }
-  .pat-k{ font-size:var(--fs-sm); color: var(--ink-soft); }
-  .pat-v{ display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; }
-  .pat-v b{ font-family: var(--font-num); font-size:var(--fs-2xl); font-weight:600; }
-  .pat-v span{ font-size:var(--fs-sm); color: var(--ink-soft); }
-  .pat-v span.is-warn{ color: var(--warn-ink); }
-  .pat-how{ margin:0; font-size:var(--fs-xs); color: var(--ink-soft); line-height:1.45; }
-  .pat-cols{ display:grid; grid-template-columns: minmax(0,1fr) 84px 64px; gap:8px; padding:0 0 6px; font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); }
-  .pat-cols span:not(:first-child){ text-align:right; }
-  .pat-list{ list-style:none; margin:0; padding:0; }
-  .pat-list li{ display:grid; grid-template-columns: minmax(0,1fr) 84px 64px; gap:8px; align-items:center; min-height:56px; border-top:1px solid var(--border); }
-  .pat-name{ display:flex; flex-direction:column; min-width:0; }
-  .pat-name b{ display:flex; align-items:center; gap:8px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .pat-name small{ font-size:var(--fs-xs); color: var(--ink-soft); padding-left:16px; }
-  .pat-name small.is-warn{ color: var(--warn-ink); }
-  .pat-name b::before{ content:""; width:8px; height:8px; flex:none; border-radius:999px; background: var(--cat, var(--ink-soft)); }
-  .pat-amt{ font-family: var(--font-num); font-weight:600; text-align:right; }
-  .pat-spark polyline{ fill:none; stroke: var(--ink-soft); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
-  .pat-spark.is-up polyline{ stroke: var(--warn-ink); }
-  .pat-more{ margin-top:12px; }
-  .pat-more > summary{ min-height:44px; display:flex; align-items:center; cursor:pointer; color: var(--ink-soft); font-size:var(--fs-sm); }
   .dt-pot small.dt-pot-health{ color: var(--good-ink); }
   .dt-pot-year{ margin:8px 0 0; font-size:var(--fs-sm); color: var(--ink-soft); }
   .dt-pot-year b{ color: var(--ink); font-family: var(--font-num); }
   .bc-hero-soon{ font-size:var(--fs-sm); color: var(--ink); } .bc-hero-soon b{ font-family: var(--font-num); }
-  .pat-quiet{ margin:8px 0 0; font-size:var(--fs-xs); color: var(--ink-soft); }
 
 /* ---------------- Money → Trips (November 2026) ---------------- */
 .trip-split .ledger-note{ margin:0; }

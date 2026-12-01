@@ -7,12 +7,14 @@ import { shiftMonth as mdShiftMonth } from "../calc/monthdetail.js";
 import { shareTableCsv, exportTableCsv } from "../lib/backup.js";
 import { localDateStr } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
-import { persist, commit } from "../state.js";
+import { state, persist, commit } from "../state.js";
 import { monthDetailUi, shownMonth as mdShownMonth } from "./monthdetail.js";
 import { renderMonthReview } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showTaxSubpage, syncReportRoute } from "./nav.js";
 import { startPlan, addDraft, cancelPlan, moveDraft, removeDraft, setDraftField, savePlanGoals } from "./nextyearplan.js";
-import { renderReports, reportShown, reportChooserAll, reportPrintHtml, reportCsv, reportFrame, pinReport, openSavedReport, unpinReport, reportChooserResultsHtml, rememberReport, reportDisplay, reportOpts } from "./reports.js";
+import { renderReports, reportShown, reportChooserAll, reportPrintHtml, reportCsv, reportFrame, pinReport, openSavedReport, unpinReport, reportChooserResultsHtml, rememberReport, reportDisplay, reportOpts, useSpendingFrame } from "./reports.js";
+import { transactionScopeWindow, transactionsRange, trendDisplay, exportHouseholdTransactions } from "./expenses.js";
+import { currentTxFilter } from "./cashflow.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { printStatic } from "./taxwiring.js";
 import { renderTaxYear } from "./taxyear.js";
@@ -80,7 +82,32 @@ function focusPlan(sel){
   if(el){ if(el.tagName === "H3") el.setAttribute("tabindex", "-1"); el.focus(); }
 }
 
+function openSpendingReport(){
+  var filter = currentTxFilter(), today = localDateStr();
+  var from = filter.from, to = filter.to;
+  var range = transactionsRange === "year" ? "period" : transactionsRange;
+  if(from || to){
+    var first = state.transactions.reduce((earliest, t) => t.date && t.date < earliest ? t.date : earliest, to || today);
+    range = "custom";
+    from = from || first;
+    to = to || (from > today ? from : today);
+  } else if(filter.trip){
+    range = "all";
+  } else if(range === "month"){
+    var month = transactionScopeWindow("month", today);
+    if(month.start.slice(0, 7) !== today.slice(0, 7)){ range = "custom"; from = month.start; to = month.end; }
+  }
+  useSpendingFrame({ range: range, from: from, to: to, account: filter.account, category: filter.category,
+    compare: range === "period" && filter.direction !== "oneoff" ? "budget" : "none",
+    scope: filter.direction === "budget" || filter.direction === "oneoff" ? filter.direction : "all" });
+  rememberReport("categories");
+  showPage("reports");
+}
+
 export function wireReports(){
+  document.getElementById("expensesSub-spending").addEventListener("click", function(e){
+    if(e.target.closest("[data-spending-report]")) openSpendingReport();
+  });
   // ---------------- Reports (v3.62.0) ----------------
   // v3.118.0: the frame — period, comparison, grouping.
   document.getElementById("reportsBody").addEventListener("change", function(e){
@@ -96,15 +123,34 @@ export function wireReports(){
       reportDisplay.entity[reportShown.key] = e.target.value;
       renderReports(); return;
     }
+    if(e.target.matches('[data-trend-month]')){
+      trendDisplay.month = e.target.value;
+      this.querySelectorAll('[data-trend-summary]').forEach(panel => { panel.hidden = panel.dataset.trendSummary !== trendDisplay.month; });
+      return;
+    }
+    if(e.target.matches('[data-trend-full-toggle]')){
+      trendDisplay.fullTable = e.target.checked;
+      e.target.closest('.trend-number-reading').dataset.trendFull = String(e.target.checked);
+      return;
+    }
     var k = e.target.getAttribute && e.target.getAttribute("data-rf");
     if(!k) return;
     reportFrame[k] = e.target.value;
-    if(k === "group" || k === "range") reportFrame.open = {};
+    if(["group", "range", "scope", "from", "to"].includes(k)) reportFrame.open = {};
     if(k === "range" && e.target.value === "custom" && !reportFrame.from){ var t0 = localDateStr(); reportFrame.to = t0; reportFrame.from = (Number(t0.slice(0, 4)) - 1) + t0.slice(4); }
     renderReports();
   });
   document.getElementById("reportsBody").addEventListener("click", function(e){
     if(e.target.closest('[data-report-choose]')){ openReportChooser(); return; }
+    var clear = e.target.closest("[data-rf-clear]");
+    if(clear){
+      reportFrame[clear.dataset.rfClear] = "";
+      reportFrame.open = {};
+      renderReports();
+      document.querySelector('#reportsBody [data-rf="scope"]')?.focus({ preventScroll:true });
+      return;
+    }
+    if(e.target.closest('[data-trend-more]')){ trendDisplay.showAll = !trendDisplay.showAll; renderReports(); return; }
     // #399: next year's plan. Drafts are the page's own until saved; saving adds savings goals.
     if(e.target.closest("[data-plan-start]")){ startPlan(localDateStr()); renderReports(); focusPlan('[data-plan-field="kind"]'); return; }
     if(e.target.closest("[data-plan-add]")){ addDraft("save", localDateStr()); renderReports(); focusPlan('.nyp-goal:last-child [data-plan-field="kind"]'); return; }
@@ -143,7 +189,7 @@ export function wireReports(){
     if(e.target.closest("[data-report-pin]")){ var pinned = pinReport(); if(pinned){ persist(); showToast("Pinned: " + pinned.name); } else showToast("Already pinned."); renderReports(); return; }
     // v3.118.0: a group row opens (or closes) the transactions behind it.
     var drill = e.target.closest("[data-rf-drill]");
-    if(drill){ var dk = drill.getAttribute("data-rf-drill"); reportFrame.open[dk] = !reportFrame.open[dk]; renderReports(); return; }
+    if(drill){ var dk = drill.getAttribute("data-rf-drill"); reportFrame.open = { ...reportFrame.open, [dk]: reportFrame.open[dk] !== true }; renderReports(); return; }
     // v3.81.0: Month in detail.
     var mdOpen = e.target.closest("[data-md-open]");
     if(mdOpen){ monthDetailUi.ym = mdOpen.getAttribute("data-md-open"); monthDetailUi.open = {}; reportShown.key = "month"; renderReports(); syncReportRoute(); return; }
@@ -156,7 +202,7 @@ export function wireReports(){
     if(e.target.closest("[data-report-csv]")){ var c = reportCsv(); exportTableCsv(c.filename, c.headers, c.rows); return; }
     // Year-end pack (v3.68.0)
     if(e.target.closest("[data-ye-print]")){ printStatic(yearEndPrintHtml()); return; }
-    if(e.target.closest("[data-ye-tx]")){ document.getElementById("exportYearTransactionsBtn").click(); return; }
+    if(e.target.closest("[data-ye-tx]")){ exportHouseholdTransactions(); return; }
     if(e.target.closest("[data-ye-docs]")){ var d = yearEndDocumentsCsv(); exportTableCsv(d.filename, d.headers, d.rows); return; }
     var go = e.target.closest("[data-ye-go]");
     if(go){

@@ -22,7 +22,7 @@ import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBa
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
-import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel, renderYearSpending, renderSpendCategoryChart, renderSpendingTrends } from "./expenses.js";
+import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel } from "./expenses.js";
 import { renderHomeSummary } from "./home.js";
 import { withholdingCheckHtml, payslipRead, salaryRowFor } from "./income.js";
 import { showPage, showExpensesSubpage, showTaxSubpage, appAssetUrl } from "./nav.js";
@@ -243,9 +243,6 @@ function refreshAfterBankImport(){
   renderReceived();
   renderTransactions();
   renderActualVsPlannedPanel();
-  renderSpendCategoryChart();
-  renderSpendingTrends();
-  renderYearSpending();
   // An import can now create budget lines, which moves the planned side too — the Budget tab's
   // list and totals, and every scenario figure derived from them.
   renderSharedGroups();

@@ -9,9 +9,7 @@ import { undoEntry } from "../calc/activity.js";
 import { normaliseDescription } from "../calc/bank-import.js";
 import { recalcComputedItems } from "../calc/engine.js";
 import { mergeSimilarRules } from "../calc/import-rules.js";
-import { transactionDisplayName } from "../calc/ledger.js";
 import { startActivityLog, setDevicePerson } from "../lib/activity.js";
-import { exportYearTransactionsCsv } from "../lib/backup.js";
 import { errorLog, clearErrorLog } from "../lib/errorlog.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, genId, onSaved, commit } from "../state.js";
@@ -20,7 +18,7 @@ import { setNeedsTarget } from "../calc/needstarget.js";
 import { setPlanCheckIn } from "../calc/planprogress.js";
 import { renderActivity, activityUi } from "./activity.js";
 import { renderAssets } from "./assets.js";
-import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel, renderCategories, addCategory, deleteCategory, renameCategoryEverywhere, setCategoryLook, categoryLookUi, renderBudgetGroupByToggle, budgetLineItems, renderYearSpending, renderYearBasisPreference, setYearBasis, transactionCategory } from "./expenses.js";
+import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel, renderCategories, addCategory, deleteCategory, renameCategoryEverywhere, setCategoryLook, categoryLookUi, renderBudgetGroupByToggle, budgetLineItems, renderYearBasisPreference, setYearBasis } from "./expenses.js";
 import { renderHealth } from "./health.js";
 import { renderTaxSuper } from "./income.js";
 import { showAccountsSubpage } from "./nav.js";
@@ -166,28 +164,10 @@ export function wireSettings(){  rulesBody = document.getElementById("rulesBody"
     // spending panel, every reserve line that hasn't been given its own budget year (so the
     // Actual-vs-planned panel and the budget rows' progress), the shares YTD timeframe, and the
     // tax estimate's heading. Re-rendering all of it is the cheap, reliable option.
-    renderYearSpending();
     renderActualVsPlannedPanel();
     renderSharedGroups();
     renderAssets();
     renderTaxSuper();
-  });
-  document.getElementById("exportYearTransactionsBtn").addEventListener("click", function(){
-    // The resolvers are passed in because the walks they do (a transaction's category via its
-    // linked budget line, that line's name, the account) live in components/expenses.js, and
-    // lib/backup.js can't import a component.
-    exportYearTransactionsCsv({
-      displayName: function(t){ return transactionDisplayName(t, budgetLineItems()); },
-      categoryFor: transactionCategory,
-      budgetLineFor: function(t){
-        return (t.linkedExpenseId && budgetLineItems().find(function(i){ return i.id === t.linkedExpenseId; })) || null;
-      },
-      budgetLineName: function(t){
-        var line = t.linkedExpenseId && budgetLineItems().find(function(i){ return i.id === t.linkedExpenseId; });
-        return line ? line.what : "";
-      },
-      accountFor: function(t){ return t.account || ""; }
-    });
   });
   document.getElementById("addCategoryBtn").addEventListener("click", function(){
     addCategory();

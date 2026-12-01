@@ -3240,26 +3240,27 @@ test("property money: What it's for, a property's Money, the settlement check an
   pmv.txForUi.mode = {}; pmv.txForUi.prop = {};
 });
 
-// Round 3, board G: Patterns as one list — a category's amount, its usual by this day, a small line.
-test("Patterns lists each category against its usual by this day, and folds the quiet ones", async function(){
-  const m = await import("../src/components/expenses.js");
-  var keep = { tx: state.transactions, shared: state.shared };
+test("Spending history compares the same days with the same scope as the report", async function(){
+  const r = await import("../src/components/reports.js");
+  const keep = { tx: state.transactions, shared: state.shared, key: r.reportShown.key, frame: { ...r.reportFrame } };
   try {
-    state.shared = [{ id: "g", what: "Groceries", category: "Groceries", amount: 1000, freq: "Monthly" }, { id: "c", what: "Cafés", category: "Eating out", amount: 100, freq: "Monthly" }];
-    state.transactions = [];
-    ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"].forEach(function(ym){
-      state.transactions.push({ id: "g" + ym, date: ym + "-10", amount: 900, linkedExpenseId: "g" });
-      if(ym !== "2026-11") state.transactions.push({ id: "c" + ym, date: ym + "-05", amount: 60, linkedExpenseId: "c" });
-    });
-    state.transactions.push({ id: "one", date: "2026-11-12", amount: 5000, what: "House deposit" });
-    var html = m.patternsListHtml("month", "2026-11-23");
-    assert.match(html, /Spent on your budget · this month so far/);
-    assert.match(html, /<b class="pat-amt">\$900<\/b>/);
-    assert.match(html, /about usual by the 23rd/);
-    assert.match(html, /1 more category with nothing yet by the 23rd/);
-    assert.doesNotMatch(html, /5,000|undefined|NaN/, "a one-off isn't a category's");
-    assert.match(m.patternsListHtml("six", "2026-11-23"), /A typical month · last 5 full months/);
-  } finally { state.transactions = keep.tx; state.shared = keep.shared; }
+    state.shared = [{ id: "g", what: "Groceries", category: "Groceries", amount: 1000, freq: "Monthly" }];
+    state.transactions = ["2026-08", "2026-09", "2026-10", "2026-11"].flatMap(ym => [
+      { id: ym, date: ym + "-05", amount: ym === "2026-11" ? 120 : 80, linkedExpenseId: "g", account: "Everyday" },
+      { id: ym + "-late", date: ym + "-29", amount: 200, linkedExpenseId: "g", account: "Everyday" }
+    ]);
+    state.transactions.push({ id: "one", date: "2026-11-12", amount: 5000, what: "Sample one-off", account: "Everyday" },
+      { id: "other", date: "2026-11-12", amount: 3000, linkedExpenseId: "g", account: "Other account" });
+    r.useSpendingFrame({ range: "custom", from: "2026-11-04", to: "2026-11-23", scope: "budget", account: "Everyday", group: "category" });
+    const html = r.reportsPageHtml(r.reportOpts("2026-12-01"));
+    assert.match(html, /Six-month history/);
+    assert.match(html, /\$120<\/b> spent in Nov by the 23rd/);
+    assert.match(html, /50% more<\/b> than your usual \$80 by then/);
+    assert.match(html, /Clear filter: Account: Everyday/);
+    assert.doesNotMatch(html, /5,000|3,000|undefined|NaN/);
+  } finally {
+    state.transactions = keep.tx; state.shared = keep.shared; r.reportShown.key = keep.key; Object.assign(r.reportFrame, keep.frame);
+  }
 });
 
 // Round 1, board 2: a budget line's two questions are answer cards — real radios with the field's class, a line under each.

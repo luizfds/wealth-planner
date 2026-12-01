@@ -113,45 +113,51 @@ export function categoryReport(opts){
   var win = opts.win || selectedYearWindow(today);
   // v3.118.0: grouped however the frame says (category by default), compared, charted, drillable.
   var categoryOf = opts.groupOf || opts.categoryOf || function(t){ return t.category || ""; };
-  var months = monthsOf(win, today);
-  var grid = {}, colTotals = {};
-  spendingTransactions(state).forEach(function(t){
+  var end = win.end < today ? win.end : today;
+  var span = (Number(end.slice(0, 4)) - Number(win.start.slice(0, 4))) * 12 + Number(end.slice(5, 7)) - Number(win.start.slice(5, 7)) + 1;
+  var months = span > 60 ? [] : monthsOf(win, today);
+  var monthCount = Math.max(1, span);
+  var grid = Object.create(null), colTotals = {}, totals = Object.create(null);
+  var txns = opts.spendingRows || spendingTransactions(state);
+  txns.forEach(function(t){
+    if(!t.date || t.date < win.start || t.date > end) return;
     var ym = (t.date || "").slice(0, 7);
-    if(months.indexOf(ym) === -1) return;
     var c = categoryOf(t) || "Uncategorised";
+    var value = Number(t.amount) || 0;
     grid[c] = grid[c] || {};
-    grid[c][ym] = (grid[c][ym] || 0) + (Number(t.amount) || 0);
-    colTotals[ym] = (colTotals[ym] || 0) + (Number(t.amount) || 0);
+    grid[c][ym] = (grid[c][ym] || 0) + value;
+    colTotals[ym] = (colTotals[ym] || 0) + value;
+    totals[c] = (totals[c] || 0) + value;
   });
-  var cats = Object.keys(grid).map(function(c){
-    var total = months.reduce(function(s, ym){ return s + (grid[c][ym] || 0); }, 0);
-    return { c: c, total: total };
+  var cmp = opts.compareTotals || (opts.cmpWin ? spendingByGroup(txns, opts.cmpWin, function(t){ return categoryOf(t) || "Uncategorised"; }) : null);
+  var keys = new Set(Object.keys(totals).concat(cmp ? Object.keys(cmp) : []));
+  var cats = [...keys].map(function(c){
+    return { c: c, total: totals[c] || 0 };
   }).sort(function(a, b){ return b.total - a.total; });
-  var columns = [{ key: "cat", label: "Category" }].concat(months.map(function(ym){ return { key: ym, label: ymLabel(ym), num: true }; }))
+  var columns = [{ key: "cat", label: opts.groupLabel || "Category" }].concat(months.map(function(ym){ return { key: ym, label: ymLabel(ym), num: true }; }))
     .concat([{ key: "total", label: "Total", num: true }, { key: "avg", label: "Per month", num: true }]);
   /** @type {any[]} */
   var rows = cats.map(function(x){
-    var cells = { cat: x.c, total: r2(x.total), avg: r2(months.length ? x.total / months.length : 0) };
-    months.forEach(function(ym){ cells[ym] = r2(grid[x.c][ym] || 0); });
+    var cells = { cat: x.c, total: r2(x.total), avg: r2(x.total / monthCount) };
+    months.forEach(function(ym){ cells[ym] = r2(grid[x.c]?.[ym] || 0); });
     return { cells: cells };
   });
-  var tot = { cat: "Total" }, all = 0;
-  months.forEach(function(ym){ tot[ym] = r2(colTotals[ym] || 0); all += colTotals[ym] || 0; });
-  tot.total = r2(all); tot.avg = r2(months.length ? all / months.length : 0);
-  var cmp = opts.compareTotals || (opts.cmpWin ? spendingByGroup(spendingTransactions(state), opts.cmpWin, function(t){ return categoryOf(t) || "Uncategorised"; }) : null);
+  var all = Object.values(totals).reduce(function(sum, n){ return sum + n; }, 0);
+  var tot = { cat: "Total", total: r2(all), avg: r2(all / monthCount) };
+  months.forEach(function(ym){ tot[ym] = r2(colTotals[ym] || 0); });
   if(cmp){
     columns.push({ key: "cmp", label: opts.compareLabel || "Compared", num: true }, { key: "chg", label: "Change", num: true });
-    rows.forEach(function(r){ var v = cmp[r.cells.cat] || 0; r.cells.cmp = r2(v); r.cells.chg = change(r.cells.total, v).diff; });
+    rows.forEach(function(r){ var v = Object.hasOwn(cmp, r.cells.cat) ? cmp[r.cells.cat] : 0; r.cells.cmp = r2(v); r.cells.chg = change(r.cells.total, v).diff; });
     var cmpAll = Object.keys(cmp).reduce(function(s, k){ return s + cmp[k]; }, 0);
     tot.cmp = r2(cmpAll); tot.chg = change(tot.total, cmpAll).diff;
   }
-  rows.forEach(function(r){ r.drill = r.cells.cat; });
+  rows.forEach(function(r){ if(Object.hasOwn(totals, r.cells.cat)) r.drill = r.cells.cat; });
   rows.push({ cls: "total", cells: tot });
   var chart = { type: "bars", compareLabel: cmp ? (opts.compareLabel || "Compared") : null,
-    items: cats.slice(0, 12).map(function(x){ return { label: x.c, value: r2(x.total), compare: cmp ? r2(cmp[x.c] || 0) : null }; }) };
+    items: cats.slice(0, 12).map(function(x){ return { label: x.c, value: r2(x.total), compare: cmp ? r2(Object.hasOwn(cmp, x.c) ? cmp[x.c] : 0) : null }; }) };
   return { key: "categories", chart: chart, frame: { range: true, compare: true, group: true }, title: "Spending" + (opts.groupLabel ? " by " + opts.groupLabel.toLowerCase() : " by category"),
-    subtitle: win.label + (today < win.end ? " so far" : "") + (cmp ? " · compared with " + (opts.compareLabel || "") : ""), columns: columns, rows: rows, wide: true,
-    note: "Logged spending. Open a row to see its transactions." };
+    subtitle: win.label + (today < win.end ? " so far" : "") + (opts.spendingLabel ? " · " + opts.spendingLabel : "") + (cmp ? " · compared with " + (opts.compareLabel || "") : ""), columns: columns, rows: rows, wide: true,
+    note: "Logged spending. Open a row to see its transactions." + (span > 60 ? " Totals cover the full range. Choose a shorter range to see each month." : "") };
 }
 
 export function netWorthReport(opts){

@@ -2,7 +2,7 @@ import { budgetTransactions, eventBudgetTransactions, householdShare, sharedPurc
 import { renderSubscriptions } from "./subscriptions.js";
 import { state, commit, genId } from "../state.js";
 import { CLASSES, FREQS, UNCATEGORISED, classWord } from "../constants.js";
-import { TX_CLASSES, sumFieldForScenario, resolveSharedAmount, periodsOf, budgetCycleFor, reserveCycleFor, transactionDisplayName, transactionsInMonth, transactionsInRange, plannedToDateByCategory, refundableTransactions, householdYearWindow, householdYearToDate, householdYearProgress, householdYearBasis, HOUSEHOLD_YEAR_BASES, selectedMonth, monthPhrase, selectedYearWindow } from "../calc/ledger.js";
+import { TX_CLASSES, sumFieldForScenario, resolveSharedAmount, periodsOf, budgetCycleFor, reserveCycleFor, transactionDisplayName, transactionsInMonth, transactionsInRange, refundableTransactions, householdYearWindow, householdYearToDate, householdYearProgress, householdYearBasis, HOUSEHOLD_YEAR_BASES, selectedMonth, monthPhrase, selectedYearWindow } from "../calc/ledger.js";
 import { recentMerchants } from "../calc/merchants.js";
 import { tidyMarkerHtml, tidyLinkHtml, currentStrays, tidyStraysForLineHtml } from "./tidy.js";
 import { strayCountByLine } from "../calc/tidy.js";
@@ -21,7 +21,7 @@ import { spendingTrends, monthKeyLabel } from "../calc/trends.js";
 import { figureAttrs, escapeAttr, segLabel } from "../lib/html.js";
 import { renderAccountsPage } from "./accounts.js";
 import { cashflowEntries, filterEntries, entryTotals, periodSummary } from "../calc/cashflowlist.js";
-import { propertyCache, isPropertyMoney, propertyTargets, targetById, spendingTransactions } from "../calc/propertymoney.js";
+import { propertyCache, isPropertyMoney, propertyTargets, targetById } from "../calc/propertymoney.js";
 import { txForHtml, propertySubHtml, propertyNoteHtml, propertyAsideHtml } from "./propertymoney.js";
 import { purchaseCardFigures } from "./buying.js";
 import { hasOwnDates } from "../calc/txviews.js";
@@ -30,7 +30,7 @@ import { receiptsFieldHtml, txOwnerKey } from "./receipts.js";
 import { txGrid, txGridHtml, budgetPlanHtml, billsCalendarHtml, txFilters, txSelect, transferForm, splitEditing, currentTxFilter, filterBarHtml, dayHeaderHtml, totalsLineHtml, inRowHtml, transferRowHtml, selectBoxHtml, bulkBarHtml, transferFormHtml, splitEditorHtml, kindChipsHtml, txFiltersActive } from "./cashflow.js";
 import { modernPlainRowHtml, modernRowSummaryHtml, modernRowEditHtml, modernRowShellHtml, optionsHtml, hasEnded } from "../lib/ledger-table.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { parseCsv } from "../lib/backup.js";
+import { parseCsv, exportYearTransactionsCsv } from "../lib/backup.js";
 import { categoryLook, renameCategoryLook, CATEGORY_COLORS, CATEGORY_ICONS } from "../calc/categorylook.js";
 import { FLEX_KINDS, FLEX_LABELS, flexKindOf, flexMonth, flexTotals } from "../calc/flexbudget.js";
 import { categoryIconHtml, categoryColorClass, iconSvg } from "../lib/caticons.js";
@@ -1729,8 +1729,6 @@ export function deleteTransaction(idx){
 // v3.109.0: long lists show what needs a look first and stop at a handful. entries: [{ over, size }]
 // (anything else carried along); over > 0 means past its plan by that much. Over-plan entries come
 // first, most over first, then the rest by size. Returns { shown, hidden } — hidden is a count.
-export var LIST_CAP = 8;
-export var listsShowAll = {};
 export function capList(entries, n, showAll){
   var ranked = (entries || []).slice().sort(function(a, b){
     var ao = a.over > 0.5, bo = b.over > 0.5;
@@ -1740,22 +1738,12 @@ export function capList(entries, n, showAll){
   if(showAll || ranked.length <= n + 2) return { shown: ranked, hidden: 0 };
   return { shown: ranked.slice(0, n), hidden: ranked.length - n };
 }
-function showAllButtonHtml(key, hidden, open){
-  if(open) return '<button type="button" class="btn btn-sm btn-ghost list-all-btn" data-list-all="' + key + '">Show fewer</button>';
-  return hidden ? '<button type="button" class="btn btn-sm btn-ghost list-all-btn" data-list-all="' + key + '">Show all (' + hidden + ' more)</button>' : '';
-}
-
 // November 2026: Transactions' "Actual vs. planned" list is gone — Budget answers it (what's left, Needs a look, each
 // line in words, a line's own sheet). The name stays: every edit that changes spending calls it, and it redraws the
 // sections that read the month's transactions.
 export function renderActualVsPlannedPanel(){
   renderPropertyAside();
-  renderPatternLists();
   renderBillsCalendar();
-  renderSpendCategoryChart();
-  renderSpendingTrends();
-  renderYearSpending();
-  showPatternSpan(patternSpan.span);
 }
 // November 2026: beside Transactions, each property's money at a glance — only when there's a property.
 function renderPropertyAside(){
@@ -1766,83 +1754,7 @@ function renderPropertyAside(){
   body.innerHTML = html;
   card.hidden = !html;
 }
-// ---------------- Patterns as one list (round 3, board G) ----------------
-// Each category once: its amount for the span, a word against its usual, and its last six months as a small line.
-// This month compares the month so far with the same days of earlier months (never a whole one with part of one);
-// 6 months is a typical month over the last full ones, with a streak only when the months say so. One-offs (no line)
-// are out. The charts that used to be the whole card are folded under each list.
-function sparkSvg(values, up){
-  var vals = values.length ? values : [0], mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), r = (mx - mn) || 1;
-  var step = vals.length > 1 ? 60 / (vals.length - 1) : 0;
-  var pts = vals.map(function(v, i){ return (2 + i * step).toFixed(1) + "," + (21 - (v - mn) / r * 18).toFixed(1); }).join(" ");
-  return '<svg class="pat-spark' + (up ? " is-up" : "") + '" viewBox="0 0 64 24" width="64" height="24" aria-hidden="true"><polyline points="' + pts + '"/></svg>';
-}
-export function patternsListHtml(span, todayStr){
-  var view = spendingTrends(spendingTransactions(state).filter(function(t){ return t && t.linkedExpenseId; }), { months: 6, lookback: 3, minSpend: 0,
-    categoryFor: transactionCategory, uncategorisedLabel: UNCATEGORISED, todayStr: todayStr });
-  if(view.monthsCovered < 1 || !view.rows.length) return emptyStateHtml("Nothing spent on a budget line yet — log or import spending and each category shows here with its usual.", { add: "#quickLogBtn", label: "+ Log spend" });
-  var last = view.months.length - 1, comparing = view.monthsCovered >= 3, by = view.complete ? "" : " by the " + ordinal(view.throughDay);
-  var money = function(v){ return fmtCurrency0.format(Math.round(v)); };
-  var rows = view.rows.map(function(r){
-    var settled = view.complete ? r.values : r.values.slice(0, last);
-    var amt, note, warn = false;
-    if(span === "six"){
-      amt = settled.length ? settled.reduce(function(a, b){ return a + b; }, 0) / settled.length : 0;
-      var rising = comparing && r.risingStreak >= 2, falling = comparing && r.fallingStreak >= 2;
-      note = rising ? "rising — up " + r.risingStreak + " months running" : falling ? "settling — down " + r.fallingStreak + " months running" : "steady";
-      warn = rising;
-    } else {
-      amt = view.complete ? r.values[last] : r.mtdValues[last];
-      var usual = r.trend ? r.trend.average : null;
-      if(!comparing || usual == null) note = amt > 0 ? "no usual yet" : "none yet";
-      else {
-        var d = amt - usual, near = Math.max(30, usual * 0.1);
-        note = Math.abs(d) < near ? "about usual" + by : money(Math.abs(d)) + (d > 0 ? " above" : " under") + " usual" + by;
-        warn = d > Math.max(60, usual * 0.2);
-      }
-    }
-    return { r: r, amt: amt, note: note, warn: warn };
-  });
-  var quiet = rows.filter(function(x){ return x.amt < 0.5; }).length;
-  rows = rows.filter(function(x){ return x.amt >= 0.5; }).sort(function(a, b){ return b.amt - a.amt; });
-  var total = rows.reduce(function(s, x){ return s + x.amt; }, 0);
-  var head, vs = "", how;
-  if(span === "six"){
-    head = "A typical month · last " + (view.complete ? view.months.length : Math.max(1, last)) + " full months";
-    how = "The average of those months. The line beside each shows every one of them.";
-  } else {
-    head = "Spent on your budget · " + (view.complete ? "last month" : "this month so far");
-    var tt = view.totalsTrend;
-    if(comparing && tt){ var dd = tt.current - tt.average; vs = Math.abs(dd) < Math.max(50, tt.average * 0.05) ? "about usual" + by : money(Math.abs(dd)) + (dd > 0 ? " above" : " under") + " usual" + by; }
-    how = view.complete ? "Compared with your usual month." : "A month in progress is compared with your usual by this day of the month — never with a whole month.";
-  }
-  var list = '<ul class="pat-list">' + rows.map(function(x){
-    return '<li class="' + categoryColorClass(x.r.category) + '"><span class="pat-name"><b>' + escapeAttr(x.r.category) + '</b><small' + (x.warn ? ' class="is-warn"' : '') + '>' + escapeAttr(x.note) + '</small></span>' +
-      '<b class="pat-amt">' + money(x.amt) + '</b>' + sparkSvg(x.r.values, x.warn) + '</li>';
-  }).join("") + '</ul>' + (quiet ? '<p class="pat-quiet">' + quiet + ' more categor' + (quiet === 1 ? 'y' : 'ies') + ' with nothing ' + (span === "six" ? 'in these months' : 'yet' + by) + '.</p>' : '');
-  return '<div class="pat-head"><span class="pat-k">' + escapeAttr(head) + '</span><span class="pat-v"><b>' + money(total) + '</b>' + (vs ? '<span class="' + (/above/.test(vs) ? "is-warn" : "") + '">' + escapeAttr(vs) + '</span>' : '') + '</span><p class="pat-how">' + escapeAttr(how) + '</p></div>' +
-    '<div class="pat-cols" aria-hidden="true"><span>Category</span><span>' + (span === "six" ? "A month" : "So far") + '</span><span>6 months</span></div>' + list;
-}
-function renderPatternLists(){
-  if(typeof document === "undefined") return;
-  [["month", "patternsMonthList"], ["six", "patternsSixList"]].forEach(function(x){ var el = document.getElementById(x[1]); if(el) el.innerHTML = patternsListHtml(x[0]); });
-}
-// November 2026: Transactions' Patterns — one card, one span at a time. Remembered on this device.
-export var patternSpan = { span: "month" };
-try { var savedSpan = typeof localStorage !== "undefined" && localStorage.getItem("wealthPlanner.patternSpan"); if(savedSpan === "year" || savedSpan === "six") patternSpan.span = savedSpan; } catch(e){}
-export function showPatternSpan(span){
-  if(typeof document === "undefined") return;
-  var card = document.getElementById("patternsCard");
-  if(!card) return;
-  var btn = card.querySelector('[data-pattern-span="' + span + '"]');
-  // Simple mode puts 6 months away (data-level="advanced"): a remembered span with no button to show it falls back.
-  if(!btn || getComputedStyle(btn).display === "none") span = "month";
-  if(span !== patternSpan.span){ patternSpan.span = span; try { localStorage.setItem("wealthPlanner.patternSpan", span); } catch(e){} }
-  card.querySelectorAll("[data-pattern-span]").forEach(function(b){ var on = b.getAttribute("data-pattern-span") === span; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
-  card.querySelectorAll("[data-pattern-pane]").forEach(function(p){ p.hidden = p.getAttribute("data-pattern-pane") !== span; });
-  var label = document.getElementById("patternsLabel");
-  if(label) label.textContent = span === "year" ? householdYearToDate().displayLabel : span === "six" ? "last 6 months" : monthPhrase(selectedMonth()).replace(/^in /, "");
-}
+
 
 
 // ---------------- Accounts: named money sources, used to group transactions into a credit card's statement cycle ----------------
@@ -2068,37 +1980,6 @@ export function budgetLineItems(scenario){
 export function loggableBudgetLineItems(scenario){
   return budgetLineItems(scenario).filter(function(item){ return !item.computed; });
 }
-export function renderSpendCategoryChart(){
-  var el = document.getElementById("spendCategoryChart");
-  if(!el) return;
-  var monthTxns = transactionsInMonth(state.transactions);
-  var byCategory = {};
-  var order = [];
-  // November 2026: a purchase on no budget line is a one-off — a home's purchase costs were nearly half a real month's
-  // chart. It's left out and said underneath, by category, so the chart shows where the budget's money went.
-  var oneOff = {}, oneOffTotal = 0;
-  monthTxns.forEach(function(t){
-    if(!t.linkedExpenseId){
-      var v = Math.round((Number(t.amount) || 0) * 100) / 100;
-      if(v){ var c = transactionCategory(t) || "no category"; oneOff[c] = (oneOff[c] || 0) + v; oneOffTotal += v; }
-      return;
-    }
-    var name = transactionCategory(t) || UNCATEGORISED;
-    var value = Math.round((Number(t.amount) || 0) * 100) / 100;
-    if(!value) return;
-    if(byCategory[name] == null){ byCategory[name] = 0; order.push(name); }
-    byCategory[name] += value;
-  });
-  var groups = order.map(function(name){ return { key: name, monthly: byCategory[name] }; })
-    .sort(function(a, b){ return b.monthly - a.monthly; });
-  var html = categoryChartHtml(groups, "");
-  var oneOffNames = Object.keys(oneOff).sort(function(a, b){ return oneOff[b] - oneOff[a]; });
-  var note = Math.abs(oneOffTotal) >= 0.5 ? '<p class="ledger-note cat-chart-oneoff">Not in the chart: <b>' + fmtCurrency0.format(oneOffTotal) + '</b> on no budget line (' +
-    oneOffNames.slice(0, 3).map(function(c){ return escapeAttr(c) + ' ' + fmtCurrency0.format(oneOff[c]); }).join(", ") + (oneOffNames.length > 3 ? ', and ' + (oneOffNames.length - 3) + ' more' : '') + ').</p>' : '';
-  el.innerHTML = html ? '<div class="cat-chart-title" title="Spent by category ' + escapeAttr(monthPhrase(selectedMonth())) + '">By category</div>' + html + note
-    : (note ? emptyStateHtml("Nothing spent on a budget line yet " + monthPhrase(selectedMonth()) + ".", { done: true }) + note : "");
-  el.hidden = !el.innerHTML;
-}
 // ---------------- Spending over time ----------------
 //
 // The one view in this app that compares you against *yourself* rather than against a number you
@@ -2213,11 +2094,11 @@ function trendAlertsHtml(rows){
   }).join("") + '</div>';
 }
 
-export var trendDisplay = { month: "", fullTable: false };
-export function trendNumbersTableHtml(view){
+export var trendDisplay = { month: "", fullTable: false, showAll: false };
+export function trendNumbersTableHtml(view, groupLabel = "Category"){
   if(!view.months.length) return '';
   var lastIdx = view.months.length - 1;
-  var head = "<tr><th scope=\"col\">Category</th>" + view.months.map(function(m){
+  var head = "<tr><th scope=\"col\">" + escapeAttr(groupLabel) + "</th>" + view.months.map(function(m){
     return "<th scope=\"col\">" + escapeAttr(monthKeyLabel(m, view.months[lastIdx])) + "</th>";
   }).join("") + "</tr>";
   var body = view.rows.map(function(r){
@@ -2234,7 +2115,7 @@ export function trendNumbersTableHtml(view){
     return '<section class="trend-month" data-trend-summary="' + escapeAttr(m) + '"' + (m === month ? '' : ' hidden') + '><h3>' + escapeAttr(monthKeyLabel(m,view.months[lastIdx]) + (i === lastIdx && !view.complete ? ' · so far' : '')) + '</h3><dl class="trend-month-fields">' + rows.map(function(r,j){ return '<div data-trend-row="' + j + '"' + (j === rows.length - 1 ? ' class="trend-month-total"' : '') + '><dt>' + escapeAttr(r.category) + '</dt><dd>' + fmtCurrency0.format(r.values[i]) + '</dd></div>'; }).join('') + '</dl></section>';
   }).join('') + '</div>';
   return '<div class="trend-number-reading" data-trend-full="' + trendDisplay.fullTable + '"><label class="trend-number-control"><input type="checkbox" data-trend-full-toggle' + (trendDisplay.fullTable ? ' checked' : '') + '> Full table <span class="trend-number-instruction">— scroll horizontally to compare months</span></label>' + summary +
-    '<div class="trend-full-table"><div class="table-scroll" role="region" aria-label="Spending by category and month; scroll horizontally to compare months" tabindex="0"><table class="milestone-table trend-table"><thead>' + head +
+    '<div class="trend-full-table"><div class="table-scroll" role="region" aria-label="Spending by ' + escapeAttr(groupLabel.toLowerCase()) + ' and month. Scroll horizontally to compare months." tabindex="0"><table class="milestone-table trend-table"><thead>' + head +
     '</thead><tbody>' + body + totals + '</tbody></table></div></div></div>';
 }
 
@@ -2242,32 +2123,17 @@ export function trendNumbersTableHtml(view){
 // being logged, not months that have merely elapsed. Which means the fastest way past it isn't
 // waiting, it's importing: one bank export of last quarter satisfies it today. Worth saying here,
 // because the gate's own wording ("comparisons start at 3 months") reads like a waiting period.
-function trendsImportHintText(){
-  return ' A bank CSV covering those months gets you there today — <b>Import from your bank</b>, above.';
-}
-function trendsImportHintHtml(){
-  return '<p class="ledger-note" style="margin:8px 0 0">Already have the history at your bank? <b>Import from your bank</b> above takes a statement straight in, and remembers where each shop goes for next time.</p>';
-}
-export function renderSpendingTrends(){ return keepUi(drawSpendingTrends); }
-function drawSpendingTrends(){
-  var el = document.getElementById("spendingTrendsPanel");
-  if(!el) return;
-  // November 2026: one-offs (on no budget line) out, as in the month's chart — a home's purchase costs aren't a "new" category.
-  var view = spendingTrends(spendingTransactions(state).filter(function(t){ return t && t.linkedExpenseId; }), {
-    months: TRENDS_MONTHS,
-    lookback: TRENDS_LOOKBACK,
-    minSpend: TRENDS_MIN_SPEND,
-    categoryFor: transactionCategory,
-    uncategorisedLabel: UNCATEGORISED
+export function spendingHistoryHtml(transactions, { through, groupOf, groupLabel }){
+  var view = spendingTrends(transactions, {
+    months: TRENDS_MONTHS, lookback: TRENDS_LOOKBACK, minSpend: TRENDS_MIN_SPEND,
+    categoryFor: groupOf, uncategorisedLabel: UNCATEGORISED, todayStr: through
   });
   // One logged month is a list, not a trend. Say what's missing rather than drawing a chart of a
   // single bar with a "new" pill against every row. view.monthsCovered is already trimmed to the
   // months that were genuinely being logged, so this also catches "six months of history, five of
   // them empty" — which is what every new user has.
   if(view.monthsCovered < 2){
-    el.innerHTML = '<p class="ledger-note section-empty" style="margin:0">Once you have spending logged in two different months, this is where you\'ll see which categories are climbing and which are settling down.' +
-      (view.monthsCovered === 1 ? " One month in — keep logging." : "") + '</p>' + trendsImportHintHtml();
-    return;
+    return '<p class="ledger-note">Log or import spending from at least two months to see changes over time.</p>';
   }
   var lastIdx = view.months.length - 1;
   // "your $X average over the previous 3 months" is wrong when there are only two months of
@@ -2285,18 +2151,17 @@ function drawSpendingTrends(){
     ? "last month's " + fmtCurrency0.format(view.totalsTrend ? view.totalsTrend.average : 0)
     : "your " + fmtCurrency0.format(view.totalsTrend ? view.totalsTrend.average : 0) + " average over the previous " + view.lookback + " months";
   var headline = (comparing && view.totalsTrend)
-    ? "<b>" + fmtCurrency0.format(view.totalsTrend.current) + "</b> spent this month" + sameDays + ", " +
+    ? "<b>" + fmtCurrency0.format(view.totalsTrend.current) + "</b> spent in " + monthKeyLabel(through.slice(0, 7), through.slice(0, 7)) + sameDays + ", " +
       (view.totalsTrend.direction === "flat"
         ? "level with "
         : "<b class=\"trend-word " + view.totalsTrend.direction + "\">" + fmtPercent0.format(Math.abs(view.totalsTrend.deltaPct)) + " " +
           (view.totalsTrend.direction === "up" ? "more" : "less") + "</b> than ") +
       (view.complete ? completeBaselinePhrase : baselinePhrase) + "."
-    : "<b>" + fmtCurrency0.format(spentSoFar) + "</b> spent this month" + sameDays + ".";
+    : "<b>" + fmtCurrency0.format(spentSoFar) + "</b> spent in " + monthKeyLabel(through.slice(0, 7), through.slice(0, 7)) + sameDays + ".";
   // Said once, plainly, instead of quietly omitting the deltas and leaving the reader to wonder.
   var earlyDaysNote = comparing ? "" :
     '<p class="ledger-note trend-partial-note help" style="margin:0 0 10px">' + view.monthsCovered + ' months logged so far. The bars below show what you\'ve recorded; comparisons start at ' +
-    TRENDS_MIN_MONTHS_FOR_COMPARISON + ' months, because until then there\'s no way to tell a month you spent more from a month you simply logged more of.' +
-    trendsImportHintText() + '</p>';
+    TRENDS_MIN_MONTHS_FOR_COMPARISON + ' months, because until then there\'s no way to tell a month you spent more from a month you simply logged more of.' + '</p>';
   // Said plainly whenever the window is shorter than asked for. Without this the panel shows two
   // bars where it normally shows six and leaves the user to work out why.
   var coverageNote = view.monthsCovered < view.monthsRequested
@@ -2305,12 +2170,12 @@ function drawSpendingTrends(){
 
   // v3.109.0: the biggest categories over the window first, capped like the lists above.
   // v3.158.0 (item 188): six small charts before "Show all", not eight.
-  var cappedTrend = capList(view.rows.map(function(r){ return { r: r, over: 0, size: r.values.reduce(function(s, v){ return s + (Number(v) || 0); }, 0) }; }), 6, listsShowAll.trend);
+  var cappedTrend = capList(view.rows.map(function(r){ return { r: r, over: 0, size: r.values.reduce(function(s, v){ return s + (Number(v) || 0); }, 0) }; }), 6, trendDisplay.showAll);
   var rowsHtml = cappedTrend.shown.map(function(x){ return x.r; }).map(function(r){
     // November 2026: a category is its colour and icon everywhere — the same as its slice of the donut above.
     return '<div class="trend-row ' + categoryColorClass(r.category) + '">' +
       '<div class="trend-row-head">' +
-        '<span class="trend-row-name">' + categoryIconHtml(r.category, { small: true }) + escapeAttr(r.category) + '</span>' +
+        '<span class="trend-row-name">' + (groupLabel === "Category" ? categoryIconHtml(r.category, { small: true }) : "") + escapeAttr(r.category) + '</span>' +
         // Month-to-date, not the whole-month figure, whenever the month is still running: this
         // number and the delta beside it have to be the same number, and they'd differ for anyone
         // who has logged a bill dated later this month.
@@ -2321,102 +2186,33 @@ function drawSpendingTrends(){
       trendSparkHtml(r, view.months, view.monthProgress) +
     '</div>';
   }).join("");
-  var trendMoreHtml = showAllButtonHtml("trend", cappedTrend.hidden, listsShowAll.trend && view.rows.length > 6 + 2);
+  var trendMoreHtml = view.rows.length > 8 ? '<button type="button" class="btn btn-sm btn-ghost list-all-btn" data-trend-more>' +
+    (trendDisplay.showAll ? "Show fewer" : "Show all (" + cappedTrend.hidden + " more)") + '</button>' : '';
 
-  el.innerHTML =
-    '<p class="trend-headline">' + headline + '</p>' +
+  return '<p class="trend-headline">' + headline + '</p>' +
     (comparing ? trendAlertsHtml(view.rows) : "") +
     earlyDaysNote +
     coverageNote +
-    (view.complete ? "" : '<p class="ledger-note trend-partial-note help" style="margin:0 0 10px">' + view.throughDay + ' of ' + view.daysInMonth + ' days in, so this month\'s bar is still filling. Every comparison above counts only the same days of earlier months, never a whole one against a part-finished one.</p>') +
+    (view.complete ? "" : '<p class="ledger-note trend-partial-note help" style="margin:0 0 10px">' + view.throughDay + ' of ' + view.daysInMonth + ' days in, so this month\'s bar is still filling. Comparisons use the same days of each earlier month.</p>') +
     (rowsHtml ? '<div class="trend-rows">' + rowsHtml + '</div>' + trendMoreHtml
               : '<p class="ledger-note" style="margin:0">Nothing logged above ' + fmtCurrency0.format(TRENDS_MIN_SPEND) + ' over the last ' + TRENDS_MONTHS + ' months yet.</p>') +
-    (rowsHtml ? '<details class="trend-numbers"><summary>Show the numbers</summary>' + trendNumbersTableHtml(view) + '</details>' : "");
-  var picker = el.querySelector('[data-trend-month]');
-  trendDisplay.month = picker ? picker.value : '';
+    (rowsHtml ? '<details class="trend-numbers"><summary>Show the numbers</summary>' + trendNumbersTableHtml(view, groupLabel) + '</details>' : "");
 }
 
-// ---------------- This year so far ----------------
-//
-// The one period view that isn't "this month" or "this cycle". A tax return, a yearly review and
-// an insurance renewal are all asked in years, and until state.yearBasis existed the app had no
-// household year to answer them with — only per-reserve-line ones.
-//
-// Deliberately year-to-date rather than the whole year: on 11 September an FY is 20% done, and a
-// figure that silently covers ten weeks while reading like a year is the same failure mode the
-// spending-trends panel exists to avoid. Every figure here is labelled with how much of the year
-// it covers, and nothing is ever scaled up to a full year.
-export function renderYearSpending(){
-  var panel = document.getElementById("yearSpendPanel");
-  var labelEl = document.getElementById("yearSpendLabel");
-  var win = householdYearToDate();
-  if(labelEl) labelEl.textContent = win.displayLabel;
-  if(!panel) return;
-
-  var txns = transactionsInRange(state.transactions, win.start, win.end);
-  if(!txns.length){
-    panel.innerHTML = '<p class="ledger-note section-empty" style="margin:0">Nothing logged in ' + escapeAttr(win.label) +
-      ' yet. Spending you log on this tab shows up here, grouped by category.</p>';
-    return;
-  }
-  var byCategory = {};
-  var order = [];
-  var total = 0;
-  var oneOffYear = 0;
-  txns.forEach(function(t){
-    var amount = Number(t.amount) || 0;
-    if(!amount) return;
-    // November 2026: one-offs out, as in the month's chart — said underneath.
-    if(!t.linkedExpenseId){ oneOffYear += amount; return; }
-    var name = transactionCategory(t) || UNCATEGORISED;
-    if(byCategory[name] == null){ byCategory[name] = 0; order.push(name); }
-    byCategory[name] += amount;
-    total += amount;
+export function exportHouseholdTransactions(){
+  var lines = budgetLineItems();
+  var lineFor = t => lines.find(l => l.id && l.id === t.linkedExpenseId) || null;
+  exportYearTransactionsCsv({
+    displayName: t => transactionDisplayName(t, lines),
+    categoryFor: transactionCategory,
+    budgetLineFor: lineFor,
+    budgetLineName: t => lineFor(t)?.what || "",
+    accountFor: t => t.account || ""
   });
-  var groups = order.map(function(name){ return { key: name, monthly: byCategory[name] }; })
-    .sort(function(a, b){ return b.monthly - a.monthly; });
-
-  // What the budget planned for the same stretch of the year (v3.32.0), by the same categories.
-  // Only lines you log against — a computed line (synced loan repayment, PM fee) is never logged,
-  // so planning it here would read as permanently under-spent.
-  var full = householdYearWindow();
-  var planned = plannedToDateByCategory(loggableBudgetLineItems(), full.start, full.end, win.end,
-    function(item){ return resolveSharedAmount(item, currentScenario()); },
-    function(item){ return (item.category || "").trim() || UNCATEGORISED; });
-  var plannedTotal = Object.keys(planned).reduce(function(s, k){ return s + planned[k]; }, 0);
-  Object.keys(planned).forEach(function(k){ if(byCategory[k] == null && planned[k] >= 1) groups.push({ key: k, monthly: 0 }); });
-
-  var progress = householdYearProgress();
-  // The transaction count sits behind the section’s ⓘ beside its year and export explanation.
-  var headline = '<p class="ledger-note help">' + txns.length + ' transaction' + (txns.length === 1 ? "" : "s") + ' logged in ' + escapeAttr(win.label) + '.</p><p class="trend-headline"><b>' + fmtCurrency0.format(total) + '</b> spent' +
-    (plannedTotal >= 1 ? ' against <b>' + fmtCurrency0.format(plannedTotal) + '</b> planned' : '') +
-    (win.complete ? " in " + escapeAttr(win.label) + "." : " so far · " + fmtPercent0.format(progress) + " through the year.") + '</p>';
-
-  // Each bar is spent against planned for that category — the over/under question a year view
-  // exists to answer — with the planned amount as the bar's full width and anything over it shown.
-  var cappedYear = capList(groups.map(function(g){ return { g: g, size: g.monthly, over: (planned[g.key] || 0) > 0 ? g.monthly - planned[g.key] * 1.005 : 0 }; }), LIST_CAP, listsShowAll.ytd);
-  var rows = cappedYear.shown.map(function(x){ return x.g; }).map(function(g){
-    var plan = planned[g.key] || 0;
-    var share = plan > 0 ? Math.min(1, g.monthly / plan) : (total > 0 ? g.monthly / total : 0);
-    var over = plan > 0 && g.monthly > plan * 1.005;
-    return '<div class="year-cat-row' + (over ? " over" : "") + '">' +
-      '<span class="year-cat-name">' + escapeAttr(g.key) + '</span>' +
-      '<span class="year-cat-bar"' + figureAttrs(g.key + ': ' + (plan > 0 ? fmtCurrency0.format(g.monthly) + " of " + fmtCurrency0.format(plan) + " planned so far" : "Not in the budget")) + '><span class="year-cat-fill" style="width:' + (share * 100) + '%"></span></span>' +
-      // v3.160.0 (item 190): over plan says so with an arrow too, not only in red.
-      '<span class="year-cat-amt">' + (over ? '<span aria-hidden="true">▲ </span><span class="visually-hidden">Over plan: </span>' : '') + fmtCurrency0.format(g.monthly) + '</span>' +
-      '<span class="year-cat-pct">' + (plan > 0 ? "of " + fmtCurrency0.format(plan) : "unplanned") + '</span>' +
-    '</div>';
-  }).join("") + showAllButtonHtml("ytd", cappedYear.hidden, listsShowAll.ytd && groups.length > LIST_CAP + 2);
-
-  // v3.154.0: no stacked category bar here — Actual vs. planned above already draws one; these rows are the year's.
-  panel.innerHTML = headline +
-    '<div class="year-cat-rows">' + rows + '</div>' +
-    (Math.abs(oneOffYear) >= 0.5 ? '<p class="ledger-note cat-chart-oneoff">Not in these figures: <b>' + fmtCurrency0.format(oneOffYear) + '</b> of one-offs, on no budget line.</p>' : '') +
-    (plannedTotal >= 1 ? '<p class="ledger-note help" style="margin:6px 0 0">Planned is each budget line\'s share of the year so far, from the day it starts to the day it ends. Bills that come once or twice a year are spread evenly, so one paid early reads as over plan until the year catches up.</p>' : '');
 }
 
 // Which twelve months the household counts as a year — rendered here rather than in app.js because
-// the label it writes is the same householdYearToDate() the panel above uses.
+// the label it writes uses the same household year as the CSV export.
 export function renderYearBasisPreference(){
   var group = document.getElementById("yearBasisControl");
   var basis = householdYearBasis();

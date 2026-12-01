@@ -55,7 +55,7 @@ export function spendByCategoryByMonth(transactions, months, categoryFor, uncate
   uncategorisedLabel = uncategorisedLabel || "Uncategorised";
   var index = {};
   months.forEach(function(key, i){ index[key] = i; });
-  var byCategory = {};
+  var byCategory = Object.create(null);
   (transactions || []).forEach(function(t){
     var slot = index[(t.date || "").slice(0, 7)];
     if(slot === undefined) return;
@@ -248,7 +248,7 @@ export function spendingTrends(transactions, opts){
   /** @type {any[]} */
   var fullRows = months.length ? rowsFor(months, 0) : [];
   var mtdRows = months.length ? (complete ? fullRows : rowsFor(months, throughDay)) : [];
-  var mtdByCategory = {};
+  var mtdByCategory = Object.create(null);
   mtdRows.forEach(function(r){ mtdByCategory[r.category] = r.values; });
 
   var minSpend = opts.minSpend == null ? 0 : Number(opts.minSpend);

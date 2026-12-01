@@ -496,6 +496,8 @@ if(!SHOTS && EXTRAS){
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push("page error: " + e.message));
+  // Exercise the Patterns controls with a month that already has sample spending.
+  await page.clock.setFixedTime(new Date("2026-10-27T10:00:00"));
   await page.goto(base + "/index.html?mock=1");
   await page.waitForFunction(() => ((JSON.parse(localStorage.getItem("wealthPlanner.v1") || "{}").income) || []).length > 0, null, { timeout: 15000 });
   await page.waitForTimeout(800);

@@ -7,8 +7,7 @@ import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransa
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
 import { setAccountBalance, accountBalance } from "../calc/accounts.js";
-import { linkTransaction, targetById, purchaseCostChoices } from "../calc/propertymoney.js";
-import { setCostPaid } from "../calc/purchase.js";
+import { linkTransaction, targetById, purchaseCostChoices, propertyPaymentTarget } from "../calc/propertymoney.js";
 import { txForUi, recordPropertyPayment } from "./propertymoney.js";
 import { addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions } from "../calc/cashflowlist.js";
 import { transactionDisplayName } from "../calc/ledger.js";
@@ -86,10 +85,12 @@ function pickedIndices(){
 function linkFromEditor(idx, target, said){
   var t = state.transactions[idx];
   if(!t) return;
-  var undo = linkTransaction(state, t, target, { genId: genId, giveBack: function(p, c){ setCostPaid(state, p, c, false, undefined, localDateStr()); } });
+  var existingCost = target.type === "purchase" && target.cost !== "new";
+  var undo = existingCost ? recordPropertyPayment(t, target) : linkTransaction(state, t, target, { genId });
+  var touched = ["transactions", "purchases", "accounts", "assets", "properties", "debts"];
   modernTransactionRowOpen[idx] = true;
-  commit(["transactions", "purchases", "accounts"]);
-  if(said) showUndoToast(said, function(){ undo(); commit(["transactions", "purchases", "accounts"]); });
+  commit(touched);
+  if(said) showUndoToast(said, function(){ undo(); commit(touched); });
 }
 function onTxForClick(b){
   var idx = Number(b.getAttribute("data-tx-index"));
@@ -566,6 +567,7 @@ export function wireSpending(){
     var t = state.transactions[idx];
     if(!t) return;
     var txRow = e.target.closest(".m-row");
+    var paymentTarget;
     if(e.target.classList.contains("tx-what")){
       t.what = e.target.value;
       if(txRow) patchTransactionRowHeader(txRow, t);
@@ -579,7 +581,9 @@ export function wireSpending(){
         showToast("Remove the shared link in Event budgets before changing the payment type");
         return;
       }
+      if(!t.amount && txRead.value > 0 && t.forCost) paymentTarget = propertyPaymentTarget(state, t.forProperty, t.forCost, true);
       t.amount = txRead.value;
+      if(paymentTarget) recordPropertyPayment(t, paymentTarget);
       var totalEl = document.getElementById("totalTransactionsAmount");
       if(totalEl) totalEl.textContent = fmtCurrency0.format(state.transactions.reduce(function(s, x){ return s + (Number(x.amount) || 0); }, 0));
       // The −/+ button says what the next press will do, so typing a minus by hand (or pasting
@@ -677,7 +681,8 @@ export function wireSpending(){
     }
     else return;
     renderActualVsPlannedPanel();
-    persist();
+    if(paymentTarget) commit(["transactions", "purchases", "accounts", "assets", "properties", "debts"]);
+    else persist();
   });
   // ---------------- The transaction table (v3.117.0) ----------------
   document.addEventListener("click", function(e){

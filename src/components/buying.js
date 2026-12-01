@@ -87,7 +87,7 @@ function costRowHtml(p, c, fc, autoFigure, accounts){
     '</div></details></li>';
 }
 function logPaymentButton(costId){
-  return '<button type="button" class="btn btn-primary btn-sm" data-buy-log-payment="' + escapeAttr(costId) + '">Log payment</button>';
+  return '<button type="button" class="btn btn-sm" data-buy-log-payment="' + escapeAttr(costId) + '">Log payment</button>';
 }
 
 // #452: settlement, line by line — the price, less the deposit, less what the lender releases (its gross less what it

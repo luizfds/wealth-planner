@@ -7682,6 +7682,18 @@ const JOURNEYS = {
     await page.locator('#toastWrap').getByRole('button', { name:'Undo', exact:true }).click();
     check(await stored(page, `!(${debits}).length && state.purchases.find(p => p.id === "${id}").costs.find(c => c.id === "example-search").paidTaken === 240`), 'Undo did not restore the manually paid cost');
     check(await stored(page, recordedBalance) === balanceBefore, 'Undo did not restore the recorded account balance');
+
+    await page.locator('#quickLogBtn').click();
+    await quick.getByRole('button', { name:'A property', exact:true }).click();
+    await quick.getByLabel('Property', { exact:true }).selectOption(id);
+    await quick.getByLabel('Cost of the purchase').selectOption('example-search');
+    await quick.getByLabel('Paid from').selectOption({ label:'High Interest Savings' });
+    await quick.getByRole('button', { name:/Every field/ }).click();
+    await editor.locator('.tx-amount').fill('240');
+    await editor.getByRole('button', { name:'Done', exact:true }).click();
+    await editor.waitFor({ state:'detached' });
+    check(await stored(page, `state.transactions.some(t => t.forProperty === "${id}" && t.forCost === "example-search" && t.amount === 240 && t.account === "High Interest Savings")`), 'entering the amount in Every field did not complete the payment');
+    check(await stored(page, recordedBalance) === balanceBefore + 240, 'the former paying account still includes the manual debit');
   },
   async propertymoney(page){
     await quiet(page);

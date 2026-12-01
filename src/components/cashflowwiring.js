@@ -2,7 +2,8 @@ import { openEventSplit } from "./eventsplits.js";
 import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
-import { costTransactions, propertyPaymentTarget } from "../calc/propertymoney.js";
+import { propertyPaymentTarget } from "../calc/propertymoney.js";
+import { depositBalance, nextDepositPayment } from "../calc/purchase.js";
 import { purchaseCardFigures } from "./buying.js";
 import { openFullTransaction } from "./spendingwiring.js";
 // ---------------- Cash flow, wired (v3.206.1, item 237) ----------------
@@ -455,8 +456,8 @@ export function wireCashflowSheets(){
     if(!propertyPaymentTarget(state, id, cost, true)) return;
     var p = state.purchases.find(x => x.id === id);
     if(cost === "deposit"){
-      if(costTransactions(state, id, cost).reduce((sum, t) => sum + Number(t.amount), 0) > 0) return;
-      openQuickLogSheet(null, null, { id, cost, amount:Number(p.deposit) });
+      var deposit = nextDepositPayment(depositBalance(p, state.transactions, localDateStr()));
+      if(deposit != null) openQuickLogSheet(null, null, { id, cost, amount:deposit });
       return;
     }
     var figure = purchaseCardFigures(p).costs.find(c => c.id === cost);

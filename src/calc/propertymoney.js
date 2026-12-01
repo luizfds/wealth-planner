@@ -12,7 +12,7 @@
 // Property money that isn't a household line — a purchase's deposit and costs, an investment's costs — is kept out of
 // spending: it's a property's, not the month's. Pure: the state is passed in; functions that change it return an undo.
 
-import { costAmount, costKind } from "./purchase.js";
+import { costAmount, costKind, depositBalance, purchasePaymentTotal, usesLinkedDeposit } from "./purchase.js";
 
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 function lower(s){ return String(s || "").toLowerCase(); }
@@ -37,13 +37,14 @@ export function shortDate(iso){ iso = String(iso || ""); return iso.length >= 10
 export function targetById(st, id){ return id ? propertyTargets(st).find(function(x){ return x.id === id; }) || null : null; }
 
 // A purchase's costs to pick from: the deposit first, then its own costs.
-export function purchaseCostChoices(p){
-  return [{ id: "deposit", what: "Deposit" }].concat(((p && p.costs) || []).map(function(c){ return { id: c.id, what: c.what || "A cost" }; }));
+export function purchaseCostChoices(p, includeSettlement = false){
+  return [{ id: "deposit", what: "Deposit" }].concat(((p && p.costs) || []).map(function(c){ return { id: c.id, what: c.what || "A cost" }; }),
+    includeSettlement ? [{ id: "settlement", what: "Settlement payment" }] : []);
 }
 
 export function cashPurchaseCosts(p){
   var lenderCosts = new Set((p.costs || []).filter(c => c.financed || c.withheld).map(c => c.id));
-  return purchaseCostChoices(p).filter(c => !lenderCosts.has(c.id));
+  return purchaseCostChoices(p, true).filter(c => !lenderCosts.has(c.id));
 }
 export function propertyPaymentChoices(st, purchasesOnly){
   return propertyTargets(st).filter(x => x.kind === "purchase" || (!purchasesOnly && x.kind === "investment"));
@@ -80,7 +81,8 @@ export function propertyOf(t, st, cache){
     var x = cache.targets[t.forProperty];
     if(!x) return { id: t.forProperty, name: "A property (deleted)", kind: "gone", home: false, what: "", capital: true };
     var what = t.forWhat || "";
-    if(x.kind === "purchase") what = t.forCost === "deposit" ? "Deposit" : ((x.purchase.costs || []).find(function(c){ return c.id === t.forCost; }) || {}).what || "Purchase cost";
+    if(x.kind === "purchase") what = t.forCost === "deposit" ? "Deposit" : t.forCost === "settlement" ? "Settlement payment" :
+      ((x.purchase.costs || []).find(c => c.id === t.forCost)?.what || "Purchase cost");
     else if(t.linkedExpenseId && cache.ip[t.linkedExpenseId]) what = cache.ip[t.linkedExpenseId].line.what || "";
     else if(!what) what = x.kind === "investment" ? "Other cost" : "";
     // A purchase's money stays the property's after it settles (t.forCost kept), even on a home.
@@ -118,6 +120,21 @@ export function costTransactions(st, purchaseId, costId){
   return ((st && st.transactions) || []).filter(function(t){ return t && t.forProperty === purchaseId && t.forCost === costId && num(t.amount) !== 0; })
     .sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 }
+
+export function canLinkSettlementPayment(st, t, today, cache){
+  return !!(t?.id && num(t.amount) > 0 && t.date && t.date <= today && !t.project && !t.trip && !t.splitGroup &&
+    !t.forProperty && !isPropertyMoney(t, st, cache));
+}
+export function settlementPaymentCandidates(st, p, today, expected, search){
+  var cache = propertyCache(st);
+  var query = lower(search).trim().replace(/[$,]/g, "");
+  var date = Date.parse(p.settlementDate || today);
+  var delay = t => Math.abs(Date.parse(t.date) - date);
+  return (st.transactions || []).filter(t => canLinkSettlementPayment(st, t, today, cache) &&
+    (query ? lower([t.what, t.bankWhat, t.account, t.date, t.amount].join(" ")).includes(query) : delay(t) <= 14 * 86400000))
+    .sort((a, b) => Math.abs(num(a.amount) - expected) - Math.abs(num(b.amount) - expected) || delay(a) - delay(b))
+    .slice(0, 20);
+}
 // Add the payments to a copy of the purchase. The expected total stays in place unless actual payments exceed it.
 export function purchaseFromTransactions(st, p, today){
   var linked = {}, count = 0, paidByTx = 0;
@@ -125,7 +142,9 @@ export function purchaseFromTransactions(st, p, today){
     if(!t || t.forProperty !== p.id || !t.forCost || !num(t.amount) || (today && t.date && t.date > today)) return;
     (linked[t.forCost] = linked[t.forCost] || []).push(t); count++; paidByTx += num(t.amount);
   });
-  var copy = Object.assign({}, p, { costs: (p.costs || []).map(function(c){
+  var deposit = depositBalance(p, linked.deposit, today);
+  var settlementPaid = purchasePaymentTotal(linked.settlement, p.id, "settlement", today);
+  var copy = Object.assign({}, p, { deposit:deposit.paid, settlementPaid, costs: (p.costs || []).map(function(c){
     var txs = linked[c.id];
     if(!txs || c.withheld || (c.financed && costKind(c) === "loan")) return c;
     var paidCents = Math.max(0, txs.reduce(function(sum, t){ return sum + Math.round(num(t.amount) * 100); }, 0));
@@ -138,7 +157,7 @@ export function purchaseFromTransactions(st, p, today){
       byTx: txs.length
     });
   }) });
-  return { purchase: copy, linked: linked, count: count, paidByTx: Math.round(paidByTx * 100) / 100 };
+  return { purchase: copy, deposit, linked: linked, count: count, paidByTx: Math.round(paidByTx * 100) / 100 };
 }
 
 // Linking: target { type: "line", lineId } | { type: "oneoff" } | { type: "purchase", id, cost } | { type: "property", id, lineId? }.
@@ -188,6 +207,12 @@ export function linkEffect(st, t, target){
     var choice = purchaseCostChoices(x.purchase).find(function(c){ return c.id === target.cost; }) || { what: "A cost" };
     var already = costTransactions(st, x.id, target.cost).filter(function(o){ return o !== t; });
     var cost = (x.purchase.costs || []).find(c => c.id === target.cost);
+    if(target.cost === "settlement") return { tone:"info", lines:[["✓", "Links " + amt + " to settlement on " + x.name + " — " + on + "."],
+      ["◦", "Property money stays outside household spending."]] };
+    if(target.cost === "deposit"){
+      return { tone:"info", lines:[["✓", "Links " + amt + " to the deposit on " + x.name + " — " + on + "."],
+        ["◦", usesLinkedDeposit(x.purchase) ? "The held deposit follows the linked payments." : "Buying uses the manual deposit until you switch to linked payments."]] };
+    }
     var expected = cost ? Math.round(costAmount(x.purchase, cost) * 100) : 0;
     var partPaid = cost && (cost.tbc || expected > Math.round(num(t.amount) * 100) || num(t.amount) <= 0);
     var lines = already.length
@@ -342,7 +367,7 @@ export function moveToProperty(st, purchaseId, propertyId, purchase){
   ((st.transactions) || []).forEach(function(t){
     if(!t || t.forProperty !== purchaseId) return;
     moved.push({ t: t, what: t.forWhat });
-    if(p && !t.forWhat) t.forWhat = (purchaseCostChoices(p).find(function(c){ return c.id === t.forCost; }) || {}).what || "";
+    if(p && !t.forWhat) t.forWhat = (purchaseCostChoices(p, true).find(function(c){ return c.id === t.forCost; }) || {}).what || "";
     t.forProperty = propertyId;
   });
   ((st.shared) || []).forEach(function(l){ if(l && l.propertyId === purchaseId){ moved.push({ l: l }); l.propertyId = propertyId; } });

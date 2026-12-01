@@ -4,10 +4,10 @@ import { syncDepositAsset, settlePurchase, removePurchase, setCostPaid, COMMON_P
 import { localDateStr } from "../lib/format.js";
 import { showUndoToast } from "../lib/toast.js";
 import { buyUi, purchaseCardFigures } from "./buying.js";
-import { linkTransaction, purchaseFromTransactions, moveToProperty } from "../calc/propertymoney.js";
+import { canLinkSettlementPayment, linkTransaction, purchaseFromTransactions, moveToProperty } from "../calc/propertymoney.js";
 import { currentScenario } from "../calc/engine.js";
 import { markTidyOk } from "../calc/tidy.js";
-import { settleUi, settlementSheetHtml } from "./propertymoney.js";
+import { settleUi, settlementSheetHtml, settlementDifferenceHtml, settlementPaymentOptionsHtml } from "./propertymoney.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 
 // November 2026: a transaction linked to a purchase's cost, or unlinked from it — one commit, with Undo.
@@ -32,15 +32,28 @@ function settleHost(){
 }
 function renderSettle(){
   var host = settleHost(), p = settleUi.open && findPurchase(settleUi.open);
+  var scroll = host.querySelector(".settle-panel")?.scrollTop || 0;
+  var bankOpen = host.querySelector(".settle-bank")?.open;
   host.innerHTML = p ? settlementSheetHtml(p, state, rentLines(), purchaseCardFigures(p)) : "";
+  if(p){
+    if(bankOpen) host.querySelector(".settle-bank").open = true;
+    host.querySelector(".settle-panel").scrollTop = scroll;
+  }
   return host;
 }
 function openSettle(p){
   settleUi.open = p.id;
+  settleUi.paymentSearch = "";
+  settleUi.bankAction = null;
   var host = renderSettle();
   pushActiveOverlay(function(){ settleUi.open = null; renderSettle(); var b = document.querySelector('[data-purchase="' + p.id + '"] [data-buy-settled]'); if(b) b.focus({ preventScroll: true }); });
   var first = host.querySelector("[data-settle-go]");
   if(first) first.focus({ preventScroll: true });
+}
+function changeSettlementPayment(t, target, message){
+  settleUi.bankAction = { message, undo:linkTransaction(state, t, target) };
+  commit(LINK_KEYS);
+  renderSettle().querySelector(".settle-bank > summary")?.focus({preventScroll:true});
 }
 function settleNow(p){
   var rents = rentLines().filter(function(r){ return settleUi.endRent[r.ref] !== false; });
@@ -64,6 +77,39 @@ export function wireSettlement(){
     if(e.target.closest("[data-settle-close]") || e.target === e.target.closest("[data-settle-backdrop]")){ requestCloseActiveOverlay(); return; }
     if(!p) return;
     if(e.target.closest("[data-settle-go]")){ settleNow(p); return; }
+    if(e.target.closest("[data-settle-review]")){
+      requestCloseActiveOverlay().then(function(closed){
+        if(!closed) return;
+        var card = document.getElementById("buying-" + p.id);
+        card?.querySelector('[data-buy-edit="what"]')?.click();
+        var costs = card?.querySelector('details[id$="-costs"]');
+        if(costs) costs.open = true;
+      });
+      return;
+    }
+    if(e.target.closest("[data-settle-bank-link]")){
+      var selected = settleHost().querySelector("[data-settle-bank-choice]").value;
+      var payment = state.transactions.find(t => t.id === selected);
+      if(canLinkSettlementPayment(state, payment, localDateStr())){
+        changeSettlementPayment(payment, { type:"purchase", id:p.id, cost:"settlement" }, "Settlement payment linked");
+      }
+      return;
+    }
+    if(e.target.closest("[data-settle-bank-undo]") && settleUi.bankAction){
+      settleUi.bankAction.undo();
+      settleUi.bankAction = null;
+      commit(LINK_KEYS);
+      renderSettle().querySelector(".settle-bank > summary")?.focus({preventScroll:true});
+      return;
+    }
+    var unlink = e.target.closest("#settleHost [data-buy-unlink]");
+    if(unlink){
+      var linked = state.transactions[Number(unlink.dataset.buyUnlink)];
+      if(linked?.forProperty === p.id && linked.forCost === "settlement"){
+        changeSettlementPayment(linked, { type:"oneoff" }, "Settlement payment unlinked");
+      }
+      return;
+    }
     var link = e.target.closest("[data-settle-link]");
     if(link){
       var t = state.transactions[Number(link.getAttribute("data-settle-link"))];
@@ -72,10 +118,41 @@ export function wireSettlement(){
   });
   document.addEventListener("change", function(e){
     if(!settleUi.open) return;
+    if(e.target.matches("[data-settle-bank-choice]")){
+      settleHost().querySelector("[data-settle-bank-link]").disabled = !e.target.value;
+      return;
+    }
+    if(e.target.matches("[data-settle-statement]")){
+      var p = findPurchase(settleUi.open);
+      if(!p) return;
+      var amount = amountOf(e.target.value);
+      var comparison = settleHost().querySelector("[data-settle-compare]");
+      if(e.target.value.trim() && amount === ""){
+        e.target.setAttribute("aria-invalid", "true");
+        comparison.textContent = "Enter a positive amount or zero.";
+        return;
+      }
+      e.target.removeAttribute("aria-invalid");
+      if(amount === "") delete p.settlementStatementCash;
+      else p.settlementStatementCash = Math.round(amount * 100) / 100;
+      commit(["purchases"]);
+      comparison.innerHTML = settlementDifferenceHtml(p.settlementStatementCash, purchaseCardFigures(p));
+      return;
+    }
     var a = e.target.getAttribute && e.target.getAttribute("data-settle-endrent");
     if(a){ settleUi.endRent[a] = e.target.checked; return; }
     var d = e.target.getAttribute && e.target.getAttribute("data-settle-rentdate");
     if(d) settleUi.rentDate[d] = e.target.value;
+  });
+  document.addEventListener("input", function(e){
+    if(!settleUi.open || !e.target.matches("[data-settle-bank-search]")) return;
+    var p = findPurchase(settleUi.open);
+    if(!p) return;
+    settleUi.paymentSearch = e.target.value;
+    var host = settleHost();
+    host.querySelector("[data-settle-bank-choice]").innerHTML =
+      settlementPaymentOptionsHtml(state, p, localDateStr(), purchaseCardFigures(p), settleUi.paymentSearch);
+    host.querySelector("[data-settle-bank-link]").disabled = true;
   });
 }
 
@@ -89,7 +166,7 @@ function undoable(message, keys, change){
   showUndoToast(message, function(){ setState(JSON.parse(before)); commit(keys); });
 }
 
-var NUMBER_FIELDS = { price: 1, deposit: 1, loanAmount: 1, rate: 1, grossLoan: 1 };
+var NUMBER_FIELDS = { price: 1, deposit: 1, depositTarget: 1, loanAmount: 1, rate: 1, grossLoan: 1 };
 // A money field shows "575,000" (lib/field.js): read "$575,000" as 575000. Blank, or not a number, is "".
 function amountOf(v){ var t = String(v == null ? "" : v).replace(/[\s,$]/g, ""); var n = Number(t); return t === "" || !isFinite(n) || n < 0 ? "" : n; }
 export function wireBuying(){
@@ -104,10 +181,11 @@ export function wireBuying(){
       var v = e.target.value;
       if(NUMBER_FIELDS[field]) v = amountOf(v);
       if(field === "firstHome") v = v === "yes";
+      if(field === "depositFromTransactions") v = e.target.checked;
       if(field === "kind") v = v === "IP" ? "IP" : "PPOR";
       p[field] = v;
       var keys = ["purchases"];
-      if(field === "deposit" || field === "what"){ syncDepositAsset(state, p, genId); keys.push("assets"); }
+      if(field === "deposit" || field === "depositFromTransactions" || field === "what"){ syncDepositAsset(state, p, genId, localDateStr()); keys.push("assets"); }
       commit(keys);
       return;
     }

@@ -6172,4 +6172,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Reconcile the deposit and settlement (December 2026)
 
-`[~]` Track the agreed deposit and linked payments, keep existing manual deposits until confirmed, and compare the final settlement statement with the calculated cash and the bank payment.
+`[x]` Track the agreed deposit and linked payments, keep existing manual deposits until confirmed, and compare the final settlement statement with the calculated cash and the bank payment.

@@ -445,3 +445,19 @@ test("step 44: statement comparison records are date- and account-scoped", funct
     statements:{ "Example Card":500 }, bankStatements:{acc:valid, badOpening:{date:"2026-10-12", balance:-50, opening:null}}
   });
 });
+
+test("step 45: keeps the manually paid deposit and validates optional reconciliation fields", function(){
+  const manual = { id:"manual", deposit:20000, depositTarget:60000, depositFromTransactions:"yes", settlementStatementCash:-1 };
+  const linked = { id:"linked", deposit:60000, depositTarget:60000, depositFromTransactions:true, settlementStatementCash:0 };
+  const s = { purchases:[manual, linked], assets:[], properties:[{settlementStatementCash:5000}, {settlementStatementCash:"bad"}],
+    transactions:[{ forProperty:"manual", forCost:"deposit", amount:10000 }, { forProperty:"linked", forCost:"deposit", amount:10000 }] };
+  run(45, s);
+  assert.deepEqual(manual, { id:"manual", deposit:20000, depositTarget:60000 });
+  assert.equal(linked.deposit, 60000);
+  assert.equal(linked.settlementStatementCash, 0);
+  assert.deepEqual(s.assets.map(a => [a.depositFor, a.amount]), [["linked", 10000]]);
+  assert.deepEqual(s.properties, [{settlementStatementCash:5000}, {}]);
+  const once = JSON.stringify(s);
+  run(45, s);
+  assert.equal(JSON.stringify(s), once);
+});

@@ -7695,6 +7695,97 @@ const JOURNEYS = {
     check(await stored(page, `state.transactions.some(t => t.forProperty === "${id}" && t.forCost === "example-search" && t.amount === 240 && t.account === "High Interest Savings")`), 'entering the amount in Every field did not complete the payment');
     check(await stored(page, recordedBalance) === balanceBefore + 240, 'the former paying account still includes the manual debit');
   },
+  async purchasesettlement(page){
+    await quiet(page);
+    const { id, account } = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const { localDateStr } = await import('/src/lib/format.js');
+      const p = addPurchase(state, { what:'4 Example Lane', kind:'PPOR', price:800000, deposit:15000,
+        loanAmount:690000, rate:6, settlementDate:'2026-11-07',
+        costs:[{ id:'example-legal', what:'Conveyancing', amount:1200, kind:'purchase' }]
+      }, genId);
+      const account = state.accounts.find(a => a.name === 'Everyday Account');
+      state.transactions.push(
+        { id:'example-first-deposit', date:localDateStr(), amount:10000, what:'Example holding deposit',
+          account:account.name, forProperty:p.id, forCost:'deposit' },
+        { id:'example-close', date:localDateStr(), amount:51000, what:'Example closing payment', account:account.name }
+      );
+      commit(['purchases', 'assets', 'transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      return { id:p.id, account:account.id };
+    });
+    await go(page, 'properties');
+    const card = page.locator(`[data-purchase="${id}"]`);
+    const open = async fold => { if(!await fold.evaluate(el => el.open)) await fold.locator(':scope > summary').click(); };
+    const costs = card.locator('details[id$="-costs"]');
+    const deposit = card.locator('[data-buy-cost="deposit"]');
+    await open(costs);
+    await open(deposit);
+    const agreed = deposit.getByLabel('Agreed deposit');
+    await agreed.fill('60000');
+    await agreed.press('Tab');
+    check(/\$15,000 paid · \$45,000 remaining/.test(await deposit.locator('summary').innerText()), 'the linked instalment replaced the manual amount without approval');
+    const held = `state.assets.find(a => a.depositFor === "${id}").amount`;
+    check(await stored(page, held) === 15000, 'the manual and linked amounts were both counted');
+    await deposit.locator('label.switch-row:has([data-buy-field="depositFromTransactions"])').click();
+    check(/\$10,000 paid · \$50,000 remaining/.test(await deposit.locator('summary').innerText()), 'the linked deposit source did not take effect');
+    check(await stored(page, held) === 10000, 'the held amount did not follow the linked source');
+    const cash = card.locator('.buy-tile').filter({ hasText:'Cash at settlement' }).locator('b');
+    check(await cash.innerText() === '$101,200', 'Buying left an unpaid deposit out of the settlement total');
+    await go(page, 'networth');
+    const heldRow = page.locator('.nw-buying').filter({ hasText:'4 Example Lane' });
+    check(/Deposit held.*\$10,000/s.test(await heldRow.innerText()), 'Net worth did not show the linked deposit');
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    await open(page.locator('#cashFlowForecastFold'));
+    await page.locator('#cashFlowForecastPanel').getByText(/4 Example Lane settles.*\$101,200 to bring/).waitFor();
+    await go(page, 'properties');
+    await open(costs);
+    await open(deposit);
+    await deposit.getByRole('button', { name:'Log payment', exact:true }).click();
+    const quick = page.locator('#quickLogRoot');
+    check(await quick.locator('#quickLogAmount').inputValue() === '50000', 'the balance of the deposit was not prefilled');
+    await quick.getByLabel('Paid from').selectOption(account);
+    await quick.locator('#quickLogNote').fill('Example balance deposit');
+    await quick.getByRole('button', { name:'Log payment', exact:true }).click();
+    await quick.getByRole('dialog').waitFor({ state:'detached' });
+    check(await stored(page, held) === 60000 && await cash.innerText() === '$51,200', 'the second instalment did not update the held asset and settlement');
+
+    const more = card.locator('details[id$="-more"]');
+    await open(more);
+    await more.locator('[data-buy-settled]').click();
+    const sheet = page.locator('.settle-panel');
+    const statement = sheet.getByLabel('Cash on settlement statement');
+    await statement.fill('51000');
+    await statement.press('Tab');
+    check(/Statement is \$200 lower/.test(await sheet.locator('[data-settle-compare]').innerText()), 'the statement variance was not shown');
+    await sheet.getByRole('button', { name:'Edit purchase figures' }).click();
+    await sheet.waitFor({ state:'detached' });
+    const legal = card.locator('[data-buy-cost="example-legal"]');
+    await open(legal);
+    await legal.getByLabel('Amount', { exact:true }).fill('1000');
+    await legal.getByLabel('Amount', { exact:true }).press('Tab');
+    await more.locator('[data-buy-settled]').click();
+    check(/statement matches the calculated cash/.test(await sheet.locator('[data-settle-compare]').innerText()), 'the saved statement did not pick up the revised cost');
+    await open(sheet.locator('.settle-bank'));
+    await sheet.getByLabel('Search transactions').fill('example closing');
+    await sheet.getByLabel('Settlement transaction').selectOption('example-close');
+    await sheet.getByRole('button', { name:'Link payment', exact:true }).click();
+    check(/linked bank payments match the statement/.test(await sheet.locator('[data-settle-compare]').innerText()), 'the bank payment did not reconcile');
+    check(await card.locator('.buy-tile').filter({ hasText:'Cash still to bring' }).locator('b').innerText() === '$0', 'the already logged settlement payment was forecast again');
+    await sheet.getByRole('button', { name:'Unlink Example closing payment', exact:true }).click();
+    check(await cash.innerText() === '$51,000', 'unlinking did not put the payment back in the forecast');
+    await sheet.getByRole('button', { name:'Undo', exact:true }).click();
+    check(/linked bank payments match the statement/.test(await sheet.locator('[data-settle-compare]').innerText()), 'Undo did not restore the settlement payment');
+    await sheet.locator('[data-settle-go]').click();
+    await sheet.waitFor({ state:'detached' });
+    check(await stored(page, `(() => {
+      const property = state.properties.find(p => p.what === "4 Example Lane");
+      return !!property && property.settlementStatementCash === 51000 &&
+        !state.assets.some(a => a.depositFor === "${id}") &&
+        state.transactions.some(t => t.id === "example-close" && t.forProperty === property.id && t.forWhat === "Settlement payment");
+    })()`), 'the new property lost its statement or payment, or kept the old deposit asset');
+  },
   async purchaseinstalments(page){
     await quiet(page);
     const { id, account } = await page.evaluate(async () => {

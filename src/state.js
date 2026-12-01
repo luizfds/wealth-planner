@@ -1029,14 +1029,25 @@ export var MIGRATION_STEPS = [
       if(!p || !("purchaseBills" in p)) continue;
       const seen = new Set();
       p.purchaseBills = (Array.isArray(p.purchaseBills) ? p.purchaseBills : []).flatMap(bill => {
-        if(!bill || typeof bill.id !== "string" || !bill.id.trim() || seen.has(bill.id) || !Number.isFinite(bill.amount) || bill.amount <= 0) return [];
+        if(!bill || typeof bill.id !== "string" || !bill.id.trim() || seen.has(bill.id) ||
+          (bill.amount !== null && (!Number.isFinite(bill.amount) || bill.amount < 0))) return [];
         seen.add(bill.id);
         const date = bill.dueDate;
         const valid = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
         return [{ id:bill.id, what:typeof bill.what === "string" && bill.what.trim() ? bill.what : "Purchase bill", amount:bill.amount,
+          ...(bill.invoicePending === true ? { invoicePending:true } : {}),
           dueDate:valid ? date : "", accountId:typeof bill.accountId === "string" ? bill.accountId : "" }];
       });
       if(!p.purchaseBills.length) delete p.purchaseBills;
+    }
+  } },
+  { n: 47, name: "purchase invoices can be pending or confirmed at zero", run: function(s){
+    for(const p of s.properties || []){
+      for(const bill of p?.purchaseBills || []){
+        if(bill.amount === null || bill.invoicePending === true) bill.invoicePending = true;
+        else delete bill.invoicePending;
+        if(Number.isFinite(bill.amount)) bill.amount = Math.round(bill.amount * 100) / 100;
+      }
     }
   } }
 ];

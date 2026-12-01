@@ -173,19 +173,26 @@ export function purchaseFigures(p, today, cashOnHand){
   };
 }
 
+export function canCarryPurchaseBill(cost){
+  return !cost.withheld && (cost.remaining > 0 || (cost.tbc && !cost.paid));
+}
+
 export function separatePurchaseBills(figures, selections = new Map()){
   var separate = 0;
   var bills = [];
   for(const c of figures.costs || []){
     const choice = selections.get(c.id);
-    if(!choice || c.withheld || !(c.remaining > 0)) continue;
+    if(!choice || !canCarryPurchaseBill(c)) continue;
     separate += Math.round(c.remaining * 100);
-    bills.push({ id:c.id, what:c.what, amount:c.amount, dueDate:choice.dueDate || "", accountId:choice.accountId || "" });
+    bills.push({ id:c.id, what:c.what, amount:c.tbc && !c.remaining ? null : c.amount,
+      ...(c.tbc ? { invoicePending:true } : {}),
+      dueDate:choice.dueDate || "", accountId:choice.accountId || "" });
   }
   if(!bills.length) return { bills, figures };
   var cashAtSettlement = (Math.round(figures.cashAtSettlement * 100) - separate) / 100;
   var cashNeeded = Math.max(0, Math.round((cashAtSettlement - figures.settlementPaid) * 100)) / 100;
   return { bills, figures:{ ...figures, cashAtSettlement, cashNeeded, paySeparately:separate / 100,
+    unpricedSeparateBills:bills.filter(bill => bill.amount == null).length,
     costsToPay:(Math.round(figures.costsToPay * 100) - separate) / 100 } };
 }
 

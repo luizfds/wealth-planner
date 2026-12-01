@@ -151,15 +151,23 @@ function purchaseBillFrom(element){
 
 function wirePurchaseBills(){
   document.addEventListener("change", function(e){
-    if(!e.target.matches("[data-property-bill-date], [data-property-bill-account], [data-property-bill-tx]")) return;
+    if(!e.target.matches("[data-property-bill-date], [data-property-bill-account], [data-property-bill-tx], [data-property-bill-invoice]")) return;
     const record = purchaseBillFrom(e.target);
     if(!record) return;
     if(e.target.matches("[data-property-bill-tx]")){
       record.row.querySelector("[data-property-bill-link]").disabled = !e.target.value;
       return;
     }
-    const field = e.target.matches("[data-property-bill-date]") ? "dueDate" : "accountId";
-    record.bill[field] = e.target.value;
+    if(e.target.matches("[data-property-bill-invoice]")){
+      const read = readInput(e.target, { min:0, max:Number.MAX_SAFE_INTEGER / 100,
+        empty:"Enter the invoice total.", range:"Enter zero or a positive invoice total." });
+      if(!read) return;
+      record.bill.amount = Math.round(read.value * 100) / 100;
+      delete record.bill.invoicePending;
+    } else {
+      const field = e.target.matches("[data-property-bill-date]") ? "dueDate" : "accountId";
+      record.bill[field] = e.target.value;
+    }
     commit(["properties"]);
   });
   document.addEventListener("input", function(e){
@@ -170,7 +178,7 @@ function wirePurchaseBills(){
     const today = localDateStr();
     const { remaining } = purchaseBillBalance(state, property, bill, today);
     row.querySelector("[data-property-bill-tx]").innerHTML =
-      purchaseDebitOptionsHtml(state, bill, today, remaining, e.target.value);
+      purchaseDebitOptionsHtml(state, bill, today, remaining || null, e.target.value);
     row.querySelector("[data-property-bill-link]").disabled = true;
   });
   document.addEventListener("click", function(e){

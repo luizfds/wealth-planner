@@ -12,7 +12,7 @@ import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { claimItems } from "../calc/claims.js";
 import { periodsOf } from "../calc/ledger.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { purchaseFigures, setCostPaid } from "../calc/purchase.js";
+import { canCarryPurchaseBill, purchaseFigures, setCostPaid } from "../calc/purchase.js";
 import { accountBalance, restoreImportedBalance } from "../calc/accounts.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -223,7 +223,9 @@ function settlementCashHtml(st, p, figures, row){
       row("Deposit paid", purchasePaymentAmountText(figures.deposit || 0)) +
       row("Lender funds released", purchasePaymentAmountText(figures.released || 0)) +
       row("Fees and adjustments at settlement", purchasePaymentAmountText(figures.costsToPay || 0)) +
-      (figures.paySeparately ? row("Bills to pay separately", purchasePaymentAmountText(figures.paySeparately), "Carried to Property → Money") : "") +
+      (figures.paySeparately || figures.unpricedSeparateBills ? row("Bills to pay separately",
+        figures.paySeparately ? purchasePaymentAmountText(figures.paySeparately) : "Amount pending",
+        figures.unpricedSeparateBills ? figures.unpricedSeparateBills + " awaiting an invoice total" : "Carried to Property → Money") : "") +
       row("Calculated cash at settlement", purchasePaymentAmountText(figures.cashAtSettlement ?? figures.cashNeeded), "", "is-total") +
     '</div>' +
     fieldHtml({ id:"settle-statement-cash", label:"Cash on settlement statement", type:"money", value:statement ?? "",
@@ -244,18 +246,16 @@ function settlementCashHtml(st, p, figures, row){
       costTransactionsHtml(st, p, "settlement") : '') + '</div>';
 }
 function settlementBillsHtml(st, figures){
-  var costs = figures.costs.filter(c => !c.withheld && c.remaining > 0);
-  var unknown = figures.costs.some(c => !c.withheld && c.tbc && !c.remaining);
-  if(!costs.length && !unknown) return "";
+  var costs = figures.costs.filter(canCarryPurchaseBill);
+  if(!costs.length) return "";
   return '<section class="settle-sec"><b>Which bills will you pay separately?</b>' +
-    (costs.length ? '<p class="field-help">Select any bills that aren’t included in the settlement statement. Add a due date to put the bill in the cash forecast.</p>' : '') +
-    (unknown ? '<p class="field-help">Add an amount in Buying to carry a bill whose amount is still to come.</p>' : '') +
+    '<p class="field-help">Select any bills that aren’t included in the settlement statement. You can confirm pending invoice totals in Property → Money.</p>' +
     costs.map(c => {
       const selection = settleUi.laterBills.get(c.id);
       const base = "settle-bill-" + c.id;
       return '<div class="settle-rent settle-purchase-bill"><label class="settle-check"><input type="checkbox" data-settle-pay-separately="' +
         escapeAttr(c.id) + '"' + (selection ? ' checked' : '') + '><span><b>Pay ' + escapeAttr(c.what) + ' separately</b><small>' +
-        purchasePaymentAmountText(c.remaining) + ' remaining</small></span></label>' +
+        (c.tbc && !c.remaining ? 'Invoice total pending' : purchasePaymentAmountText(c.remaining) + ' remaining') + '</small></span></label>' +
         (selection ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:selection.dueDate,
           attrs:{"data-settle-bill-date":c.id} }) +
           fieldHtml({ id:base+"-account", label:"Pay from", type:"select", box:true, value:selection.accountId,
@@ -324,14 +324,20 @@ function carriedPurchaseBillsHtml(p, st, today){
     bills.map(bill => {
       const balance = purchaseBillBalance(st, p, bill, today);
       const base = "property-bill-" + p.id + "-" + bill.id;
-      const status = balance.remaining > 0 ? purchasePaymentAmountText(balance.remaining) + " remaining" : "Paid";
+      const status = balance.pending ? "Invoice total pending" : balance.remaining > 0 ? purchasePaymentAmountText(balance.remaining) + " remaining" :
+        bill.amount > 0 ? "Paid" : "No balance due";
       const due = bill.dueDate ? "Due " + fmtDate(bill.dueDate, {year:true}) : "No due date";
-      return '<li><details class="buy-cost' + (balance.remaining ? "" : " is-paid") + '" data-property-bill="' + escapeAttr(bill.id) + '" id="' +
+      const total = bill.amount == null ? "" : purchasePaymentAmountText(bill.amount) + (balance.pending ? " estimate" : "");
+      return '<li><details class="buy-cost' + (balance.open ? "" : " is-paid") + '" data-property-bill="' + escapeAttr(bill.id) + '" id="' +
         escapeAttr(base) + '"><summary><span class="bc-name">' + escapeAttr(bill.what) + '<small>' +
-        '<span class="bc-chip ' + (balance.remaining ? "warn" : "good") + '">' + status + '</span>' +
-        (balance.remaining ? ' ' + escapeAttr(due) : '') + '</small></span><b class="bc-amt">' +
-        purchasePaymentAmountText(bill.amount) + '</b></summary><div class="bc-edit">' +
-        (balance.remaining > 0 ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:bill.dueDate,
+        '<span class="bc-chip ' + (balance.open ? "warn" : "good") + '">' + status + '</span>' +
+        (balance.open ? ' ' + escapeAttr(due) : '') + '</small></span>' +
+        (total ? '<b class="bc-amt">' + total + '</b>' : '') + '</summary><div class="bc-edit">' +
+        fieldHtml({ id:base+"-invoice", label:"Final invoice total", type:"money", value:balance.pending ? "" : bill.amount,
+          attrs:{"data-property-bill-invoice":""},
+          help:balance.paid > 0 ? purchasePaymentAmountText(balance.paid) + " already paid. Enter the full invoice total." :
+            "This total updates the bill’s balance and cash forecast." }) +
+        (balance.open ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:bill.dueDate,
           attrs:{"data-property-bill-date":""} }) +
           fieldHtml({ id:base+"-account", label:"Pay from", type:"select", box:true, value:bill.accountId,
             options:forecastAccountOptions(st, bill.accountId), attrs:{"data-property-bill-account":""} }) +
@@ -341,7 +347,7 @@ function carriedPurchaseBillsHtml(p, st, today){
             attrs:{"data-property-bill-search":""} }) +
           '<label class="field-label" for="' + escapeAttr(base+"-tx") + '">Transaction for ' + escapeAttr(bill.what) + '</label>' +
           '<select class="field-control" id="' + escapeAttr(base+"-tx") + '" data-property-bill-tx>' +
-          purchaseDebitOptionsHtml(st, bill, today, balance.remaining, "") + '</select>' +
+          purchaseDebitOptionsHtml(st, bill, today, balance.remaining || null, "") + '</select>' +
           '<button type="button" class="btn btn-sm" data-property-bill-link disabled>Link payment</button></details>' : '') +
         (costTransactions(st, p.id, bill.id).length ? costTransactionsHtml(st, p, bill.id) : '') +
         '</div></details></li>';

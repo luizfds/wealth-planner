@@ -51,7 +51,9 @@ export function propertyPurchaseBills(p){
 }
 export function purchaseBillBalance(st, p, bill, today){
   const paid = purchasePaymentTotal(st.transactions, p.id, bill.id, today);
-  return { paid, remaining: Math.max(0, Math.round((num(bill.amount) - paid) * 100)) / 100 };
+  const remaining = Math.max(0, Math.round((num(bill.amount) - paid) * 100)) / 100;
+  const pending = bill.amount == null || bill.invoicePending === true;
+  return { paid, remaining, pending, open:pending || remaining > 0 };
 }
 export function propertyPaymentChoices(st, purchasesOnly){
   return propertyTargets(st).filter(x => x.kind === "purchase" || propertyPurchaseBills(x.property).length || (!purchasesOnly && x.kind === "investment"));
@@ -141,7 +143,7 @@ export function settlementPaymentCandidates(st, p, today, expected, search){
   var delay = t => Math.abs(Date.parse(t.date) - date);
   return (st.transactions || []).filter(t => canLinkSettlementPayment(st, t, today, cache) &&
     (query ? lower([t.what, t.bankWhat, t.account, t.date, t.amount].join(" ")).includes(query) : delay(t) <= 14 * 86400000))
-    .sort((a, b) => Math.abs(num(a.amount) - expected) - Math.abs(num(b.amount) - expected) || delay(a) - delay(b))
+    .sort((a, b) => (expected == null ? 0 : Math.abs(num(a.amount) - expected) - Math.abs(num(b.amount) - expected)) || delay(a) - delay(b))
     .slice(0, 20);
 }
 // Add the payments to a copy of the purchase. The expected total stays in place unless actual payments exceed it.

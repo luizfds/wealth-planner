@@ -7856,6 +7856,91 @@ const JOURNEYS = {
     await go(page, 'plan', 'data-plan-sub', 'scenarios');
     check(!await forecastBill.count(), 'the paid bill stayed in the forecast');
   },
+  async confirmpurchaseinvoices(page){
+    await quiet(page);
+    const id = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const { localDateStr } = await import('/src/lib/format.js');
+      const p = addPurchase(state, { what:'4 Example Lane', kind:'PPOR', price:700000, deposit:50000,
+        loanAmount:650000, rate:6, settlementDate:localDateStr(), costs:[
+          { id:'example-legal', what:'Conveyancing', amount:1200, tbc:true, kind:'purchase' },
+          { id:'example-search', what:'Title searches', amount:0, tbc:true, kind:'purchase' }
+        ] }, genId);
+      state.transactions.push({ id:'example-invoice-payment', date:localDateStr(), amount:950,
+        what:'Example conveyancing invoice', account:'Everyday Account' });
+      commit(['purchases', 'assets', 'transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      return p.id;
+    });
+    const open = async fold => { if(!await fold.evaluate(el => el.open)) await fold.locator(':scope > summary').click(); };
+    const goMoney = async () => {
+      await go(page, 'properties');
+      const money = page.locator('.property-card').filter({hasText:'4 Example Lane'}).locator('[data-prop-tab][data-tab="money"]');
+      if(await money.getAttribute('aria-selected') !== 'true') await money.click();
+    };
+    await go(page, 'properties');
+    const buying = page.locator(`[data-purchase="${id}"]`);
+    await open(buying.locator('details[id$="-more"]'));
+    await buying.locator('[data-buy-settled]').click();
+    const sheet = page.locator('.settle-panel');
+    await sheet.getByLabel('Pay Conveyancing separately').check();
+    await sheet.locator('[data-settle-bill-date="example-legal"]').fill('2026-12-09');
+    await sheet.getByLabel('Pay Title searches separately').check();
+    await sheet.locator('[data-settle-bill-date="example-search"]').fill('2026-12-11');
+    check(/1 awaiting an invoice total/.test(await sheet.locator('.settle-row').filter({hasText:'Bills to pay separately'}).innerText()), 'settlement did not identify the unpriced bill');
+    await sheet.locator('[data-settle-go]').click();
+    await sheet.waitFor({state:'detached'});
+
+    await page.reload();
+    await ready(page, 'the app after reloading the settled purchase');
+    await goMoney();
+    const legal = page.locator('[data-property-bill="example-legal"]');
+    const searches = page.locator('[data-property-bill="example-search"]');
+    const legalSummary = legal.locator(':scope > summary');
+    const searchSummary = searches.locator(':scope > summary');
+    check(/Invoice total pending.*Due 11 Dec/s.test(await searchSummary.innerText()), 'the unpriced bill did not survive settlement and reload');
+    check(/Invoice total pending.*\$1,200 estimate/s.test(await legalSummary.innerText()), 'the estimate appeared as a confirmed invoice');
+    const forecast = page.locator('#cashFlowForecastPanel .liq-table');
+    const goForecast = async () => {
+      await go(page, 'plan', 'data-plan-sub', 'scenarios');
+      await open(page.locator('#cashFlowForecastFold'));
+      await open(forecast);
+    };
+    const cost = name => forecast.getByRole('button', { name:`4 Example Lane · ${name}`, exact:true });
+    await goForecast();
+    check(/1,200/.test(await cost('Conveyancing').locator('..').innerText()), 'the estimate was dropped from the forecast');
+    check(await forecast.getByText(/Title searches needs a confirmed invoice total/).isVisible(), 'the forecast silently dropped the unknown amount');
+
+    await goMoney();
+    await open(searches);
+    await searches.getByRole('button',{name:'Log payment',exact:true}).click();
+    const quick = page.locator('#quickLogRoot');
+    check(await quick.locator('#quickLogAmount').inputValue() === '', 'a payment was prefilled for an unconfirmed invoice');
+    await quick.getByRole('button',{name:'Close',exact:true}).click();
+    await quick.getByRole('dialog').waitFor({state:'detached'});
+    await open(legal);
+    await open(legal.locator('.settle-bank'));
+    await legal.getByLabel('Search transactions').fill('Example conveyancing invoice');
+    await legal.getByLabel('Transaction for Conveyancing').selectOption('example-invoice-payment');
+    await legal.getByRole('button',{name:'Link payment',exact:true}).click();
+    check(/Invoice total pending/.test(await legalSummary.innerText()), 'linking a payment confirmed an invoice');
+    const invoice = legal.getByLabel('Final invoice total');
+    await invoice.fill('-50');
+    await invoice.press('Tab');
+    check(await invoice.getAttribute('aria-invalid') === 'true', 'a negative invoice was accepted');
+    await invoice.fill('950');
+    await invoice.press('Tab');
+    check(/Paid.*\$950/s.test(await legalSummary.innerText()), 'the lower total did not clear the linked payment');
+    await open(searches);
+    const searchInvoice = searches.getByLabel('Final invoice total');
+    await searchInvoice.fill('480');
+    await searchInvoice.press('Tab');
+    check(/\$480 remaining/.test(await searchSummary.innerText()), 'confirming an unknown total did not set the balance');
+    await goForecast();
+    check(!await cost('Conveyancing').count(), 'the confirmed and paid bill stayed in the forecast');
+    check(/480/.test(await cost('Title searches').locator('..').innerText()), 'the newly confirmed amount was missing from the forecast');
+  },
   async purchaseinstalments(page){
     await quiet(page);
     const { id, account } = await page.evaluate(async () => {

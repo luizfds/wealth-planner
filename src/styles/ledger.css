@@ -2363,7 +2363,7 @@
   .settle-list li{ display:flex; gap:8px; }
   .settle-rent{ display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-end; padding:10px 12px; border-radius:10px; background: var(--brass-wash); }
   .settle-purchase-bill > .settle-check{ flex-basis:100%; }
-  .settle-purchase-bill > .field{ flex:1 1 140px; min-width:0; }
+  .settle-purchase-bill > .field{ flex:1 1 190px; min-width:0; }
   .settle-check{ display:flex; gap:8px; align-items:flex-start; flex:1 1 220px; font-size:var(--fs-sm); }
   .settle-check input{ width:20px; height:20px; margin:0; flex:none; }
   .settle-check span{ display:flex; flex-direction:column; }

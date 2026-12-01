@@ -1169,11 +1169,15 @@ test("Accounts page: grouped cards with balances, a card's available limit, and 
   const { accountsPageHtml, openAccounts } = await import("../src/components/accounts.js");
   var keep = { accounts: state.accounts, assets: state.assets, debts: state.debts, properties: state.properties };
   try {
-    state.assets = [{ id: "as1", what: "Savings pot", category: "Cash", amount: 4200, history: [{ date: "2026-09-01", value: 4000 }, { date: "2026-10-01", value: 4200 }] }];
+    state.assets = [
+      { id: "as1", what: "Savings pot", category: "Cash", amount: 4200, interestRate: 4.5, history: [{ date: "2026-09-01", value: 4000 }, { date: "2026-10-01", value: 4200 }] },
+      { id: "as2", what: "Cash at home", category: "Cash", amount: 300, history: [] }
+    ];
     state.debts = [{ id: "d1", what: "Card", balance: 700, history: [] }, { id: "d2", what: "Car loan", balance: 9000 }];
     state.properties = [{ id: "p1", what: "1 Example St", loans: [{ id: "l1", what: "Example mortgage", balance: 100000 }] }];
     state.accounts = [{ id: "a1", name: "Bank One", type: "savings", link: "asset:as1" }, { id: "a2", name: "Fern Card", type: "credit", statementStartDay: 3, limit: 5000, link: "debt:d1" }, { id: "a3", name: "Spare", type: "everyday", link: "" }];
     openAccounts.a2 = true;
+    openAccounts.a1 = true;
     var html = accountsPageHtml("2026-10-18");
     assert.match(html, /<div class="acct-layout-columns"><div><div class="acct-group"><div class="acct-group-title">Bank accounts/);
     assert.match(html, /<\/div><div><div class="acct-group"><div class="acct-group-title">Credit cards/);
@@ -1184,12 +1188,16 @@ test("Accounts page: grouped cards with balances, a card's available limit, and 
     assert.match(html, /no balance/);
     assert.match(html, /class="acct-mgmt-limit field-control"[^>]*value="5000"/);
     assert.match(html, /data-acct-adopt="debt:d2" data-acct-adopt-type="loan"/);
+    assert.match(html, /Interest rate<\/span><b>4\.5% p\.a\./);
+    assert.match(html, /<summary>Balance history<\/summary>/);
+    assert.match(html, /id="accountsUnlinkedCash"/);
+    assert.match(html, /id="cash-card-asset:as2"/);
     assert.match(html, /<span>Total owed<\/span><b class="owed">−\$109,700<\/b><small>Includes property loans<\/small>/);
     state.accounts = state.accounts.filter(function(a){ return a.type !== "credit"; });
     var oneGroup = accountsPageHtml("2026-10-18");
     assert.match(oneGroup, /Bank accounts/);
     assert.doesNotMatch(oneGroup, /acct-layout-columns/);
-  } finally { delete openAccounts.a2; Object.assign(state, keep); }
+  } finally { delete openAccounts.a2; delete openAccounts.a1; Object.assign(state, keep); }
 });
 
 test("property Tax tab: the year's rental result line by line, and each owner's share", async function(){
@@ -1537,12 +1545,12 @@ test("life events: the empty list and a filled one", () => {
 });
 
 import { netWorthPageHtml } from "../src/components/networth.js";
-test("net worth page: groups with their totals, each row to its detail page", () => {
+test("net worth page: cash goes to its bank account, other groups link to details", () => {
   const keep = { a: state.assets, p: state.properties, d: state.debts };
   try {
     state.assets = [{ id: "a1", what: "Savings", category: "Cash", amount: 20000 }]; state.properties = []; state.debts = [{ id: "d1", what: "Card", balance: 500 }];
     const h = netWorthPageHtml();
-    assert.match(h, /nw-group/); assert.match(h, /data-detail="asset" data-detail-id="a1"/); assert.match(h, /data-detail="debt"/);
+    assert.match(h, /nw-group/); assert.match(h, /data-go="accounts" data-go-record="[^"]+">Savings/); assert.match(h, /data-detail="debt"/);
     state.assets = []; state.debts = [];
     assert.match(netWorthPageHtml(), /Nothing here yet/);
   } finally { state.assets = keep.a; state.properties = keep.p; state.debts = keep.d; }
@@ -1564,8 +1572,9 @@ test("each net worth card ends with what its page holds; Cash and Debts add rows
     state.assets.push({ id: "a2", what: "Cash at home", category: "Cash", amount: 300 });
     state.properties = [{ id: "p1", what: "1 Example St", kind: "IP", value: 600000, loans: [{ id: "l1", what: "Loan", balance: 400000, offsetBalance: 10000 }] }];
     h = netWorthPageHtml();
-    assert.match(h, /data-go="assets\/Cash">Cash not in an account/);
-    assert.match(h, /data-go="assets\/Offsets">Offsets/);
+    assert.match(h, /data-go="accounts" data-go-record="acct-card-x1">Everyday/);
+    assert.match(h, /data-go="accounts" data-go-record="cash-card-asset:a2">Cash at home/);
+    assert.match(h, /data-go="accounts" data-go-record="cash-card-offset:l1">Loan offset/);
     assert.match(h, /data-go="properties">Property loans/);
     assert.match(h, /data-go="properties">Loans, income and costs/);
   } finally { state.assets = keep.a; state.properties = keep.p; state.debts = keep.d; state.accounts = keep.ac; }
@@ -2966,7 +2975,7 @@ test("savings account vs offset: the best offset's worth, each account against i
   const html = offsetCompareHtml(c);
   assert.match(html, /Home &lt;b>loan&lt;\/b>'s offset saves 6% a year — the loan's full rate/);
   assert.match(html, /Joint saver \(\$20,000\) earns 5%, 3\.3% after the household's tax: about \$660 a year\. In the offset it would save about \$1,200 — \$540 a year more\./);
-  assert.match(html, /No interest rate on Everyday[\s\S]*data-go="assets\/Cash">Go to Cash →/);
+  assert.match(html, /No interest rate on Everyday[\s\S]*data-go="accounts">Go to Bank accounts →/);
   assert.match(html, /Redraw isn't counted as cash/);
   assert.match(offsetCompareHtml(Object.assign({}, c, { best: { name: "Investment loan", rate: 6.5, effective: 3.9, deductible: true } })), /after tax — Investment loan is an investment loan/);
   assert.ok(!/<button/.test(offsetCompareHtml(c, true)));

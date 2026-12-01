@@ -115,8 +115,10 @@ cards*, *Offsets*. Folded (advanced): **Allocation**, **Net worth over time**, *
 day; change a figure or remove a day, days out of line flagged), **Where your wealth sits**.
 
 ### Bank accounts — `/accounts`
-Cash held and owed on cards and loans; each bank account (everyday, savings, offset) and credit card with *Details*
-and *Update*; **Debts** (personal loans, HECS etc.) — the debts are edited here (view `debts`).
+Cash held and owed on cards and loans. Cash cards offer *Update* and *Details* for balance history, interest rates,
+or the linked loan. **Unlinked cash** is included in net worth and can be used on transactions after linking an
+account. **Cash over time** charts recorded cash and offsets. **Other debts** holds cards, personal loans and similar
+balances (view `debts`).
 
 ### Investments — `/assets/<group>`
 Opened from Accounts with no pills of its own; titled for the group.

@@ -476,26 +476,35 @@ const JOURNEYS = {
     let t = await em.innerText();
     check(/Savings account or offset\?/.test(t) && /offset saves [\d.]+% a year after tax/.test(t), 'the offset comparison is missing: ' + t.slice(0, 200));
     check(/No interest rate on .*Everyday Account/.test(t), 'accounts without a rate are not listed');
-    const link = em.locator('.yr-offset [data-go="assets/Cash"]');
+    const link = em.locator('.yr-offset [data-go="accounts"]');
     check(await link.count() === 1, 'no way to where a rate is entered');
     await link.click();
-    await waited(page, () => document.body.dataset.currentPage === 'assets', 'Investments → Cash');
+    await waited(page, () => document.body.dataset.currentPage === 'accounts', 'Bank accounts');
     // Enter a rate on the first cash account — out of range first, then a real one.
-    const row = page.locator('#assetsSub-Cash .m-row').filter({ hasText: 'Everyday Account' }).first();
-    await row.locator('[data-row-toggle]').first().click();
-    const rate = row.locator('input.a-rate');
+    const row = page.locator('#accountsTable .acct-card').filter({ hasText: 'Everyday Account' }).first();
+    await row.getByRole('button', {name:'Details', exact:true}).click();
+    const edit = row.getByRole('button', {name:'Edit rate', exact:true});
+    await edit.click();
+    const dialog = page.getByRole('dialog', {name:'Edit interest rate'});
+    const rate = dialog.getByLabel('Interest rate (% p.a.)');
     await rate.waitFor({ state: 'visible' });
-    check(await page.locator('label[for="' + await rate.getAttribute('id') + '"]').innerText() === 'Interest rate', 'the rate field is not labelled');
     await rate.fill('30');
-    await waited(page, () => document.querySelector('#assetsSub-Cash input.a-rate[aria-invalid="true"]'), 'the out-of-range message');
+    await dialog.getByRole('button', {name:'Save', exact:true}).click();
+    await dialog.getByRole('alert').filter({hasText:'Enter a rate from 0% to 25%'}).waitFor();
     check(await stored(page, "state.assets.find(a => a.what === 'Everyday Account').interestRate") == null, 'a 30% rate was saved');
-    await rate.fill('4.5');
-    await eventually(async () => await stored(page, "state.assets.find(a => a.what === 'Everyday Account').interestRate") === 4.5);
-    check(await stored(page, "state.assets.find(a => a.what === 'Everyday Account').interestRate") === 4.5, 'the rate was not saved');
-    await rate.fill('');
-    await eventually(async () => await stored(page, "'interestRate' in state.assets.find(a => a.what === 'Everyday Account')") === false);
+    const save = async value => {
+      await rate.fill(value);
+      await dialog.getByRole('button', {name:'Save',exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
+    };
+    await save('4.5');
+    await row.getByText('4.5% p.a.', {exact:true}).waitFor();
+    await edit.click();
+    await save('');
+    await row.getByText('Not entered', {exact:true}).waitFor();
     check(await stored(page, "'interestRate' in state.assets.find(a => a.what === 'Everyday Account')") === false, 'clearing the rate did not remove it');
-    await rate.fill('4.5');
+    await edit.click();
+    await save('4.5');
     await eventually(async () => await stored(page, "state.assets.find(a => a.what === 'Everyday Account').interestRate") === 4.5);
     // The review now compares it.
     await go(page, 'reports', 'data-report', 'review');
@@ -505,6 +514,65 @@ const JOURNEYS = {
     for(const width of [320, 390, 768, 1280]){
       await page.setViewportSize({ width, height: 844 }); await settle(page);
       check(!await page.locator('.yr-offset').evaluate((e, w) => e.getBoundingClientRect().right > w + 1 || document.documentElement.scrollWidth > w + 1, width), 'the comparison overflows at ' + width);
+    }
+  },
+
+  async cashaccounts(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.assets.push({id:'example-loose-cash',what:'Cash at home',category:'Cash',amount:800,
+        history:[{date:'2026-09-01',value:500},{date:'2026-10-01',value:800}]});
+      commit(['assets']);
+    });
+    await go(page, 'networth');
+    const nav = page.locator('#netWorthBody [data-go-record="cash-card-asset:example-loose-cash"]');
+    await nav.click();
+    await page.waitForURL('**/accounts');
+    const cash = page.locator('#accountsUnlinkedCash .acct-card').filter({hasText:'Cash at home'});
+    await cash.getByRole('button', {name:'Details',exact:true}).click();
+    await cash.getByText('Balance history', {exact:true}).click();
+    await cash.getByText('$800.00', {exact:true}).waitFor();
+    await cash.getByRole('button', {name:'Update Cash at home balance'}).click();
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:844});
+      check(await cash.evaluate(el => {
+        const card = el.getBoundingClientRect();
+        const input = el.querySelector('.acct-bal-input').getBoundingClientRect();
+        return input.width >= 44 && input.left >= card.left && input.right <= card.right;
+      }), 'the balance field does not fit its card at ' + width);
+    }
+    await cash.getByRole('spinbutton', {name:'Cash at home balance'}).fill('850');
+    await cash.getByRole('button', {name:'Save',exact:true}).click();
+    await cash.getByText('$850.00', {exact:true}).waitFor();
+    const chart = page.locator('#accountsCashHistory');
+    await chart.locator('summary').click();
+    await chart.getByRole('img', {name:'Recorded cash and offsets over time'}).waitFor();
+    const chartTotal = () => chart.locator('.acct-cash-fact b').innerText();
+    const totals = () => page.locator('#accountsTable .acct-totals').innerText();
+    const before = await totals(), chartBefore = await chartTotal();
+    const history = await stored(page, 'JSON.stringify(state.assets.find(a => a.id === "example-loose-cash").history)');
+    await cash.getByRole('button', {name:'Link account',exact:true}).click();
+    await answerDialog(page, false);
+    check(await cash.isVisible(), 'cancelling linked the balance');
+    await cash.getByRole('button', {name:'Link account',exact:true}).click();
+    await answerDialog(page, true);
+    await cash.waitFor({state:'detached'});
+    check(await stored(page, 'state.accounts.filter(a => a.link === "asset:example-loose-cash").length') === 1, 'linking did not use the existing asset');
+    check(await stored(page, 'JSON.stringify(state.assets.find(a => a.id === "example-loose-cash").history)') === history, 'linking changed balance history');
+    check(await totals() === before && await chartTotal() === chartBefore, 'linking counted cash twice');
+    const offset = page.locator('#accountsTable .acct-card').filter({hasText:/Offset · updated/}).first();
+    await offset.getByRole('button', {name:'Details',exact:true}).click();
+    await offset.getByText('Linked loan', {exact:true}).waitFor();
+    check(await offset.locator('[data-detail="loan"]').count() === 1, 'the offset does not link to its loan');
+    await offset.getByText('Account settings', {exact:true}).click();
+    check(await offset.getByLabel('Account type', {exact:true}).isVisible(), 'account setup is unavailable from its card');
+    check(await offset.getByRole('button', {name:/Add automatic payment/}).isVisible(), 'automatic-payment setup is unavailable from its card');
+    await offset.getByText('Account settings', {exact:true}).click();
+    for(const width of [320,390,1280]){
+      await page.setViewportSize({width,height:844});
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Bank accounts overflow at ' + width);
+      check((await offset.getByText('Balance history', {exact:true}).boundingBox()).height >= 24, 'balance history target is too small at ' + width);
     }
   },
 
@@ -3270,7 +3338,7 @@ const JOURNEYS = {
       await page.waitForFunction(() => document.body.dataset.currentPage === "networth");
     }
     // Cash's offsets and Debts' property loans have their own rows where there are some (the sample household has both).
-    check(await page.locator('#netWorthBody .nw-foot-link[data-go="assets/Offsets"]').count() === 1, 'Cash offers no way to Offsets');
+    check(await page.locator('#netWorthBody .nw-name [data-go="accounts"]').filter({hasText:'Offset'}).count() === 1, 'Cash offers no way to its offset account');
     check(await page.locator('#netWorthBody .nw-foot-link[data-go="properties"]').count() === 2, 'Property and Debts do not both offer a way to the property page');
     await enter();
     const back = page.locator('#pageBack');
@@ -3491,17 +3559,19 @@ const JOURNEYS = {
       // A desktop window short enough that one kind's list scrolls (each group lost its "Manage on" row to its heading).
       await page.setViewportSize({ width, height: width > 900 ? 600 : 844 });
       await go(page, 'networth');
-      await page.locator('#netWorthBody [data-nw-filter]').nth(1).click();
+      await page.locator('#netWorthBody [data-nw-filter="cash"]').click();
       const filter = await page.locator('#netWorthBody .nw-chip.is-on').textContent();
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      const link = page.locator('#netWorthBody [data-detail]').last();
+      const link = page.locator('#netWorthBody [data-go-record]').last();
+      const card = await link.getAttribute('data-go-record');
       await link.scrollIntoViewIfNeeded();
       // With the folds under the list (Net worth history, November 2026), the bottom of a short desktop window put the
       // last row under the sticky header — out of reach, so Playwright scrolled the page before clicking. Clear of it.
       await link.evaluate(e => { const top = e.getBoundingClientRect().top, bar = document.querySelector('.app-topbar').getBoundingClientRect().bottom; if(top < bar + 8) window.scrollBy(0, top - bar - 40); });
       const y = await page.evaluate(() => scrollY);
       check(y > 50, width + ': the list is too short to scroll (' + y + ')');
-      await link.click(); await page.waitForFunction(() => document.body.dataset.currentPage === 'detail');
+      await link.click();
+      await page.waitForFunction(id => document.body.dataset.currentPage === 'accounts' && document.activeElement.id === id, card);
       await page.goBack(); await page.waitForFunction(() => document.body.dataset.currentPage === 'networth');
       await page.waitForFunction(want => Math.abs(scrollY - want) < 30, y, { timeout: 5000 }).catch(() => {});
       const back = await page.evaluate(() => ({ y: scrollY, filter: document.querySelector('#netWorthBody .nw-chip.is-on').textContent }));

@@ -1163,9 +1163,9 @@
   }
   .acct-del{ color: var(--bad-ink); }
   .acct-bal-edit{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; }
-  .acct-bal-edit label{ display:flex; align-items:center; gap:6px; font-size:var(--fs-sm); color: var(--ink-soft); flex:1 1 180px; }
+  .acct-bal-edit label{ display:flex; align-items:center; gap:6px; font-size:var(--fs-sm); color: var(--ink-soft); flex:1 1 180px; min-width:0; }
 
-  .acct-bal-input{ flex:1 1 120px; min-width:0; font-variant-numeric: tabular-nums; }
+  .acct-bal-input{ flex:1 1 0; min-width:0; width:0; font-variant-numeric: tabular-nums; }
   .acct-bal-input:focus, .acct-mgmt-limit:focus, .acct-mgmt-link:focus, .acct-mgmt-autopay:focus, .acct-mgmt-payday:focus{ border-color: var(--brass); outline:none; box-shadow: var(--focus-ring); }
   .acct-card-edit{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
   .acct-field{ display:flex; flex-direction:column; gap:4px; min-width:0; }
@@ -1177,11 +1177,24 @@
   .acct-field-wide{ grid-column: 1 / -1; }
   .acct-card-edit .acct-mgmt-name, .acct-card-edit .acct-mgmt-type, .acct-card-edit .acct-mgmt-day{ width:100%; flex:none; box-sizing:border-box; text-align:left; }
   .acct-card-del{ display:flex; justify-content:flex-end; }
+  .acct-cash-note{ margin:0 0 8px; }
+  .acct-cash-details{ border-top:1px solid var(--border); margin-top:10px; padding-top:8px; }
+  .acct-cash-fact, .acct-cash-links{ display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
+  .acct-link-cash, .acct-linked-loan{ color:var(--brass-strong); }
+  .acct-cash-fact > span{ flex:1 1 auto; }
+  .acct-cash-fact small{ display:block; color:var(--ink-soft); }
+  .acct-balance-history{ margin:6px 0 0; }
+  .acct-balance-history summary{ min-height:30px; font-weight:600; cursor:pointer; }
+  .acct-balance-history ul{ list-style:none; margin:4px 0 0; padding:0; }
+  .acct-balance-history li{ display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid var(--border); }
+  .acct-balance-history time{ color:var(--ink-soft); }
+  .acct-balance-history b{ font-variant-numeric:tabular-nums; }
   .acct-loose-row{ display:flex; align-items:center; gap:10px; padding:6px 0; border-bottom:1px dashed var(--border); font-size:var(--fs-sm); }
   .acct-loose-row span{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .acct-loose-row b{ font-variant-numeric: tabular-nums; white-space:nowrap; }
   .acct-loose-row button{ white-space:nowrap; }
   @media (max-width: 480px){
+    .acct-bal-edit label{ flex-basis:100%; }
     .acct-card-edit{ grid-template-columns: 1fr; }
     .ap-row{ grid-template-columns: 1fr; }
     .acct-card-spark{ display:none; }

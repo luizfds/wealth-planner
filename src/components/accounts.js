@@ -1,13 +1,15 @@
 import { state } from "../state.js";
-import { ACCOUNT_TYPES, accountTypeLabel, accountSourceOptions, accountBalance, accountsOverview, isOwedType, isAgentType, rolledBalance } from "../calc/accounts.js";
+import { ACCOUNT_TYPES, accountTypeLabel, accountSourceOptions, accountBalance, accountsOverview, cashBalanceRecords, isOwedType, isAgentType, rolledBalance } from "../calc/accounts.js";
+import { categorySeries, observationDates } from "../calc/history.js";
 import { transactionAccount } from "./expenses.js";
 import { currentStatementCycle } from "../calc/ledger.js";
 import { sparklineHtml, renderLineChart, dateAxisFormat } from "../lib/charts.js";
-import { fmtCurrency0, localDateStr } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { detailLinkHtml } from "./detail.js";
 import { accountAutoPaysHtml } from "./autopay.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { keepUi } from "../lib/keepui.js";
 
 // ---------------- Accounts → Accounts (v3.56.0) ----------------
 // Every place money sits, grouped the way a bank app groups them — cash, cards, loans — each with
@@ -26,6 +28,37 @@ var GROUPS = [
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function shortDate(iso){ return iso ? Number(iso.slice(8, 10)) + " " + MONTHS[Number(iso.slice(5, 7)) - 1] + (iso.slice(0, 4) !== localDateStr().slice(0, 4) ? " " + iso.slice(0, 4) : "") : ""; }
 function daysSince(iso, today){ return iso ? Math.round((Date.parse(today) - Date.parse(iso)) / 86400000) : null; }
+
+function cashDetailsHtml(link, bal, chart = ""){
+  var src = bal.source;
+  if(!src) return "";
+  var info = "";
+  if(src.kind === "asset"){
+    var rate = src.record.interestRate;
+    info = '<div class="acct-cash-fact"><span>Interest rate</span><b>' + (rate == null ? "Not entered" : escapeAttr(String(rate)) + "% p.a.") +
+      '</b><button type="button" class="btn btn-sm btn-ghost" data-acct-rate="' + escapeAttr(link) + '">Edit rate</button></div>';
+  }
+  if(src.kind === "offset"){
+    info = '<div class="acct-cash-fact"><span>Linked loan</span>' +
+      detailLinkHtml("loan", src.record.id, src.record.what || src.property.what || "Property loan", "btn btn-sm btn-ghost acct-linked-loan") + '</div>';
+  }
+  var history = bal.history.filter(h => h && h.date).sort((a, b) => b.date.localeCompare(a.date));
+  return info + '<details class="acct-balance-history"><summary>Balance history</summary>' +
+    (history.length ? chart + '<ul>' + history.map(h => '<li><time datetime="' + escapeAttr(h.date) + '">' + escapeAttr(fmtDate(h.date, { year: true })) +
+      '</time><b>' + fmtCurrency2.format(Number(h.value) || 0) + '</b></li>').join("") + '</ul>'
+      : '<p class="ledger-note">Use Update to record a balance.</p>') + '</details>';
+}
+
+function balanceEditorHtml(id, idx, balance, name, owed){
+  var loose = idx == null;
+  var fields = loose ? ' data-cash-balance="' + escapeAttr(id) + '"' : ' data-acct-index="' + escapeAttr(String(idx)) + '"';
+  var save = loose ? 'data-cash-save="' + escapeAttr(id) + '"' : 'data-acct-bal-save="' + escapeAttr(String(idx)) + '"';
+  return '<div class="acct-bal-edit"><label><span>' + (owed ? "Owed today" : "Balance today") +
+    ' $</span><input type="number" step="0.01" class="acct-bal-input field-control"' + fields + ' value="' +
+    escapeAttr(balance == null ? "" : String(balance)) + '" aria-label="' + escapeAttr(name + (owed ? " amount owed" : " balance")) + '"></label>' +
+    '<button type="button" class="btn btn-sm btn-primary" ' + save + '>Save</button>' +
+    '<button type="button" class="btn btn-sm btn-ghost" data-acct-bal-cancel="' + escapeAttr(id) + '">Cancel</button></div>';
+}
 
 function sourceSelectHtml(a, idx){
   var opts = accountSourceOptions(a);
@@ -51,6 +84,7 @@ export function accountRowHtml(a, idx, today){
   var editing = !!balanceEditing[a.id];
   var owed = bal.owed;
   var agent = isAgentType(a.type);
+  var cash = GROUPS[0].types.includes(a.type);
   var amount = agent
     ? '<span class="acct-bal muted">pays from the rent</span>'
     : bal.balance == null
@@ -68,7 +102,9 @@ export function accountRowHtml(a, idx, today){
   }
   var stale = bal.balance != null && age != null && age > 35;
   // v3.128.0: its own page — beside the toggle, since a button can't sit inside another.
-  var actions = (a.id && !editing ? detailLinkHtml("account", a.id, "Details", "acct-card-detail btn btn-sm btn-ghost") : '') + (editing || agent ? '' : '<button type="button" class="btn btn-sm btn-ghost acct-card-update" data-acct-bal="' + escapeAttr(a.id) + '"' +
+  var details = cash ? '<button type="button" class="btn btn-sm btn-ghost" data-acct-toggle="' + escapeAttr(a.id) +
+    '" aria-expanded="' + open + '">Details</button>' : detailLinkHtml("account", a.id, "Details", "acct-card-detail btn btn-sm btn-ghost");
+  var actions = (a.id && !editing ? details : '') + (editing || agent ? '' : '<button type="button" class="btn btn-sm btn-ghost acct-card-update" data-acct-bal="' + escapeAttr(a.id) + '"' +
         (a.type === "offset" && !bal.source ? ' disabled title="Pick the loan it offsets first"' : '') + ' aria-label="Update ' + escapeAttr(a.name || "account") + ' balance">Update</button>');
   var summary = '<div class="acct-card-main">' +
       '<button type="button" class="acct-card-toggle" data-acct-toggle="' + escapeAttr(a.id) + '" aria-expanded="' + open + '">' +
@@ -78,15 +114,11 @@ export function accountRowHtml(a, idx, today){
       '<span class="acct-card-spark">' + sparklineHtml(bal.history.slice(-12), { width: 56, height: 20 }) + '</span>' +
       amount + (actions ? '<div class="acct-layout-actions">' + actions + '</div>' : '') +
     '</div>';
-  var balanceRow = editing
-    ? '<div class="acct-bal-edit"><label><span>' + (owed ? "Owed today" : "Balance today") + ' $</span><input type="number" step="0.01" class="acct-bal-input field-control" data-acct-index="' + idx + '" value="' + (bal.balance != null ? bal.balance : "") + '" aria-label="' + escapeAttr((a.name || "Account") + (owed ? " amount owed" : " balance")) + '"></label>' +
-        '<button type="button" class="btn btn-sm btn-primary" data-acct-bal-save="' + idx + '">Save</button>' +
-        '<button type="button" class="btn btn-sm btn-ghost" data-acct-bal-cancel="' + escapeAttr(a.id) + '">Cancel</button></div>'
-    : '';
-  var edit = open
+  var balanceRow = editing ? balanceEditorHtml(a.id, idx, bal.balance, a.name || "Account", owed) : "";
+  var chart = '<div class="acct-field-wide acct-chart" data-acct-chart="' + escapeAttr(a.id) + '"></div>';
+  var settings = open
     ? '<div class="acct-card-edit">' +
-        // v3.67.0: the balance over time, drawn after render (renderAccountCharts).
-        (agent ? '' : '<div class="acct-field-wide acct-chart" data-acct-chart="' + escapeAttr(a.id) + '"></div>') +
+        (agent || cash ? "" : chart) +
         '<label class="acct-field acct-field-wide"><span>Name</span><input type="text" class="acct-mgmt-name field-control" data-acct-index="' + idx + '" value="' + escapeAttr(a.name || "") + '" placeholder="Account name" aria-label="Account name"></label>' +
         '<label class="acct-field"><span>Type</span><select class="acct-mgmt-type field-control" data-acct-index="' + idx + '" aria-label="Account type">' +
           ACCOUNT_TYPES.map(function(t){ return '<option value="' + t.key + '"' + (a.type === t.key ? " selected" : "") + '>' + t.label + '</option>'; }).join("") + '</select></label>' +
@@ -109,27 +141,56 @@ export function accountRowHtml(a, idx, today){
         '<div class="acct-field-wide acct-card-del"><button type="button" class="btn btn-danger btn-sm row-del" data-acct-del="' + idx + '" aria-label="Delete account">Delete account</button></div>' +
       '</div>'
     : '';
+  var edit = open && cash ? '<div class="acct-cash-details">' + cashDetailsHtml(a.link, bal, chart) +
+    '<div class="acct-cash-links">' + detailLinkHtml("account", a.id, "Account activity", "btn btn-sm btn-ghost") +
+    (bal.source?.kind === "asset" ? detailLinkHtml("asset", bal.source.record.id, "Cash record settings", "btn btn-sm btn-ghost") : '') +
+    '</div><details class="acct-balance-history"><summary>Account settings</summary>' + settings + '</details></div>' : settings;
   // #428: an id, so Details → Manage lands on this card.
-  return '<div class="acct-card' + (open ? " is-open" : "") + '"' + (a.id ? ' id="acct-card-' + escapeAttr(a.id) + '"' : '') + ' data-acct-index="' + idx + '">' + summary + balanceRow + edit + '</div>';
+  return '<div class="acct-card' + (open ? " is-open" : "") + '"' + (a.id ? ' id="acct-card-' + escapeAttr(a.id) + '" tabindex="-1"' : '') + ' data-acct-index="' + idx + '">' + summary + balanceRow + edit + '</div>';
+}
+
+function unlinkedCashRowHtml(line){
+  var open = !!openAccounts[line.link], editing = !!balanceEditing[line.link];
+  var bal = accountBalance({ link: line.link, type: line.suggest });
+  var key = escapeAttr(line.link);
+  return '<div class="acct-card' + (open ? ' is-open' : '') + '" id="cash-card-' + key + '" tabindex="-1">' +
+    '<div class="acct-card-main"><button type="button" class="acct-card-toggle" data-acct-toggle="' + key + '" aria-expanded="' + open + '">' +
+    '<span class="acct-card-name">' + escapeAttr(line.label) + '</span><span class="acct-card-sub">' +
+    (line.suggest === "offset" ? "Offset" : "Cash") + (bal.date ? ' · updated ' + escapeAttr(shortDate(bal.date)) : '') + '</span></button>' +
+    '<span class="acct-card-spark"></span><span class="acct-bal">' + fmtCurrency0.format(line.value) + '</span>' +
+    '<div class="acct-layout-actions">' + (editing ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-acct-toggle="' + key +
+    '" aria-expanded="' + open + '">Details</button><button type="button" class="btn btn-sm btn-ghost" data-cash-update="' + key +
+    '" aria-label="Update ' + escapeAttr(line.label) + ' balance">Update</button>') +
+    '<button type="button" class="btn btn-sm btn-ghost acct-link-cash" data-acct-adopt="' + key + '" data-acct-adopt-type="' + escapeAttr(line.suggest) + '">Link account</button></div></div>' +
+    (editing ? balanceEditorHtml(line.link, null, line.value, line.label, false) : '') +
+    (open ? '<div class="acct-card-edit"><div class="acct-field-wide">' + cashDetailsHtml(line.link, bal) +
+      (bal.source?.kind === "asset" ? detailLinkHtml("asset", bal.source.record.id, "Cash record settings", "btn btn-sm btn-ghost") : '') + '</div></div>' : '') +
+    '</div>';
 }
 
 export function accountsPageHtml(today){
   today = today || localDateStr();
-  if(!state.accounts.length && !accountsOverview().loose.length){
+  var ov = accountsOverview({ today: today, accountOf: transactionAccount });
+  if(!ov.accounts.length && !ov.loose.length){
     return emptyStateHtml("No accounts yet. Add your everyday account, savings, cards and loans — each with its balance — and tag spending with the account it came out of.", { add: "#addAccountBtn", label: "+ Add account" });
   }
-  var ov = accountsOverview({ accountOf: transactionAccount });
+  var cash = ov.loose.filter(l => !l.owed), owed = ov.loose.filter(l => l.owed);
   var head = '<div class="acct-totals"><div><span>Cash held</span><b>' + fmtCurrency0.format(ov.held) + '</b></div>' +
     '<div><span>Total owed</span><b class="' + (ov.owed > 0 ? "owed" : "") + '">' + (ov.owed > 0 ? "−" : "") + fmtCurrency0.format(ov.owed) + '</b><small>Includes property loans</small></div></div>';
   var groups = GROUPS.map(function(g){
     var rows = state.accounts.map(function(a, i){ return { a: a, i: i }; }).filter(function(x){ return g.types.indexOf(x.a.type) !== -1; });
     if(!rows.length) return "";
     return '<div class="acct-group"><div class="acct-group-title">' + g.title + '</div>' + rows.map(function(x){ return accountRowHtml(x.a, x.i, today); }).join("") + '</div>';
-  }).filter(Boolean);
-  var loose = ov.loose.length
+  });
+  if(cash.length) groups[0] += '<section class="acct-group" id="accountsUnlinkedCash" tabindex="-1" aria-labelledby="unlinkedCashTitle">' +
+    '<h3 class="acct-group-title" id="unlinkedCashTitle">Unlinked cash</h3>' +
+    '<p class="ledger-note acct-cash-note">Included in cash held and net worth. Link an account to use it on transactions.</p>' +
+    cash.map(unlinkedCashRowHtml).join("") + '</section>';
+  groups = groups.filter(Boolean);
+  var loose = owed.length
     ? '<div class="acct-group acct-loose"><div class="acct-group-title">Balances with no account yet</div>' +
         '<p class="ledger-note" style="margin:0 0 6px">These already count in net worth. Make each an account so it\'s updated here with the rest.</p>' +
-        ov.loose.map(function(l){
+        owed.map(function(l){
           return '<div class="acct-loose-row"><span>' + escapeAttr(l.label) + '</span><b class="' + (l.owed ? "owed" : "") + '">' + (l.owed && l.value > 0 ? "−" : "") + fmtCurrency0.format(Math.abs(l.value)) + '</b>' +
             '<button type="button" class="btn btn-sm btn-ghost" data-acct-adopt="' + escapeAttr(l.link) + '" data-acct-adopt-type="' + l.suggest + '">Make it an account</button></div>';
         }).join("") + '</div>'
@@ -142,7 +203,33 @@ export function accountsPageHtml(today){
 
 export function renderAccountsPage(){
   var el = typeof document !== "undefined" && document.getElementById("accountsTable");
-  if(el){ el.innerHTML = accountsPageHtml(); renderAccountCharts(el); }
+  if(!el) return;
+  keepUi(function(){ el.innerHTML = accountsPageHtml(); renderAccountCharts(el); });
+  var fold = document.getElementById("accountsCashHistory");
+  if(fold){
+    fold.hidden = !cashBalanceRecords(state).length;
+    if(fold.open) renderCashHistory();
+  }
+}
+
+export function renderCashHistory(){
+  var host = document.getElementById("accountsCashChart");
+  if(!host) return;
+  var records = cashBalanceRecords(state);
+  var days = observationDates(records.map(row => row.history), []);
+  if(days.length < 2){
+    host.innerHTML = '<p class="ledger-note">Record balances on two different dates to see cash and offsets over time.</p>';
+    return;
+  }
+  var points = categorySeries(records, days);
+  var latest = points[points.length - 1];
+  host.innerHTML = '<div class="acct-cash-fact"><span>Recorded cash and offsets <small>' +
+    escapeAttr(fmtDate(latest.dateLabel, { year: true })) + '</small></span><b>' +
+    fmtCurrency0.format(latest.y) + '</b></div><div></div>';
+  renderLineChart(host.lastElementChild, [{ label: "Cash and offsets", colorClass: "series-color-0", points: points }], {
+    height: 200, yFormat: v => fmtCurrency0.format(v), xFormat: dateAxisFormat(points), xTickCount: Math.min(6, points.length),
+    ariaLabel: "Recorded cash and offsets over time", baseline: "auto", stepped: true, alwaysLegend: false
+  });
 }
 // An account's recorded balances as chart points, carried to today. Owed balances stay positive —
 // the chart is "what it owes", read with the card's own label.

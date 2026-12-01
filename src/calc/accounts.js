@@ -80,6 +80,13 @@ function allLoans(s){
 }
 function cashAssets(s){ return ((s || state).assets || []).filter(function(a){ return a.category === "Cash"; }); }
 
+// Read the underlying records once, whether or not a bank account links to them.
+export function cashBalanceRecords(st){
+  return cashAssets(st).map(a => ({ history: a.history }))
+    .concat(allLoans(st).filter(x => Number(x.loan.offsetBalance) || x.loan.offsetHistory?.length)
+      .map(x => ({ history: x.loan.offsetHistory })));
+}
+
 // What an account's balance can come from, for its type — every record of the right kind, with the
 // ones another account already uses marked so the picker can say so.
 export function accountSourceOptions(account){
@@ -281,7 +288,7 @@ export function accountsOverview(opts){
   (state.debts || []).forEach(function(d){ if(d.id && !linked["debt:" + d.id]) loose.push({ link: "debt:" + d.id, label: d.what || "Debt", value: Number(d.balance) || 0, owed: true, suggest: /card/i.test(d.what || "") ? "credit" : "loan" }); });
   allLoans().forEach(function(x){
     if(!linked["loan:" + x.loan.id] && !x.loan.endedOn) loose.push({ link: "loan:" + x.loan.id, label: x.loan.what || x.property.what || "Loan", value: Number(x.loan.balance) || 0, owed: true, suggest: "loan" });
-    if(!linked["offset:" + x.loan.id] && Number(x.loan.offsetBalance) > 0) loose.push({ link: "offset:" + x.loan.id, label: (x.loan.what || x.property.what || "Loan") + " — offset", value: Number(x.loan.offsetBalance) || 0, owed: false, suggest: "offset" });
+    if(!linked["offset:" + x.loan.id] && (Number(x.loan.offsetBalance) || x.loan.offsetHistory?.length)) loose.push({ link: "offset:" + x.loan.id, label: (x.loan.what || x.property.what || "Loan") + " — offset", value: Number(x.loan.offsetBalance) || 0, owed: false, suggest: "offset" });
   });
   var held = 0, owed = 0;
   accounts.forEach(function(x){ if(x.bal.balance == null) return; if(x.bal.owed) owed += x.bal.balance; else held += x.bal.balance; });

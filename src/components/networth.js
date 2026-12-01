@@ -19,19 +19,22 @@ function money(v){ return (v < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(v)
 // titled with the group's name (ASSET_PAGE_TITLES; "Other things" is Vehicle and Other together).
 var MANAGE = { cash: "accounts", invest: "assets/Shares", super: "assets/Super", property: "properties", other: "assets/Other", debts: "accounts" };
 // What each card ends with: a row in the link colour naming what its page holds, so the way there reads as one — the
-// heading's › alone didn't (the owner, after #438). A row with `when` shows only where the group has such rows: Cash's
-// offsets and its cash held outside a bank account (on Investments' Offsets and Cash, with no other way in from here),
-// Debts' property loans.
+// heading's › alone didn't (the owner, after #438).
 var FOOT = {
-  cash: [{ go: "accounts", label: "All accounts and cards" },
-    { go: "assets/Offsets", label: "Offsets", when: function(r){ return r.kind === "loan"; } },
-    { go: "assets/Cash", label: "Cash not in an account", when: function(r){ return r.kind === "asset" && !(state.accounts || []).some(function(a){ return a && a.link === "asset:" + r.id; }); } }],
+  cash: [{ go: "accounts", label: "All accounts and cards" }],
   invest: [{ go: "assets/Shares", label: "Performance, winners and losers" }],
   super: [{ go: "assets/Super", label: "Contributions and super over time" }],
   property: [{ go: "properties", label: "Loans, income and costs" }],
   other: [{ go: "assets/Other", label: "Each item's value over time" }],
   debts: [{ go: "accounts", label: "All accounts and cards" }, { go: "properties", label: "Property loans", when: function(r){ return r.kind === "loan"; } }]
 };
+function cashRecordLink(r){
+  var source = (r.kind === "loan" ? "offset:" : "asset:") + r.id;
+  var account = state.accounts.find(a => a.link === source && a.id);
+  var card = account ? "acct-card-" + account.id : "cash-card-" + source;
+  return '<button type="button" class="detail-link" data-go="accounts" data-go-record="' +
+    escapeAttr(card) + '">' + escapeAttr(r.name) + '</button>';
+}
 function footHtml(g){
   var rows = (FOOT[g.key] || []).filter(function(f){ return !f.when || g.rows.some(f.when); });
   if(!rows.length) return "";
@@ -78,7 +81,8 @@ export function netWorthPageHtml(){
       if(r.buying) return '<li class="nw-buying"><span class="nw-name"><button type="button" class="nw-buy-link" data-go="properties">' + escapeAttr(r.name) + '</button>' +
         '<small><span class="nw-wip">Buying</span> ' + escapeAttr(r.sub + (r.settles ? " · settles " + fmtDate(r.settles, { year: r.settles.slice(0, 4) !== today.slice(0, 4) }) : "")) + '</small></span>' +
         '<b>' + money(r.value) + '</b></li>';
-      return '<li><span class="nw-name">' + (r.id ? detailLinkHtml(r.kind, r.id, r.name) : escapeAttr(r.name)) + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span><b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
+      var record = !r.id ? escapeAttr(r.name) : g.key === "cash" ? cashRecordLink(r) : detailLinkHtml(r.kind, r.id, r.name);
+      return '<li><span class="nw-name">' + record + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span><b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
     }).join("") + '</ul>' + footHtml(g) + '</section>';
   }).join("") + "</div>" + hiddenPartsLineHtml();
 }

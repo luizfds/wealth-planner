@@ -7,14 +7,55 @@ import { projectSpent } from "../calc/projects.js";
 // costs fed by the transactions that paid them, the settlement checklist, a property's money. Listeners:
 // spendingwiring.js (a transaction), buyingwiring.js (a purchase), propertieswiring.js (a property).
 import { state } from "../state.js";
-import { propertyTargets, propertyOf, propertyCache, purchaseCostChoices, linkEffect, costTransactions, shortDate, settlementCheck, propertySuggestions, propertyYear } from "../calc/propertymoney.js";
+import { propertyTargets, propertyOf, propertyCache, purchaseCostChoices, cashPurchaseCosts, propertyPaymentChoices, linkEffect, linkTransaction, costTransactions, shortDate, settlementCheck, propertySuggestions, propertyYear } from "../calc/propertymoney.js";
 import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { claimItems } from "../calc/claims.js";
 import { periodsOf } from "../calc/ledger.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { costAmount } from "../calc/purchase.js";
+import { costAmount, setCostPaid } from "../calc/purchase.js";
+import { accountBalance, restoreImportedBalance } from "../calc/accounts.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
+
+export function propertyPaymentFieldsHtml(prefix, propertyId, costId, purchasesOnly = false, fixed = false){
+  var targets = propertyPaymentChoices(state, purchasesOnly);
+  var selected = targets.find(x => x.id === propertyId);
+  var options = (label, choices, value) => '<option value="">' + label + '</option>' + choices.map(x =>
+    '<option value="' + escapeAttr(x.id) + '"' + (x.id === value ? ' selected' : '') + '>' + escapeAttr(x.what) + '</option>').join("");
+  var costs = selected?.purchase ? cashPurchaseCosts(selected.purchase) : selected ?
+    (selected.property.expenses || []).filter(l => l.id).concat([{ id:"other", what:"Other cost" }]) : [];
+  return '<div class="property-payment-fields">' +
+    (fixed && selected ? '<div class="field-help">' + escapeAttr(selected.name) + ' · ' + escapeAttr(costs.find(c => c.id === costId)?.what || "Purchase cost") + '</div>' :
+      '<div><label for="' + prefix + 'Property">Property</label><select class="field-control" id="' + prefix + 'Property" data-payment-property>' +
+      options("Choose a property", targets.map(x => ({ id:x.id, what:x.name + (x.purchase ? " · Buying" : "") })), propertyId) + '</select></div>' +
+      '<div><label for="' + prefix + 'Cost">' + (selected?.kind === "investment" ? "Property cost" : "Cost of the purchase") + '</label><select class="field-control" id="' + prefix + 'Cost" data-payment-cost' +
+      (selected ? "" : " disabled") + '>' + options("Choose a cost", costs, costId) + '</select></div>') + '</div>';
+}
+
+// Replace the manual balance adjustment when a transaction takes over a paid cost.
+export function recordPropertyPayment(t, target){
+  var balanceChange;
+  var undo = linkTransaction(state, t, target, { giveBack(p, c){
+    if(t.amount <= 0) return;
+    var account = state.accounts.find(a => a.id === c.paidFrom);
+    var before = account && accountBalance(account);
+    // A payment on or before the account's last snapshot is already in that balance.
+    if(account?.name === t.account && before?.date && t.date <= before.date){
+      delete c.paidTaken;
+      c.paid = false;
+      return;
+    }
+    setCostPaid(state, p, c, false, undefined, before?.date || localDateStr());
+    var after = account && accountBalance(account);
+    if(before && after.balance !== before.balance){
+      balanceChange = { id:account.id, prev:before.balance, prevDate:before.date, value:after.balance, date:after.date };
+    }
+  } });
+  return function(){
+    if(balanceChange) restoreImportedBalance(balanceChange);
+    undo();
+  };
+}
 
 // Which "What it's for" a transaction's editor shows, by its index, this visit — before a property's been picked.
 export var txForUi = { mode: {} };
@@ -106,7 +147,7 @@ function costNote(st, p, costId){
 // A purchase's cost, opened: the transactions that paid it. → html (inside the cost's editor).
 export function costTransactionsHtml(st, p, costId){
   var txs = costTransactions(st, p.id, costId);
-  if(!txs.length) return '<p class="field-help buy-cost-tx-none">No transaction yet — link the one that paid it (open it in Transactions → What it\'s for → A property), or one that mentions it will be suggested in the Budget inbox.</p>';
+  if(!txs.length) return '<p class="field-help buy-cost-tx-none">Link an existing payment from Transactions → What it\'s for → A property.</p>';
   return '<ul class="buy-cost-txs" aria-label="Paid by">' + txs.map(function(t){
     return '<li><span>' + escapeAttr(t.what || "Transaction") + ' <small>· ' + escapeAttr(shortDate(t.date)) + (t.account ? ' · ' + escapeAttr(t.account) : '') + '</small></span><b>' + fmtCurrency2.format(Number(t.amount) || 0) + '</b>' +
       '<button type="button" class="btn btn-sm btn-ghost" data-buy-unlink="' + st.transactions.indexOf(t) + '" aria-label="' + escapeAttr("Unlink " + (t.what || "this transaction")) + '">Unlink</button></li>';

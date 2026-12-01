@@ -21,8 +21,8 @@ import { spendingTrends, monthKeyLabel } from "../calc/trends.js";
 import { figureAttrs, escapeAttr, segLabel } from "../lib/html.js";
 import { renderAccountsPage } from "./accounts.js";
 import { cashflowEntries, filterEntries, entryTotals, periodSummary } from "../calc/cashflowlist.js";
-import { propertyCache, isPropertyMoney, propertyTargets, targetById } from "../calc/propertymoney.js";
-import { txForHtml, propertySubHtml, propertyNoteHtml, propertyAsideHtml } from "./propertymoney.js";
+import { propertyCache, isPropertyMoney, propertyTargets, targetById, propertyPaymentChoices, propertyPaymentTarget, linkTransaction } from "../calc/propertymoney.js";
+import { txForHtml, propertySubHtml, propertyNoteHtml, propertyAsideHtml, propertyPaymentFieldsHtml, recordPropertyPayment } from "./propertymoney.js";
 import { purchaseCardFigures } from "./buying.js";
 import { hasOwnDates } from "../calc/txviews.js";
 import { keepUi } from "../lib/keepui.js";
@@ -885,12 +885,14 @@ export function quickLogChipOrder(){
     })
     .map(function(x){ return x.item; });
 }
-export function openQuickLog(projectId, itemId){
+export function openQuickLog(projectId, itemId, payment){
   quickLog = { projectId: typeof projectId === "string" ? projectId : null, linkedId: null, dateOpen: false, showAllChips: false, chipFilter: "", sign: 1, refundOf: null, tripYes: true };
+  if(payment) Object.assign(quickLog, { propertyMode:true, propertyId:payment.id, costId:payment.cost, accountId:payment.accountId, dateOpen:true, payment });
   var event = eventBudget(state, quickLog.projectId);
   var item = eventItem(event, itemId);
   if(item) quickLog.eventItemId = item.id;
   renderQuickLogSheet();
+  if(payment?.amount > 0) document.getElementById("quickLogAmount").value = payment.amount;
   if(item){
     var amount = Math.round(item.budget * 100) - (itemSpending(event, eventBudgetTransactions(state, event)).get(item.id) || 0);
     var input = document.getElementById("quickLogAmount");
@@ -922,7 +924,7 @@ export function setQuickLogLink(id){
 // it to the trip; "No" leaves the line as picked and remembers the answer. Not asked for a refund, a bill or a
 // protected line (rent, a property's costs) — calc/trips.js tripTakes.
 export function quickLogTrip(dateStr){
-  if(!quickLog || quickLog.sign < 0) return null;
+  if(!quickLog || quickLog.sign < 0 || quickLog.propertyMode) return null;
   var trip = tripOn(dateStr || localDateStr(), state.trips);
   if(!trip || !trip.lineId || !budgetLineItems().some(function(l){ return l.id === trip.lineId; })) return null;
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
@@ -1004,6 +1006,7 @@ export function setQuickLogDateOpen(value){
 // already gone this month. It's the whole reason to pick a line before logging rather than
 // after — you find out you're at $120 of $200 *while* deciding, not on a report later.
 export function quickLogContextText(item){
+  if(quickLog?.propertyMode) return "Purchase and investment costs are tracked with the property.";
   if(quickLog && quickLog.projectId) return eventFundingHint(quickLog.projectId, quickLog.date);
   if(quickLog && quickLog.sign < 0){
     return item
@@ -1025,7 +1028,7 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
   var t = {
     id: genId("t"),
-    date: dateStr || localDateStr(),
+    date: dateStr || quickLog.date || localDateStr(),
     // Magnitude from the field, sign from the toggle — see setQuickLogSign.
     amount: Math.abs(Number(amount) || 0) * (quickLog.sign < 0 ? -1 : 1),
     what: (note || "").trim(),
@@ -1035,6 +1038,14 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
     // (transactionCategory), so storing a copy here would go stale the moment the line is recategorised.
     category: item ? "" : (category || "")
   };
+  if(quickLog.propertyMode){
+    var target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
+    if(quickLog.accountId) setRowAccount(t, "account", quickLog.accountId);
+    if(target){
+      if(draft) linkTransaction(state, t, target);
+      else recordPropertyPayment(t, target);
+    }
+  }
   // Which purchase this undoes, if the user picked one from quickLogRefundChipsHtml's list —
   // display/traceability only (see transactionSummaryText), never required, so guarded on Refund
   // mode rather than trusted to have been cleared by every path that could get here.
@@ -1134,14 +1145,14 @@ function quickLogAmountRowHtml(){
   return '<div class="qlog-amount-row">' +
       '<span class="qlog-currency" aria-hidden="true">' + (refund ? "−$" : "$") + '</span>' +
       '<input type="number" step="0.01" inputmode="decimal" id="quickLogAmount" class="qlog-amount" placeholder="0.00" aria-label="Amount' + (refund ? " refunded" : " spent") + '">' +
-    '</div>' +
+    '</div>' + (quickLog.payment ? "" :
     '<div class="qlog-sign" role="group" aria-label="Spend or refund">' +
       [[1, "Spend"], [-1, "Refund"]].map(function(pair){
         var on = (refund ? -1 : 1) === pair[0];
         return '<button type="button" class="qlog-sign-option' + (on ? " is-selected" : "") + '"' +
           ' data-qlog-sign="' + pair[0] + '" aria-pressed="' + (on ? "true" : "false") + '">' + pair[1] + '</button>';
       }).join("") +
-    '</div>';
+    '</div>');
 }
 function quickLogChipsHtml(){
   var ordered = quickLogChipOrder();
@@ -1184,7 +1195,11 @@ function quickLogChipsHtml(){
     var on = quickLog.projectId === e.id;
     return '<button type="button" class="qlog-chip' + (on ? ' is-selected' : '') + '" data-event-chip="' + escapeAttr(e.id) + '" aria-pressed="' + on + '" aria-label="Event budget: ' + escapeAttr(e.name) + '">' + iconSvg("calendar",15) + ' ' + escapeAttr(e.name) + '</button>';
   }).join("");
-  var oneOffSelected = !quickLog.linkedId && !quickLog.projectId;
+  if(propertyPaymentChoices(state).length){
+    chips += '<button type="button" class="qlog-chip' + (quickLog.propertyMode ? ' is-selected' : '') + '" data-qlog-property aria-pressed="' +
+      !!quickLog.propertyMode + '">' + iconSvg("house",15) + ' A property</button>';
+  }
+  var oneOffSelected = !quickLog.linkedId && !quickLog.projectId && !quickLog.propertyMode;
   chips += '<button type="button" class="qlog-chip qlog-chip-oneoff' + (oneOffSelected ? " is-selected" : "") + '" data-qlog-chip=""' +
     ' aria-pressed="' + (oneOffSelected ? "true" : "false") + '">One-off</button>';
   if(!filter && hasMore && !quickLog.showAllChips){
@@ -1224,30 +1239,36 @@ export function renderQuickLogSheet(){
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
   var event = eventBudget(state, quickLog.projectId);
   var canShare = event?.splitWithFriends === true && quickLog.sign > 0;
+  var title = quickLog.payment ? "Log payment" : quickLog.sign < 0 ? "Log refund" : "Log spend";
+  var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment) : "";
+  var paymentAccount = quickLog.propertyMode ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
+    '<option value="">Choose an account</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
+      (quickLog.accountId === a.id ? ' selected' : '') + '>' + escapeAttr(a.name) + '</option>').join("") + '</select></div></div>' : "";
   root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +
     // The heading follows the toggle. It is the first thing read on the way back to the sheet and
     // the last thing read on the way out of it, and a sheet titled "Log spend" over a button that
     // says "Log refund" is exactly the kind of small disagreement that makes someone stop and
     // check whether the app understood them.
-    '<div class="review-panel qlog-panel" role="dialog" aria-label="' + (quickLog.sign < 0 ? "Log refund" : "Log spend") + '">' +
-      '<div class="review-head"><h4>' + (quickLog.sign < 0 ? "Log refund" : "Log spend") + '</h4>' +
+    '<div class="review-panel qlog-panel" role="dialog" aria-label="' + title + '">' +
+      '<div class="review-head"><h4>' + title + '</h4>' +
       '<button type="button" class="icon-btn" data-qlog-close aria-label="Close">✕</button></div>' +
       quickLogAmountRowHtml() +
-      '<div class="qlog-section-label">What was it for?</div>' +
+      (quickLog.payment ? "" : '<div class="qlog-section-label">What was it for?</div>' +
       quickLogSearchHtml() +
       quickLogChipsHtml() +
-      '<p class="qlog-context">' + escapeAttr(quickLogContextText(item)) + '</p>' +
+      '<p class="qlog-context">' + escapeAttr(quickLogContextText(item)) + '</p>') +
+      paymentFields +
       (event && event.items && event.items.length ? '<div class="qlog-item"><label>Item <span class="label-optional">(optional)</span><select id="quickLogItem" class="field-control">' + eventItemOptions(event, quickLog.eventItemId) + '</select></label><small id="quickLogItemHint" aria-live="polite"></small></div>' : '') +
       (canShare ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
         (quickLog.share ? ' checked' : '') + '> Split with friends</label>' : '') +
       quickLogRefundChipsHtml(item) +
       '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + escapeAttr(item ? "Note (optional)" : "What was it? (optional)") + '" aria-label="Note (optional)">' +
-      quickLogMerchantChipsHtml(item) +
-      quickLogCategoryHtml(item) +
+      (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) + quickLogCategoryHtml(item)) +
       quickLogDateRowHtml() +
+      paymentAccount +
       '<div id="quickLogTrip">' + quickLogTripHtml(quickLog.date) + '</div>' +
       '<button type="button" class="btn review-log-btn qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
-        (quickLog.sign < 0 ? "Log refund" : canShare && quickLog.share ? "Continue to split" : "Log spend") + '</button>' +
+        (canShare && quickLog.share ? "Continue to split" : title) + '</button>' +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>Every field — account, link, description →</button>' +
     '</div></div>';
@@ -1584,6 +1605,7 @@ function transactionRowHtml(t, idx){
 // the selected month, "Year" the selected year, "All" everything.
 export var TX_SCOPES = [{ key: "month", label: "Month" }, { key: "year", label: "Year" }, { key: "all", label: "All" }];
 export var transactionsRange = "month";
+var quickEditorId = null, openingQuickEditor = false;
 export function transactionScopeWindow(scope, todayStr){
   if(scope === "all") return null;
   if(scope === "year"){ var w = selectedYearWindow(todayStr); return { start: w.start, end: w.end, label: w.label }; }
@@ -1634,6 +1656,12 @@ function drawTransactions(){
   var win = ownDates ? null : transactionScopeWindow(transactionsRange);
   var inScope = all.filter(function(e){ return !win || (e.date >= win.start && e.date <= win.end); });
   var shown = filterEntries(inScope, currentTxFilter());
+  var quickIdx = quickEditorId ? state.transactions.findIndex(t => t.id === quickEditorId) : -1;
+  function includeQuickEditor(entries){
+    if(quickIdx < 0 || (!openingQuickEditor && !modernTransactionRowOpen["tx:" + quickIdx]) ||
+        entries.some(e => e.kind === "out" && e.ref === quickIdx)) return "";
+    return '<div class="quick-tx-editor">' + transactionRowHtml(state.transactions[quickIdx], quickIdx) + '</div>';
+  }
   var totals = entryTotals(shown);
   // November 2026: the period as chips over the list — the budget's lines, one-offs, moved, money in (its own, whatever's
   // filtered), each a filter.
@@ -1646,7 +1674,7 @@ function drawTransactions(){
   var bulk = txSelect.on ? bulkBarHtml(transactionLinkOptionsHtml(null, false), transactionAccountOptionsHtml("", false),
     (state.projects?.length || state.trips?.length) ? projectOptions("") : "") : "";
   if(!shown.length){
-    container.innerHTML = top + controlHtml + bulk +
+    container.innerHTML = top + controlHtml + bulk + includeQuickEditor([]) +
       '<p class="ledger-note" style="margin:10px 0 0">' + (inScope.length ? "Nothing matches these filters." : "Nothing logged in " + escapeAttr(win ? win.label : "this window") + ". " +
         all.length + (all.length === 1 ? " entry sits" : " entries sit") + " outside it — choose Year or All in Filters, or another period in the header.") + '</p>';
     return;
@@ -1657,7 +1685,7 @@ function drawTransactions(){
   var visible = (transactionsShowAll || !hasMore) ? shown : shown.slice(0, recentCount);
   // v3.117.0: the table, on a wide screen when chosen.
   if(txGrid.on && (typeof window === "undefined" || window.innerWidth > 720)){
-    container.innerHTML = top + controlHtml + bulk + (filtered ? totalsLineHtml(totals, shown.length, shown) : '') +
+    container.innerHTML = top + controlHtml + bulk + includeQuickEditor([]) + (filtered ? totalsLineHtml(totals, shown.length, shown) : '') +
       txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on }) +
       (hasMore ? '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-tx-show-all-toggle="' + (transactionsShowAll ? "0" : "1") + '">' + (transactionsShowAll ? "Show recent only" : "Show all " + shown.length) + '</button></div>' : '');
     return;
@@ -1683,7 +1711,7 @@ function drawTransactions(){
       '</button></div>'
     : "";
   var propNote = txFilters.direction === "property" ? propertyNoteHtml(shown.filter(function(e){ return e.kind === "out"; }).map(function(e){ return state.transactions[e.ref]; }), state) : '';
-  container.innerHTML = top + controlHtml + bulk + propNote + (filtered && !propNote ? totalsLineHtml(totals, shown.length, shown) : '') + '<div class="m-rows">' + rows + '</div>' + toggleHtml;
+  container.innerHTML = top + controlHtml + bulk + includeQuickEditor(visible) + propNote + (filtered && !propNote ? totalsLineHtml(totals, shown.length, shown) : '') + '<div class="m-rows">' + rows + '</div>' + toggleHtml;
 }
 // The entries currently on screen that are spending rows — what "Select all shown" picks.
 export function visibleSpendingIndices(){
@@ -1692,11 +1720,14 @@ export function visibleSpendingIndices(){
   return filterEntries(all.filter(function(e){ return !win || (e.date >= win.start && e.date <= win.end); }), currentTxFilter())
     .filter(function(e){ return e.kind === "out"; }).map(function(e){ return e.ref; });
 }
-export function addTransaction(){
-  state.transactions.push({ id: genId("t"), date: localDateStr(), amount: 0, what: "", linkedExpenseId: null, account: "" });
+export function addTransaction(draft){
+  state.transactions.push(draft || { id: genId("t"), date: localDateStr(), amount: 0, what: "", linkedExpenseId: null, account: "" });
+  quickEditorId = draft?.id || null;
+  openingQuickEditor = !!draft;
   renderTransactions();
   renderActualVsPlannedPanel();
-  commit(["transactions"]);
+  commit(draft?.amount && draft.forCost ? ["transactions", "purchases", "accounts", "assets", "properties", "debts"] : ["transactions"]);
+  openingQuickEditor = false;
 }
 export function deleteTransaction(idx){
   var removed = state.transactions[idx];

@@ -9,7 +9,7 @@ import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransa
 import { setAccountBalance, accountBalance } from "../calc/accounts.js";
 import { linkTransaction, targetById, purchaseCostChoices } from "../calc/propertymoney.js";
 import { setCostPaid } from "../calc/purchase.js";
-import { txForUi } from "./propertymoney.js";
+import { txForUi, recordPropertyPayment } from "./propertymoney.js";
 import { addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions } from "../calc/cashflowlist.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { attachReceipt, detachReceipt } from "../calc/receipts.js";
@@ -37,6 +37,24 @@ import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystac
 import { readInput, markField } from "../lib/validate.js";
 
 var txTable, cfSearchTimer, txGridWide, txGridTimer, firstRunRoot, txReviewRoot, receiptInput, receiptFor;
+
+export async function openFullTransaction(draft, propertyMode, propertyId){
+  if(await showPage("expenses") === false) return;
+  showExpensesSubpage("spending", { replace:true });
+  if(draft.amount && draft.forCost){
+    recordPropertyPayment(draft, { type:"purchase", id:draft.forProperty, cost:draft.forCost });
+  }
+  var idx = state.transactions.length;
+  if(propertyMode){
+    txForUi.mode[idx] = "prop";
+    txForUi.prop ||= {};
+    txForUi.prop[idx] = propertyId || "";
+  } else {
+    delete txForUi.mode[idx];
+  }
+  addTransaction(draft);
+  openNewRowModal("transactionsTable", "tx", idx, modernTransactionRowOpen, draft.amount ? null : draft);
+}
 
 // ---------------- Spending's list, registered (v3.206.2, item 237b) ----------------
 // "tx": a transaction, edited by Spending's own handlers — the generic row code only discards an untouched new one.
@@ -490,14 +508,6 @@ export function wireSpending(){
       if(leftEl){ leftEl.textContent = Math.abs(left) < 0.01 ? "All placed" : fmtCurrency2.format(Math.abs(left)) + (left > 0 ? " left to place" : " too much"); leftEl.classList.toggle("warn", Math.abs(left) >= 0.01); }
       if(saveEl) saveEl.disabled = Math.abs(left) >= 0.01;
     }
-  });
-  // "Every field" in Log spend's sheet (the page's own button for it went — the follow-up review): a blank transaction
-  // in the row editor. The sheet closes first (cashflowwiring.js), then this opens the editor.
-  document.addEventListener("click", function(e){
-    if(!e.target.closest("[data-tx-add-full]")) return;
-    addTransaction();
-    var newTx = state.transactions[state.transactions.length - 1];
-    openNewRowModal("transactionsTable", "tx", state.transactions.length - 1, modernTransactionRowOpen, newTx);
   });
   wireModernRowToggle("transactionsTable", modernTransactionRowOpen);
   document.addEventListener("click", function(e){

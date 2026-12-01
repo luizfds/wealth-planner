@@ -20,6 +20,7 @@ import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
+import { setBankPropertyPayment } from "./bank-import.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel } from "./expenses.js";
@@ -363,6 +364,7 @@ export function wireImports(){
   // on a phone, which is how a review screen gets abandoned. The counts and badge update in place
   // and the row stays where it is until the next file is loaded.
   document.getElementById("bankImportPanel").addEventListener("change", function(e){
+    if(e.target.matches("[data-payment-property], [data-payment-cost]")){ setBankPropertyPayment(e.target); return; }
     // The statement's account changes what counts as a transfer and whose balance it sets — a full render.
     if(e.target.hasAttribute("data-bank-account")){ setStatementAccount(e.target.value); renderBankImportPanel(); return; }
     if(e.target.hasAttribute("data-bank-setbalance")){ setStatementBalanceOn(e.target.checked); return; }
@@ -477,7 +479,7 @@ export function wireImports(){
       function(){
         // Rules the import taught are left in place on purpose — they're a preference, not part of
         // the data being undone, and re-importing the same file is the usual reason to undo.
-        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview);
+        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos);
         refreshAfterBankImport();
         renderAll();
       }

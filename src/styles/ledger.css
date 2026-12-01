@@ -2547,3 +2547,10 @@
 @media (max-width:650px){
   .event-share-dialog{ margin:auto auto 0; width:100%; max-width:none; border-radius:16px 16px 0 0; padding-bottom:max(16px, env(safe-area-inset-bottom)); }
 }
+.property-payment-fields{ display:grid; gap:8px; margin-block:10px; }
+.property-payment-fields label{ display:block; margin-bottom:4px; color:var(--ink-soft); font-size:var(--fs-xs); font-weight:600; }
+.property-payment-fields select{ width:100%; min-width:0; }
+.bank-property-payments > summary{ cursor:pointer; align-content:center; min-height:44px; color:var(--brass-strong); font-size:var(--fs-sm); }
+.bank-property-payment{ padding-block:10px; border-bottom:1px solid var(--border); }
+.bank-property-payment:last-child{ border-bottom:0; padding-bottom:0; }
+.quick-tx-editor > .m-row:not(.open){ display:none; }

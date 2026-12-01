@@ -7593,6 +7593,96 @@ const JOURNEYS = {
   },
   // November 2026: Transactions & Bills — the period as chips that filter, one Patterns card, Bills' list or calendar.
   // November 2026 (round 4): a transaction for a purchase's cost — the Buying card reads it, settlement keeps it.
+  async propertypayments(page){
+    page.setDefaultTimeout(8000);
+    await quiet(page);
+    const { id, account, line, date } = await page.evaluate(async () => {
+      const s = await import('/src/state.js');
+      const { addPurchase, setCostPaid } = await import('/src/calc/purchase.js');
+      const date = (await import('/src/lib/format.js')).localDateStr();
+      const p = addPurchase(s.state, { what:'4 Example Lane', kind:'PPOR', price:800000, deposit:60000, loanAmount:740000, rate:6, settlementDate:'2099-01-15', stateCode:'NSW' }, s.genId);
+      const account = s.state.accounts.find(a => a.name === 'Everyday Account');
+      p.costs = [
+        { id:'example-inspection', what:'Building inspection', amount:580, kind:'purchase' },
+        { id:'example-legal', what:'Conveyancing', amount:1250, kind:'purchase' },
+        { id:'example-search', what:'Title searches', amount:240, kind:'purchase' },
+        { id:'example-fee', what:'Lender fee', amount:300, kind:'loan', financed:true }
+      ];
+      setCostPaid(s.state, p, p.costs[2], true, account.id, date);
+      s.commit(['*']);
+      return { id:p.id, account:account.id, line:s.state.shared.find(l => l.what === 'Groceries').id, date };
+    });
+    await go(page, 'expenses', 'data-expenses-sub', 'spending');
+    const quick = page.locator('#quickLogRoot');
+    await page.locator('#quickLogBtn').click();
+    await quick.locator('#quickLogAmount').fill('580');
+    await quick.locator('#quickLogNote').fill('Example inspection');
+    await quick.getByRole('button', { name:'A property', exact:true }).click();
+    await quick.getByLabel('Property', { exact:true }).selectOption(id);
+    check(!await quick.locator('#quickLogCost option[value="example-fee"]').count(), 'a lender-funded cost can be logged as a cash payment');
+    await quick.getByLabel('Cost of the purchase').selectOption('example-inspection');
+    await quick.getByLabel('Paid from').selectOption(account);
+    check(await quick.getByRole('button', { name:'Refund', exact:true }).isVisible(), 'the usual Log spend controls are missing');
+    await quick.locator('[data-qlog-submit]').click();
+    await quick.locator('[data-qlog-backdrop]').waitFor({ state:'detached' });
+    const linked = `state.transactions.find(t => t.forProperty === "${id}" && t.forCost === "example-inspection")`;
+    check(await stored(page, `!!(${linked}) && (${linked}).amount === 580 && (${linked}).account === "Everyday Account" && (${linked}).date === "${date}"`), 'quick payment lost its cost, account or date');
+    check(await page.evaluate(async id => {
+      const { state } = await import('/src/state.js');
+      const { spendingTransactions } = await import('/src/calc/propertymoney.js');
+      return !spendingTransactions(state).some(t => t.forProperty === id);
+    }, id), 'a property payment is in household spending');
+
+    await go(page, 'properties');
+    const card = page.locator(`[data-purchase="${id}"]`);
+    await card.locator('details[id$="-costs"] > summary').click();
+    check(/Paid ·/.test(await card.locator('[data-buy-cost="example-inspection"] > summary').textContent()), 'Buying does not show the linked payment as paid');
+    const legal = card.locator('[data-buy-cost="example-legal"]');
+    await legal.locator('summary').click();
+    await legal.getByRole('button', { name:'Log payment', exact:true }).click();
+    check(await quick.locator('#quickLogAmount').inputValue() === '1250', 'Buying did not prefill the amount');
+    check(/4 Example Lane · Conveyancing/.test(await quick.innerText()), 'Buying did not prefill the property and cost');
+    await quick.locator('#quickLogDate').fill('2025-04-03');
+    await quick.getByLabel('Paid from').selectOption(account);
+    await quick.locator('#quickLogNote').fill('Example legal payment');
+    await quick.getByRole('button', { name:/Every field/ }).click();
+    const editor = page.locator('#transactionsTable .tx-row.open');
+    await editor.waitFor();
+    check(!await quick.locator('[data-qlog-backdrop]').count(), 'the quick sheet is left open over the full editor');
+    check(await editor.locator('[data-tx-cost="example-legal"]').getAttribute('aria-pressed') === 'true', 'the full editor lost the purchase cost');
+    check(await editor.getByLabel('Date', { exact:true }).inputValue() === '2025-04-03', 'the full editor lost the date');
+    await editor.getByRole('button', { name:'Done', exact:true }).click();
+    await editor.waitFor({ state:'detached' });
+    check(await stored(page, `state.transactions.filter(t => t.forProperty === "${id}" && t.forCost === "example-legal" && t.what === "Example legal payment" && t.amount === 1250).length === 1`), 'the full editor did not save exactly one linked payment');
+
+    const bank = page.locator('#bankImportCard');
+    const recordedBalance = `state.assets.find(a => "asset:" + a.id === state.accounts.find(a => a.id === "${account}").link).amount`;
+    const balanceBefore = await stored(page, recordedBalance);
+    if(!await bank.evaluate(el => el.open)) await bank.locator('summary').first().click();
+    const statement = { name:'Example payments.csv', mimeType:'text/csv', buffer:Buffer.from(
+      `Date,Description,Debit,Credit\n${date},Example inspection,580,\n2026-04-03,Example Services,240,\n2026-04-03,Example Services,32,\n`) };
+    await page.setInputFiles('#bankImportFile', statement);
+    const review = page.locator('#bankImportPanel');
+    await review.locator('[data-bank-account]').selectOption('Everyday Account');
+    const group = review.locator('.bank-import-group').filter({ hasText:'Example Services' });
+    await group.getByLabel('Goes to').selectOption(line);
+    await group.getByText('Link a debit to a purchase cost').click();
+    const payment = group.locator('[data-bank-property-row]').filter({ hasText:'$240.00' });
+    await payment.getByLabel('Property', { exact:true }).selectOption(id);
+    await payment.getByLabel('Cost of the purchase').selectOption('example-search');
+    await review.getByRole('button', { name:'Save review for later', exact:true }).click();
+    await page.getByRole('button', { name:'Resume review', exact:true }).click();
+    check(await payment.getByLabel('Cost of the purchase').inputValue() === 'example-search', 'the saved bank review lost its row assignment');
+    const confirm = review.getByRole('button', { name:'Import 2 transactions', exact:true });
+    await confirm.click();
+    const debits = `state.transactions.filter(t => t.what === "Example Services")`;
+    check(await stored(page, `(${debits}).length === 2 && (${debits}).some(t => t.amount === 240 && t.forProperty === "${id}" && t.forCost === "example-search" && !t.linkedExpenseId) && (${debits}).some(t => t.amount === 32 && !t.forProperty && t.linkedExpenseId === "${line}")`), 'the purchase assignment did not stay on its own bank row');
+    check(await stored(page, `state.transactions.filter(t => t.what === "Example inspection").length === 1`), 'the statement duplicated a payment logged by hand');
+    check(await stored(page, recordedBalance) === balanceBefore, 'an older payment changed a balance that already included it');
+    await page.locator('#toastWrap').getByRole('button', { name:'Undo', exact:true }).click();
+    check(await stored(page, `!(${debits}).length && state.purchases.find(p => p.id === "${id}").costs.find(c => c.id === "example-search").paidTaken === 240`), 'Undo did not restore the manually paid cost');
+    check(await stored(page, recordedBalance) === balanceBefore, 'Undo did not restore the recorded account balance');
+  },
   async propertymoney(page){
     await quiet(page);
     await page.evaluate(async () => {

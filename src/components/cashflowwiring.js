@@ -3,7 +3,7 @@ import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
 import { costTransactions, propertyPaymentTarget } from "../calc/propertymoney.js";
-import { costAmount } from "../calc/purchase.js";
+import { purchaseCardFigures } from "./buying.js";
 import { openFullTransaction } from "./spendingwiring.js";
 // ---------------- Cash flow, wired (v3.206.1, item 237) ----------------
 //
@@ -452,10 +452,17 @@ export function wireCashflowSheets(){
     if(!button) return;
     var id = button.closest("[data-purchase]")?.dataset.purchase;
     var cost = button.dataset.buyLogPayment;
-    if(!propertyPaymentTarget(state, id, cost, true) || costTransactions(state, id, cost).reduce((sum, t) => sum + Number(t.amount), 0) > 0) return;
+    if(!propertyPaymentTarget(state, id, cost, true)) return;
     var p = state.purchases.find(x => x.id === id);
+    if(cost === "deposit"){
+      if(costTransactions(state, id, cost).reduce((sum, t) => sum + Number(t.amount), 0) > 0) return;
+      openQuickLogSheet(null, null, { id, cost, amount:Number(p.deposit) });
+      return;
+    }
+    var figure = purchaseCardFigures(p).costs.find(c => c.id === cost);
+    if(!figure || (figure.byTx && figure.paid)) return;
     var c = (p.costs || []).find(x => x.id === cost);
-    openQuickLogSheet(null, null, { id, cost, amount:cost === "deposit" ? Number(p.deposit) : costAmount(p, c), accountId:c?.paidFrom });
+    openQuickLogSheet(null, null, { id, cost, amount:figure.byTx ? figure.remaining : figure.amount, accountId:c?.paidFrom });
   });
   document.getElementById("quickLogRoot").addEventListener("click", function(e){
     if(e.target.closest("[data-qlog-close]") || e.target === e.target.closest("[data-qlog-backdrop]")){

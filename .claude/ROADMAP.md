@@ -6165,3 +6165,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## File property payments at entry (December 2026)
 
 `[x]` Select a property and purchase cost in Log spend, start a prefilled payment from Buying, and assign individual statement debits during bank review. Carry the draft into Every field after the quick sheet closes.
+
+## Purchase costs paid in instalments (December 2026)
+
+`[x]` Keep the invoice total, payments and outstanding balance together on Buying. Prefill the remaining balance for the next payment and carry it into settlement and the cash forecasts.

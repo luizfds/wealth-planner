@@ -110,9 +110,8 @@ export function eventPaymentSchedule(st, project, today){
 // today. The account is optional because some settlements use several accounts.
 export function settlementCommitments(st, today){
   if(!st.purchases?.length) return [];
-  const recorded = { transactions: (st.transactions || []).filter(tx => !today || !tx.date || tx.date <= today) };
   return (st.purchases || []).map(purchase => {
-    const figures = purchaseFigures(purchaseFromTransactions(recorded, purchase).purchase, today, null);
+    const figures = purchaseFigures(purchaseFromTransactions(st, purchase, today).purchase, today, null);
     const name = purchase.what || "The home being bought";
     return { purchase, figures, date: paymentDate(purchase.settlementDate),
       what: name + " settles — cash to bring", name, amount: -r2(figures.cashNeeded),
@@ -160,7 +159,7 @@ export function liquidityForecast(o){
     var repay = f.borrowed > 0 && num(p.rate) > 0 ? calcRepaymentMonthly(f.borrowed, rate, 30, "PI") : null;
     if(f.borrowed > 0 && repay == null) missing.push(name + " has no loan rate, so its repayments aren't counted.");
     events.push({ index: i, date: commitment.date, purchaseId: p.id, what: name, cashToBring: r2(f.cashNeeded), repayment: repay == null ? 0 : r2(repay), loan: f.borrowed, toConfirm: f.toConfirm, unclassified: f.unclassified });
-    if(f.toConfirm) assumptions.push(name + ": " + f.toConfirm + " cost" + (f.toConfirm === 1 ? " is" : "s are") + " still to come and counted as $0 until the bill.");
+    if(f.toConfirm) assumptions.push(name + ": " + f.toConfirm + " cost" + (f.toConfirm === 1 ? " is" : "s are") + " still to come. The forecast uses the amounts entered so far.");
     if(repay != null) assumptions.push(name + ": a 30-year principal-and-interest loan of $" + Math.round(f.borrowed).toLocaleString("en-AU") + " at " + r2(rate) + "% from the month after settlement.");
     assumptions.push(name + ": anything that stops at settlement (rent you pay now, say) carries on unless its budget line has an end date.");
   });

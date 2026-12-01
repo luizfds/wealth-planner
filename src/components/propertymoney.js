@@ -7,15 +7,19 @@ import { projectSpent } from "../calc/projects.js";
 // costs fed by the transactions that paid them, the settlement checklist, a property's money. Listeners:
 // spendingwiring.js (a transaction), buyingwiring.js (a purchase), propertieswiring.js (a property).
 import { state } from "../state.js";
-import { propertyTargets, propertyOf, propertyCache, purchaseCostChoices, cashPurchaseCosts, propertyPaymentChoices, linkEffect, linkTransaction, costTransactions, shortDate, settlementCheck, propertySuggestions, propertyYear } from "../calc/propertymoney.js";
+import { propertyTargets, propertyOf, propertyCache, purchaseCostChoices, cashPurchaseCosts, propertyPaymentChoices, linkEffect, linkTransaction, costTransactions, shortDate, settlementCheck, propertySuggestions, propertyYear, purchaseFromTransactions } from "../calc/propertymoney.js";
 import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { claimItems } from "../calc/claims.js";
 import { periodsOf } from "../calc/ledger.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { costAmount, setCostPaid } from "../calc/purchase.js";
+import { purchaseFigures, setCostPaid } from "../calc/purchase.js";
 import { accountBalance, restoreImportedBalance } from "../calc/accounts.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
+
+export function purchasePaymentAmountText(amount){
+  return (Number.isInteger(amount) ? fmtCurrency0 : fmtCurrency2).format(amount);
+}
 
 export function propertyPaymentFieldsHtml(prefix, propertyId, costId, purchasesOnly = false, fixed = false){
   var targets = propertyPaymentChoices(state, purchasesOnly);
@@ -104,9 +108,12 @@ export function txForHtml(t, idx, lineSelectHtml, st){
     var x = targets.find(function(y){ return y.id === current; });
     if(x && x.kind === "purchase"){
       var p = x.purchase;
+      var today = localDateStr();
+      var fed = purchaseFromTransactions(st, p, today);
+      var figures = purchaseFigures(fed.purchase, today, null);
       html += '<span class="field-label">Which cost of the purchase</span><div class="bl-chips txfor-costs">' + purchaseCostChoices(p).concat([{ id: "new", what: "+ A new cost" }]).map(function(c){
         var on = t.forProperty === x.id && t.forCost === c.id;
-        var paid = c.id === "new" ? "" : costNote(st, p, c.id);
+        var paid = c.id === "new" ? "" : costNote(figures, c.id, fed.linked[c.id] || []);
         return '<button type="button" class="bl-chip' + (on ? " is-on" : "") + '" aria-pressed="' + on + '" data-tx-cost="' + escapeAttr(c.id) + '" data-tx-prop-for="' + escapeAttr(x.id) + '" data-tx-index="' + idx + '">' + escapeAttr(c.what) + (paid ? ' <span>' + escapeAttr(paid) + '</span>' : '') + '</button>';
       }).join("") + '</div>';
       if(t.forProperty === x.id && t.forCost) target = { type: "purchase", id: x.id, cost: t.forCost };
@@ -131,17 +138,23 @@ export function txForHtml(t, idx, lineSelectHtml, st){
   return html + '</div>';
 }
 // "$60,000 · paid", "$28,000 · not paid", "added to the loan", "to come" beside a purchase's cost.
-function costNote(st, p, costId){
-  var txs = costTransactions(st, p.id, costId);
-  var paidSum = txs.reduce(function(s, o){ return s + (Number(o.amount) || 0); }, 0);
-  if(costId === "deposit") return txs.length ? fmtCurrency0.format(paidSum) + " · paid" : (Number(p.deposit) > 0 ? fmtCurrency0.format(Number(p.deposit)) : "");
-  var c = (p.costs || []).find(function(x){ return x.id === costId; }) || {};
-  if(txs.length) return fmtCurrency0.format(paidSum) + " · paid";
-  if(c.kind === "loan" && c.financed) return "added to the loan";
+function costNote(figures, costId, txs){
+  if(costId === "deposit"){
+    var paid = txs.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+    return txs.length ? fmtCurrency0.format(paid) + " · paid" : (figures.deposit > 0 ? fmtCurrency0.format(figures.deposit) : "");
+  }
+  var c = figures.costs.find(x => x.id === costId);
+  if(!c) return "";
+  if(c.financed) return "added to the loan";
+  if(c.withheld) return "taken from the loan";
+  if(c.byTx){
+    if(c.paid) return purchasePaymentAmountText(c.paidAmount) + " · paid";
+    if(c.remaining > 0) return purchasePaymentAmountText(c.remaining) + " remaining";
+    if(c.tbc) return "total to come";
+  }
   if(c.paid) return "ticked paid";
   if(c.tbc) return "to come";
-  var amount = costAmount(p, c);
-  return amount > 0 ? fmtCurrency0.format(amount) + " · not paid" : "not paid";
+  return c.amount > 0 ? purchasePaymentAmountText(c.amount) + " · not paid" : "not paid";
 }
 
 // A purchase's cost, opened: the transactions that paid it. → html (inside the cost's editor).
@@ -176,13 +189,16 @@ export function propertyNoteHtml(txs, st){
 export var settleUi = { open: null, endRent: {}, rentDate: {} };
 export function settlementSheetHtml(p, st, rentLines, figures){
   st = st || state;
-  var chk = settlementCheck(st, p);
+  var chk = settlementCheck(st, p, localDateStr());
   var price = Number(p.price) || 0;
   var rows = chk.rows.filter(function(r){ return r.amount != null || figures.costs.some(function(c){ return c.id === r.raw.id && c.amount > 0; }); });
   var costRows = rows.map(function(r){
     var fc = figures.costs.find(function(c){ return c.id === r.raw.id; }) || {};
     var amount = r.amount != null ? r.amount : fc.amount || 0;
-    return { what: r.what, amount: amount, linked: r.amount != null, note: r.amount != null ? r.note : (r.raw.auto ? "worked out — check the settlement statement" : r.note) };
+    var note = r.amount != null ? r.note : (r.raw.auto ? "worked out — check the settlement statement" : r.note);
+    if(fc.byTx && fc.remaining > 0) note += " · " + purchasePaymentAmountText(fc.remaining) + " remaining";
+    if(fc.byTx && fc.tbc) note += " · total to confirm";
+    return { what: r.what, amount: amount, linked: r.amount != null, note };
   });
   var base = price + costRows.reduce(function(s, r){ return s + r.amount; }, 0);
   var loanCosts = figures.costs.filter(function(c){ return c.kind === "loan" && c.amount > 0; });
@@ -199,8 +215,8 @@ export function settlementSheetHtml(p, st, rentLines, figures){
     '<div class="review-head"><h4 id="settleTitle">' + escapeAttr(p.what || "The home") + ' has settled</h4><button type="button" class="icon-btn" data-settle-close aria-label="Close">✕</button></div>' +
     '<p class="settle-sub">' + (when ? escapeAttr(shortDate(when) + " " + when.slice(0, 4)) + " · " : "") + 'check these, then it becomes ' + (p.kind === "IP" ? "an investment" : "your home") + ' in the app.</p>' +
     '<div class="settle-sec"><div class="settle-k"><b>Cost base</b><small>what it cost you</small></div><div class="settle-box">' +
-      row("Price", fmtCurrency0.format(price)) + costRows.map(function(r){ return row(r.what, fmtCurrency0.format(r.amount), r.note, "", r.linked); }).join("") +
-      row("Cost base", fmtCurrency0.format(base), "", "is-total") + '</div></div>' +
+      row("Price", fmtCurrency0.format(price)) + costRows.map(function(r){ return row(r.what, purchasePaymentAmountText(r.amount), r.note, "", r.linked); }).join("") +
+      row("Cost base", purchasePaymentAmountText(Math.round(base * 100) / 100), "", "is-total") + '</div></div>' +
     (figures.borrowed > 0 ? '<div class="settle-sec"><div class="settle-k"><b>The loan</b><small>' + (figures.lender ? "from the lender's letter" : "from the purchase") + '</small></div><div class="settle-box">' +
       row("Borrowed", fmtCurrency0.format(figures.borrowed)) + (loanCosts.length ? row("Borrowing costs", fmtCurrency0.format(loanCosts.reduce(function(s, c){ return s + c.amount; }, 0)), loanCosts.map(function(c){ return c.what; }).join(", ")) : '') + '</div></div>' : '') +
     '<div class="settle-sec"><b>What changes in the app</b><ul class="settle-list">' +

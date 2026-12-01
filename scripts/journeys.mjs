@@ -7695,6 +7695,62 @@ const JOURNEYS = {
     check(await stored(page, `state.transactions.some(t => t.forProperty === "${id}" && t.forCost === "example-search" && t.amount === 240 && t.account === "High Interest Savings")`), 'entering the amount in Every field did not complete the payment');
     check(await stored(page, recordedBalance) === balanceBefore + 240, 'the former paying account still includes the manual debit');
   },
+  async purchaseinstalments(page){
+    await quiet(page);
+    const { id, account } = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const p = addPurchase(state, { what:'4 Example Lane', kind:'PPOR', price:800000, deposit:60000,
+        loanAmount:740000, rate:6, settlementDate:'2026-12-10',
+        costs:[{ id:'example-legal', what:'Conveyancing', amount:1200, kind:'purchase' }]
+      }, genId);
+      commit(['purchases', 'assets']);
+      (await import('/src/components/parts.js')).applyParts();
+      return { id:p.id, account:state.accounts.find(a => a.name === 'Everyday Account').id };
+    });
+    await go(page, 'properties');
+    const card = page.locator(`[data-purchase="${id}"]`);
+    const costs = card.locator('details[id$="-costs"]');
+    const cost = card.locator('[data-buy-cost="example-legal"]');
+    const open = async fold => { if(!await fold.evaluate(el => el.open)) await fold.locator(':scope > summary').click(); };
+    await open(costs);
+    await open(cost);
+    const quick = page.locator('#quickLogRoot');
+    const log = cost.getByRole('button', { name:'Log payment', exact:true });
+    const savePayment = async note => {
+      await quick.getByLabel('Paid from').selectOption(account);
+      await quick.locator('#quickLogNote').fill(note);
+      await quick.getByRole('button', { name:'Log payment', exact:true }).click();
+      await quick.getByRole('dialog').waitFor({ state:'detached' });
+    };
+    await log.click();
+    await quick.locator('#quickLogAmount').fill('400');
+    await savePayment('Example first instalment');
+    check(/\$400 paid · \$800 remaining/.test(await cost.locator('summary').innerText()), 'Buying did not show the unpaid part');
+    check((await cost.locator('[data-cost-field="amount"]').inputValue()).replace(/,/g, '') === '1200', 'the instalment replaced the invoice total');
+    check(await card.locator('.buy-tile').filter({ hasText:'Cash at settlement' }).locator('b').innerText() === '$800', 'Buying dropped the rest of the bill');
+
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    const forecastFold = page.locator('#cashFlowForecastFold');
+    await open(forecastFold);
+    await page.locator('#cashFlowForecastPanel').getByText(/4 Example Lane settles.*\$800 to bring/).waitFor();
+
+    await go(page, 'properties');
+    await open(costs);
+    await open(cost);
+    const total = cost.locator('[data-cost-field="amount"]');
+    await total.fill('400');
+    await total.press('Tab');
+    check(/Paid ·/.test(await cost.locator('summary').innerText()) && !await log.count(), 'the confirmed invoice total did not clear the remaining balance');
+    await total.fill('1200');
+    await total.press('Tab');
+    await log.click();
+    check(await quick.locator('#quickLogAmount').inputValue() === '800', 'the next payment did not start with the remaining balance');
+    await savePayment('Example final instalment');
+    check(/Paid · 2 transactions/.test(await cost.locator('summary').innerText()) && !await log.count(), 'two payments did not close the cost');
+    check(await card.locator('.buy-tile').filter({ hasText:'Cash at settlement' }).locator('b').innerText() === '$0', 'settlement still includes the fully paid cost');
+    check(await stored(page, `state.purchases.find(p => p.id === "${id}").costs[0].amount === 1200 && state.transactions.filter(t => t.forProperty === "${id}" && t.forCost === "example-legal").map(t => t.amount).join() === "400,800"`), 'the invoice and two instalments did not persist');
+  },
   async propertymoney(page){
     await quiet(page);
     await page.evaluate(async () => {

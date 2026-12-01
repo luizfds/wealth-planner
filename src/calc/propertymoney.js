@@ -39,6 +39,21 @@ export function purchaseCostChoices(p){
   return [{ id: "deposit", what: "Deposit" }].concat(((p && p.costs) || []).map(function(c){ return { id: c.id, what: c.what || "A cost" }; }));
 }
 
+export function cashPurchaseCosts(p){
+  var lenderCosts = new Set((p.costs || []).filter(c => c.financed || c.withheld).map(c => c.id));
+  return purchaseCostChoices(p).filter(c => !lenderCosts.has(c.id));
+}
+export function propertyPaymentChoices(st, purchasesOnly){
+  return propertyTargets(st).filter(x => x.kind === "purchase" || (!purchasesOnly && x.kind === "investment"));
+}
+export function propertyPaymentTarget(st, id, cost, purchasesOnly){
+  var x = targetById(st, id);
+  if(x?.kind === "purchase" && cashPurchaseCosts(x.purchase).some(c => c.id === cost)) return { type:"purchase", id, cost };
+  if(!purchasesOnly && x?.kind === "investment" && cost === "other") return { type:"property", id };
+  if(!purchasesOnly && x?.kind === "investment" && (x.property.expenses || []).some(l => l.id === cost)) return { type:"property", id, lineId:cost };
+  return null;
+}
+
 // Which property an investment line belongs to: { lineId: property }.
 function ipLineOwners(st){
   var by = {};
@@ -98,7 +113,7 @@ export function spendingTransactions(st){
 
 // The transactions that paid a purchase's cost ("deposit" for the deposit): oldest first.
 export function costTransactions(st, purchaseId, costId){
-  return ((st && st.transactions) || []).filter(function(t){ return t && t.forProperty === purchaseId && t.forCost === costId; })
+  return ((st && st.transactions) || []).filter(function(t){ return t && t.forProperty === purchaseId && t.forCost === costId && num(t.amount) !== 0; })
     .sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 }
 // A purchase as its transactions say: each cost paid by a transaction takes its amount and date from it (a copy — the
@@ -106,14 +121,15 @@ export function costTransactions(st, purchaseId, costId){
 export function purchaseFromTransactions(st, p){
   var linked = {}, count = 0, paidByTx = 0;
   ((st && st.transactions) || []).forEach(function(t){
-    if(!t || t.forProperty !== p.id || !t.forCost) return;
+    if(!t || t.forProperty !== p.id || !t.forCost || !num(t.amount)) return;
     (linked[t.forCost] = linked[t.forCost] || []).push(t); count++; paidByTx += num(t.amount);
   });
   var copy = Object.assign({}, p, { costs: (p.costs || []).map(function(c){
     var txs = linked[c.id];
     if(!txs) return c;
     var sum = Math.round(txs.reduce(function(s, t){ return s + num(t.amount); }, 0) * 100) / 100;
-    return Object.assign({}, c, { paid: true, amount: sum, auto: false, tbc: false, byTx: txs.length });
+    return sum > 0 ? Object.assign({}, c, { paid: true, amount: sum, auto: false, tbc: false, byTx: txs.length }) :
+      Object.assign({}, c, { paid: false });
   }) });
   return { purchase: copy, linked: linked, count: count, paidByTx: Math.round(paidByTx * 100) / 100 };
 }

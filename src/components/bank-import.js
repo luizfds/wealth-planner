@@ -27,6 +27,8 @@ import { incomeTargets, logIncomeReceived, deleteIncomeReceived } from "../calc/
 import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
 import { INBOX_DIR, inboxMessage } from "../calc/inbox.js";
+import { propertyPaymentChoices, propertyPaymentTarget } from "../calc/propertymoney.js";
+import { propertyPaymentFieldsHtml, recordPropertyPayment } from "./propertymoney.js";
 
 // Active reviews stay in memory until explicitly saved for later or confirmed.
 export var bankImport = null;
@@ -191,6 +193,7 @@ function rebuildBankImport(parsed, fileName, rawRows, includePossibleDuplicates,
     summary: bankImportSummary(parsed),
     coverage: coverageOf(spend),
     groups: markTransfers(groupRows(spend), statementAccount, false),
+    propertyPayments:previous?.propertyPayments || new Map(),
     // v3.64.0: the account this statement is for, its closing balance, and whether to set it.
     account: statementAccount,
     draftId:previous?.draftId,
@@ -272,6 +275,19 @@ function readBankDraft(){
 }
 
 function rowKey(row){ return JSON.stringify([row.date, row.description, row.amount, row.direction]); }
+function paymentRowKey(row){ return row.row + ":" + rowKey(row); }
+
+function importPropertyPayment(row){ return bankImport.propertyPayments.get(paymentRowKey(row)); }
+function otherDebitGroups(){
+  return bankImport.groups.flatMap(g => {
+    const rows = g.rows.filter(row => !importPropertyPayment(row)?.cost);
+    if(rows.length === g.rows.length) return [g];
+    if(!rows.length) return [];
+    const rest = { ...g, rows, total:rows.reduce((sum, row) => sum + row.amount, 0), choice:{ ...g.choice } };
+    if(rest.choice.newLine) rest.choice.newLine = proposedLineFor(rest, bankImport.parsed.rows);
+    return [rest];
+  });
+}
 
 export function saveBankReviewDraft(fromInbox = false){
   if(!bankImport?.parsed.headerOk || !bankImport.rawRows || bankImport.saveFailed) return "Open a statement review first.";
@@ -282,6 +298,7 @@ export function saveBankReviewDraft(fromInbox = false){
     account:bankImport.account, dateOrder:bankImport.parsed.dateOrder, setBalance:bankImport.setBalance,
     fromInbox:!!(fromInbox || bankImport.draftFromInbox),
     includedMaybes:bankImport.includePossibleDuplicates ? bankImport.possibleDuplicates.map(rowKey) : [],
+    propertyPayments:[...bankImport.propertyPayments],
     assignments:groups.filter(g => g.source === "chosen").map(g => ({
       key:g.key, value:groupLineValue(g.choice), category:g.choice.category || ""
     })) };
@@ -353,6 +370,19 @@ export function resumeBankReviewDraft(id){
   const targets = new Set(incomeTargets().map(target => target.key));
   const categories = new Set(sortedCategories());
   let changed = 0;
+  const storedPayments = new Map((Array.isArray(draft.propertyPayments) ? draft.propertyPayments : []).filter(entry => Array.isArray(entry) && typeof entry[0] === "string"));
+  for(const g of bankImport.groups){
+    for(const row of g.rows){
+      const key = paymentRowKey(row);
+      const selection = storedPayments.get(key);
+      if(!selection) continue;
+      if(propertyPaymentTarget(state, selection.id, selection.cost, true) ||
+          (!selection.cost && propertyPaymentChoices(state, true).some(x => x.id === selection.id))) bankImport.propertyPayments.set(key, selection);
+      else changed++;
+    }
+  }
+  refreshPlannedPaymentMatches();
+  bankImport.coverage = coverageOfGroups(bankImport.groups);
   for(const assignment of draft.assignments){
     const g = findGroup(assignment?.key);
     if(!g) continue;
@@ -387,7 +417,7 @@ function findGroup(key){
 export var RECEIVED_PREFIX = "received:";
 export var TRANSFER_PREFIX = "transfer:";
 const REPAYMENT_PREFIX = "event-repayment:";
-function repaymentGroupCents(g){ return g.rows.reduce((sum, row) => sum + cents(row.amount), 0); }
+function repaymentGroupCents(g){ return g.rows.reduce((sum, row) => sum + (importPropertyPayment(row)?.cost ? 0 : cents(row.amount)), 0); }
 function repaymentChoices(g, minimum = repaymentGroupCents(g)){
   const choices = [];
   for(const group of (state.eventSharing || [])){
@@ -443,7 +473,7 @@ function plannedPaymentMatches(){
     ...payment, itemName:project.items.find(item => item.id === payment.itemId)?.name,
     value:PAYMENT_PREFIX + encodeURIComponent(project.id) + "/" + encodeURIComponent(payment.itemId)
   })));
-  return matchPlannedEventPayments(bankImport.groups, candidates, accountId);
+  return matchPlannedEventPayments(otherDebitGroups(), candidates, accountId);
 }
 
 function refreshPlannedPaymentMatches(){
@@ -551,6 +581,7 @@ function coverageOfGroups(groups){
   groups.forEach(function(g){
     total += g.rows.length;
     if(groupIsPlaced(g)) placed += g.rows.length;
+    else placed += g.rows.filter(row => importPropertyPayment(row)?.cost).length;
   });
   return { total: total, placed: placed, fraction: total ? placed / total : 0 };
 }
@@ -558,7 +589,45 @@ function coverageOfGroups(groups){
 // in-place patch. They disagreed the moment a fourth way to place a group (a pending new line) was
 // added, so there is only one of these now.
 function groupIsPlaced(g){
-  return !!(g.choice.repayment || g.choice.project || g.choice.linkedExpenseId || (g.choice.category || "").trim() || g.choice.newLine || g.choice.incomeTarget || g.choice.transferAccount);
+  return !!(g.choice.repayment || g.choice.project || g.choice.linkedExpenseId || (g.choice.category || "").trim() || g.choice.newLine ||
+    g.choice.incomeTarget || g.choice.transferAccount || g.rows.every(row => importPropertyPayment(row)?.cost));
+}
+
+function bankPropertyPaymentsHtml(g){
+  if(g.isCredit || !propertyPaymentChoices(state, true).length) return "";
+  const assigned = g.rows.filter(row => importPropertyPayment(row)?.cost).length;
+  return '<details class="bank-property-payments"' + (g.rows.some(importPropertyPayment) ? " open" : "") +
+    '><summary>Link a debit to a purchase cost <span data-bank-property-count>' + (assigned ? "· " + assigned + " linked" : "") + '</span></summary>' +
+    '<p class="field-help">The other debits in this group still use the Goes to selection above.</p>' + g.rows.map(row => {
+      const selection = importPropertyPayment(row);
+      return '<div class="bank-property-payment" data-bank-property-row="' + row.row + '"><div class="m-row-sub">' +
+        escapeAttr(fmtDate(row.date, {year:true})) + ' · <b>' + fmtCurrency2.format(row.amount) + '</b>' +
+        (row.description && row.description !== g.label ? ' · ' + escapeAttr(row.description) : "") + '</div>' +
+        propertyPaymentFieldsHtml("bankProperty" + row.row, selection?.id, selection?.cost, true) + '</div>';
+    }).join("") + '</details>';
+}
+
+export function setBankPropertyPayment(input){
+  const wrapper = input.closest("[data-bank-property-row]");
+  const g = wrapper && findGroup(wrapper.closest(".bank-import-group").dataset.bankGroup);
+  const row = g?.rows.find(r => r.row === Number(wrapper.dataset.bankPropertyRow));
+  if(!row) return;
+  const key = paymentRowKey(row);
+  const selectingProperty = input.hasAttribute("data-payment-property");
+  const id = selectingProperty ? input.value : importPropertyPayment(row)?.id;
+  const cost = selectingProperty ? "" : input.value;
+  if(id) bankImport.propertyPayments.set(key, { id, cost });
+  else bankImport.propertyPayments.delete(key);
+  refreshPlannedPaymentMatches();
+  bankImport.coverage = coverageOfGroups(bankImport.groups);
+  if(selectingProperty){
+    wrapper.querySelector(".property-payment-fields").outerHTML = propertyPaymentFieldsHtml("bankProperty" + row.row, id, cost, true);
+    const select = wrapper.querySelector(id ? "[data-payment-cost]" : "[data-payment-property]");
+    select?.focus({ preventScroll:true });
+  }
+  const assigned = g.rows.filter(r => importPropertyPayment(r)?.cost).length;
+  wrapper.closest("details").querySelector("[data-bank-property-count]").textContent = assigned ? "· " + assigned + " linked" : "";
+  patchBankImportPanel(g.key);
 }
 // An account a transfer names that isn't in the app yet: "TRANSFER TO SAVINGS" → "Savings". The follow-up review
 // (November 2026): with no other account to pick, a row read as a transfer could only come in as spending.
@@ -902,6 +971,7 @@ function groupRowHtml(g){
       '</details>' +
       newLineNoteHtml(g) +
       tripQuestionHtml(g) +
+      bankPropertyPaymentsHtml(g) +
     '</div>' +
   '</div>';
 }
@@ -942,9 +1012,12 @@ export function setBankImportGroupTrip(key, yes){
 // the file doesn't contain would be inventing spending.
 function newLineNoteHtml(g){
   if(!g.choice.newLine) return "";
-  var b = g.choice.newLine.basis;
+  const rows = g.rows.filter(row => !importPropertyPayment(row)?.cost);
+  if(!rows.length) return "";
+  const proposal = rows.length === g.rows.length ? g.choice.newLine : proposedLineFor({ ...g, rows }, bankImport.parsed.rows);
+  var b = proposal.basis;
   return '<p class="ledger-note bank-import-newline" data-bank-newline="' + escapeAttr(g.key) + '">Creates a budget line <b>' +
-    escapeAttr(g.choice.newLine.what) + '</b> at <b>' + fmtCurrency2.format(g.choice.newLine.amount) + '/mo</b> — ' +
+    escapeAttr(proposal.what) + '</b> at <b>' + fmtCurrency2.format(proposal.amount) + '/mo</b> — ' +
     b.transactions + ' transaction' + (b.transactions === 1 ? "" : "s") + ' totalling ' + fmtCurrency2.format(b.total) +
     ' over ' + b.months + ' month' + (b.months === 1 ? "" : "s") + ' of statement. Edit it on the Budget tab afterwards.</p>';
 }
@@ -1123,7 +1196,8 @@ export function patchBankImportPanel(groupKey){
       var span = document.createElement("span");
       span.className = "bank-import-badge is-rule";
       span.textContent = "set";
-      span.title = g.choice.repayment || g.choice.project ? "Assigned to an event for this statement" : "You set this one — it'll be remembered for next time";
+      span.title = g.rows.some(importPropertyPayment) ? "Purchase cost links are for this statement only" :
+        g.choice.repayment || g.choice.project ? "Assigned to an event for this statement" : "You set this one — it'll be remembered for next time";
       if(nameEl) nameEl.appendChild(span);
     }
     row.classList.toggle("is-unplaced", !placed);
@@ -1182,6 +1256,18 @@ function cssEscape(s){
 // and offers Undo; a rejected save stays available for recovery without another confirmation.
 export function commitBankImport(inboxSource){
   if(!bankImport || bankImport.saveFailed) return { saved: false, ids: [], learned: 0, lineIds: [], linesCreated: 0 };
+  const propertyRows = [];
+  for(const g of bankImport.groups){
+    for(const row of g.rows){
+      const choice = importPropertyPayment(row);
+      if(!choice) continue;
+      const target = propertyPaymentTarget(state, choice.id, choice.cost, true);
+      if(!target) return { saved:false, problem:"Choose a valid purchase cost for each property payment, or clear its property." };
+      propertyRows.push({ row, target });
+    }
+  }
+  const debits = otherDebitGroups();
+  const groups = debits.concat(bankImport.creditGroups);
   // Check every group before writing anything. Multiple groups may be assigned
   // to the same balance and their combined amount must still fit.
   const paymentChoices = plannedPaymentMatches();
@@ -1189,7 +1275,7 @@ export function commitBankImport(inboxSource){
     refreshPlannedPaymentMatches();
     return { saved:false, problem:"A planned payment changed. Review the event matches before importing." };
   }
-  const chosenRepayments = bankImport.groups.concat(bankImport.creditGroups).filter(g => g.choice.repayment);
+  const chosenRepayments = groups.filter(g => g.choice.repayment);
   const remaining = new Map();
   const repayments = [];
   for(const g of chosenRepayments){
@@ -1210,6 +1296,10 @@ export function commitBankImport(inboxSource){
     watchingBankSaves = true;
   }
   var created = [];
+  function storeTransaction(t){
+    state.transactions.push(t);
+    created.push(t.id);
+  }
   var createdLineIds = [];
   var learned = 0;
   // Money-in groups the user assigned to a budget line are refunds, and import as negative
@@ -1230,6 +1320,12 @@ export function commitBankImport(inboxSource){
   // account for money out, into it for money in. Never spending, never income.
   var transferIds = [], accountIds = [];
   var stAcct = bankImport.account || "";
+  const propertyUndos = [];
+  for(const { row, target } of propertyRows){
+    const t = { id:genId("t"), date:row.date, amount:row.amount, what:row.description || "", account:stAcct, category:"", reviewed:false };
+    propertyUndos.push(recordPropertyPayment(t, target));
+    storeTransaction(t);
+  }
   for(const { g, match } of repayments){
     // The validated bank rows are independent cash movements. Do not learn
     // an import rule from a one-off repayment.
@@ -1240,12 +1336,12 @@ export function commitBankImport(inboxSource){
     });
   }
   // Accounts a transfer named that weren't in the app yet (chosen as "A new account: …"), made before their transfers.
-  bankImport.groups.concat(bankImport.creditGroups).forEach(function(g){
+  groups.forEach(function(g){
     var nm = g.choice.newAccount;
     if(!nm || (state.accounts || []).some(function(a){ return a.name === nm; })) return;
     accountIds.push(addTransferAccount(state, nm));
   });
-  bankImport.groups.concat(bankImport.creditGroups).filter(function(g){ return !!g.choice.transferAccount; }).forEach(function(g){
+  groups.filter(function(g){ return !!g.choice.transferAccount; }).forEach(function(g){
     g.rows.forEach(function(row){
       var rec = addTransfer({ date: row.date, amount: row.amount, what: row.description || "",
         from: g.isCredit ? g.choice.transferAccount : stAcct, to: g.isCredit ? stAcct : g.choice.transferAccount });
@@ -1257,7 +1353,7 @@ export function commitBankImport(inboxSource){
   });
   var refundGroups = bankImport.creditGroups.filter(function(g){ return !g.choice.repayment && !g.choice.transferAccount && !g.choice.incomeTarget && (!!g.choice.linkedExpenseId || !!(g.choice.category || "").trim()); });
   refundGroups.forEach(function(g){ g.isRefund = true; });
-  bankImport.groups.filter(function(g){ return !g.choice.repayment && !g.choice.transferAccount; }).concat(refundGroups).forEach(function(g){
+  debits.filter(function(g){ return !g.choice.repayment && !g.choice.transferAccount; }).concat(refundGroups).forEach(function(g){
     // Staged budget lines become real here and nowhere earlier — see NEW_LINE_VALUE. Created
     // before the transactions below so they have an id to link to, and pushed onto state.shared
     // with an explicit id rather than waiting for migrateState to backfill one on the next load,
@@ -1302,8 +1398,7 @@ export function commitBankImport(inboxSource){
         t.eventItemId = paymentChoices.get(g.key).itemId;
         t.account = stAcct || t.account;
       }
-      state.transactions.push(t);
-      created.push(t.id);
+      storeTransaction(t);
     });
     // Confirming the import is confirming the suggestion, so a group the user never touched still
     // teaches its rule — which turns next month's "guessed" into "learned" and makes the coverage
@@ -1361,18 +1456,18 @@ export function commitBankImport(inboxSource){
   }
   var saveRevision = bankSaveRevision;
   const skippedCredits = bankImport.credits.length - assignedCreditRowCount();
-  commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews"]);
+  commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews", "purchases"]);
   var saved = bankSaveRevision !== saveRevision;
   bankImport.saveFailed = saved ? null : { inboxSource: !!inboxSource, revision: saveRevision };
   return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet, statementReview,
-           lineIds: createdLineIds, linesCreated: createdLineIds.length, receivedIds: receivedIds, reconciled: reconciled, accountIds: accountIds,
+           lineIds: createdLineIds, linesCreated: createdLineIds.length, receivedIds: receivedIds, reconciled: reconciled, accountIds: accountIds, propertyUndos,
            refunds: refundGroups.reduce(function(n, g){ return n + g.rows.length; }, 0) };
 }
 
 // Undo: drop exactly the transactions this import created. Rules it taught are deliberately left
 // alone — they're a preference the user expressed, not part of the data being undone, and
 // re-importing the same file is the normal reason to undo.
-export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSet, reconciled, loanSet, accountIds, statementReview = null){
+export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSet, reconciled, loanSet, accountIds, statementReview = null, propertyUndos = []){
   if(statementReview && state.monthReviews?.[statementReview.ym]?.bankStatements?.[statementReview.accountId] === statementReview.statement){
     setBankStatement(state, statementReview.ym, statementReview.accountId, statementReview.before);
   }
@@ -1399,6 +1494,7 @@ export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSe
   (transferIds || []).forEach(function(id){ deleteTransfer(id); });
   // The balance goes back to what it was — or, if it had none, the snapshot this import added is removed.
   if(balanceSet) restoreImportedBalance(balanceSet);
+  for(const undo of propertyUndos.slice().reverse()) undo();
   var kill = {};
   (ids || []).forEach(function(id){ kill[id] = true; });
   state.transactions = state.transactions.filter(function(t){ return !kill[t.id]; });
@@ -1413,5 +1509,5 @@ export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSe
     // same failure pruneRules() exists for.
     state.importRules = pruneRules(state.importRules, loggableBudgetLineItems());
   }
-  commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews"]);
+  commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews", "purchases"]);
 }

@@ -49,10 +49,12 @@ function costRowHtml(p, c, fc, autoFigure, accounts){
   var chips = [];
   // November 2026: paid by a transaction — its date and account say so (calc/propertymoney.js).
   var txs = costTransactions(state, p.id, c.id), last = txs[txs.length - 1];
+  var paidByTx = txs.reduce((sum, t) => sum + Number(t.amount), 0) > 0;
   if(autoFigure) chips.push('<span class="bc-chip">Worked out</span>');
   if(financed) chips.push('<span class="bc-chip in">Added to the loan</span>');
   else if(withheld) chips.push('<span class="bc-chip in">Taken from the loan</span>');
-  else if(txs.length) chips.push('<span class="bc-chip good">Paid · ' + (txs.length > 1 ? txs.length + ' transactions' : escapeAttr(shortDate(last.date)) + (last.account ? ', ' + escapeAttr(last.account) : '')) + '</span>');
+  else if(paidByTx) chips.push('<span class="bc-chip good">Paid · ' + (txs.length > 1 ? txs.length + ' transactions' : escapeAttr(shortDate(last.date)) + (last.account ? ', ' + escapeAttr(last.account) : '')) + '</span>');
+  else if(txs.length) chips.push('<span class="bc-chip">Refunded</span>');
   else if(c.paid) chips.push('<span class="bc-chip good">Paid · no transaction</span>');
   if(c.tbc) chips.push('<span class="bc-chip warn">Amount to come</span>');
   if(fc.unclassified) chips.push('<span class="bc-chip warn">Purchase or loan?</span>');
@@ -67,7 +69,7 @@ function costRowHtml(p, c, fc, autoFigure, accounts){
   var known = accounts.some(function(a){ return a.id === c.paidFrom; });
   var acctOpts = [{ value: "", label: "Not from an account" }].concat(accounts.map(function(a){ return { value: a.id, label: a.name + (a.balance != null ? " · " + money(a.balance) : "") }; }),
     c.paidFrom && !known ? [{ value: c.paidFrom, label: "An account (deleted)" }] : []);
-  return '<li><details class="buy-cost' + (c.paid && !fc.withheld ? ' is-paid' : '') + '" data-buy-cost="' + escapeAttr(c.id) + '"' + (buyUi.open[c.id] ? ' open' : '') + '>' +
+  return '<li><details class="buy-cost' + ((paidByTx || (!txs.length && c.paid)) && !fc.withheld ? ' is-paid' : '') + '" data-buy-cost="' + escapeAttr(c.id) + '"' + (buyUi.open[c.id] ? ' open' : '') + '>' +
     '<summary><span class="bc-name">' + escapeAttr(c.what || "A cost") + (chips.length ? '<small>' + chips.join("") + '</small>' : '') + '</span><b class="bc-amt">' + shown + '</b></summary>' +
     '<div class="bc-edit">' +
       fieldHtml({ id: base + "-what", label: "What it is", box: true, value: c.what || "", attrs: fa("what") }) +
@@ -77,11 +79,15 @@ function costRowHtml(p, c, fc, autoFigure, accounts){
       pillsHtml({ id: base + "-kind", label: "It's for", name: base + "-kind", value: fc.unclassified ? "" : kind, attrs: fa("kind"), options: [{ value: "purchase", label: "The purchase" }, { value: "loan", label: "The loan" }],
         help: fc.unclassified ? "Its name doesn't say — choose, so it goes to the right place at settlement." : "" }) +
       pillsHtml({ id: base + "-with", label: "Paid with", name: base + "-with", value: paidWith, attrs: fa("paidWith"), options: withOpts, help: withHelp }) +
+      (!financed && !withheld && !paidByTx ? logPaymentButton(c.id) : "") +
       (fc.withheld ? "" : txs.length ? costTransactionsHtml(state, p, c.id) : costTransactionsHtml(state, p, c.id) + (accounts.length ? fieldHtml({ id: base + "-from", label: "Paid from", type: "select", box: true, value: c.paidFrom || "", options: acctOpts, attrs: fa("paidFrom"),
           help: "Ticked Paid, it comes off this account's balance; unticked, it goes back." }) : "") +
         switchHtml({ id: base + "-paid", label: "Paid another way", sub: c.paid ? (c.paidTaken ? money(c.paidTaken) + " taken off the account" : "Counted in what's paid so far — no transaction of yours") : "Not yet — counted in cash at settlement. Paid by the lender or from someone else's account? Tick it.", checked: !!c.paid, attrs: fa("paid") })) +
       '<button type="button" class="btn btn-danger btn-sm" data-buy-cost-del aria-label="' + escapeAttr("Remove " + (c.what || "cost")) + '">Remove</button>' +
     '</div></details></li>';
+}
+function logPaymentButton(costId){
+  return '<button type="button" class="btn btn-sm" data-buy-log-payment="' + escapeAttr(costId) + '">Log payment</button>';
 }
 
 // #452: settlement, line by line — the price, less the deposit, less what the lender releases (its gross less what it
@@ -178,7 +184,7 @@ export function purchaseCardHtml(p, cash, today){
   var depTx = costTransactions(state, p.id, "deposit");
   var depositRow = '<div class="bc-group"><div class="fsec">The deposit <small class="bc-total">' + money(f.deposit) + '</small></div><ul class="buy-cost-list"><li><details class="buy-cost' + (depTx.length ? ' is-paid' : '') + '" data-buy-cost="deposit"' + (buyUi.open.deposit ? ' open' : '') + '>' +
     '<summary><span class="bc-name">Deposit<small>' + (depTx.length ? '<span class="bc-chip good">Paid · ' + depTx.length + ' transaction' + (depTx.length === 1 ? '' : 's') + '</span>' : '<span class="bc-chip">Typed under The purchase</span>') + '</small></span><b class="bc-amt">' + money(f.deposit) + '</b></summary>' +
-    '<div class="bc-edit">' + costTransactionsHtml(state, p, "deposit") + '<p class="field-help">Held by the agent or a solicitor until settlement — counted in your net worth as “Deposit held”. Its amount is the one under The purchase.</p></div></details></li></ul></div>';
+    '<div class="bc-edit">' + (depTx.some(t => t.amount > 0) ? "" : logPaymentButton("deposit")) + costTransactionsHtml(state, p, "deposit") + '<p class="field-help">Held by the agent or a solicitor until settlement — counted in your net worth as “Deposit held”. Its amount is the one under The purchase.</p></div></details></li></ul></div>';
   var costs = '<div class="buy-costs"><h4 class="buy-sub">Deposit and costs <small>' + said.join(" · ") + '</small></h4>' +
     depositRow + group("purchase", "For the purchase") + group("loan", "For the loan") +
     '<div class="bc-add"><span class="bc-add-k">Add</span>' + commonCostsToAdd(p).map(function(q){

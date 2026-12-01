@@ -2,6 +2,9 @@ import { openEventSplit } from "./eventsplits.js";
 import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
+import { costTransactions, propertyPaymentTarget } from "../calc/propertymoney.js";
+import { costAmount } from "../calc/purchase.js";
+import { openFullTransaction } from "./spendingwiring.js";
 // ---------------- Cash flow, wired (v3.206.1, item 237) ----------------
 //
 // Cash flow's sheets and panels: a scenario's override panel, bills to confirm, quick log, money received, the
@@ -170,13 +173,14 @@ function performReviewConfirm(){
 // The everyday "I just spent money" path — the Expenses page's primary action and what the
 // mobile quick-action fab points at there. Deliberately a thin controller: expenses.js owns the
 // sheet's markup and session state, this owns the DOM events and the cross-cutting refresh.
-function openQuickLogSheet(projectId, itemId){
-  openQuickLog(projectId, itemId);
+function openQuickLogSheet(projectId, itemId, payment){
+  openQuickLog(projectId, itemId, payment);
   if(document.querySelector("[data-qlog-backdrop]")) pushActiveOverlay(closeQuickLog);
 }
 // Chip changes and expanding the date row re-render the sheet, which would otherwise discard
 // whatever's already been typed into the amount/note. Read them out first, put them back after.
 function rerenderQuickLogPreservingInput(apply){
+  var scroll = document.querySelector(".qlog-panel")?.scrollTop || 0;
   var amountEl = document.getElementById("quickLogAmount");
   var noteEl = document.getElementById("quickLogNote");
   var amount = amountEl ? amountEl.value : "";
@@ -189,6 +193,8 @@ function rerenderQuickLogPreservingInput(apply){
   var newNote = document.getElementById("quickLogNote");
   if(newAmount) newAmount.value = amount;
   if(newNote) newNote.value = note;
+  var panel = document.querySelector(".qlog-panel");
+  if(panel) panel.scrollTop = scroll;
   updateQuickLogItemHint();
 }
 function updateQuickLogItemHint(){
@@ -205,7 +211,8 @@ function patchQuickLogTrip(){
   box.innerHTML = quickLogTripHtml(dateEl && dateEl.value ? dateEl.value : undefined);
 
 }
-function performQuickLog(){
+function performQuickLog(full = false){
+  if(!quickLog || quickLog.submitting) return;
   var amountEl = document.getElementById("quickLogAmount");
   var noteEl = document.getElementById("quickLogNote");
   var dateEl = document.getElementById("quickLogDate");
@@ -218,20 +225,35 @@ function performQuickLog(){
   // and every path that could produce one — typing a minus, pasting one in — died on this line
   // with "Enter an amount first", which is not what was wrong. Magnitude is what has to be
   // non-zero; the sign comes from the Spend/Refund toggle.
-  if(!amount){
+  if(!amount && !full){
     showToast("Enter an amount first.");
     if(amountEl) amountEl.focus();
     return;
   }
+  if(quickLog.propertyMode && !full){
+    var target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
+    var missing = !target ? (quickLog.propertyId ? "Choose a property cost." : "Choose a property.") :
+      !state.accounts.some(a => a.id === quickLog.accountId) ? "Choose the account you paid from." :
+      dateEl && !dateEl.value ? "Enter the payment date." : "";
+    if(missing){ showToast(missing); return; }
+  }
   var sharing = quickLog.sign > 0 && eventBudget(state, quickLog.projectId)?.splitWithFriends === true && !!document.getElementById("quickLogShare")?.checked;
+  if(full || !sharing) quickLog.submitting = true;
   var catEl = document.getElementById("quickLogCategory");
-  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing);
+  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing || full);
   if(!t) return;
+  if(full){
+    var propertyId = quickLog.propertyMode ? quickLog.propertyId : null;
+    var propertyMode = quickLog.propertyMode;
+    requestCloseActiveOverlay().then(closed => { if(closed) openFullTransaction(t, propertyMode, propertyId); });
+    return;
+  }
   if(sharing){
     openEventSplit(quickLog.projectId, { draft:t, afterSave:requestCloseActiveOverlay });
     return;
   }
   requestCloseActiveOverlay();
+  if(t.forProperty) commit(["transactions", "purchases", "accounts", "assets", "properties", "debts"]);
   refreshAfterLedgerChange("shared");
   renderTransactions();
   // The whole point of logging is watching this move — refreshAfterLedgerChange only covers the
@@ -425,13 +447,35 @@ export function wireCashflowSheets(){
   quickLogBtn = document.getElementById("quickLogBtn");
   document.addEventListener("click", function(e){ var book = e.target.closest("[data-book-trip]"); if(book) openQuickLogSheet(book.dataset.bookTrip, book.dataset.bookItem); });
   if(quickLogBtn) quickLogBtn.addEventListener("click", openQuickLogSheet);
+  document.addEventListener("click", function(e){
+    var button = e.target.closest("[data-buy-log-payment]");
+    if(!button) return;
+    var id = button.closest("[data-purchase]")?.dataset.purchase;
+    var cost = button.dataset.buyLogPayment;
+    if(!propertyPaymentTarget(state, id, cost, true) || costTransactions(state, id, cost).reduce((sum, t) => sum + Number(t.amount), 0) > 0) return;
+    var p = state.purchases.find(x => x.id === id);
+    var c = (p.costs || []).find(x => x.id === cost);
+    openQuickLogSheet(null, null, { id, cost, amount:cost === "deposit" ? Number(p.deposit) : costAmount(p, c), accountId:c?.paidFrom });
+  });
   document.getElementById("quickLogRoot").addEventListener("click", function(e){
     if(e.target.closest("[data-qlog-close]") || e.target === e.target.closest("[data-qlog-backdrop]")){
       requestCloseActiveOverlay();
       return;
     }
-    // Every field: the sheet closes, and the document's listener (spendingwiring.js) opens the full editor.
-    if(e.target.closest("[data-tx-add-full]")){ requestCloseActiveOverlay(); return; }
+    if(e.target.closest("[data-tx-add-full]")){ performQuickLog(true); return; }
+    if(e.target.closest("[data-qlog-property]")){
+      rerenderQuickLogPreservingInput(function(){
+        quickLog.projectId = null;
+        quickLog.eventItemId = "";
+        quickLog.share = false;
+        setQuickLogLink(null);
+        quickLog.propertyMode = true;
+        quickLog.dateOpen = true;
+        renderQuickLogSheet();
+      });
+      document.getElementById("quickLogProperty")?.focus({preventScroll:true});
+      return;
+    }
     // On a trip's days: part of the trip? (November 2026) — patched in place, so what's typed stays.
 
     var choice = e.target.closest("[data-event-answer], [data-event-chip], [data-qlog-chip]");
@@ -439,6 +483,7 @@ export function wireCashflowSheets(){
       var eventId = choice.dataset.eventChip || choice.dataset.eventAnswer || "";
       var lineId = choice.dataset.qlogChip || "";
       rerenderQuickLogPreservingInput(function(){
+        quickLog.propertyMode = false;
         if(quickLog.projectId !== eventId){ quickLog.eventItemId = ""; quickLog.share = false; }
         quickLog.projectId = eventId;
         setQuickLogLink(lineId);
@@ -497,7 +542,15 @@ export function wireCashflowSheets(){
   // setQuickLogChipFilter) — a re-render per keystroke would drop the caret out of the field
   // being typed into, the same reason picking a chip patches in place.
   document.getElementById("quickLogRoot").addEventListener("change", function(e){
-
+    if(e.target.id === "quickLogProperty"){
+      quickLog.propertyId = e.target.value;
+      quickLog.costId = "";
+      rerenderQuickLogPreservingInput(renderQuickLogSheet);
+      document.getElementById("quickLogCost")?.focus({preventScroll:true});
+      return;
+    }
+    if(e.target.id === "quickLogCost") quickLog.costId = e.target.value;
+    if(e.target.id === "quickLogAccount") quickLog.accountId = e.target.value;
     if(e.target.id === "quickLogShare"){
       quickLog.share = e.target.checked;
       document.querySelector("[data-qlog-submit]").textContent = quickLog.share ? "Continue to split" : "Log spend";
@@ -509,7 +562,8 @@ export function wireCashflowSheets(){
     if(e.target.id === "quickLogDate"){
       quickLog.date = e.target.value;
       patchQuickLogTrip();
-      document.querySelector(".qlog-context").textContent = quickLogContextText(budgetLineItems().find(function(l){ return l.id === quickLog.linkedId; }));
+      var context = document.querySelector(".qlog-context");
+      if(context) context.textContent = quickLogContextText(budgetLineItems().find(function(l){ return l.id === quickLog.linkedId; }));
     }
   });
   document.getElementById("quickLogRoot").addEventListener("input", function(e){
@@ -529,7 +583,7 @@ export function wireCashflowSheets(){
   // a keyboard user can type three letters, press Enter and be on the right line without leaving
   // the field to hunt for the chip.
   document.getElementById("quickLogRoot").addEventListener("keydown", function(e){
-    if(e.key !== "Enter" || e.target.id === "quickLogItem") return;
+    if(e.key !== "Enter" || e.target.matches("select, button")) return;
     e.preventDefault();
     if(e.target.id === "quickLogSearch"){
       var topMatch = document.querySelector(".qlog-chips [data-qlog-chip]");

@@ -6161,3 +6161,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Cash in Bank accounts (December 2026)
 
 `[x]` Bring cash balance updates, interest rates, offsets, unlinked cash and recorded cash history together in Bank accounts. Cash rows in Net worth open their Bank accounts cards. Linking cash uses the existing balance record and history.
+
+## File property payments at entry (December 2026)
+
+`[x]` Select a property and purchase cost in Log spend, start a prefilled payment from Buying, and assign individual statement debits during bank review. Carry the draft into Every field after the quick sheet closes.

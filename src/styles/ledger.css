@@ -2346,6 +2346,9 @@
   .settle-panel{ display:flex; flex-direction:column; gap:12px; }
   .settle-sub{ margin:0; font-size:var(--fs-sm); color: var(--ink-soft); }
   .settle-sec{ display:flex; flex-direction:column; gap:8px; }
+  .settle-bank{ min-width:0; }
+  .settle-bank > summary{ cursor:pointer; color:var(--brass-strong); min-height:44px; align-content:center; }
+  .settle-bank > .field-control{ width:100%; margin:4px 0 8px; }
   .settle-k{ display:flex; justify-content:space-between; align-items:baseline; }
   .settle-k small{ font-size:var(--fs-xs); color: var(--ink-soft); }
   .settle-box{ border:1px solid var(--border); border-radius:12px; padding:0 12px; }

@@ -118,7 +118,7 @@ function onTxForClick(b){
   }
   if(b.hasAttribute("data-tx-cost")){
     var forId = b.getAttribute("data-tx-prop-for"), cost = b.getAttribute("data-tx-cost"), px = targetById(state, forId);
-    var name = cost === "new" ? "a new cost" : ((purchaseCostChoices(px && px.purchase).find(function(c){ return c.id === cost; }) || {}).what || "a cost");
+    var name = cost === "new" ? "a new cost" : ((purchaseCostChoices(px && px.purchase, true).find(function(c){ return c.id === cost; }) || {}).what || "a cost");
     linkFromEditor(idx, { type: "purchase", id: forId, cost: cost }, "For " + (px ? px.name : "the purchase") + " — " + name);
     return true;
   }

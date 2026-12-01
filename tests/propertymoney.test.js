@@ -2,8 +2,8 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { propertyTargets, propertyOf, isPropertyMoney, purchaseFromTransactions, linkTransaction, linkEffect, propertySuggestions, lineSuggestions,
-  setLineProperty, moveToProperty, settlementCheck, costTransactions, propertyYear, spendingTransactions } from "../src/calc/propertymoney.js";
-import { purchaseFigures } from "../src/calc/purchase.js";
+  setLineProperty, moveToProperty, settlementCheck, settlementPaymentCandidates, costTransactions, propertyYear, spendingTransactions } from "../src/calc/propertymoney.js";
+import { nextDepositPayment, purchaseFigures, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
 import { settlementCommitments } from "../src/calc/liquidity.js";
 
 // Invented household: buying 1 Example St (a home), owning 2 Sample Rd (an investment).
@@ -83,6 +83,64 @@ test("an instalment leaves the rest of the invoice in the settlement forecast", 
   assert.equal(figures("2026-12-11").toConfirm, 1);
   assert.equal(figures("2026-12-11").financed, 600);
   assert.equal(cost.amount, 1100, "figures leave the stored estimate alone");
+});
+
+test("linked deposit payments update the held asset and settlement once selected", function(){
+  const st = household(), p = st.purchases[0], today = "2026-11-20";
+  p.loanAmount = 740000;
+  p.depositTarget = 60000;
+  p.costs = [];
+  const id = () => "deposit-held";
+  const figures = () => settlementCommitments(st, today)[0].figures;
+  const add = (id, date, amount) => st.transactions.push({ id, date, amount, forProperty:p.id, forCost:"deposit" });
+  add("first", "2026-11-10", 10000);
+  add("future", "2026-12-13", 50000);
+  syncDepositAsset(st, p, id, today);
+  assert.equal(st.assets[0].amount, 60000, "a manual deposit remains authoritative");
+  assert.equal(figures().cashNeeded, 0);
+  p.depositFromTransactions = true;
+  syncLinkedPurchaseDeposits(st, id, today);
+  assert.equal(st.assets[0].amount, 10000, "only cleared deposit payments are held");
+  assert.equal(figures().cashNeeded, 50000, "the rest of the deposit remains in the cash to bring");
+  assert.equal(nextDepositPayment(purchaseFromTransactions(st, p, today).deposit), 50000);
+  add("refund", "2026-11-15", -10000);
+  syncLinkedPurchaseDeposits(st, id, today);
+  assert.equal(st.assets.length, 0);
+  assert.equal(figures().cashNeeded, 60000);
+  p.depositFromTransactions = false;
+  syncDepositAsset(st, p, id, today);
+  assert.equal(st.assets[0].amount, 60000);
+  assert.equal(p.deposit, 60000, "the original manual figure was preserved");
+
+  const justAdded = { what:"Example vehicle", category:"Vehicle" };
+  st.assets.push(justAdded);
+  st.purchases.push({ id:"no-deposit", deposit:"" });
+  assert.equal(syncLinkedPurchaseDeposits(st, id, today), false);
+  assert.ok(st.assets.includes(justAdded), "a purchase without a deposit asset never takes over an asset without an ID");
+});
+
+test("a linked settlement payment offsets the forecast and carries over when the purchase settles", function(){
+  const st = household(), p = st.purchases[0], today = "2027-01-15";
+  p.loanAmount = 690000;
+  p.costs = [{ id:"legal", what:"Conveyancing", amount:1200 }];
+  p.settlementStatementCash = 51200;
+  const payment = { id:"closing", date:today, amount:51200, what:"Example conveyancer payment", linkedExpenseId:"groc" };
+  st.transactions.push(payment, { id:"split", date:today, amount:51200, splitGroup:"split" });
+  assert.deepEqual(settlementPaymentCandidates(st, p, today, 51200, "").map(t => t.id), ["closing"]);
+  const undo = linkTransaction(st, payment, { type:"purchase", id:p.id, cost:"settlement" });
+  const f = settlementCommitments(st, today)[0].figures;
+  assert.equal(f.cashAtSettlement, 51200, "the comparison retains the calculated total");
+  assert.equal(f.cashNeeded, 0, "the bank debit is no longer a future payment");
+  assert.ok(!spendingTransactions(st).includes(payment));
+  undo();
+  assert.equal(payment.linkedExpenseId, "groc");
+  linkTransaction(st, payment, { type:"purchase", id:p.id, cost:"settlement" });
+  const fed = purchaseFromTransactions(st, p, today).purchase;
+  const property = settlePurchase(st, fed, today, key => key);
+  moveToProperty(st, p.id, property.id, p);
+  assert.equal(property.settlementStatementCash, 51200);
+  assert.equal(payment.forWhat, "Settlement payment");
+  assert.ok(isPropertyMoney(payment, st));
 });
 
 test("a new cost from a transaction; a hand-ticked cost's account balance given back", function(){

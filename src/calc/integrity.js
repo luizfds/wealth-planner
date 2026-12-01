@@ -14,7 +14,7 @@
 // the loan; budget lines far from what's spent (both ways, calc/trim.js); a property manager's account typed as an
 // ordinary one. These, and the plan against the purchase, carry a `fix` — one tap, with an undo
 // (components/taxwiring.js) — but still change nothing until it's pressed.
-import { purchaseFigures, loanHoldsFees } from "./purchase.js";
+import { depositBalance, purchaseFigures, loanHoldsFees } from "./purchase.js";
 import { accountBalance, isAgentType, accountTypeLabel } from "./accounts.js";
 import { looksLikeAgentAccount } from "./agentstatement.js";
 import { trimReport, spendingDrift } from "./trim.js";
@@ -222,9 +222,10 @@ export function integrityChecks(st, today){
 
   // ---- A purchase whose figures don't agree ----
   (st.purchases || []).forEach(function(p){
-    var issues = [], f = purchaseFigures(p, today, null);
+    var deposit = depositBalance(p, st.transactions, today).paid;
+    var issues = [], f = purchaseFigures({ ...p, deposit }, today, null);
     var held = (st.assets || []).find(function(a){ return a && a.id === p.depositAssetId; });
-    if(num(p.deposit) > 0 && (!held || !same(held.amount, p.deposit))) issues.push("the deposit held in net worth is " + money(held ? held.amount : 0) + ", not the " + money(p.deposit) + " paid");
+    if(!same(held?.amount || 0, deposit)) issues.push("the deposit held in net worth is " + money(held ? held.amount : 0) + ", not the " + money(deposit) + " paid");
     if(f.lender && Math.abs(f.lender.variance) >= 1) issues.push("the lender's loan is " + money(f.lender.gross) + ", the loan and fees added to it " + money(f.lender.own));
     if(f.price > 0 && f.deposit + f.loan > f.price * 1.1 + 1) issues.push("the deposit and loan (" + money(f.deposit + f.loan) + ") come to well over the price");
     if(f.lvr != null && f.lvr > 1) issues.push("the loan is more than the price");

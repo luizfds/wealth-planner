@@ -4,6 +4,8 @@ import { showToast } from "./lib/toast.js";
 // v3.172.0: a cycle (scenariochanges reads `state`), safe because neither module uses the other while loading.
 import { migrateScenarios } from "./calc/scenariochanges.js";
 import { linkAllByName } from "./calc/accountlinks.js";
+import { syncLinkedPurchaseDeposits } from "./calc/purchase.js";
+import { localDateStr } from "./lib/format.js";
 
 export function defaultPurchaseConfig(price, depositPct, rate, termYears, stateCode, enabled){
   return {
@@ -1009,6 +1011,18 @@ export var MIGRATION_STEPS = [
       ).map(([id, row]) => [id, { date:row.date, balance:row.balance,
         opening:valid(row.opening) && row.opening.date <= row.date ? row.opening : null }]));
     }
+  } },
+  { n: 45, name: "deposit payment source and settlement statement amount", run: function(s){
+    for(const p of s.purchases || []){
+      if(!p) continue;
+      if(typeof p.depositFromTransactions !== "boolean") delete p.depositFromTransactions;
+      if(!Number.isFinite(p.depositTarget) || p.depositTarget <= 0) delete p.depositTarget;
+      if(!Number.isFinite(p.settlementStatementCash) || p.settlementStatementCash < 0) delete p.settlementStatementCash;
+    }
+    for(const p of s.properties || []){
+      if(p && (!Number.isFinite(p.settlementStatementCash) || p.settlementStatementCash < 0)) delete p.settlementStatementCash;
+    }
+    syncLinkedPurchaseDeposits(s, genId, localDateStr());
   } }
 ];
 
@@ -1138,10 +1152,11 @@ export function deviceId(){
 // v3.134.0: told after each save reaches storage (folder sync marks itself as having changes), with
 // { background } — whether it was a save nobody made (a refresh), which the activity log must not credit to anyone.
 var afterSave = [];
+var depositAssetRevision = 0;
 export function onSaved(fn){ afterSave.push(fn); }
 // { background: true }: a save nobody asked for (startup, a refresh). It never overwrites another tab's save and
 // never raises the conflict — it catches up with the saved copy instead, when nothing here is pending.
-export function persist(opts){
+export function persist(opts, committing = false){
   stateVersion++;
   if(!storageAvailable){
     setStatus(false, "Not saved — storage unavailable");
@@ -1153,11 +1168,12 @@ export function persist(opts){
         if(!storageConflict && !hasPendingWork()) adoptStoredCopy();
         return false;
       }
-      // #269: a background save that changes nothing isn't written — a new savedAt alone is a change to every
-      // other tab. (A save someone made always writes, and says so if it can't.)
-      if(!storageConflict && JSON.stringify(state) === storageRevision) return true;
     }
     if(!checkStorageRevision()) return false;
+    var depositChanged = syncLinkedPurchaseDeposits(state, genId, localDateStr());
+    if(depositChanged) depositAssetRevision++;
+    // #269: a background save that changes nothing isn't written — a new savedAt alone is a change to every tab.
+    if(opts?.background && !storageConflict && JSON.stringify(state) === storageRevision) return true;
     // Save before returning: a reload or a closed tab cannot discard a delayed write.
     state.savedAt = new Date().toISOString();
     state.savedBy = deviceId();
@@ -1172,6 +1188,7 @@ export function persist(opts){
     setStatus(true, "Saved " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
     var saved = { background: ownWasBackground };
     afterSave.forEach(function(fn){ try { fn(saved); } catch(err){} });
+    if(depositChanged && !committing) notifyCommit(["assets", "purchases", "transactions"]);
     return true;
   }catch(e){
     storageAvailable = false;
@@ -1187,10 +1204,18 @@ export function persist(opts){
 // the bare persist() calls left in each file and fails if a file gains one (eslint-rules/ratchet.json).
 var commitListeners = [];
 export function onCommit(fn){ commitListeners.push(fn); }
+function notifyCommit(keys){
+  commitListeners.forEach(function(fn){ try { fn(keys); } catch(err){} });
+}
 export function commit(touched, opts){
-  persist(opts);
+  var depositBefore = depositAssetRevision;
+  persist(opts, true);
   var t = Array.isArray(touched) && touched.length ? touched.slice() : ["*"];
-  commitListeners.forEach(function(fn){ try { fn(t); } catch(err){} });
+  if(depositBefore !== depositAssetRevision && !t.includes("*")){
+    if(!t.includes("assets")) t.push("assets");
+    if(!t.includes("purchases")) t.push("purchases");
+  }
+  notifyCommit(t);
   return t;
 }
 export function setStatus(ok, text){

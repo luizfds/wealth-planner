@@ -10,7 +10,7 @@ import { restoreFolds } from "../lib/folds.js";
 import { forecastAccountOptions } from "../calc/dailyforecast.js";
 import { propertyEventsHtml } from "./propertymoney.js";
 import { state } from "../state.js";
-import { purchaseFigures, commonCostsToAdd, payingAccounts, LENDER_SOURCES, loanHoldsFees } from "../calc/purchase.js";
+import { purchaseFigures, commonCostsToAdd, payingAccounts, LENDER_SOURCES, loanHoldsFees, nextDepositPayment } from "../calc/purchase.js";
 import { propertiesOffsetTotal } from "../calc/property.js";
 import { toAudAmount } from "../calc/engine.js";
 import { fmtCurrency0, fmtCompact, fmtDate, localDateStr } from "../lib/format.js";
@@ -18,7 +18,7 @@ import { escapeAttr } from "../lib/html.js";
 import { fieldHtml, pillsHtml, switchHtml } from "../lib/field.js";
 import { stackBarHtml } from "../lib/bars.js";
 import { keepUi } from "../lib/keepui.js";
-import { purchaseFromTransactions, propertySuggestions, costTransactions, shortDate } from "../calc/propertymoney.js";
+import { purchaseFromTransactions, propertySuggestions, shortDate } from "../calc/propertymoney.js";
 import { costTransactionsHtml, purchasePaymentAmountText } from "./propertymoney.js";
 
 var STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT"];
@@ -107,7 +107,9 @@ function reconHtml(p, f){
     row("− Deposit paid", money(f.deposit)) +
     row("− What the lender releases", money(f.released), "the loan " + money(f.borrowed) + (f.withheld > 0 ? " less " + money(f.withheld) + " it keeps for fees" : "")) +
     row("+ Costs you still pay", purchasePaymentAmountText(f.costsToPay)) +
-    row("= Cash you bring", purchasePaymentAmountText(f.cashNeeded), "", "is-total") +
+    row("= Cash you bring", purchasePaymentAmountText(f.cashAtSettlement), "", "is-total") +
+    (f.settlementPaid > 0 ? row("− Settlement payments linked", purchasePaymentAmountText(f.settlementPaid)) +
+      row("= Still to bring", purchasePaymentAmountText(f.cashNeeded), "", "is-total") : "") +
   '</dl>' + lenderLine + spare +
   (f.unclassified ? '<p class="recon-note is-warn">' + f.unclassified + ' cost' + (f.unclassified === 1 ? " doesn't" : "s don't") + ' say if it\'s for the purchase or the loan — open it to choose.</p>' : '') + '</div>';
 }
@@ -141,7 +143,7 @@ export function purchaseCardHtml(p, cash, today){
   var borrowedLine = f.financed > 0 ? '<p class="buy-borrowed">Loan ' + money(f.loan) + ' + ' + money(f.financed) + ' added = <b>' + money(f.borrowed) + '</b> borrowed' + (f.lvr != null ? ' · ' + Math.round(f.lvr * 1000) / 10 + '% of the price' : '') + '</p>' : '';
   var tiles = '<div class="buy-tiles">' +
     '<div class="buy-tile"><span>Paid so far</span><b>' + purchasePaymentAmountText(f.paidSoFar) + '</b><small>' + (fed.count ? 'from ' + fed.count + ' of your transactions' : 'deposit ' + money(f.deposit) + ' · costs ' + purchasePaymentAmountText(f.costsPaid)) + '</small></div>' +
-    '<div class="buy-tile ' + (f.short == null ? '' : covered ? 'is-good' : 'is-short') + '"><span>Cash at settlement</span><b>' + purchasePaymentAmountText(f.cashNeeded) + '</b>' +
+    '<div class="buy-tile ' + (f.short == null ? '' : covered ? 'is-good' : 'is-short') + '"><span>' + (f.settlementPaid > 0 ? "Cash still to bring" : "Cash at settlement") + '</span><b>' + purchasePaymentAmountText(f.cashNeeded) + '</b>' +
       '<small>' + (f.short == null ? 'the balance and costs still to pay' : covered ? 'covered by ' + money(f.cashOnHand) + ' in cash and offsets' : money(f.short) + ' more than the ' + money(f.cashOnHand) + ' in cash and offsets') + '</small></div>' +
   '</div>';
   var id = function(k){ return "buy-" + p.id + "-" + k; };
@@ -152,7 +154,7 @@ export function purchaseCardHtml(p, cash, today){
     fieldHtml({ id: id("what"), label: "Name or address", box: true, wide: true, value: p.what || "", attrs: fa("what") }) +
     fieldHtml({ id: id("kind"), label: "It's", type: "select", box: true, wide: true, value: p.kind === "IP" ? "IP" : "PPOR", options: [{ value: "PPOR", label: "A home to live in" }, { value: "IP", label: "An investment" }], attrs: fa("kind") }) +
     fieldHtml({ id: id("price"), label: "Contract price", type: "money", wide: true, value: p.price, attrs: fa("price") }) +
-    fieldHtml({ id: id("deposit"), label: "Deposit paid", type: "money", value: p.deposit, attrs: fa("deposit") }) +
+    fieldHtml({ id: id("deposit"), label: "Deposit paid manually", type: "money", value: stored.deposit, attrs: fa("deposit") }) +
     fieldHtml({ id: id("loanAmount"), label: "Loan amount", type: "money", value: p.loanAmount, attrs: fa("loanAmount") }) +
     '<p class="field-help span2">The deposit is held until settlement, so it counts in net worth. The loan amount is before any fee added to it — add those as costs below.</p>' +
     (holds ? '<p class="field-help span2 buy-loan-warn">This loan amount looks like it already includes ' + escapeAttr(holds.fees.join(", ")) + ' (' + money(holds.amount) + '), also added to the loan below — so it\'s borrowed twice. If it\'s the lender\'s figure, put it in “Lender\'s approved loan” and ' + money(holds.base) + ' here.</p>' : '') +
@@ -182,10 +184,20 @@ export function purchaseCardHtml(p, cash, today){
   // "$509 paid" under a deposit marked Paid and a bar reading "Paid so far $65.5k".
   var said = [purchasePaymentAmountText(f.paidSoFar) + ' paid', purchasePaymentAmountText(f.cashNeeded) + ' still to pay' + (f.balanceAtSettlement > 0 && f.costsToPay > 0 ? ' (' + purchasePaymentAmountText(f.costsToPay) + ' of it costs)' : '')].concat(f.financed ? [money(f.financed) + ' added to the loan'] : [])
     .concat(f.withheld - f.financed > 0.5 ? [money(f.withheld - f.financed) + ' taken from the loan'] : []).concat(f.toConfirm ? [f.toConfirm + ' to confirm'] : []);
-  var depTx = costTransactions(state, p.id, "deposit");
-  var depositRow = '<div class="bc-group"><div class="fsec">The deposit <small class="bc-total">' + money(f.deposit) + '</small></div><ul class="buy-cost-list"><li><details class="buy-cost' + (depTx.length ? ' is-paid' : '') + '" data-buy-cost="deposit"' + (buyUi.open.deposit ? ' open' : '') + '>' +
-    '<summary><span class="bc-name">Deposit<small>' + (depTx.length ? '<span class="bc-chip good">Paid · ' + depTx.length + ' transaction' + (depTx.length === 1 ? '' : 's') + '</span>' : '<span class="bc-chip">Typed under The purchase</span>') + '</small></span><b class="bc-amt">' + money(f.deposit) + '</b></summary>' +
-    '<div class="bc-edit">' + (depTx.some(t => t.amount > 0) ? "" : logPaymentButton("deposit")) + costTransactionsHtml(state, p, "deposit") + '<p class="field-help">Held by the agent or a solicitor until settlement — counted in your net worth as “Deposit held”. Its amount is the one under The purchase.</p></div></details></li></ul></div>';
+  var dep = fed.deposit;
+  var depositNote = dep.target && dep.remaining > 0 ? purchasePaymentAmountText(dep.paid) + ' paid · ' + purchasePaymentAmountText(dep.remaining) + ' remaining' :
+    dep.paid > 0 ? purchasePaymentAmountText(dep.paid) + ' paid' : 'No deposit paid yet';
+  var depositRow = '<div class="bc-group"><div class="fsec">The deposit <small class="bc-total">' + money(dep.paid) + ' held</small></div><ul class="buy-cost-list"><li><details class="buy-cost' + (dep.paid > 0 && !dep.remaining ? ' is-paid' : '') + '" data-buy-cost="deposit"' + (buyUi.open.deposit ? ' open' : '') + '>' +
+    '<summary><span class="bc-name">Deposit<small><span class="bc-chip' + (dep.remaining ? ' warn' : dep.paid ? ' good' : '') + '">' +
+      depositNote + '</span></small></span><b class="bc-amt">' + purchasePaymentAmountText(dep.target || dep.paid) + '</b></summary>' +
+    '<div class="bc-edit">' +
+      fieldHtml({ id: id("depositTarget"), label: "Agreed deposit", type: "money", value: stored.depositTarget || "", attrs: fa("depositTarget"),
+        help: "The full deposit in the contract, including any instalments." }) +
+      switchHtml({ id: id("depositFromTransactions"), label: "Use linked deposit payments", checked: dep.useLinked, attrs: fa("depositFromTransactions"),
+        sub: "Linked " + purchasePaymentAmountText(dep.linked) + " · manually entered " + purchasePaymentAmountText(dep.manual) + ". Turn this on when your links include every payment." }) +
+      (nextDepositPayment(dep) == null ? "" : logPaymentButton("deposit")) +
+      costTransactionsHtml(state, p, "deposit") +
+      '<p class="field-help">Net worth shows ' + purchasePaymentAmountText(dep.paid) + ' held until settlement.</p></div></details></li></ul></div>';
   var costs = '<div class="buy-costs"><h4 class="buy-sub">Deposit and costs <small>' + said.join(" · ") + '</small></h4>' +
     depositRow + group("purchase", "For the purchase") + group("loan", "For the loan") +
     '<div class="bc-add"><span class="bc-add-k">Add</span>' + commonCostsToAdd(p).map(function(q){

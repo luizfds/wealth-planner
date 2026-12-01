@@ -6,7 +6,7 @@
 // (settledProperty). Nothing that reads state.properties has to know about a home half-bought.
 //
 // A purchase: { id, what, kind ("PPOR"|"IP"), price, contractDate, settlementDate, deposit, loanAmount, rate,
-//   stateCode, firstHome, depositAssetId, grossLoan, lenderSource,
+//   stateCode, firstHome, depositTarget, depositFromTransactions, depositAssetId, settlementStatementCash, grossLoan, lenderSource,
 //   costs: [{ id, what, amount, paid, auto, kind, financed, withheld, tbc, paidFrom, paidTaken }] }
 // A cost is for the purchase (stamp duty, the conveyancer) or for the loan (the lender's fees, a low-deposit fee or
 // LMI) — `kind` — which is where it goes at settlement: the property's acquisition costs, or the loan's borrowing
@@ -153,7 +153,9 @@ export function purchaseFigures(p, today, cashOnHand){
   var released = Math.max(0, borrowed - withheld);
   // At settlement: the price less the deposit already paid and what the lender releases, plus the costs still to pay.
   var balanceAtSettlement = Math.max(0, price - deposit - released);
-  var cashNeeded = balanceAtSettlement + costsToPay;
+  var cashAtSettlement = Math.round((balanceAtSettlement + costsToPay) * 100) / 100;
+  var settlementPaid = Math.max(0, num(p.settlementPaid));
+  var cashNeeded = Math.max(0, Math.round((cashAtSettlement - settlementPaid) * 100) / 100);
   var settles = dayNumber(p.settlementDate), now = dayNumber(today);
   var days = settles != null && now != null ? Math.round(settles - now) : null;
   var cash = cashOnHand == null ? null : Math.max(0, num(cashOnHand));
@@ -163,11 +165,11 @@ export function purchaseFigures(p, today, cashOnHand){
     unclassified: costs.filter(function(c){ return c.unclassified; }).length,
     // The lender's figure against the purchase's own (loan + what's added to it): null until the lender's is typed.
     lender: lenderGross > 0 ? { gross: lenderGross, own: ownGross, variance: Math.round((lenderGross - ownGross) * 100) / 100, source: p.lenderSource || "" } : null,
-    totalCost: price + costsPaid + costsToPay + withheld, balanceAtSettlement: balanceAtSettlement, cashNeeded: cashNeeded,
+    totalCost: price + costsPaid + costsToPay + withheld, balanceAtSettlement: balanceAtSettlement, cashAtSettlement, settlementPaid, cashNeeded,
     cashOnHand: cash, short: cash == null ? null : Math.max(0, cashNeeded - cash),
     lvr: price > 0 ? borrowed / price : null, days: days, stampDuty: purchaseStampDuty(p),
     // Paid so far toward the whole cost: the deposit and the costs paid.
-    paidSoFar: deposit + costsPaid
+    paidSoFar: deposit + costsPaid + settlementPaid
   };
 }
 
@@ -219,17 +221,61 @@ export function purchasePlans(st){
 
 // ---- Changing the household (pure: `st` is the state, changed in place; the caller commits) ----
 
-// The deposit is held from exchange to settlement: an "Other" asset kept in step with the purchase.
-export function syncDepositAsset(st, p, genId){
+export function usesLinkedDeposit(p){
+  return p.depositFromTransactions ?? !(num(p.deposit) > 0);
+}
+export function purchasePaymentTotal(transactions, id, cost, today){
+  var cents = (transactions || []).reduce((sum, t) => t?.forProperty === id && t.forCost === cost && (!today || !t.date || t.date <= today) ?
+    sum + Math.round(num(t.amount) * 100) : sum, 0);
+  return Math.max(0, cents) / 100;
+}
+export function depositBalance(p, transactions, today){
+  var linked = purchasePaymentTotal(transactions, p.id, "deposit", today);
+  var manual = Math.max(0, num(p.deposit));
+  var useLinked = usesLinkedDeposit(p);
+  var paid = useLinked ? linked : manual;
+  var target = Math.max(0, num(p.depositTarget));
+  return { manual, linked, useLinked, paid, target, remaining:Math.max(0, Math.round((target - paid) * 100) / 100) };
+}
+// null means there is no instalment to offer. Zero opens a blank amount when the target is unknown.
+export function nextDepositPayment(balance){
+  if(balance.target > 0){
+    var recorded = !balance.useLinked && balance.remaining > 0 ? Math.max(balance.manual, balance.linked) : balance.linked;
+    return Math.max(0, Math.round((balance.target - recorded) * 100) / 100) || null;
+  }
+  if(balance.useLinked) return 0;
+  return balance.linked > 0 ? null : balance.manual;
+}
+
+// The deposit is held from exchange to settlement as an on-ledger asset.
+export function syncDepositAsset(st, p, genId, today){
   st.assets = st.assets || [];
-  var i = st.assets.findIndex(function(a){ return a && a.id === p.depositAssetId; });
-  var amount = Math.max(0, num(p.deposit));
-  if(!(amount > 0)){ if(i !== -1) st.assets.splice(i, 1); delete p.depositAssetId; return; }
+  var i = p.depositAssetId ? st.assets.findIndex(function(a){ return a && a.id === p.depositAssetId; }) : -1;
+  var amount = usesLinkedDeposit(p) ? purchasePaymentTotal(st.transactions, p.id, "deposit", today) : Math.max(0, num(p.deposit));
+  if(!(amount > 0)){
+    var changed = i !== -1 || !!p.depositAssetId;
+    if(i !== -1) st.assets.splice(i, 1);
+    delete p.depositAssetId;
+    return changed;
+  }
   var what = "Deposit held — " + (p.what || "a home");
   if(i === -1){
     p.depositAssetId = p.depositAssetId || genId("dep");
     st.assets.push({ id: p.depositAssetId, what: what, category: "Other", amount: amount, history: [], depositFor: p.id });
-  } else { st.assets[i].what = what; st.assets[i].amount = amount; }
+    return true;
+  }
+  var asset = st.assets[i];
+  if(asset.what === what && asset.amount === amount) return false;
+  asset.what = what;
+  asset.amount = amount;
+  return true;
+}
+export function syncLinkedPurchaseDeposits(st, genId, today){
+  var changed = false;
+  for(const p of st.purchases || []){
+    if(p?.id && usesLinkedDeposit(p) && syncDepositAsset(st, p, genId, today)) changed = true;
+  }
+  return changed;
 }
 
 export function addPurchase(st, fields, genId){
@@ -244,6 +290,9 @@ export function addPurchase(st, fields, genId){
 // It settles: an ordinary property in its place, and the deposit's no longer held apart.
 export function settlePurchase(st, p, today, genId){
   var prop = settledProperty(p, today, genId);
+  if(p.settlementStatementCash != null && p.settlementStatementCash !== ""){
+    prop.settlementStatementCash = p.settlementStatementCash;
+  }
   removePurchase(st, p);
   st.properties = st.properties || [];
   st.properties.push(prop);

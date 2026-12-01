@@ -541,7 +541,6 @@
 .mr-row{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:14px; padding-top:12px; border-top:1px solid var(--border); }
 .mr-row .ledger-note{ margin:0; flex:1 1 220px; }
 .review-panel.mr-panel{ max-width:520px; }
-.mr-sub{ margin:8px 0 4px; font-size:var(--fs-sm); font-weight:600; }
 .mr-list{ margin:0 0 8px; padding-left:20px; font-size:var(--fs-sm); line-height:1.5; }
 .mr-skipped{ color: var(--ink-soft); }
 .mr-list small{ font-size:var(--fs-xs); }

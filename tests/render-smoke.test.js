@@ -3251,7 +3251,7 @@ test("Spending history compares the same days with the same scope as the report"
     ]);
     state.transactions.push({ id: "one", date: "2026-11-12", amount: 5000, what: "Sample one-off", account: "Everyday" },
       { id: "other", date: "2026-11-12", amount: 3000, linkedExpenseId: "g", account: "Other account" });
-    r.useSpendingFrame({ range: "custom", from: "2026-11-04", to: "2026-11-23", scope: "budget", account: "Everyday", group: "category" });
+    r.useReportFrame("categories", { range: "custom", from: "2026-11-04", to: "2026-11-23", scope: "budget", account: "Everyday", group: "category" });
     const html = r.reportsPageHtml(r.reportOpts("2026-12-01"));
     assert.match(html, /Six-month history/);
     assert.match(html, /\$120<\/b> spent in Nov by the 23rd/);

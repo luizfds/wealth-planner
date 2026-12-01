@@ -5,7 +5,7 @@ import { dataHealthChecks } from "./health.js";
 import { accountBalance, forEachAccountMovement, isOwedType } from "./accounts.js";
 import { claimItems } from "./claims.js";
 import { localDateStr } from "../lib/format.js";
-import { isPropertyMoney, propertyCache } from "./propertymoney.js";
+import { spendingTransactions } from "./propertymoney.js";
 
 // ---------------- The monthly review (v3.54.0) ----------------
 //
@@ -127,15 +127,8 @@ export function bankBalanceReview(ym, opts = {}){
 export function monthReview(ym, opts){
   opts = opts || {};
   var accountOf = opts.accountOf || function(t){ return t.account || ""; };
-  var categoryOf = opts.categoryOf || function(t){ return t.category || ""; };
   var items = opts.items || claimItems();
-  var b = monthBounds(ym);
   var rec = (state.monthReviews && state.monthReviews[ym]) || {};
-  // A property's money — a purchase's deposit and costs, an investment's — isn't the month's spending
-  // (calc/propertymoney.js), as Transactions and the Spending report already count it: a house deposit read as tens of thousands
-  // spent, and "left this month" deep below zero.
-  var pcache = propertyCache(state);
-  var txns = (state.transactions || []).filter(function(t){ return t.date >= b.start && t.date <= b.end && !isPropertyMoney(t, state, pcache); });
 
   var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; });
   var incReceived = income.reduce(function(s, r){ return s + r.received; }, 0);
@@ -152,39 +145,50 @@ export function monthReview(ym, opts){
   });
 
   var checks = dataHealthChecks({ items: items, today: opts.today }).filter(function(c){ return c.severity !== "info"; });
-
-  // Spending by category: logged in the month against each category's planned monthly amount.
-  var planned = {}, actual = {};
-  items.forEach(function(i){
-    // The follow-up review (November 2026): a line that has ended, or hasn't started, isn't this month's plan — the
-    // rule Budget's split uses (calc/budgetsplit.js monthSplit), so Today and Budget plan the same month.
-    if(i.irregular || !isActiveOn(i, ym + "-15")) return;
-    var k = i.category || "Uncategorised";
-    planned[k] = (planned[k] || 0) + periodsOf(Number(i.amount) || 0, i.freq).monthly;
-  });
-  // Spend against a reserve line (travel, gifts) is judged over its year, not one month — so it's
-  // kept out of the month's comparison on both sides and reported on its own.
-  var reserveIds = {};
-  items.forEach(function(i){ if(i.irregular && i.id) reserveIds[i.id] = true; });
-  var reserveSpent = 0;
-  txns.forEach(function(t){
-    if(t.linkedExpenseId && reserveIds[t.linkedExpenseId]){ reserveSpent += Number(t.amount) || 0; return; }
-    var k = categoryOf(t) || "Uncategorised"; actual[k] = (actual[k] || 0) + (Number(t.amount) || 0);
-  });
-  var cats = Object.keys(Object.assign({}, planned, actual)).map(function(k){
-    return { category: k, planned: Math.round((planned[k] || 0) * 100) / 100, actual: Math.round((actual[k] || 0) * 100) / 100 };
-  }).filter(function(c){ return c.actual || c.planned; }).sort(function(x, y){ return (y.actual - y.planned) - (x.actual - x.planned); });
-  var spent = txns.reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0) - reserveSpent;
-  var plannedSpend = Object.keys(planned).reduce(function(s, k){ return s + planned[k]; }, 0);
-
   return {
     ym: ym, label: monthLabel(ym), done: rec.done || null,
     income: income, incomeReceived: Math.round(incReceived * 100) / 100, incomePlanned: Math.round(incPlanned * 100) / 100,
     missingIncome: income.filter(function(r){ return !r.rows.length; }).length,
     statements: statements, checks: checks,
-    categories: cats, spent: Math.round(spent * 100) / 100, plannedSpend: Math.round(plannedSpend * 100) / 100,
-    reserveSpent: Math.round(reserveSpent * 100) / 100,
-    transactions: txns.length
+    ...monthReviewSpending(state, ym, items, opts.categoryOf)
+  };
+}
+
+// The monthly review's comparison, shared with Reports. Use posted amounts for the review and
+// report set-aside spending separately, since its allowance covers the year.
+export function monthReviewSpending(st, ym, items = claimItems(), categoryOf = t => t.category || ""){
+  var range = monthBounds(ym);
+  var txns = spendingTransactions(st).filter(t => t.date >= range.start && t.date <= range.end);
+  var groups = new Map();
+  var group = function(category){
+    if(!groups.has(category)) groups.set(category, { category: category, planned: 0, actual: 0, rows: [] });
+    return groups.get(category);
+  };
+  var reserveIds = new Set(items.filter(i => i.irregular && i.id).map(i => i.id));
+  var plannedSpend = 0;
+  items.forEach(i => {
+    // Budget uses the same mid-month check for whether a line is active.
+    if(i.irregular || !isActiveOn(i, ym + "-15")) return;
+    var monthly = periodsOf(Number(i.amount) || 0, i.freq).monthly;
+    group(i.category || "Uncategorised").planned += monthly;
+    plannedSpend += monthly;
+  });
+  var reserveSpent = 0, spent = 0;
+  var reserveRows = [];
+  txns.forEach(t => {
+    var amount = Number(t.amount) || 0;
+    if(reserveIds.has(t.linkedExpenseId)){ reserveSpent += amount; reserveRows.push(t); return; }
+    var c = group(categoryOf(t) || "Uncategorised");
+    c.actual += amount;
+    c.rows.push(t);
+    spent += amount;
+  });
+  var round = n => Math.round(n * 100) / 100;
+  var categories = [...groups.values()].map(c => ({ ...c, planned: round(c.planned), actual: round(c.actual) }))
+    .filter(c => c.actual || c.planned || c.rows.length).sort((a, b) => (b.actual - b.planned) - (a.actual - a.planned));
+  return {
+    categories: categories, spent: round(spent), plannedSpend: round(plannedSpend),
+    reserveSpent: round(reserveSpent), reserveRows: reserveRows, transactions: txns.length
   };
 }
 

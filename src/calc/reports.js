@@ -18,6 +18,7 @@ import { valueOn } from "./history.js";
 import { taxPackReport } from "./taxpack.js";
 import { reviewYear, reviewYearSpan, taxYearNote, yearReviewSections } from "./yearreview.js";
 import { reconcileYear } from "./reconcile.js";
+import { monthLabel, monthReviewSpending } from "./monthreview.js";
 import { fyWindow, financialYearOf, loanRepaymentMonthly, loanBalance } from "./property.js";
 
 // ---------------- Reports (v3.62.0) ----------------
@@ -382,8 +383,31 @@ export function moneyFlowReport(opts){
 // over or under (heat −3..3). A line planned less often than monthly, or marked "no fixed timing", is
 // lumpy month to month, so its months show what was spent unshaded and only its total is judged.
 function heatOf(diff, plan){ var base = Math.max(20, Math.abs(plan)); var x = diff / base; return x > 0.5 ? 3 : x > 0.2 ? 2 : x > 0.05 ? 1 : x < -0.5 ? -3 : x < -0.2 ? -2 : x < -0.05 ? -1 : 0; }
+function reviewBudgetReport(opts){
+  var ym = opts.reviewMonth;
+  var summary = monthReviewSpending(state, ym, opts.budgetLines, opts.categoryOf);
+  var drillRows = new Map();
+  /** @type {{drill?: string|null, cls?: string, cells: {line: string, actual: number, plan: number|null, diff: number|null}}[]} */
+  var rows = summary.categories.map(c => {
+    var drill = c.rows.length ? "category:" + c.category : null;
+    if(drill) drillRows.set(drill, { label: c.category, rows: c.rows });
+    return { drill: drill, cells: { line: c.category, actual: c.actual, plan: c.planned, diff: r2(c.actual - c.planned) } };
+  });
+  rows.push({ cls: "total", cells: { line: "Monthly spending total", actual: summary.spent, plan: summary.plannedSpend,
+    diff: r2(summary.spent - summary.plannedSpend) } });
+  if(summary.reserveRows.length){
+    drillRows.set("reserve", { label: "Set-aside spending", rows: summary.reserveRows });
+    rows.push({ drill: "reserve", cells: { line: "Set-aside spending", actual: summary.reserveSpent, plan: null, diff: null } });
+  }
+  return { key: "budget", frame: { range: true }, title: "Budget vs actual", subtitle: monthLabel(ym), reviewMonth: ym,
+    columns: [{ key: "line", label: "Category" }, { key: "actual", label: "Spent", num: true },
+      { key: "plan", label: "Planned", num: true }, { key: "diff", label: "Over (−under)", num: true }],
+    rows: rows, drillRows: drillRows,
+    note: "Monthly spending uses logged amounts, including one-offs and refunds. Shared purchases use the amount logged on the transaction. The monthly plan includes lines active on the 15th. Set-aside spending follows its own yearly budget." };
+}
 export function budgetActualReport(opts){
   opts = opts || {};
+  if(opts.reviewMonth) return reviewBudgetReport(opts);
   var today = opts.today || localDateStr();
   var win = opts.win || selectedYearWindow(today);
   var months = monthsOf(win, today);

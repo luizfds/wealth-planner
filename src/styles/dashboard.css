@@ -402,7 +402,6 @@
 .mr-summary b{ font-size:var(--fs-lg); font-family:var(--font-num); }
 .mr-summary b.ok{ color:var(--good-ink); } .mr-summary b.warn{ color:var(--warn-ink); }
 .mr-summary small{ font-size:var(--fs-xs); color:var(--ink-soft); }
-.mr-sub{ font-size:var(--fs-xs); font-weight:600; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.03em; margin:6px 0 2px; }
 .mr-foot{ display:flex; justify-content:space-between; align-items:center; gap:10px; }
 /* The guided review (v3.58.0): one step at a time. */
 .mr-intro{ border:1px solid var(--border); border-radius:14px; padding:18px; background:var(--paper-raised); max-width:620px; }

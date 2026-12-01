@@ -174,22 +174,18 @@ export function monthReviewHtml(ym, today){
     if(!body) body = '<p class="mr-lede">Nothing to fix.</p>';
   } else {
     var saved = r.incomeReceived - r.spent, planSaved = r.incomePlanned - r.plannedSpend;
-    var top = r.categories.slice(0, 6).map(function(c){
-      var d = c.actual - c.planned;
-      return '<div class="mr-row mr-cat"><span>' + escapeAttr(c.category) + '</span><b>' + money(c.actual) + '</b><small>of ' + money(c.planned) + '</small>' +
-        '<small class="' + (d > 1 ? "warn" : "ok") + '">' + (Math.abs(d) < 1 ? "on plan" : (d > 0 ? "+" : "−") + money(Math.abs(d))) + '</small></div>';
-    }).join("");
     const outstanding = STEPS_NOW.flatMap((step, i) => step.key !== "summary" && statuses[i] === "todo" ?
       ['<li><button type="button" class="btn btn-sm btn-ghost" data-mr-to="' + i + '">' + escapeAttr(step.title) + '</button></li>'] : []);
     const checklist = outstanding.length ? '<div class="mr-bank"><h4>Still to review</h4><ul class="mr-bank-rows">' +
       outstanding.join("") + '</ul></div>' : '<p class="ledger-note">The checks for this month are up to date.</p>';
-    body = checklist + '<p class="mr-lede">' + (saved >= planSaved ? "You kept " + money(saved) + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : "You kept " + money(saved) + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
+    const kept = "You kept " + money(saved) + (r.reserveRows.length ? " before set-asides" : "");
+    body = checklist + '<p class="mr-lede">' + (saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>planned ' + money(r.incomePlanned) + '</small></div>' +
-      '<div><span>Money out</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
-      '<div><span>Kept</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +
-      (top ? '<div class="mr-sub">Furthest from plan</div><div class="mr-rows">' + top + '</div>' : '') +
+      '<div><span>Monthly spending</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
+      '<div><span>' + (r.reserveRows.length ? 'Kept before set-asides' : 'Kept') + '</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +
       '<p class="ledger-note" style="margin:6px 0 0">From ' + r.transactions + ' transaction' + (r.transactions === 1 ? '' : 's') + ' logged in the month.' +
-        (r.reserveSpent ? ' Another ' + money(r.reserveSpent) + ' went on reserve lines (travel, gifts and the like), judged over their year rather than one month.' : '') + '</p>';
+        (r.reserveRows.length ? ' Set-aside spending for the month was ' + money(r.reserveSpent) + '. Its budget runs over the year.' : '') + '</p>' +
+      '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown →</button>';
   }
   var last = stepShown === STEPS_NOW.length - 1;
   var foot = '<div class="mr-foot">' +

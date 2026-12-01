@@ -6145,3 +6145,7 @@ items and a new amount, keep saved assumptions, and compare without changing the
 
 `[x]` Bring saved statement reviews and imported transactions to check into the Budget inbox.
 Give Monthly review a shortcut to the same transaction queue for the month being reviewed.
+
+## Spending analysis in Reports (December 2026)
+
+`[~]` Bring Transaction Patterns into Spending in Reports. Preserve budget-line scope, same-days comparisons, merchant analysis and the relevant filters when starting from Transactions.

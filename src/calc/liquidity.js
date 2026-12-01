@@ -13,7 +13,7 @@ import { purchaseFigures } from "./purchase.js";
 import { calcRepaymentMonthly } from "./property.js";
 import { eventBudgetTransactions } from "./eventsplits.js";
 import { accountById, accountByName } from "./accountlinks.js";
-import { purchaseFromTransactions } from "./propertymoney.js";
+import { propertyPurchaseBills, purchaseBillBalance, purchaseFromTransactions } from "./propertymoney.js";
 
 /** @param {any} v */
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
@@ -119,6 +119,16 @@ export function settlementCommitments(st, today){
   });
 }
 
+export function purchaseBillCommitments(st, today){
+  return (st.properties || []).flatMap(p => propertyPurchaseBills(p).flatMap(bill => {
+    const { remaining } = purchaseBillBalance(st, p, bill, today);
+    if(!remaining) return [];
+    const due = paymentDate(bill.dueDate);
+    return [{ date:due && due < today ? today : due, amount:-remaining, accountId:bill.accountId, propertyId:p.id,
+      kind:"purchase-bill", what:(p.what || "Property") + " · " + bill.what }];
+  }));
+}
+
 function projectCashEntries(st, project, today, start, missing){
   const { dated, rest } = eventPaymentSchedule(st, project, today);
   const entries = dated.map(entry => ({ ...entry, index: Math.max(0, idx(start, ym(entry.date))) }));
@@ -171,6 +181,13 @@ export function liquidityForecast(o){
       projectEntries.get(entry.index).push(entry);
     });
   });
+  for(const entry of purchaseBillCommitments(o, today)){
+    const due = ym(entry.date);
+    if(!due){ missing.push(entry.what + " needs a due date for the forecast."); continue; }
+    const i = Math.max(0, idx(start, due));
+    if(!projectEntries.has(i)) projectEntries.set(i, []);
+    projectEntries.get(i).push(entry);
+  }
 
   var bal = known ? num(o.startCash) : 0, out = [], lowest = { balance: bal, index: -1 };
   months.forEach(function(m, i){

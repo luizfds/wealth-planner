@@ -461,3 +461,18 @@ test("step 45: keeps the manually paid deposit and validates optional reconcilia
   run(45, s);
   assert.equal(JSON.stringify(s), once);
 });
+
+test("step 46: preserves carried bills and clears invalid dates and duplicate IDs", function(){
+  const bills = [
+    { id:"legal", what:"Conveyancing", amount:1200, dueDate:"2026-12-10", accountId:"bank" },
+    { id:"legal", amount:100 },
+    { id:"reg", amount:300, dueDate:"2026-12-32" },
+    { id:"bad", amount:-20 }
+  ];
+  const s = run(46, { properties:[{}, { purchaseBills:bills }] });
+  assert.deepEqual(s.properties, [{}, { purchaseBills:[bills[0],
+    { id:"reg", what:"Purchase bill", amount:300, dueDate:"", accountId:"" }] }]);
+  const once = JSON.stringify(s);
+  run(46, s);
+  assert.equal(JSON.stringify(s), once);
+});

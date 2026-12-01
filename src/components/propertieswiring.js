@@ -137,7 +137,66 @@ function offerStatementUndo(prop, rec, household){
 var propertyStatementReads = new WeakMap(), statementSaveRevision = 0;
 import { txFilters } from "./cashflow.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
+import { canLinkSettlementPayment, linkTransaction, purchaseBillBalance } from "../calc/propertymoney.js";
+import { purchaseDebitOptionsHtml } from "./propertymoney.js";
+
+function purchaseBillFrom(element){
+  const row = element.closest("[data-property-bill]");
+  const id = row?.closest("[data-property-id]")?.dataset.propertyId;
+  if(!id) return null;
+  const property = findProperty(id);
+  const bill = property?.purchaseBills?.find(rowBill => rowBill.id === row.dataset.propertyBill);
+  return bill ? { row, property, bill } : null;
+}
+
+function wirePurchaseBills(){
+  document.addEventListener("change", function(e){
+    if(!e.target.matches("[data-property-bill-date], [data-property-bill-account], [data-property-bill-tx]")) return;
+    const record = purchaseBillFrom(e.target);
+    if(!record) return;
+    if(e.target.matches("[data-property-bill-tx]")){
+      record.row.querySelector("[data-property-bill-link]").disabled = !e.target.value;
+      return;
+    }
+    const field = e.target.matches("[data-property-bill-date]") ? "dueDate" : "accountId";
+    record.bill[field] = e.target.value;
+    commit(["properties"]);
+  });
+  document.addEventListener("input", function(e){
+    if(!e.target.matches("[data-property-bill-search]")) return;
+    const record = purchaseBillFrom(e.target);
+    if(!record) return;
+    const { row, property, bill } = record;
+    const today = localDateStr();
+    const { remaining } = purchaseBillBalance(state, property, bill, today);
+    row.querySelector("[data-property-bill-tx]").innerHTML =
+      purchaseDebitOptionsHtml(state, bill, today, remaining, e.target.value);
+    row.querySelector("[data-property-bill-link]").disabled = true;
+  });
+  document.addEventListener("click", function(e){
+    const button = e.target.closest("[data-property-bill-link], [data-property-bill] [data-buy-unlink]");
+    if(!button) return;
+    const record = purchaseBillFrom(button);
+    if(!record) return;
+    const { row, property, bill } = record;
+    const unlinking = button.hasAttribute("data-buy-unlink");
+    const tx = unlinking ? state.transactions[Number(button.dataset.buyUnlink)] :
+      state.transactions.find(t => t.id === row.querySelector("[data-property-bill-tx]").value);
+    if(unlinking ? tx?.forProperty !== property.id || tx?.forCost !== bill.id :
+      !canLinkSettlementPayment(state, tx, localDateStr())) return;
+    const target = unlinking ? { type:"oneoff" } : { type:"property", id:property.id, cost:bill.id };
+    const undo = linkTransaction(state, tx, target);
+    commit(["transactions", "properties"]);
+    document.getElementById(row.id)?.querySelector("summary")?.focus({preventScroll:true});
+    showUndoToast(unlinking ? "Purchase bill payment unlinked" : "Purchase bill payment linked", function(){
+      undo();
+      commit(["transactions", "properties"]);
+    });
+  });
+}
+
 export function wireProperties(){
+  wirePurchaseBills();
   // November 2026: a property's Money → its transactions, under Transactions' Property chip.
   document.addEventListener("click", function(e){
     if(e.target.closest && e.target.closest("[data-pm-open]")){ showPage("properties"); return; }

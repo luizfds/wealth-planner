@@ -2,9 +2,10 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { propertyTargets, propertyOf, isPropertyMoney, purchaseFromTransactions, linkTransaction, linkEffect, propertySuggestions, lineSuggestions,
-  setLineProperty, moveToProperty, settlementCheck, settlementPaymentCandidates, costTransactions, propertyYear, spendingTransactions } from "../src/calc/propertymoney.js";
-import { nextDepositPayment, purchaseFigures, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
-import { settlementCommitments } from "../src/calc/liquidity.js";
+  setLineProperty, moveToProperty, settlementCheck, settlementPaymentCandidates, costTransactions, propertyYear, spendingTransactions, propertyPaymentTarget } from "../src/calc/propertymoney.js";
+import { nextDepositPayment, purchaseFigures, separatePurchaseBills, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
+import { liquidityForecast, purchaseBillCommitments, settlementCommitments } from "../src/calc/liquidity.js";
+import { forecastInputs } from "../src/calc/dailyforecast.js";
 
 // Invented household: buying 1 Example St (a home), owning 2 Sample Rd (an investment).
 function household(){
@@ -141,6 +142,39 @@ test("a linked settlement payment offsets the forecast and carries over when the
   assert.equal(property.settlementStatementCash, 51200);
   assert.equal(payment.forWhat, "Settlement payment");
   assert.ok(isPropertyMoney(payment, st));
+});
+
+test("a separate purchase bill follows the property and is forecast once for the unpaid amount", function(){
+  const st = household(), p = st.purchases[0], today = "2026-11-20";
+  p.loanAmount = 740000;
+  p.costs = [{ id:"legal", what:"Conveyancing", amount:1200, kind:"purchase" }, { id:"reg", what:"Transfer registration", amount:200, kind:"purchase" }];
+  const prepayment = { id:"first", date:today, amount:400, forProperty:p.id, forCost:"legal" };
+  st.transactions.push(prepayment);
+  const fed = purchaseFromTransactions(st, p, today).purchase;
+  const result = separatePurchaseBills(purchaseFigures(fed, today, null), new Map([
+    ["legal", {dueDate:"2026-12-09", accountId:"everyday"}]
+  ]));
+  assert.equal(result.figures.cashAtSettlement, 200);
+  assert.equal(result.figures.paySeparately, 800);
+  const property = settlePurchase(st, fed, today, key => key);
+  property.purchaseBills = result.bills;
+  moveToProperty(st, p.id, property.id, p);
+  assert.ok(property.acquisitionCosts.some(c => c.what === "Conveyancing" && c.amount === 1200));
+  assert.deepEqual(purchaseBillCommitments(st, today).map(e => [e.date, e.amount]), [["2026-12-09", -800]]);
+  const months = [{ year:2026, month:11, net:0 }, { year:2026, month:12, net:0 }];
+  assert.deepEqual(liquidityForecast({ ...st, today, months, startCash:10000 }).months.map(m => m.net), [0, -800]);
+  const account = { id:"everyday", name:"Everyday", type:"everyday" };
+  assert.deepEqual(forecastInputs(st, account, today, 90).events.filter(e => e.kind === "purchase-bill").map(e => [e.date, e.amount]), [["2026-12-09", -800]]);
+  assert.equal(forecastInputs(st, { ...account, id:"other" }, today, 90).events.some(e => e.kind === "purchase-bill"), false);
+
+  const payment = { id:"second", date:today, amount:800 };
+  st.transactions.push(payment);
+  const undo = linkTransaction(st, payment, propertyPaymentTarget(st, property.id, "legal", true));
+  assert.equal(propertyOf(payment, st).what, "Conveyancing");
+  assert.equal(isPropertyMoney(payment, st), true);
+  assert.deepEqual(purchaseBillCommitments(st, today), []);
+  undo();
+  assert.equal(purchaseBillCommitments(st, "2026-12-10")[0].date, "2026-12-10", "an overdue bill stays in the forecast");
 });
 
 test("a new cost from a transaction; a hand-ticked cost's account balance given back", function(){

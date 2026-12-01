@@ -557,7 +557,7 @@ export function liquidityInputs(months, stressPct){
     const source = accountBalance(accounts[i]).source;
     return sum + (source.kind === "asset" ? toAudAmount(source.record, row.moved) : row.moved);
   }, 0);
-  return { months: months, startCash: hasCash ? cashOnHand() + movements : null, projects: state.projects, transactions: state.transactions, eventSharing: state.eventSharing, accounts: state.accounts, purchases: state.purchases || [], loans: loans, stressPct: stressPct == null ? liqUi.stress : stressPct, reserveTarget: reserve, today: today };
+  return { months: months, startCash: hasCash ? cashOnHand() + movements : null, projects: state.projects, transactions: state.transactions, eventSharing: state.eventSharing, accounts: state.accounts, purchases: state.purchases || [], properties:state.properties, loans: loans, stressPct: stressPct == null ? liqUi.stress : stressPct, reserveTarget: reserve, today: today };
 }
 function liquidityMonth(m){ return MONTH_NAMES[m.month - 1].slice(0, 3) + " " + String(m.year).slice(2); }
 function liquidityMoney(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); }
@@ -568,9 +568,9 @@ export function cashSourceLinkHtml(entry, label){
     return '<button type="button" class="btn btn-sm btn-ghost" data-detail="transaction" data-detail-id="' + escapeAttr(entry.transactionId) + '">' +
       escapeAttr(label) + '</button>';
   }
-  if(!entry.eventId && !entry.purchaseId) return escapeAttr(label);
+  if(!entry.eventId && !entry.purchaseId && !entry.propertyId) return escapeAttr(label);
   const page = entry.eventId ? "expenses/trips" : "properties";
-  const record = entry.eventId ? "event-budget-" + entry.eventId : "buying-" + entry.purchaseId;
+  const record = entry.eventId ? "event-budget-" + entry.eventId : entry.propertyId ? "property-card-" + entry.propertyId : "buying-" + entry.purchaseId;
   return '<button type="button" class="btn btn-sm btn-ghost" data-go="' + page + '" data-go-record="' + escapeAttr(record) + '">' +
     escapeAttr(label) + '</button>';
 }
@@ -634,7 +634,8 @@ function liquidityHtml(f){
     '<table><thead><tr><th scope="col">Month</th><th scope="col">In and out</th><th scope="col">Cash at the end</th>' + (g ? '<th scope="col">' + escapeAttr(other) + '</th>' : '') + '</tr></thead><tbody>' +
     f.months.map(function(m, i){ return '<tr><th scope="row">' + label(m) + '</th><td>' + money(m.net) + '</td><td>' + money(m.balance) + '</td>' + (g ? '<td>' + money(g.months[i].balance) + '</td>' : '') + '</tr>'; }).join("") +
     '</tbody></table>' +
-    (payments ? '<p class="liq-k">Event payments by month</p><ul>' + payments + '</ul>' : '') +
+    (payments ? '<p class="liq-k">' + (f.months.some(m => m.payments.some(payment => payment.kind === "purchase-bill")) ?
+      'Planned payments by month' : 'Event payments by month') + '</p><ul>' + payments + '</ul>' : '') +
     (f.missing.length ? '<p class="liq-k">Missing</p><ul>' + f.missing.map(function(x){ return '<li>' + escapeAttr(x) + '</li>'; }).join("") + '</ul>' : '') +
     (f.assumptions.length ? '<p class="liq-k">Assumed</p><ul>' + f.assumptions.map(function(x){ return '<li>' + escapeAttr(x) + '</li>'; }).join("") + '</ul>' : '') + '</details>';
   return '<div class="liq">' + head + '<p class="liq-summary">' + escapeAttr(summary) + '</p>' + chart + notes.join("") + liquidityLowBreakdown(f, money, label) + controls + table + '</div>';

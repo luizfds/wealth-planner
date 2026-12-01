@@ -2,7 +2,7 @@ import { openEventSplit } from "./eventsplits.js";
 import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
-import { propertyPaymentTarget } from "../calc/propertymoney.js";
+import { propertyPaymentTarget, purchaseBillBalance } from "../calc/propertymoney.js";
 import { depositBalance, nextDepositPayment } from "../calc/purchase.js";
 import { purchaseCardFigures } from "./buying.js";
 import { openFullTransaction } from "./spendingwiring.js";
@@ -448,6 +448,16 @@ export function wireCashflowSheets(){
   quickLogBtn = document.getElementById("quickLogBtn");
   document.addEventListener("click", function(e){ var book = e.target.closest("[data-book-trip]"); if(book) openQuickLogSheet(book.dataset.bookTrip, book.dataset.bookItem); });
   if(quickLogBtn) quickLogBtn.addEventListener("click", openQuickLogSheet);
+  document.addEventListener("click", function(e){
+    var button = e.target.closest("[data-purchase-bill-pay]");
+    if(!button) return;
+    var id = button.closest("[data-property-id]")?.dataset.propertyId;
+    var p = state.properties.find(row => row.id === id);
+    var bill = p?.purchaseBills?.find(row => row.id === button.dataset.purchaseBillPay);
+    if(!bill) return;
+    var amount = purchaseBillBalance(state, p, bill, localDateStr()).remaining;
+    if(amount > 0) openQuickLogSheet(null, null, { id, cost:bill.id, amount, accountId:bill.accountId });
+  });
   document.addEventListener("click", function(e){
     var button = e.target.closest("[data-buy-log-payment]");
     if(!button) return;

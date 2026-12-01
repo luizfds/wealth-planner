@@ -1,6 +1,6 @@
 // ---------------- Buying a home: its listeners (November 2026) — buying.js draws it ----------------
 import { state, commit, genId, setState } from "../state.js";
-import { syncDepositAsset, settlePurchase, removePurchase, setCostPaid, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
+import { syncDepositAsset, settlePurchase, separatePurchaseBills, removePurchase, setCostPaid, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
 import { localDateStr } from "../lib/format.js";
 import { showUndoToast } from "../lib/toast.js";
 import { buyUi, purchaseCardFigures } from "./buying.js";
@@ -30,11 +30,14 @@ function settleHost(){
   if(!host){ host = document.createElement("div"); host.id = "settleHost"; document.body.appendChild(host); }
   return host;
 }
+function plannedSettlement(p){
+  return separatePurchaseBills(purchaseCardFigures(p), settleUi.laterBills);
+}
 function renderSettle(){
   var host = settleHost(), p = settleUi.open && findPurchase(settleUi.open);
   var scroll = host.querySelector(".settle-panel")?.scrollTop || 0;
   var bankOpen = host.querySelector(".settle-bank")?.open;
-  host.innerHTML = p ? settlementSheetHtml(p, state, rentLines(), purchaseCardFigures(p)) : "";
+  host.innerHTML = p ? settlementSheetHtml(p, state, rentLines(), plannedSettlement(p).figures) : "";
   if(p){
     if(bankOpen) host.querySelector(".settle-bank").open = true;
     host.querySelector(".settle-panel").scrollTop = scroll;
@@ -45,6 +48,7 @@ function openSettle(p){
   settleUi.open = p.id;
   settleUi.paymentSearch = "";
   settleUi.bankAction = null;
+  settleUi.laterBills.clear();
   var host = renderSettle();
   pushActiveOverlay(function(){ settleUi.open = null; renderSettle(); var b = document.querySelector('[data-purchase="' + p.id + '"] [data-buy-settled]'); if(b) b.focus({ preventScroll: true }); });
   var first = host.querySelector("[data-settle-go]");
@@ -58,11 +62,13 @@ function changeSettlementPayment(t, target, message){
 function settleNow(p){
   var rents = rentLines().filter(function(r){ return settleUi.endRent[r.ref] !== false; });
   var fed = purchaseFromTransactions(state, p, localDateStr()).purchase;
+  var bills = plannedSettlement(p).bills;
   var name = p.what || "The home";
   settleUi.open = null;
   requestCloseActiveOverlay();
   undoable(name + " is settled — it's on Property now", ["purchases", "properties", "assets", "transactions", "shared", "home", "projects", "trips"], function(){
     var prop = settlePurchase(state, fed, localDateStr(), genId);
+    if(bills.length) prop.purchaseBills = bills;
     moveToProperty(state, p.id, prop.id, fed);
     (state.projects || []).concat(state.trips || []).forEach(function(event){
       if(event.purchaseId === p.id){ event.purchaseId = prop.id; event.propertyName = prop.what; }
@@ -118,6 +124,20 @@ export function wireSettlement(){
   });
   document.addEventListener("change", function(e){
     if(!settleUi.open) return;
+    var billId = e.target.getAttribute("data-settle-pay-separately");
+    if(billId){
+      if(e.target.checked) settleUi.laterBills.set(billId, { dueDate:"", accountId:"" });
+      else settleUi.laterBills.delete(billId);
+      renderSettle().querySelector('[data-settle-pay-separately="' + CSS.escape(billId) + '"]')?.focus({preventScroll:true});
+      return;
+    }
+    var dueId = e.target.getAttribute("data-settle-bill-date");
+    var accountId = e.target.getAttribute("data-settle-bill-account");
+    if(dueId || accountId){
+      var bill = settleUi.laterBills.get(dueId || accountId);
+      if(bill) bill[dueId ? "dueDate" : "accountId"] = e.target.value;
+      return;
+    }
     if(e.target.matches("[data-settle-bank-choice]")){
       settleHost().querySelector("[data-settle-bank-link]").disabled = !e.target.value;
       return;
@@ -136,7 +156,7 @@ export function wireSettlement(){
       if(amount === "") delete p.settlementStatementCash;
       else p.settlementStatementCash = Math.round(amount * 100) / 100;
       commit(["purchases"]);
-      comparison.innerHTML = settlementDifferenceHtml(p.settlementStatementCash, purchaseCardFigures(p));
+      comparison.innerHTML = settlementDifferenceHtml(p.settlementStatementCash, plannedSettlement(p).figures);
       return;
     }
     var a = e.target.getAttribute && e.target.getAttribute("data-settle-endrent");
@@ -151,7 +171,7 @@ export function wireSettlement(){
     settleUi.paymentSearch = e.target.value;
     var host = settleHost();
     host.querySelector("[data-settle-bank-choice]").innerHTML =
-      settlementPaymentOptionsHtml(state, p, localDateStr(), purchaseCardFigures(p), settleUi.paymentSearch);
+      settlementPaymentOptionsHtml(state, p, localDateStr(), plannedSettlement(p).figures, settleUi.paymentSearch);
     host.querySelector("[data-settle-bank-link]").disabled = true;
   });
 }

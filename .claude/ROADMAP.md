@@ -6176,4 +6176,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Carry bills due after settlement (December 2026)
 
-`[~]` Confirm which purchase costs will be paid separately, carry them onto Property → Money with their due dates, and reduce the forecast balance when a payment is logged or linked.
+`[x]` Confirm which purchase costs will be paid separately, carry them onto Property → Money with their due dates, and reduce the forecast balance when a payment is logged or linked.

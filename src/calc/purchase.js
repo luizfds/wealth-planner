@@ -173,6 +173,22 @@ export function purchaseFigures(p, today, cashOnHand){
   };
 }
 
+export function separatePurchaseBills(figures, selections = new Map()){
+  var separate = 0;
+  var bills = [];
+  for(const c of figures.costs || []){
+    const choice = selections.get(c.id);
+    if(!choice || c.withheld || !(c.remaining > 0)) continue;
+    separate += Math.round(c.remaining * 100);
+    bills.push({ id:c.id, what:c.what, amount:c.amount, dueDate:choice.dueDate || "", accountId:choice.accountId || "" });
+  }
+  if(!bills.length) return { bills, figures };
+  var cashAtSettlement = (Math.round(figures.cashAtSettlement * 100) - separate) / 100;
+  var cashNeeded = Math.max(0, Math.round((cashAtSettlement - figures.settlementPaid) * 100)) / 100;
+  return { bills, figures:{ ...figures, cashAtSettlement, cashNeeded, paySeparately:separate / 100,
+    costsToPay:(Math.round(figures.costsToPay * 100) - separate) / 100 } };
+}
+
 // The property it becomes once it has settled: its value and purchase price the price, bought on the settlement
 // date, its costs the acquisition costs, and the loan drawn from that day.
 export function settledProperty(p, today, genId){

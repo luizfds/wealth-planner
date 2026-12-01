@@ -6140,3 +6140,8 @@ bank import, and keep Monthly review’s checklist current as transactions are c
 
 `[x]` Bring the quick purchase estimate and payment date comparison together. Support both planned
 items and a new amount, keep saved assumptions, and compare without changing the payment plan.
+
+## One Money review inbox (December 2026)
+
+`[x]` Bring saved statement reviews and imported transactions to check into the Budget inbox.
+Give Monthly review a shortcut to the same transaction queue for the month being reviewed.

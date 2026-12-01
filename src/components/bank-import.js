@@ -10,6 +10,7 @@ import { cents, HOUSEHOLD, participants, recordRepayment, sharingSummary, sugges
 // so it splits cleanly, unlike the page-level render functions that genuinely belong together.
 // DOM event *registration* still lives in app.js, same as every other component here.
 import { keepUi } from "../lib/keepui.js";
+import { redraw } from "../lib/views.js";
 import { state, commit, onSaved } from "../state.js";
 import { parseCsv } from "../lib/backup.js";
 import { matchPlannedEventPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
@@ -256,12 +257,17 @@ export function clearBankImport(){
   renderBankReviewDraft();
 }
 
+let lastDraftText, lastDraft;
 function readBankDraft(){
   try {
-    const draft = JSON.parse(localStorage.getItem(BANK_DRAFT_KEY) || "null");
-    return draft?.version === 1 && typeof draft.id === "string" && typeof draft.fileName === "string" &&
+    const saved = localStorage.getItem(BANK_DRAFT_KEY);
+    if(saved === lastDraftText) return lastDraft;
+    const draft = JSON.parse(saved || "null");
+    lastDraftText = saved;
+    lastDraft = draft?.version === 1 && typeof draft.id === "string" && typeof draft.fileName === "string" &&
       Array.isArray(draft.rows) && draft.rows.every(row => Array.isArray(row) && row.every(cell => typeof cell === "string")) &&
       Array.isArray(draft.assignments) ? draft : null;
+    return lastDraft;
   } catch { return null; }
 }
 
@@ -293,15 +299,25 @@ export function discardBankReviewDraft(onlyId = null){
   return true;
 }
 
+export function bankReviewDraftSummary(){
+  const draft = readBankDraft();
+  if(!draft || draft.id === bankImport?.draftId) return null;
+  return { id: draft.id, fileName: draft.fileName || "Statement", canResume: !bankRead && !bankImport };
+}
+
+let shownDraft;
 export function renderBankReviewDraft(){
   const host = document.getElementById("bankReviewDraft");
   if(!host) return;
-  const draft = readBankDraft();
-  host.hidden = !draft || draft.id === bankImport?.draftId;
+  const draft = bankReviewDraftSummary();
+  host.hidden = !draft;
   host.innerHTML = host.hidden ? "" : '<div class="ledger-footer"><span class="ledger-note">Saved on this device · ' +
-    escapeAttr(draft.fileName || "Statement") + '</span>' + (bankRead || bankImport ? "" :
-      '<button type="button" class="btn btn-sm" data-bank-draft-resume>Resume review</button>') +
+    escapeAttr(draft.fileName) + '</span>' + (draft.canResume ?
+      '<button type="button" class="btn btn-sm" data-bank-draft-resume="' + escapeAttr(draft.id) + '">Resume review</button>' : "") +
     '<button type="button" class="btn btn-sm btn-ghost" data-bank-draft-discard>Discard saved review</button></div>';
+  // A saved draft is local to this browser. Refresh the inbox without saving any household state.
+  const signature = JSON.stringify(draft);
+  if(shownDraft !== signature){ shownDraft = signature; redraw(["budgetSplit"]); }
 }
 
 function restoredChoice(g, value, lines, targets){
@@ -321,9 +337,9 @@ function restoredChoice(g, value, lines, targets){
   return lines.has(value);
 }
 
-export function resumeBankReviewDraft(){
+export function resumeBankReviewDraft(id){
   const draft = readBankDraft();
-  if(!draft || bankImport || bankRead) return false;
+  if(!draft || draft.id !== id || bankImport || bankRead) return false;
   const account = state.accounts.some(row => row.name === draft.account) ? draft.account : "";
   const parsed = parseBankCsv(draft.rows, { existing:state.transactions, received:state.incomeLog, transfers:state.transfers,
     dateOrder:draft.dateOrder === "MDY" ? "MDY" : "DMY", account });

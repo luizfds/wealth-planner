@@ -1,7 +1,6 @@
 import { homeTodoItems, attentionIconHtml, knowItems } from "../lib/attention.js";
 import { getNotifications, staleAssetNamesList } from "../lib/notifications.js";
 import { lowBalanceCardHtml } from "./dailyforecast.js";
-import { toReview } from "../calc/reviewqueue.js";
 import { state } from "../state.js";
 import { selectedMonth, monthPhrase, isPeriodToday } from "../calc/ledger.js";
 import { totalNetWorthValue, scenarioTotals, currentScenario, staleAssets } from "../calc/engine.js";
@@ -249,7 +248,6 @@ export function weekRecapFor(today, back){
   return weekRecap(spendingTransactions(state), today, {
     back: back,
     bills: back ? [] : upcomingBills(loggableBudgetLineItems(currentScenario()), state.transactions, today, 7),
-    toReview: back ? 0 : toReview(state.transactions).length,
     notice: back ? null : weekNotice(today)
   });
 }
@@ -273,8 +271,7 @@ export function weekCardHtml(today, recap){
     (w.bills.length ? list(w.bills.slice(0, 3), function(b){
       return '<li><span title="' + escapeAttr(b.what) + '">' + escapeAttr(b.what) + '</span><em>' + (b.days === 0 ? "today" : b.days === 1 ? "tomorrow" : dayMonth(b.due)) + '</em><b>' + money(b.amount) + '</b></li>';
     }) + (w.bills.length > 3 ? '<small>and ' + (w.bills.length - 3) + ' more</small>' : '') : '<p class="home-note">None due.</p>') + '</div>';
-  var foot = (w.toReview ? '<button type="button" class="btn btn-sm btn-primary" data-txr-open>Review ' + w.toReview + ' new transaction' + (w.toReview === 1 ? '' : 's') + '</button>' : '') +
-    (w.notice ? '<p class="wk-notice"><span class="wk-k">Worth a look</span> ' + escapeAttr(w.notice.title) +
+  var foot = (w.notice ? '<p class="wk-notice"><span class="wk-k">Worth a look</span> ' + escapeAttr(w.notice.title) +
       (w.notice.go ? ' <button type="button" class="link-btn" data-adv-go="' + escapeAttr(w.notice.go.page) + '"' + (w.notice.go.sub ? ' data-adv-sub="' + escapeAttr(w.notice.go.sub) + '"' : '') + '>See →</button>' : '') + '</p>' : '');
   return '<section class="home-card home-week" data-home-card="week" aria-label="Your week, ' + range + '">' +
     '<div class="wk-head"><span class="home-k">' + (w.back ? "Week of " + dayMonth(w.start) : "Your week") + ' <span class="wk-range">· ' + range + '</span></span>' +

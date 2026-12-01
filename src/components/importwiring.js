@@ -318,13 +318,16 @@ export function wireImports(){
   // ---------------- Spending: import a bank CSV ----------------
   // The review can be saved separately on this device. Confirming the import writes the transactions.
   renderBankReviewDraft();
-  window.addEventListener("storage", e => { if(e.key === BANK_DRAFT_KEY) renderBankReviewDraft(); });
+  window.addEventListener("storage", e => { if(e.key === BANK_DRAFT_KEY || e.key === null) renderBankReviewDraft(); });
+  document.addEventListener("click", e => {
+    const resume = e.target.closest("[data-bank-draft-resume]");
+    if(!resume) return;
+    if(!resumeBankReviewDraft(resume.dataset.bankDraftResume)){ showToast("Couldn’t reopen the saved review"); return; }
+    if(resume.closest("#budgetSplitBody")) showExpensesSubpage("spending");
+    renderBankImportPanel();
+    focusBankRead();
+  });
   document.getElementById("bankReviewDraft").addEventListener("click", e => {
-    if(e.target.closest("[data-bank-draft-resume]")){
-      if(!resumeBankReviewDraft()){ showToast("Couldn’t reopen the saved review"); return; }
-      renderBankImportPanel();
-      focusBankRead();
-    }
     if(e.target.closest("[data-bank-draft-discard]")){
       if(!discardBankReviewDraft()){ showToast("Couldn’t discard the saved review"); return; }
       document.getElementById("bankImportPickBtn").focus();
@@ -433,7 +436,7 @@ export function wireImports(){
       const problem = saveBankReviewDraft(!!inbox.current);
       if(problem){ showToast(problem); return; }
       cancelBankRead();
-      document.querySelector("[data-bank-draft-resume]")?.focus();
+      document.querySelector("#bankReviewDraft [data-bank-draft-resume]")?.focus();
       showToast("Review saved on this device");
       return;
     }

@@ -61,7 +61,7 @@ sit here: data problems (a name shared by two things, a stale balance…), each 
 ### Budget — `/expenses/budget`
 - **Left for Lifestyle** hero — what's left this month, a day's allowance, the month's pace line, "at this pace…";
   Essentials and Lifestyle against plan.
-- **One inbox** — "N things to tidy" (misfiled purchases, a line by shop) with *Review*; "N notices" (suggested lines).
+- **One inbox** — Resume a statement saved on this device, review imported transactions across all dates, and act on tidy-up items and budget notices.
 - **Coming up** — the next 7 days of bills.
 - **Pots** — set-aside lines (holidays, gifts) with what's in each and what's short.
 - **Lines** — every budget line grouped Essentials / Lifestyle (and loans), with spent vs plan, filters (*Needs a look*,

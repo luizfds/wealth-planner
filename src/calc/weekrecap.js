@@ -54,7 +54,7 @@ export function usualWeek(transactions, start){
 }
 
 // The recap of the week `back` weeks before the last one (0 = the week just finished).
-// opts: { bills: upcomingBills-shaped rows due from today on, toReview: number, notice: { title, … } }.
+// opts: { bills: upcomingBills-shaped rows due from today on, notice: { title, … } }.
 export function weekRecap(transactions, today, opts){
   opts = opts || {};
   var w = recapWeek(today, opts.back);
@@ -71,7 +71,6 @@ export function weekRecap(transactions, today, opts){
     usual: usual ? usual.amount : null, vsUsual: usual ? r2(spent - usual.amount) : null,
     biggest: biggest,
     bills: ahead, billsTotal: r2(ahead.reduce(function(s, b){ return s + (Number(b.amount) || 0); }, 0)),
-    toReview: opts.back ? 0 : (opts.toReview || 0),
     notice: opts.back ? null : (opts.notice || null)
   };
 }

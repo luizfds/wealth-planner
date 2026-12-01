@@ -2,7 +2,7 @@
 //
 // An imported row was looked at once, on the import screen, and whatever was waved through there
 // was never looked at again. Now every imported row (a statement chosen by hand or from the
-// Statements folder) lands with `reviewed: false`, and Home and Spending say how many are waiting.
+// Statements folder) lands with `reviewed: false`, and Budget and Transactions say how many are waiting.
 // The queue goes one at a time: keep it where it was filed, or change where it goes — and a change
 // can teach the import a rule, so next month's statement files that shop the new way by itself.
 // Rows saved before this (no `reviewed` field) count as reviewed. Pure: takes and returns plain
@@ -11,9 +11,10 @@
 import { learnRule, merchantKey } from "./import-rules.js";
 
 // The rows waiting, oldest first — the order they happened in.
-export function toReview(transactions){
-  return (transactions || []).filter(function(t){ return t && t.reviewed === false; })
-    .slice().sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+export function toReview(transactions, range){
+  return (transactions || []).filter(function(t){
+    return t && t.reviewed === false && (!range || (t.date >= range.start && t.date <= range.end));
+  }).sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 }
 
 // Keep it as filed.
@@ -36,13 +37,12 @@ export function ruleOfferFor(t){
   return key ? { key: key } : null;
 }
 // Yes: the rule is learnt (or updated) the same way a confirmed import teaches one, and every other
-// row still waiting from the same shop is filed the same way and done too — the answer applies to
-// all of them, not just the next import.
-export function applyRuleFromReview(rules, transactions, t, choice, idFactory){
+// row from the same shop still waiting in the open queue is filed the same way.
+export function applyRuleFromReview(rules, transactions, t, choice, idFactory, range){
   learnRule(rules, t.what || "", choice, idFactory);
   var key = merchantKey(t.what || "");
   var also = 0;
-  toReview(transactions).forEach(function(o){
+  toReview(transactions, range).forEach(function(o){
     if(o === t || merchantKey(o.what || "") !== key) return;
     refileTransaction(o, choice);
     also++;
@@ -51,8 +51,8 @@ export function applyRuleFromReview(rules, transactions, t, choice, idFactory){
 }
 
 // Everything left, kept as filed — "these all look right".
-export function keepAll(transactions){
-  var n = 0;
-  toReview(transactions).forEach(function(t){ t.reviewed = true; n++; });
-  return n;
+export function keepAll(transactions, range){
+  var queue = toReview(transactions, range);
+  queue.forEach(keepTransaction);
+  return queue.length;
 }

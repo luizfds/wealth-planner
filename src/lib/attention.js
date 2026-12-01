@@ -98,10 +98,10 @@ export function attentionItems(today){
 }
 // Home's To do: the same items in the same words, most pressing first. Bills due and the week's recap are
 // To dos too, but Home's Bills and Your week cards beside this one already show them — and the year in review its own
-// card (#396).
-var ON_HOME_ALREADY = { duebill: true, bill: true, week: true, yearreview: true };
+// card (#396). Filing imported transactions is routine work in the Budget inbox.
+var OUTSIDE_HOME_TODO = { duebill: true, bill: true, week: true, yearreview: true, txreview: true };
 export function homeTodoItems(){
-  return todoItems().filter(function(n){ return !ON_HOME_ALREADY[n.type]; })
+  return todoItems().filter(function(n){ return !OUTSIDE_HOME_TODO[n.type]; })
     .map(function(n, i){ return { n: n, i: i }; })
     .sort(function(a, b){ return (SEVERITY_ORDER[a.n.severity] - SEVERITY_ORDER[b.n.severity]) || (a.i - b.i); })
     .map(function(x){ return x.n; });

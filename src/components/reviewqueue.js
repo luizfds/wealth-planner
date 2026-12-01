@@ -1,6 +1,7 @@
 import { state } from "../state.js";
 import { toReview, ruleOfferFor } from "../calc/reviewqueue.js";
 import { transactionDisplayName } from "../calc/ledger.js";
+import { monthLabel } from "../calc/monthreview.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { categoryIconHtml } from "../lib/caticons.js";
@@ -10,9 +11,11 @@ import { budgetLineOptgroupsHtml, sortedCategories, transactionCategory, budgetL
 // One row at a time, oldest first. Keep it (→, or swipe right) or change where it goes (←, or swipe
 // left); after a change, "Always do this for <shop>?" can teach the import a rule. Session-only UI
 // state lives here; app.js wires the clicks, keys and swipes.
-export var txReview = { open: false, mode: "card", choice: null, kept: 0 };
+export var txReview = { open: false, range: null, mode: "card", choice: null, kept: 0 };
 
-export function reviewCount(){ return toReview(state.transactions).length; }
+export function reviewCount(range){ return toReview(state.transactions, range).length; }
+
+export function transactionReviewTitle(n){ return n + " new transaction" + (n === 1 ? "" : "s") + " to review"; }
 
 function whereItGoes(t){
   var line = t.linkedExpenseId && budgetLineItems().find(function(i){ return i.id === t.linkedExpenseId; });
@@ -22,13 +25,14 @@ function whereItGoes(t){
 }
 
 export function txReviewHtml(){
-  var queue = toReview(state.transactions);
+  var queue = toReview(state.transactions, txReview.range);
   var head = function(sub){
-    return '<div class="review-head"><h4>Review new transactions' + (sub ? ' <span class="txr-left">' + sub + '</span>' : '') + '</h4>' +
+    var month = txReview.range ? ' · ' + escapeAttr(monthLabel(txReview.range.start.slice(0, 7))) : '';
+    return '<div class="review-head"><h2 id="txrTitle">Review new transactions' + month + (sub ? ' <span class="txr-left">' + sub + '</span>' : '') + '</h2>' +
       '<button type="button" class="icon-btn" data-txr-close aria-label="Close">✕</button></div>';
   };
   if(!queue.length){
-    return '<div class="review-backdrop" data-txr-backdrop><div class="review-panel txr-panel" role="dialog" aria-modal="true" aria-label="Review new transactions">' + head("") +
+    return '<div class="review-backdrop" data-txr-backdrop><div class="review-panel txr-panel" role="dialog" aria-modal="true" aria-labelledby="txrTitle">' + head("") +
       '<p class="txr-done">All reviewed' + (txReview.kept ? ' — ' + txReview.kept + ' looked at this time' : '') + '.</p>' +
       '<div class="txr-actions"><button type="button" class="btn btn-primary" data-txr-close>Done</button></div></div></div>';
   }
@@ -60,7 +64,7 @@ export function txReviewHtml(){
       '<button type="button" class="btn btn-primary" data-txr-keep>Keep<span aria-hidden="true"> →</span></button></div>' +
       '<p class="txr-hint">Swipe right to keep, left to change' + (queue.length > 1 ? ' · <button type="button" class="link-btn" data-txr-keepall>Keep all ' + queue.length + '</button>' : '') + '</p>';
   }
-  return '<div class="review-backdrop" data-txr-backdrop><div class="review-panel txr-panel" role="dialog" aria-modal="true" aria-label="Review new transactions">' +
+  return '<div class="review-backdrop" data-txr-backdrop><div class="review-panel txr-panel" role="dialog" aria-modal="true" aria-labelledby="txrTitle">' +
     head(queue.length + " to go") + body + '</div></div>';
 }
 

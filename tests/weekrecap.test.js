@@ -38,12 +38,12 @@ test("the usual week is the median of earlier weeks, once there are three", func
 test("bills are the week ahead only, and an earlier week has none", function(){
   var bills = [{ what: "Power", due: "2026-10-29", amount: 120 }, { what: "Rent", due: "2026-11-04", amount: 900 },
     { what: "Late", due: "2026-10-20", amount: 50, overdue: true }];
-  var w = weekRecap(TXS, TODAY, { bills: bills, toReview: 2, notice: { title: "Something" } });
+  var w = weekRecap(TXS, TODAY, { bills: bills, notice: { title: "Something" } });
   assert.deepEqual(w.bills.map(function(b){ return b.what; }), ["Power"]);
   assert.equal(w.billsTotal, 120);
-  var old = weekRecap(TXS, TODAY, { back: 1, bills: bills, toReview: 2, notice: { title: "x" } });
+  var old = weekRecap(TXS, TODAY, { back: 1, bills: bills, notice: { title: "x" } });
   assert.equal(old.start, "2026-10-12");
-  assert.deepEqual(old.bills, []); assert.equal(old.toReview, 0); assert.equal(old.notice, null);
+  assert.deepEqual(old.bills, []); assert.equal(old.notice, null);
 });
 
 test("shown once a week until dismissed, and the dismissal is kept in state for four weeks", function(){

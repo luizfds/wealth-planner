@@ -496,6 +496,8 @@ if(!SHOTS && EXTRAS){
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push("page error: " + e.message));
+  // Exercise the Patterns controls with a month that already has sample spending.
+  await page.clock.setFixedTime(new Date("2026-10-27T10:00:00"));
   await page.goto(base + "/index.html?mock=1");
   await page.waitForFunction(() => ((JSON.parse(localStorage.getItem("wealthPlanner.v1") || "{}").income) || []).length > 0, null, { timeout: 15000 });
   await page.waitForTimeout(800);
@@ -527,7 +529,12 @@ if(!SHOTS && EXTRAS){
         const offered = !!more && !more.hidden && more.parentElement === pageEl;
         let after = null;
         // The picker re-measures in the next frame (lib/sectionpicker.js); two frames, then read.
-        if(offered){ more.querySelector("[data-show-more]").click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 50));
+        if(offered){
+          more.querySelector("[data-show-more]").click();
+          // Show more enables 6 months inside Patterns. Opening the fold lets us check that the button is usable.
+          const patterns = pageEl.querySelector("#expensesSub-spending:not([hidden]) #patternsCard");
+          if(patterns) patterns.open = true;
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 50));
           after = [...pageEl.querySelectorAll('[data-level="advanced"]')].filter(e => !e.parentElement.closest("[hidden]") && !vis(e)).length; }
         return { shownNow, away, offered, after, controls };
       });

@@ -8,7 +8,7 @@ import { attentionItems, viewItems, canDismiss, attentionIconHtml } from "../lib
 import { renderHealth } from "./health.js";
 import { renderMonthReview, showPlanStep } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, currentView } from "./nav.js";
-import { openTxReview } from "./spendingwiring.js";
+import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { openCashRateDialog } from "./cashrate.js";
 import { openBillsToConfirm, openBillPaidFor } from "./cashflowwiring.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
@@ -109,7 +109,7 @@ function followItem(n){
   renderNotifBadge();
   closeNotifPanel();
   if(action === "backup"){ var exp = document.getElementById("exportBtn"); if(exp) exp.click(); return; }
-  if(action === "txreview"){ openTxReview(); return; }
+  if(action === "txreview"){ openTransactionReviewInbox(); return; }
   // #415: bills that fell due with nothing logged — the confirm sheet, over whatever page is showing.
   if(action === "catchup"){ openBillsToConfirm(); return; }
   // A bill that's due: the "Paid" sheet for it, filled in — over whatever page is showing.
@@ -125,6 +125,18 @@ function followItem(n){
   if(sub && page === "dashboard"){ showDashboardSubpage(sub, { replace: true }); if(sub === "review") renderMonthReview(); window.scrollTo({ top: 0, behavior: "smooth" }); }
   if(sub && page === "accounts"){ showAccountsSubpage(sub); if(sub === "checks") renderHealth(); }
   if(sub && page === "expenses") showExpensesSubpage(sub, { replace: true });
+}
+
+async function openTransactionReviewInbox(){
+  var fromMoney = currentView().page === "expenses";
+  if(!fromMoney && !await showPage("expenses")) return;
+  showExpensesSubpage("budget", { replace: !fromMoney });
+  budgetSplitUi.inboxOpen = true;
+  renderBudgetSplit();
+  var row = document.querySelector('[data-review-row="imported-transactions-review"]');
+  if(row) row.open = true;
+  var target = row?.querySelector("summary") || document.getElementById("moneyReviewInbox");
+  if(target){ target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true }); }
 }
 
 export function wireNotifications(){

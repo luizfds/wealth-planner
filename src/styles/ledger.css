@@ -1184,7 +1184,7 @@
   .acct-cash-fact > span{ flex:1 1 auto; }
   .acct-cash-fact small{ display:block; color:var(--ink-soft); }
   .acct-balance-history{ margin:6px 0 0; }
-  .acct-balance-history summary{ font-weight:600; cursor:pointer; }
+  .acct-balance-history summary{ min-height:30px; font-weight:600; cursor:pointer; }
   .acct-balance-history ul{ list-style:none; margin:4px 0 0; padding:0; }
   .acct-balance-history li{ display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid var(--border); }
   .acct-balance-history time{ color:var(--ink-soft); }

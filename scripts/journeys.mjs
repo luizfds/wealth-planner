@@ -572,6 +572,7 @@ const JOURNEYS = {
     for(const width of [320,390,1280]){
       await page.setViewportSize({width,height:844});
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Bank accounts overflow at ' + width);
+      check((await offset.getByText('Balance history', {exact:true}).boundingBox()).height >= 24, 'balance history target is too small at ' + width);
     }
   },
 
@@ -3558,17 +3559,19 @@ const JOURNEYS = {
       // A desktop window short enough that one kind's list scrolls (each group lost its "Manage on" row to its heading).
       await page.setViewportSize({ width, height: width > 900 ? 600 : 844 });
       await go(page, 'networth');
-      await page.locator('#netWorthBody [data-nw-filter]').nth(1).click();
+      await page.locator('#netWorthBody [data-nw-filter="cash"]').click();
       const filter = await page.locator('#netWorthBody .nw-chip.is-on').textContent();
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      const link = page.locator('#netWorthBody [data-detail]').last();
+      const link = page.locator('#netWorthBody [data-go-record]').last();
+      const card = await link.getAttribute('data-go-record');
       await link.scrollIntoViewIfNeeded();
       // With the folds under the list (Net worth history, November 2026), the bottom of a short desktop window put the
       // last row under the sticky header — out of reach, so Playwright scrolled the page before clicking. Clear of it.
       await link.evaluate(e => { const top = e.getBoundingClientRect().top, bar = document.querySelector('.app-topbar').getBoundingClientRect().bottom; if(top < bar + 8) window.scrollBy(0, top - bar - 40); });
       const y = await page.evaluate(() => scrollY);
       check(y > 50, width + ': the list is too short to scroll (' + y + ')');
-      await link.click(); await page.waitForFunction(() => document.body.dataset.currentPage === 'detail');
+      await link.click();
+      await page.waitForFunction(id => document.body.dataset.currentPage === 'accounts' && document.activeElement.id === id, card);
       await page.goBack(); await page.waitForFunction(() => document.body.dataset.currentPage === 'networth');
       await page.waitForFunction(want => Math.abs(scrollY - want) < 30, y, { timeout: 5000 }).catch(() => {});
       const back = await page.evaluate(() => ({ y: scrollY, filter: document.querySelector('#netWorthBody .nw-chip.is-on').textContent }));

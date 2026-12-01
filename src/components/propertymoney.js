@@ -127,7 +127,7 @@ export function propertyNoteHtml(txs, st){
   if(!order.length) return "";
   var parts = order.map(function(id){ var x = by[id]; return fmtCurrency0.format(x.sum) + (x.o.kind === "purchase" ? " toward buying " : " on ") + x.o.name; });
   var said = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0];
-  return '<p class="cf-prop-note">' + escapeAttr(said) + '. None of it is spending — it\'s the property\'s, so it stays out of your budget and Patterns. Open a property\'s page for all of its money.</p>';
+  return '<p class="cf-prop-note">' + escapeAttr(said) + '. None of it is spending — it\'s the property\'s, so it stays out of your budget and household Spending report. Open a property\'s page for all of its money.</p>';
 }
 
 // ---------------- Settlement: check these, then it's a property (board Q) ----------------

@@ -14,9 +14,11 @@ function monthLabel(ym){ return MONTH_NAMES[Number(ym.slice(5, 7)) - 1] + " " + 
 export var RANGES = [
   { key: "period", label: "Selected year" },
   { key: "l12", label: "Last 12 months" },
+  { key: "l6", label: "Last 6 months" },
   { key: "cal", label: "This calendar year" },
   { key: "quarter", label: "This quarter" },
   { key: "month", label: "This month" },
+  { key: "all", label: "All dates" },
   { key: "custom", label: "Custom dates" }
 ];
 export var COMPARES = [
@@ -38,10 +40,15 @@ export var GROUPS = [
 export function rangeWindow(range, today, opts){
   opts = opts || {};
   var t = parse(today);
-  if(range === "l12"){ var s = new Date(t.getFullYear(), t.getMonth() - 11, 1); return { start: ymd(s), end: today, label: "Last 12 months" }; }
+  if(range === "l12" || range === "l6"){
+    var months = range === "l12" ? 12 : 6;
+    var s = new Date(t.getFullYear(), t.getMonth() - months + 1, 1);
+    return { start: ymd(s), end: today, label: "Last " + months + " months" };
+  }
   if(range === "cal") return { start: t.getFullYear() + "-01-01", end: t.getFullYear() + "-12-31", label: String(t.getFullYear()) };
   if(range === "quarter"){ var q = Math.floor(t.getMonth() / 3); var qs = new Date(t.getFullYear(), q * 3, 1), qe = new Date(t.getFullYear(), q * 3 + 3, 0); return { start: ymd(qs), end: ymd(qe), label: "Q" + (q + 1) + " " + t.getFullYear() }; }
   if(range === "month"){ var ms = new Date(t.getFullYear(), t.getMonth(), 1), me = new Date(t.getFullYear(), t.getMonth() + 1, 0); return { start: ymd(ms), end: ymd(me), label: monthLabel(ymd(ms).slice(0, 7)) }; }
+  if(range === "all") return { start: opts.firstDate || today, end: today, label: "All dates" };
   if(range === "custom" && opts.from && opts.to && opts.from <= opts.to) return { start: opts.from, end: opts.to, label: shortLabel(opts.from) + " – " + shortLabel(opts.to) };
   return opts.yearWin ? { start: opts.yearWin.start, end: opts.yearWin.end, label: opts.yearWin.label } : rangeWindow("l12", today);
 }
@@ -72,13 +79,13 @@ export function monthsIn(win, today){
 
 // Totals of spending by group inside a window: { key: total }. groupOf(t) names a transaction's group.
 export function spendingByGroup(transactions, win, groupOf){
-  var out = {};
+  var out = new Map();
   (transactions || []).forEach(function(t){
     if(!t || !t.date || t.date < win.start || t.date > win.end) return;
     var k = groupOf(t) || "Other";
-    out[k] = (out[k] || 0) + (Number(t.amount) || 0);
+    out.set(k, (out.get(k) || 0) + (Number(t.amount) || 0));
   });
-  return out;
+  return Object.fromEntries(out);
 }
 // Change from b to a as { diff, pct } (pct null when b is 0).
 export function change(a, b){

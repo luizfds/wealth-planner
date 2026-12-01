@@ -506,6 +506,9 @@
 .rp-table tr.head th{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); padding-top:14px; }
 .rp-wide th:first-child{ position:sticky; left:0; background:var(--paper-raised); }
 .rp-note{ margin:10px 0 0 !important; }
+.rp-history{ border-block:1px solid var(--border); margin-block:12px; }
+.rp-history > summary{ align-content:center; cursor:pointer; font-weight:600; min-height:44px; }
+.rp-history[open]{ padding-bottom:12px; }
 @media print{ #printRoot .rp-table{ width:100%; border-collapse:collapse; } #printRoot .rp-table th, #printRoot .rp-table td{ border-bottom:1px solid #999; padding:3pt 5pt; text-align:left; } #printRoot .rp-table .num{ text-align:right; } }
 /* Home → goals strip (v3.65.0) */
 .home-goals{ margin:0 0 16px; display:flex; flex-direction:column; gap:8px; }

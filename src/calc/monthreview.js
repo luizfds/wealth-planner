@@ -132,7 +132,7 @@ export function monthReview(ym, opts){
   var b = monthBounds(ym);
   var rec = (state.monthReviews && state.monthReviews[ym]) || {};
   // A property's money — a purchase's deposit and costs, an investment's — isn't the month's spending
-  // (calc/propertymoney.js), as Transactions and Patterns already count it: a house deposit read as tens of thousands
+  // (calc/propertymoney.js), as Transactions and the Spending report already count it: a house deposit read as tens of thousands
   // spent, and "left this month" deep below zero.
   var pcache = propertyCache(state);
   var txns = (state.transactions || []).filter(function(t){ return t.date >= b.start && t.date <= b.end && !isPropertyMoney(t, state, pcache); });

@@ -3393,7 +3393,7 @@ const JOURNEYS = {
     check(await page.locator('.today-more [data-dashboard-sub="insights"]').isHidden() && await page.locator('.today-more [data-dashboard-sub="review"]').isVisible(), 'Today: Insights should go, the monthly review stay');
     check(await page.locator('[data-home-card="projected"]').isHidden(), 'Today still shows the projected net worth tile');
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
-    check(await page.locator('[data-pattern-span="six"]').isHidden() && await page.locator('#spendingTrendsPanel').isHidden(), 'Patterns still offers 6 months');
+    check(await page.locator('[data-spending-report]').isVisible(), 'Simple mode lost the Spending report shortcut');
     await go(page, 'networth');
     check(await page.locator('#netWorthMore').isHidden() && await page.locator('#netWorthBody .nw-group').first().isVisible(), 'Net worth: the list should stay, the extras go');
     // Plan opens on Goals; Show more brings its tabs back, and leaving the page puts them away again.
@@ -5767,17 +5767,6 @@ const JOURNEYS = {
         check(await page.evaluate(w => document.documentElement.scrollWidth <= w, width), 'Spending overflow at ' + width);
       }
     }
-    check(await page.locator('#expensesSub-spending [role=img][aria-label]').count() > 0, 'sample spending drew no accessible figures');
-    const badFigures = await page.locator('#expensesSub-spending .rule-seg.cat-seg, #expensesSub-spending .year-cat-bar').evaluateAll(es =>
-      es.filter(e => e.getAttribute('role') !== 'img' || !e.getAttribute('aria-label') || e.getAttribute('aria-label') !== e.getAttribute('title')).length);
-    check(badFigures === 0, 'chart figures are missing their exact accessible values');
-    if(!await page.locator("#patternsCard").evaluate(d=>d.open)) await page.locator("#patternsCard > summary").click();
-    await page.locator('[data-pattern-span="six"]').click(); // the history is Patterns' 6 months (November 2026)
-    await page.evaluate(() => document.querySelectorAll('.pat-more').forEach(d => { d.open = true; }));
-    const cdp = await page.context().newCDPSession(page);
-    const ax = await cdp.send('Accessibility.getFullAXTree');
-    check(ax.nodes.some(n => !n.ignored && n.role?.value === 'image' && /by month:/.test(n.name?.value || '')), 'spending history values are absent from the accessibility tree');
-    await cdp.detach();
     const preference = await page.evaluate(async () => {
       const h = await import('/src/lib/help.js'); h.setShowHelp(true);
       const note = document.querySelector('#bankImportCard .help');
@@ -5785,6 +5774,16 @@ const JOURNEYS = {
       h.setShowHelp(false); return shown;
     });
     check(preference, 'Show help preference no longer reveals the explanation');
+    await page.locator('[data-spending-report]').click();
+    await page.waitForURL('**/reports/categories');
+    const history = page.locator('#reportSpendingHistory');
+    await history.locator('summary').first().click();
+    check(await history.locator('[role=img][aria-label]').count() > 0, 'sample spending drew no accessible history charts');
+    const cdp = await page.context().newCDPSession(page);
+    const ax = await cdp.send('Accessibility.getFullAXTree');
+    check(ax.nodes.some(n => !n.ignored && n.role?.value === 'image' && /by month:/.test(n.name?.value || '')), 'spending history values are absent from the accessibility tree');
+    await cdp.detach();
+
   },
   // #255 step 3: an empty state's next step works, of each kind, in an empty household.
   async emptystates(page){
@@ -7574,12 +7573,26 @@ const JOURNEYS = {
     await tx.locator('[data-overflow-toggle]').click();
     await tx.locator('.page-overflow-menu [data-cf-import]').click();
     await waited(page, () => document.getElementById('bankImportCard').open, 'Import a statement to open the import card');
-    if(!await page.locator("#patternsCard").evaluate(d=>d.open)) await page.locator("#patternsCard > summary").click();
-    await page.locator('[data-pattern-span="year"]').click();
-    check(await page.locator('[data-pattern-pane="year"]').isVisible() && await page.locator('[data-pattern-pane="month"]').isHidden(), 'Patterns shows more than one span');
-    check(await page.evaluate(() => localStorage.getItem('wealthPlanner.patternSpan')) === 'year', 'Patterns forgot the span');
-    if(!await page.locator("#patternsCard").evaluate(d=>d.open)) await page.locator("#patternsCard > summary").click();
-    await page.locator('[data-pattern-span="month"]').click();
+    await tx.locator('.cf-kinds [data-cf-dir="budget"]').click();
+    await tx.locator('[data-cf-panel]').first().click();
+    await tx.locator('[data-tx-range="all"]').click();
+    await tx.getByLabel('Filter by account').selectOption('Credit Card');
+    await tx.getByLabel('Filter by category').selectOption('Groceries');
+    await tx.getByLabel('Filter: date from').fill('2026-10-01');
+    await tx.getByLabel('Filter: date to').fill('2026-10-22');
+    await page.locator('[data-spending-report]').click();
+    await page.waitForURL('**/reports/categories');
+    const report = page.locator('#reportSheet');
+    await report.getByRole('button', { name: 'Clear account filter Credit Card' }).waitFor();
+    await report.getByRole('button', { name: 'Clear category filter Groceries' }).waitFor();
+    check(await report.getByLabel('Include').inputValue() === 'budget', 'Spending did not carry the budget-only scope');
+    check(await report.getByLabel('From', { exact:true }).inputValue() === '2026-10-01' &&
+      await report.getByLabel('To', { exact:true }).inputValue() === '2026-10-22', 'Spending lost the custom dates');
+    await report.getByLabel('Group by').selectOption('merchant');
+    await report.getByRole('button', { name: 'Pin', exact:true }).click();
+    check(await stored(page, 'state.savedReports.some(r => r.frame.account === "Credit Card" && r.frame.category === "Groceries" && r.frame.scope === "budget" && r.frame.group === "merchant")'), 'pin lost spending filters');
+    await report.getByRole('button', { name: 'Clear category filter Groceries' }).click();
+    check(!await report.getByRole('button', { name: 'Clear category filter Groceries' }).count(), 'category filter did not clear');
     await go(page, 'expenses', 'data-expenses-sub', 'bills');
     const bills = page.locator('#billsCalendar');
     check(/Still to pay in/.test(await bills.locator('.bc-hero').textContent()), 'Bills does not lead with what is still to pay');
@@ -7844,9 +7857,9 @@ const JOURNEYS = {
     // Drain the sample household's deferred activity entry before taking the unchanged-data baseline.
     await page.evaluate(async() => (await import('/src/lib/activity.js')).noteChanges());
     const original=await page.evaluate(async()=>JSON.stringify((await import('/src/state.js')).state));
-    if(!await page.locator("#patternsCard").evaluate(d=>d.open)) await page.locator("#patternsCard > summary").click();
-    await page.locator('[data-pattern-span="six"]').click(); // Patterns shows one span at a time (November 2026)
-    await page.evaluate(() => document.querySelectorAll('.pat-more').forEach(d => { d.open = true; }));
+    await page.locator('[data-spending-report]').click();
+    await page.waitForURL('**/reports/categories');
+    await page.locator('#reportSpendingHistory > summary').click();
     const numbers=page.locator('.trend-numbers');
     await numbers.locator('summary').focus();await page.keyboard.press('Enter');
     const month=page.locator('[data-trend-month]');
@@ -7864,7 +7877,7 @@ const JOURNEYS = {
         return fields.length===rows.length&&fields.every((f,i)=>f.querySelector('dt').textContent===rows[i].cells[0].textContent&&f.querySelector('dd').textContent===rows[i].cells[index+1].textContent);
       },index),'month summary changed a category/total value');
     }
-    await page.evaluate(async()=>(await import('/src/components/expenses.js')).renderSpendingTrends());
+    await page.evaluate(async()=>(await import('/src/components/reports.js')).renderReports());
     check(await month.inputValue()===months.at(-1),'redraw lost month selection');
     check(await month.evaluate(e=>e===document.activeElement),'redraw lost month focus');
     check(await numbers.evaluate(e=>e.open),'redraw collapsed exact numbers');
@@ -7909,7 +7922,11 @@ const JOURNEYS = {
     for(const width of [320,390,768,1280]){
       await page.setViewportSize({width,height:844});
       check(await page.locator('.funding-mobile').isVisible()===(width<768),'wrong funding mode at '+width);
-      await go(page,'expenses','data-expenses-sub','spending');
+      await go(page,'reports');
+      const history = page.locator('#reportSpendingHistory');
+      if(!await history.evaluate(el => el.open)) await history.locator('summary').first().click();
+      const figures = history.locator('.trend-numbers');
+      if(!await figures.evaluate(el => el.open)) await figures.locator('summary').click();
       check(await page.locator('.trend-month-reading').isVisible()===(width<768),'wrong spending numbers mode at '+width);
       check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'comparison creates page overflow at '+width);
       await goPurchaseFunding(page);
@@ -7919,8 +7936,11 @@ const JOURNEYS = {
     await page.emulateMedia({media:'screen'});
     await page.evaluate(async()=>{const a=await import('/src/components/assets.js');a.purchaseDisplay.scenario='Removed';a.renderNetWorthPanel();});
     check(await scenario.inputValue()===choices[0],'missing funding selection did not fall back');
-    await go(page,'expenses','data-expenses-sub','spending');
-    await page.evaluate(async()=>{const e=await import('/src/components/expenses.js');e.trendDisplay.month='Removed';e.renderSpendingTrends();});
+    await go(page,'reports');
+    await page.evaluate(async()=>{
+      (await import('/src/components/expenses.js')).trendDisplay.month = 'Removed';
+      (await import('/src/components/reports.js')).renderReports();
+    });
     check(await month.inputValue()===months.at(-1),'missing month did not fall back');
   },
   // #255 step 4: Projections explains its controls without native tooltips.

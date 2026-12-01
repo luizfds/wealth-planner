@@ -17,7 +17,7 @@ import { state, persist, commit, genId } from "../state.js";
 import { openAccounts, balanceEditing } from "./accounts.js";
 import { renderCanBuy } from "./canbuy.js";
 import { renderEmergencyFund, existingEmergencyGoal } from "./emergency.js";
-import { renderTransactions, renderActualVsPlannedPanel, renderAccounts, deleteAccount, renameAccountEverywhere, renderYearSpending, renderSpendingTrends, listsShowAll } from "./expenses.js";
+import { renderTransactions, renderActualVsPlannedPanel, renderAccounts, deleteAccount, renameAccountEverywhere } from "./expenses.js";
 import { showPage, showPlanSubpage } from "./nav.js";
 import { openAddFlow } from "./addflowwiring.js";
 import { renderRetirement } from "./planwiring.js";
@@ -187,16 +187,6 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
   document.addEventListener("click", function(e){
     var pg = e.target.closest && e.target.closest("[data-plan-sub-go]");
     if(pg){ showPage("plan"); showPlanSubpage(pg.getAttribute("data-plan-sub-go"), { replace: true }); if(pg.getAttribute("data-plan-sub-go") === "retirement") renderRetirement(); }
-  });  // v3.109.0: "Show all" / "Show fewer" under a capped list (Actual vs. planned, This year so far).
-  document.addEventListener("click", function(e){
-    var b = e.target.closest("[data-list-all]");
-    if(!b) return;
-    var key = b.getAttribute("data-list-all");
-    listsShowAll[key] = !listsShowAll[key];
-    if(key === "avp") renderActualVsPlannedPanel();
-    if(key === "ytd") renderYearSpending();
-    if(key === "irr") renderActualVsPlannedPanel();
-    if(key === "trend") renderSpendingTrends();
   });
 }
 

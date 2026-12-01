@@ -6148,4 +6148,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Spending analysis in Reports (December 2026)
 
-`[~]` Bring Transaction Patterns into Spending in Reports. Preserve budget-line scope, same-days comparisons, merchant analysis and the relevant filters when starting from Transactions.
+`[x]` Bring Transaction Patterns into Spending in Reports. Preserve budget-line scope, same-days comparisons, merchant analysis and the relevant filters when starting from Transactions.

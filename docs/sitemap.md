@@ -80,7 +80,7 @@ sit here: data problems (a name shared by two things, a stale balance…), each 
   transfer to an account — or a new one —, income received), the category under it, badges (learned, guessed,
   known shop, guessed from "café", matches Alex's pay, transfer, trip), possible duplicates, a loan statement's
   charges, the statement's account and closing balance; *Import*, then *Undo*. Rules are learned for next time.
-- **Patterns** — this month / this year / 6 months (advanced) by merchant and category, as a chart.
+- **Analyse spending** — opens Spending in Reports with the list’s dates, account, category and budget or one-off scope.
 - **Property** — spending that belongs to a purchase or a property, with *Open the purchase / property*.
 
 ### Bills — `/expenses/bills`

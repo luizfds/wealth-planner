@@ -38,6 +38,21 @@ test("spending by category: a column per month, total and per-month average", fu
   });
 });
 
+test("spending totals stop at exact report boundaries and cover long histories", function(){
+  const rows = [
+    { date: "2015-01-02", category: "Food", amount: 50 },
+    { date: "2026-08-01", category: "Food", amount: 25 },
+    { date: "2026-08-12", category: "Food", amount: 20 },
+    { date: "2026-08-25", category: "Food", amount: 30 }
+  ];
+  const today = "2026-08-20";
+  const narrow = categoryReport({ spendingRows: rows, today, win: { start: "2026-08-03", end: "2026-08-31", label: "August" } });
+  assert.equal(narrow.rows.at(-1).cells.total, 20);
+  const long = categoryReport({ spendingRows: rows, today, win: { start: "2015-01-01", end: today, label: "All dates" } });
+  assert.equal(long.rows.at(-1).cells.total, 95);
+  assert.deepEqual(long.columns.map(c => c.key), ["cat", "total", "avg"]);
+});
+
 test("net worth statement adds up to the app's net worth", function(){
   withState(function(){
     state.assets[0].history = [{ date: "2026-07-01", value: 1500 }, { date: "2026-08-20", value: 2000 }];

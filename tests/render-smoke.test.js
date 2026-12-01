@@ -3256,7 +3256,7 @@ test("Spending history compares the same days with the same scope as the report"
     assert.match(html, /Six-month history/);
     assert.match(html, /\$120<\/b> spent in Nov by the 23rd/);
     assert.match(html, /50% more<\/b> than your usual \$80 by then/);
-    assert.match(html, /Clear account filter Everyday/);
+    assert.match(html, /Clear filter: Account: Everyday/);
     assert.doesNotMatch(html, /5,000|3,000|undefined|NaN/);
   } finally {
     state.transactions = keep.tx; state.shared = keep.shared; r.reportShown.key = keep.key; Object.assign(r.reportFrame, keep.frame);

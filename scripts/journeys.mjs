@@ -7583,16 +7583,16 @@ const JOURNEYS = {
     await page.locator('[data-spending-report]').click();
     await page.waitForURL('**/reports/categories');
     const report = page.locator('#reportSheet');
-    await report.getByRole('button', { name: 'Clear account filter Credit Card' }).waitFor();
-    await report.getByRole('button', { name: 'Clear category filter Groceries' }).waitFor();
+    await report.getByRole('button', { name: 'Clear filter: Account: Credit Card' }).waitFor();
+    await report.getByRole('button', { name: 'Clear filter: Category: Groceries' }).waitFor();
     check(await report.getByLabel('Include').inputValue() === 'budget', 'Spending did not carry the budget-only scope');
     check(await report.getByLabel('From', { exact:true }).inputValue() === '2026-10-01' &&
       await report.getByLabel('To', { exact:true }).inputValue() === '2026-10-22', 'Spending lost the custom dates');
     await report.getByLabel('Group by').selectOption('merchant');
     await report.getByRole('button', { name: 'Pin', exact:true }).click();
     check(await stored(page, 'state.savedReports.some(r => r.frame.account === "Credit Card" && r.frame.category === "Groceries" && r.frame.scope === "budget" && r.frame.group === "merchant")'), 'pin lost spending filters');
-    await report.getByRole('button', { name: 'Clear category filter Groceries' }).click();
-    check(!await report.getByRole('button', { name: 'Clear category filter Groceries' }).count(), 'category filter did not clear');
+    await report.getByRole('button', { name: 'Clear filter: Category: Groceries' }).click();
+    check(!await report.getByRole('button', { name: 'Clear filter: Category: Groceries' }).count(), 'category filter did not clear');
     await go(page, 'expenses', 'data-expenses-sub', 'bills');
     const bills = page.locator('#billsCalendar');
     check(/Still to pay in/.test(await bills.locator('.bc-hero').textContent()), 'Bills does not lead with what is still to pay');

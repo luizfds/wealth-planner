@@ -121,9 +121,12 @@ function frameControlsHtml(rep, opts){
 }
 
 function spendingFilterChips(){
-  return ["account", "category"].filter(key => reportFrame[key]).map(key =>
-    '<button type="button" class="cf-chip" data-rf-clear="' + key + '" aria-label="Clear ' + key + ' filter ' + escapeAttr(reportFrame[key]) + '">' +
-    escapeAttr(key === "account" ? "Account" : "Category") + ': <b>' + escapeAttr(reportFrame[key]) + '</b> <span aria-hidden="true">✕</span></button>').join(" ");
+  return ["account", "category"].filter(key => reportFrame[key]).map(key => {
+    var label = key === "account" ? "Account" : "Category";
+    var value = escapeAttr(reportFrame[key]);
+    return '<button type="button" class="cf-chip" data-rf-clear="' + key + '" aria-label="Clear filter: ' + label + ': ' + value + '">' +
+      label + ': <b>' + value + '</b> <span aria-hidden="true">✕</span></button>';
+  }).join(" ");
 }
 // Under the table: the transactions behind each opened row.
 function drillHtml(rep, opts){

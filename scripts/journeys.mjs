@@ -534,6 +534,14 @@ const JOURNEYS = {
     await cash.getByText('Balance history', {exact:true}).click();
     await cash.getByText('$800.00', {exact:true}).waitFor();
     await cash.getByRole('button', {name:'Update Cash at home balance'}).click();
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:844});
+      check(await cash.evaluate(el => {
+        const card = el.getBoundingClientRect();
+        const input = el.querySelector('.acct-bal-input').getBoundingClientRect();
+        return input.width >= 44 && input.left >= card.left && input.right <= card.right;
+      }), 'the balance field does not fit its card at ' + width);
+    }
     await cash.getByRole('spinbutton', {name:'Cash at home balance'}).fill('850');
     await cash.getByRole('button', {name:'Save',exact:true}).click();
     await cash.getByText('$850.00', {exact:true}).waitFor();

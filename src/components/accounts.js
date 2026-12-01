@@ -40,7 +40,7 @@ function cashDetailsHtml(link, bal, chart = ""){
   }
   if(src.kind === "offset"){
     info = '<div class="acct-cash-fact"><span>Linked loan</span>' +
-      detailLinkHtml("loan", src.record.id, src.record.what || src.property.what || "Property loan", "link-btn") + '</div>';
+      detailLinkHtml("loan", src.record.id, src.record.what || src.property.what || "Property loan", "btn btn-sm btn-ghost acct-linked-loan") + '</div>';
   }
   var history = bal.history.filter(h => h && h.date).sort((a, b) => b.date.localeCompare(a.date));
   return info + '<details class="acct-balance-history"><summary>Balance history</summary>' +

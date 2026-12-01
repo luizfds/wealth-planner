@@ -250,7 +250,7 @@ export function nextDepositPayment(balance){
 // The deposit is held from exchange to settlement as an on-ledger asset.
 export function syncDepositAsset(st, p, genId, today){
   st.assets = st.assets || [];
-  var i = st.assets.findIndex(function(a){ return a && a.id === p.depositAssetId; });
+  var i = p.depositAssetId ? st.assets.findIndex(function(a){ return a && a.id === p.depositAssetId; }) : -1;
   var amount = usesLinkedDeposit(p) ? purchasePaymentTotal(st.transactions, p.id, "deposit", today) : Math.max(0, num(p.deposit));
   if(!(amount > 0)){
     var changed = i !== -1 || !!p.depositAssetId;

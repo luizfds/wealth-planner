@@ -111,6 +111,12 @@ test("linked deposit payments update the held asset and settlement once selected
   syncDepositAsset(st, p, id, today);
   assert.equal(st.assets[0].amount, 60000);
   assert.equal(p.deposit, 60000, "the original manual figure was preserved");
+
+  const justAdded = { what:"Example vehicle", category:"Vehicle" };
+  st.assets.push(justAdded);
+  st.purchases.push({ id:"no-deposit", deposit:"" });
+  assert.equal(syncLinkedPurchaseDeposits(st, id, today), false);
+  assert.ok(st.assets.includes(justAdded), "a purchase without a deposit asset never takes over an asset without an ID");
 });
 
 test("a linked settlement payment offsets the forecast and carries over when the purchase settles", function(){

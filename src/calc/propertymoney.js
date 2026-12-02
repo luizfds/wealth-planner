@@ -55,6 +55,81 @@ export function purchaseBillBalance(st, p, bill, today){
   const pending = bill.amount == null || bill.invoicePending === true;
   return { paid, remaining, pending, open:pending || remaining > 0 };
 }
+
+function cents(value){ return Math.round(num(value) * 100); }
+
+export function purchaseBillCostRecord(property, bill){
+  const link = bill.costRecord;
+  if(link?.type !== "acquisition" && link?.type !== "loan") return null;
+  const rows = link.type === "acquisition" ? property.acquisitionCosts : property.loans;
+  return (rows || []).find(row => row.id === link.id) || null;
+}
+
+export function linkedBorrowingCosts(property, loanId){
+  return propertyPurchaseBills(property).reduce((total, bill) => {
+    const link = bill.costRecord;
+    return link?.type === "loan" && link.id === loanId ? total + cents(link.includedAmount) : total;
+  }, 0) / 100;
+}
+
+export function purchaseBillCostChoices(property){
+  const used = new Set(propertyPurchaseBills(property).filter(bill => bill.costRecord?.type === "acquisition").map(bill => bill.costRecord.id));
+  const acquisition = (property.acquisitionCosts || []).filter(row => row.id && !used.has(row.id))
+    .map(row => ({ key:"acquisition:" + row.id, type:"acquisition", row, amount:num(row.amount) }));
+  const loans = (property.loans || []).filter(row => row.id).map(row => ({
+    key:"loan:" + row.id, type:"loan", row, amount:num(row.borrowingCosts),
+    available:Math.max(0, cents(row.borrowingCosts) - cents(linkedBorrowingCosts(property, row.id))) / 100
+  }));
+  return [...acquisition, ...loans, { key:"new", type:"acquisition", row:null, amount:0 }];
+}
+
+// Keep the part already counted for this bill so a correction affects only this fee in a combined loan total.
+// A rejected update leaves both records as they were.
+export function confirmPurchaseBillInvoice(property, bill, amount){
+  const row = purchaseBillCostRecord(property, bill);
+  const total = cents(amount);
+  if(!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(total)) return false;
+  if(row && bill.costRecord.type === "loan"){
+    const earlier = cents(row.borrowingCosts);
+    if(earlier < cents(linkedBorrowingCosts(property, row.id))) return false;
+    const next = earlier - cents(bill.costRecord.includedAmount) + total;
+    if(!Number.isSafeInteger(next)) return false;
+    row.borrowingCosts = next / 100;
+    bill.costRecord = { ...bill.costRecord, includedAmount:total / 100 };
+  } else if(row) row.amount = total / 100;
+  bill.amount = total / 100;
+  delete bill.invoicePending;
+  return true;
+}
+
+export function linkPurchaseBillCost(property, bill, key, includedAmount, genId){
+  if(purchaseBillCostRecord(property, bill)) return null;
+  const choice = purchaseBillCostChoices(property).find(candidate => candidate.key === key);
+  if(!choice) return null;
+  const loan = choice.type === "loan";
+  if(loan && (!Number.isFinite(includedAmount) || includedAmount < 0 || cents(includedAmount) > cents(choice.available))) return null;
+  const row = choice.row || { id:genId("ac"), what:bill.what, amount:bill.invoicePending ? 0 : (bill.amount ?? 0) };
+  const field = loan ? "borrowingCosts" : "amount";
+  const before = row[field], previousLink = bill.costRecord;
+  const link = { type:choice.type, id:row.id, ...(loan ? { includedAmount:cents(includedAmount) / 100 } : {}) };
+  bill.costRecord = link;
+  if(choice.row && bill.amount != null && !bill.invoicePending && !confirmPurchaseBillInvoice(property, bill, bill.amount)){
+    if(previousLink) bill.costRecord = previousLink;
+    else delete bill.costRecord;
+    return null;
+  }
+  if(!choice.row) (property.acquisitionCosts ??= []).push(row);
+  const savedLink = bill.costRecord, savedAmount = row[field], savedInvoice = bill.amount;
+  return function undo(){
+    if(bill.costRecord !== savedLink || row[field] !== savedAmount || bill.amount !== savedInvoice) return;
+    if(previousLink) bill.costRecord = previousLink;
+    else delete bill.costRecord;
+    if(!choice.row) property.acquisitionCosts = property.acquisitionCosts.filter(cost => cost !== row);
+    else if(before === undefined) delete row[field];
+    else row[field] = before;
+  };
+}
+
 export function propertyPaymentChoices(st, purchasesOnly){
   return propertyTargets(st).filter(x => x.kind === "purchase" || propertyPurchaseBills(x.property).length || (!purchasesOnly && x.kind === "investment"));
 }

@@ -198,13 +198,16 @@ export function separatePurchaseBills(figures, selections = new Map()){
 
 // The property it becomes once it has settled: its value and purchase price the price, bought on the settlement
 // date, its costs the acquisition costs, and the loan drawn from that day.
-export function settledProperty(p, today, genId){
+export function settledProperty(p, today, genId, bills = []){
   var price = Math.max(0, num(p.price)), on = p.settlementDate || today;
   var ip = p.kind === "IP";
   // The purchase's costs are the property's acquisition costs; the loan's are its borrowing costs, and the ones added
   // to the loan are in its balance from the first day.
-  var costs = (p.costs || []).map(function(c){ var kind = costKind(c); return { what: c.what || "Cost", amount: costAmount(p, c), kind: kind, financed: kind === "loan" && !!c.financed }; })
-    .filter(function(c){ return c.amount > 0; });
+  const carried = new Map(bills.map(bill => [bill.id, { ...bill }]));
+  var costs = (p.costs || []).map(function(c){
+    var kind = costKind(c);
+    return { id:c.id, what:c.what || "Cost", amount:Math.round(costAmount(p, c) * 100) / 100, kind, financed:kind === "loan" && !!c.financed };
+  });
   var loanCosts = costs.filter(function(c){ return c.kind === "loan"; });
   var financed = loanCosts.filter(function(c){ return c.financed; }).reduce(function(s, c){ return s + c.amount; }, 0);
   var borrowing = loanCosts.reduce(function(s, c){ return s + c.amount; }, 0);
@@ -212,9 +215,23 @@ export function settledProperty(p, today, genId){
   var loan = num(p.grossLoan) > 0 ? num(p.grossLoan) : Math.max(0, num(p.loanAmount)) + financed;
   var loanRow = { id: genId("loan"), what: "Home loan", balance: loan, rate: num(p.rate), termYears: 30, repaymentType: "PI", settlementDate: on };
   if(borrowing > 0) loanRow.borrowingCosts = Math.round(borrowing * 100) / 100;
+  const id = genId("p");
+  const acquisitionCosts = [];
+  for(const cost of costs){
+    const bill = carried.get(cost.id);
+    if(cost.kind === "purchase" && (cost.amount > 0 || bill)){
+      const row = { id:genId("ac"), what:cost.what, amount:cost.amount };
+      acquisitionCosts.push(row);
+      if(bill) bill.costRecord = { type:"acquisition", id:row.id };
+    }
+    if(bill && cost.kind === "loan" && loan > 0){
+      bill.costRecord = { type:"loan", id:loanRow.id, includedAmount:cost.amount };
+    }
+  }
   return {
-    id: genId("p"), what: p.what || "Home", kind: ip ? "IP" : "PPOR", value: price, purchasePrice: price || null, purchaseDate: on,
-    acquisitionCosts: costs.filter(function(c){ return c.kind === "purchase"; }).map(function(c){ return { id: genId("ac"), what: c.what, amount: c.amount }; }),
+    id, what: p.what || "Home", kind: ip ? "IP" : "PPOR", value: price, purchasePrice: price || null, purchaseDate: on,
+    acquisitionCosts,
+    ...(carried.size ? { purchaseBills:[...carried.values()] } : {}),
     history: price > 0 ? [{ date: on, value: price }] : [], ownership: {}, state: p.stateCode || "",
     pmFee: ip ? { percent: 6, flat: 5.5 } : { percent: 0, flat: 0 }, incomePaidFreq: "Monthly",
     loans: loan > 0 ? [loanRow] : [],
@@ -311,10 +328,10 @@ export function addPurchase(st, fields, genId){
 }
 
 // It settles: an ordinary property in its place, and the deposit's no longer held apart.
-export function settlePurchase(st, p, today, genId){
-  var prop = settledProperty(p, today, genId);
+export function settlePurchase(st, p, today, genId, bills = []){
+  var prop = settledProperty(p, today, genId, bills);
   if(p.settlementStatementCash != null && p.settlementStatementCash !== ""){
-    prop.settlementStatementCash = p.settlementStatementCash;
+    Object.assign(prop, { settlementStatementCash:p.settlementStatementCash });
   }
   removePurchase(st, p);
   st.properties = st.properties || [];

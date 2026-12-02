@@ -1340,12 +1340,20 @@ export function moveAcquisitionCostToLoan(p, index){
   var loans = p.loans || [];
   if(!cost || !loans.length) return null;
   var loan = loans.slice().sort(function(a, b){ return (a.settlementDate || "9999").localeCompare(b.settlementDate || "9999"); })[0];
+  var bill = (p.purchaseBills || []).find(b => b.costRecord?.type === "acquisition" && b.costRecord.id === cost.id);
+  var costRecord = bill?.costRecord;
   var before = { costs: p.acquisitionCosts.slice(), borrowing: Number(loan.borrowingCosts) || 0, settled: loan.settlementDate || "" };
   p.acquisitionCosts.splice(index, 1);
   loan.borrowingCosts = Math.round(((Number(loan.borrowingCosts) || 0) + (Number(cost.amount) || 0)) * 100) / 100;
+  if(bill) bill.costRecord = { type:"loan", id:loan.id, includedAmount:Math.round((Number(cost.amount) || 0) * 100) / 100 };
   if(!loan.settlementDate && p.purchaseDate) loan.settlementDate = p.purchaseDate;
   return {
     cost: cost, loan: loan,
-    undo: function(){ p.acquisitionCosts = before.costs; loan.borrowingCosts = before.borrowing; loan.settlementDate = before.settled; }
+    undo: function(){
+      p.acquisitionCosts = before.costs;
+      loan.borrowingCosts = before.borrowing;
+      loan.settlementDate = before.settled;
+      if(bill) bill.costRecord = costRecord;
+    }
   };
 }

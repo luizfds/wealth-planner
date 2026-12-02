@@ -642,16 +642,20 @@ test("loan-cost names are picked out, purchase costs aren't", function(){
 });
 
 test("moving a cost puts it on the loan, dates the loan, and undoes cleanly", function(){
-  var p = { kind: "IP", purchaseDate: "2024-11-15", acquisitionCosts: [{ what: "Stamp duty", amount: 18400 }, { what: "LMI", amount: 9450 }],
-    loans: [{ what: "Home loan", borrowingCosts: 350, settlementDate: "" }] };
+  var costRecord = { type:"acquisition", id:"lmi" };
+  var p = { kind: "IP", purchaseDate: "2024-11-15", acquisitionCosts: [{ what: "Stamp duty", amount: 18400 }, { id:"lmi", what: "LMI", amount: 9450 }],
+    loans: [{ id:"loan", what: "Home loan", borrowingCosts: 350, settlementDate: "" }],
+    purchaseBills: [{id:"fee", costRecord}] };
   var m = moveAcquisitionCostToLoan(p, 1);
   assert.deepEqual(p.acquisitionCosts.map(function(c){ return c.what; }), ["Stamp duty"]);
   assert.equal(p.loans[0].borrowingCosts, 9800);
   assert.equal(p.loans[0].settlementDate, "2024-11-15");
+  assert.deepEqual(p.purchaseBills[0].costRecord, {type:"loan", id:"loan", includedAmount:9450});
   m.undo();
   assert.equal(p.acquisitionCosts.length, 2);
   assert.equal(p.loans[0].borrowingCosts, 350);
   assert.equal(p.loans[0].settlementDate, "");
+  assert.deepEqual(p.purchaseBills[0].costRecord, costRecord);
 });
 
 // v3.31.0 — the worksheet's print copy.

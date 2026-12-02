@@ -31,7 +31,7 @@ import { openStatementForm } from "./rentstatement.js";
 import { removeLedgerRecord } from "../calc/propertyactuals.js";
 import { recordCashRateMove, setCashRateMoveAside } from "../calc/cashrate.js";
 import { requestCloseActiveOverlay } from "../lib/overlaystack.js";
-import { readInput } from "../lib/validate.js";
+import { markField, readInput } from "../lib/validate.js";
 import { onTabKey, selectTab } from "../lib/tabs.js";
 // ---------------- A property's lists, registered (v3.206.2, item 237b) ----------------
 // "propinc:<id>" and "propexp:<id>": a property's income and costs; "loan:<id>": its loans (edited by their own
@@ -137,7 +137,7 @@ function offerStatementUndo(prop, rec, household){
 var propertyStatementReads = new WeakMap(), statementSaveRevision = 0;
 import { txFilters } from "./cashflow.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
-import { canLinkSettlementPayment, linkTransaction, purchaseBillBalance } from "../calc/propertymoney.js";
+import { canLinkSettlementPayment, confirmPurchaseBillInvoice, linkedBorrowingCosts, linkPurchaseBillCost, linkTransaction, purchaseBillBalance, purchaseBillCostChoices } from "../calc/propertymoney.js";
 import { purchaseDebitOptionsHtml } from "./propertymoney.js";
 
 function purchaseBillFrom(element){
@@ -149,11 +149,62 @@ function purchaseBillFrom(element){
   return bill ? { row, property, bill } : null;
 }
 
+function savePurchaseBillCostRecord(button){
+  const record = purchaseBillFrom(button);
+  if(!record) return;
+  const { row, property, bill } = record;
+  if(button.hasAttribute("data-property-bill-cost-unlink")){
+    const link = bill.costRecord;
+    if(!link) return;
+    delete bill.costRecord;
+    commit(["properties"]);
+    document.getElementById(row.id)?.querySelector("summary")?.focus({preventScroll:true});
+    showUndoToast("Cost record unlinked", function(){
+      if(bill.costRecord) return;
+      if(link.type === "acquisition" && !purchaseBillCostChoices(property).some(choice => choice.key === "acquisition:" + link.id)) return;
+      if(link.type === "loan" && !purchaseBillCostChoices(property).some(choice => choice.key === "loan:" + link.id && choice.available >= link.includedAmount)) return;
+      bill.costRecord = link;
+      commit(["properties"]);
+    });
+    return;
+  }
+  const select = row.querySelector("[data-property-bill-cost-choice]");
+  const choice = purchaseBillCostChoices(property).find(option => option.key === select.value);
+  if(!choice) return;
+  let includedAmount = 0;
+  if(choice.type === "loan"){
+    const included = readInput(row.querySelector("[data-property-bill-included]"), {
+      min:0, max:choice.available, empty:"Enter the amount already included. Use $0 if none.",
+      range:"Enter an amount between $0 and " + fmtCurrency2.format(choice.available) + "."
+    });
+    if(!included) return;
+    includedAmount = included.value;
+  }
+  const undo = linkPurchaseBillCost(property, bill, choice.key, includedAmount, genId);
+  if(!undo){
+    markField(select, { ok:false, message:"Review the cost record before linking it to this bill." });
+    return;
+  }
+  commit(["properties"]);
+  document.getElementById(row.id)?.querySelector("summary")?.focus({preventScroll:true});
+  showUndoToast("Cost record linked", function(){ undo(); commit(["properties"]); });
+}
+
 function wirePurchaseBills(){
   document.addEventListener("change", function(e){
-    if(!e.target.matches("[data-property-bill-date], [data-property-bill-account], [data-property-bill-tx], [data-property-bill-invoice]")) return;
+    if(!e.target.matches("[data-property-bill-date], [data-property-bill-account], [data-property-bill-tx], [data-property-bill-invoice], [data-property-bill-cost-choice]")) return;
     const record = purchaseBillFrom(e.target);
     if(!record) return;
+    if(e.target.matches("[data-property-bill-cost-choice]")){
+      const loanShare = record.row.querySelector("[data-property-bill-loan-share]");
+      loanShare.hidden = !e.target.value.startsWith("loan:");
+      const included = loanShare.querySelector("input");
+      included.value = "";
+      markField(included, {ok:true});
+      markField(e.target, {ok:true});
+      record.row.querySelector("[data-property-bill-cost-save]").disabled = !e.target.value;
+      return;
+    }
     if(e.target.matches("[data-property-bill-tx]")){
       record.row.querySelector("[data-property-bill-link]").disabled = !e.target.value;
       return;
@@ -162,8 +213,10 @@ function wirePurchaseBills(){
       const read = readInput(e.target, { min:0, max:Number.MAX_SAFE_INTEGER / 100,
         empty:"Enter the invoice total.", range:"Enter zero or a positive invoice total." });
       if(!read) return;
-      record.bill.amount = Math.round(read.value * 100) / 100;
-      delete record.bill.invoicePending;
+      if(!confirmPurchaseBillInvoice(record.property, record.bill, read.value)){
+        markField(e.target, { ok:false, message:"Review the loan’s borrowing costs or unlink the cost record before saving this total." });
+        return;
+      }
     } else {
       const field = e.target.matches("[data-property-bill-date]") ? "dueDate" : "accountId";
       record.bill[field] = e.target.value;
@@ -182,6 +235,8 @@ function wirePurchaseBills(){
     row.querySelector("[data-property-bill-link]").disabled = true;
   });
   document.addEventListener("click", function(e){
+    const costButton = e.target.closest("[data-property-bill-cost-save], [data-property-bill-cost-unlink]");
+    if(costButton){ savePurchaseBillCostRecord(costButton); return; }
     const button = e.target.closest("[data-property-bill-link], [data-property-bill] [data-buy-unlink]");
     if(!button) return;
     const record = purchaseBillFrom(button);
@@ -432,7 +487,10 @@ export function wireProperties(){
         }
         else if(e.target.classList.contains("loan-ended")) loan.endedOn = e.target.value || "";
         else if(e.target.classList.contains("loan-borrowing")){
-          var borrowRead = readProp(e.target, "loan-borrowing");
+          var linkedCosts = linkedBorrowingCosts(property, loan.id);
+          var borrowRead = linkedCosts > 0 ? readInput(e.target, { ...PROPERTY_RULES["loan-borrowing"],
+            min:linkedCosts, range:"Enter at least " + fmtCurrency2.format(linkedCosts) + " to cover the linked purchase bills." }) :
+            readProp(e.target, "loan-borrowing");
           if(!borrowRead) return;
           loan.borrowingCosts = borrowRead.value;
         }

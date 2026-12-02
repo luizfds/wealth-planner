@@ -6181,3 +6181,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Confirm purchase invoices after settlement (December 2026)
 
 `[x]` Carry separately paid bills while their total is pending. Confirm or correct the invoice in Property → Money and apply the existing payments against the amount.
+
+## Keep property costs in sync with final purchase invoices (December 2026)
+
+`[x]` Carry each separately paid bill’s cost record through settlement. Confirmed invoices update the linked acquisition or borrowing costs, with a review step for older bills without a link.

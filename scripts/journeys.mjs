@@ -10380,6 +10380,70 @@ const JOURNEYS = {
       await viewer.waitForURL(/^blob:/);
       check(await viewer.locator('img').evaluate(img => img.complete && img.naturalWidth > 0), 'the restored photo did not open');
     } finally { await freshDevice.ctx.close(); }
+  },
+  async purchaseinvoicepdf(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.properties.push({ id:'invoice-home', what:'3 Sample Lane', kind:'PPOR', purchasePrice:700000,
+        purchaseDate:'2026-10-20', value:700000, loans:[], expenses:[], income:[],
+        acquisitionCosts:[{id:'invoice-cost', what:'Conveyancing', amount:1100}],
+        purchaseBills:[{id:'invoice-legal', what:'Conveyancing', amount:1100, invoicePending:true,
+          dueDate:'2026-11-05', costRecord:{type:'acquisition',id:'invoice-cost'}}] });
+      state.transactions.push({id:'invoice-first-payment', forProperty:'invoice-home', forCost:'invoice-legal',
+        date:'2026-10-30', amount:250, what:'Example Legal deposit', account:'Everyday Account'});
+      commit(['properties','transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+    });
+    await go(page,'properties');
+    const home = page.locator('[data-property-id="invoice-home"]');
+    await home.getByRole('tab',{name:'Money',exact:true}).click();
+    const bill = home.locator('[data-property-bill="invoice-legal"]');
+    await bill.locator('summary').first().click();
+    const attach = async (label, name, lines) => {
+      const choosing = page.waitForEvent('filechooser');
+      await bill.getByRole('button',{name:label,exact:true}).click();
+      await (await choosing).setFiles({name,mimeType:'application/pdf',buffer:statementPdf(lines)});
+    };
+    const shot = async name => {
+      if(!process.env.INVOICE_PDF_SHOTS) return;
+      await page.screenshot({path:path.join(process.env.INVOICE_PDF_SHOTS,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    const dialog = page.getByRole('dialog',{name:'Review invoice details'});
+    const invoiceState = () => stored(page,'state.properties.find(p=>p.id==="invoice-home").purchaseBills[0]');
+    await attach('Attach invoice','Example legal invoice.pdf',[
+      ['EXAMPLE LEGAL - INVOICE'],
+      ['Invoice date: 30/10/2026'],
+      ['Due date:', '12/11/2026'],
+      ['Total incl. GST:', '$1,200.00'],
+      ['Deposit paid:', '$250.00'],
+      ['Balance due:', '$950.00']
+    ]);
+    await dialog.waitFor();
+    const details = await dialog.locator('#appDialogDetails').innerText();
+    check(/Full invoice total: \$1,200/.test(details) && /Remaining after payments: \$950/.test(details) && /Due date: 12 Nov 2026/.test(details),
+      'the PDF review mixed up the total, outstanding balance, or due date: ' + details);
+    check(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'the review overflowed on a phone');
+    check((await invoiceState()).invoicePending && (await invoiceState()).dueDate === '2026-11-05', 'reading the PDF changed saved figures');
+    await shot('01-review-extracted-invoice');
+    await answerDialog(page,false);
+    check((await invoiceState()).amount === 1100 && (await invoiceState()).receipts.length === 1,
+      'dismissing the review lost the PDF or saved the total');
+    await bill.getByRole('button',{name:'Read PDF details for Example legal invoice.pdf',exact:true}).click();
+    await answerDialog(page,true);
+    await bill.getByText('$950 remaining',{exact:true}).waitFor();
+    const saved = await invoiceState();
+    check(saved.amount === 1200 && saved.dueDate === '2026-11-12' && !saved.invoicePending, 'confirming failed to save the invoice');
+    check(await stored(page,'state.properties.find(p=>p.id==="invoice-home").acquisitionCosts[0].amount === 1200 && state.transactions.filter(t=>t.forCost==="invoice-legal").map(t=>t.amount).join() === "250"'),
+      'the invoice failed to update its cost record or created another payment');
+    await bill.evaluate(el => { el.scrollIntoView({block:'start'}); window.scrollBy(0,-85); });
+    await shot('02-saved-invoice');
+    await attach('Add another','Balance reminder.pdf',[
+      ['Invoice date: 30/10/2026'], ['Balance due:', '$950.00'], ['Please pay within 14 days']
+    ]);
+    await page.getByText('No clear invoice total or due date found. You can enter the details by hand.',{exact:true}).waitFor();
+    check(!await dialog.count() && (await invoiceState()).amount === 1200 && (await invoiceState()).dueDate === '2026-11-12',
+      'a balance reminder replaced the confirmed invoice or its due date');
   }
 };
 

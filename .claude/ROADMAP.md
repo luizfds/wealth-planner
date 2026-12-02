@@ -6208,4 +6208,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Suggest property bill details from invoice PDFs (December 2026)
 
-`[~]` Read a purchase bill's invoice PDF on the device and suggest its full total and due date for review. Keep linked payments and leave unclear values for manual entry.
+`[x]` Read a purchase bill's invoice PDF on the device and suggest its full total and due date for review. Keep linked payments and leave unclear values for manual entry.

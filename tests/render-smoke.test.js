@@ -1067,6 +1067,22 @@ test("Home summary: net worth, the month, bills and to-dos", async function(){
   } finally { Object.assign(state, keep); }
 });
 
+test("Today gives purchase bills their own actions and counts the bills beyond the first four", async function(){
+  const { homeSummaryHtml } = await import("../src/components/home.js");
+  const { purchaseBillReminders } = await import("../src/lib/notifications.js");
+  const property = {id:"home", what:"Example <Home>", purchaseBills:[
+    {id:"invoice", what:"Title searches", dueDate:"2026-11-03", amount:null},
+    {id:"late", what:"Conveyancing", dueDate:"2026-11-01", amount:1200},
+    ...[4, 5, 6].map(day => ({id:"bill-"+day, what:"Valuation fee "+day, dueDate:"2026-11-0"+day, amount:200}))
+  ]};
+  const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
+  const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
+  assert.match(html, /home-needs attn-bad[^>]*><span class="home-k">Needs you <span class="home-count">5/);
+  assert.match(html, /Property purchase bills[\s\S]*?Conveyancing · Example &lt;Home>[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
+  assert.equal((html.match(/data-notif-action="purchasebill"/g) || []).length, 4);
+  assert.match(html, /data-open-bell>All 5 to-dos/);
+});
+
 // The follow-up review: a few percent's move in net worth drew as a spike filling the hero card. The line spans at least a fifth.
 test("Today's net worth line doesn't stretch a small move to the card's full height", async function(){
   const { sparkHtml } = await import("../src/components/home.js");

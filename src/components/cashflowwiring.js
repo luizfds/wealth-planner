@@ -174,9 +174,19 @@ function performReviewConfirm(){
 // The everyday "I just spent money" path — the Expenses page's primary action and what the
 // mobile quick-action fab points at there. Deliberately a thin controller: expenses.js owns the
 // sheet's markup and session state, this owns the DOM events and the cross-cutting refresh.
-function openQuickLogSheet(projectId, itemId, payment){
+function openQuickLogSheet(projectId, itemId, payment, opener){
   openQuickLog(projectId, itemId, payment);
-  if(document.querySelector("[data-qlog-backdrop]")) pushActiveOverlay(closeQuickLog);
+  if(document.querySelector("[data-qlog-backdrop]")) pushActiveOverlay(function(){
+    closeQuickLog();
+    if(opener?.isConnected) opener.focus({preventScroll:true});
+  });
+}
+export function openPurchaseBillPayment(id, billId, opener){
+  const property = state.properties.find(row => row.id === id);
+  const bill = property?.purchaseBills?.find(row => row.id === billId);
+  if(!bill) return;
+  const balance = purchaseBillBalance(state, property, bill, localDateStr());
+  if(balance.open) openQuickLogSheet(null, null, { id, cost:bill.id, amount:balance.pending ? 0 : balance.remaining, accountId:bill.accountId }, opener);
 }
 // Chip changes and expanding the date row re-render the sheet, which would otherwise discard
 // whatever's already been typed into the amount/note. Read them out first, put them back after.
@@ -451,12 +461,7 @@ export function wireCashflowSheets(){
   document.addEventListener("click", function(e){
     var button = e.target.closest("[data-purchase-bill-pay]");
     if(!button) return;
-    var id = button.closest("[data-property-id]")?.dataset.propertyId;
-    var p = state.properties.find(row => row.id === id);
-    var bill = p?.purchaseBills?.find(row => row.id === button.dataset.purchaseBillPay);
-    if(!bill) return;
-    var balance = purchaseBillBalance(state, p, bill, localDateStr());
-    if(balance.open) openQuickLogSheet(null, null, { id, cost:bill.id, amount:balance.pending ? 0 : balance.remaining, accountId:bill.accountId });
+    openPurchaseBillPayment(button.closest("[data-property-id]")?.dataset.propertyId, button.dataset.purchaseBillPay, button);
   });
   document.addEventListener("click", function(e){
     var button = e.target.closest("[data-buy-log-payment]");

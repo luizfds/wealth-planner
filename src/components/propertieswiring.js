@@ -136,9 +136,21 @@ function offerStatementUndo(prop, rec, household){
 
 var propertyStatementReads = new WeakMap(), statementSaveRevision = 0;
 import { txFilters } from "./cashflow.js";
-import { showPage, showExpensesSubpage } from "./nav.js";
+import { currentView, showPage, showExpensesSubpage } from "./nav.js";
 import { canLinkSettlementPayment, confirmPurchaseBillInvoice, linkedBorrowingCosts, linkPurchaseBillCost, linkTransaction, purchaseBillBalance, purchaseBillCostChoices } from "../calc/propertymoney.js";
 import { purchaseDebitOptionsHtml } from "./propertymoney.js";
+
+export async function openPurchaseBillInvoice(propertyId, billId){
+  if(currentView().page !== "properties" && !await showPage("properties")) return;
+  const card = document.getElementById("property-card-" + propertyId);
+  const bill = card?.querySelector('[data-property-bill="' + CSS.escape(billId) + '"]');
+  if(!bill) return;
+  card.querySelector('[data-prop-tab][data-tab="money"]')?.click();
+  bill.open = true;
+  const invoice = bill.querySelector("[data-property-bill-invoice]");
+  invoice.focus({preventScroll:true});
+  invoice.scrollIntoView({block:"center"});
+}
 
 function purchaseBillFrom(element){
   const row = element.closest("[data-property-bill]");

@@ -7986,6 +7986,75 @@ const JOURNEYS = {
     const bankPayment = oldLoan.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})});
     check(!await bankPayment.evaluate(el => el.open), 'linking the loan fee opened the unrelated bank payment form');
   },
+  async purchasebillreminders(page){
+    await quiet(page);
+    const account = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { settledProperty } = await import('/src/calc/purchase.js');
+      const account = state.accounts.find(a => a.name === 'Everyday Account');
+      const property = settledProperty({what:'4 Example Lane', kind:'PPOR', price:700000}, '2026-10-01', genId);
+      property.id = 'example-home';
+      property.purchaseBills = [
+        {id:'example-legal', what:'Conveyancing', amount:1200, dueDate:'2026-10-28', accountId:account.id},
+        {id:'example-searches', what:'Title searches', amount:null, invoicePending:true, dueDate:'2026-11-04', accountId:account.id},
+        {id:'example-later', what:'Valuation fee', amount:200, dueDate:'2026-11-11', accountId:account.id}
+      ];
+      state.properties.push(property);
+      state.transactions.push(
+        {id:'example-legal-part', date:'2026-10-25', amount:400, what:'Conveyancing part payment', forProperty:property.id, forCost:'example-legal'},
+        {id:'example-search-payment', date:'2026-11-02', amount:480, what:'Title searches payment', forProperty:property.id, forCost:'example-searches'}
+      );
+      commit(['properties', 'transactions']);
+      return account.id;
+    });
+    await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    const needs = page.locator('[data-home-card="needs"]');
+    const todayBills = needs.locator('[data-notif-action="purchasebill"]');
+    const legal = todayBills.filter({hasText:'Conveyancing'});
+    const pending = todayBills.filter({hasText:'Title searches'});
+    check(await todayBills.count() === 2, 'Today showed a purchase bill outside its reminder window or repeated a bill');
+    check(/4 Example Lane.*Overdue since.*\$800 remaining.*Log payment/s.test(await legal.innerText()), 'Today omitted the property, original due date, balance or payment action');
+    check(/Due tomorrow.*Invoice total pending.*Confirm invoice/s.test(await pending.innerText()), 'Today omitted the pending invoice action');
+    await page.setViewportSize({width:320,height:844});
+    check(await todayBills.evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1)), 'a purchase bill overflowed Today on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+
+    await legal.click();
+    const quick = page.locator('#quickLogRoot');
+    const amount = quick.locator('#quickLogAmount');
+    const submit = quick.getByRole('button',{name:'Log payment',exact:true});
+    check(await amount.inputValue() === '800' && await quick.getByLabel('Paid from').inputValue() === account, 'Today did not prefill the balance and account');
+    await amount.fill('300');
+    await submit.click();
+    await quick.getByRole('dialog').waitFor({state:'detached'});
+    await legal.getByText(/\$500 remaining/).waitFor();
+
+    const bell = page.locator('.notif-bell-btn:visible').first();
+    const bellBills = page.locator('#notifPanel [data-notif-action="purchasebill"]');
+    await bell.click();
+    check(await bellBills.count() === 2 && /\$500 remaining/.test(await bellBills.filter({hasText:'Conveyancing'}).innerText()), 'the two views disagreed after the part payment');
+    await bellBills.filter({hasText:'Title searches'}).click();
+    const property = page.locator('[data-property-id="example-home"]');
+    const invoice = property.locator('[data-property-bill="example-searches"]').getByLabel('Final invoice total');
+    await invoice.waitFor();
+    check(await property.getByRole('tab',{name:'Money',exact:true}).getAttribute('aria-selected') === 'true' &&
+      await invoice.evaluate(el => el === document.activeElement), 'the bell did not reveal and focus the exact invoice');
+    await invoice.fill('480');
+    await invoice.press('Tab');
+
+    await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    check(await todayBills.count() === 1 && !await pending.count(), 'confirming an already paid invoice left it in Needs you');
+    await bell.click();
+    check(await bellBills.count() === 1, 'the bell still showed the confirmed and paid invoice');
+    await bellBills.filter({hasText:'Conveyancing'}).click();
+    check(await amount.inputValue() === '500' && await quick.getByLabel('Paid from').inputValue() === account, 'the bell did not prefill the remaining balance and account');
+    await submit.click();
+    await quick.getByRole('dialog').waitFor({state:'detached'});
+    await legal.waitFor({state:'detached'});
+    check(await stored(page, 'state.transactions.filter(t => t.forProperty === "example-home" && t.forCost === "example-legal").map(t => t.amount).join() === "400,300,500"'), 'logging from the reminders did not preserve exactly three payments against the bill');
+    await bell.click();
+    check(!await bellBills.count(), 'the bell still showed the fully paid bill');
+  },
   async purchaseinstalments(page){
     await quiet(page);
     const { id, account } = await page.evaluate(async () => {

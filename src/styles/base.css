@@ -573,6 +573,7 @@
   .att-icon.att-quiet{ --att: var(--ink-soft); }
   .notif-item-title{ display:block; font-size:var(--fs-sm); font-weight:600; }
   .notif-item-detail{ display:block; font-size:var(--fs-xs); color: var(--ink-soft); margin-top:2px; }
+  .notif-item-action{ display:block; font-size:var(--fs-xs); color:var(--brass-strong); font-weight:600; margin-top:3px; }
 
 /* v3.33.0 — explanations behind an ⓘ (lib/help.js). */
 /* v3.106.0: a section with nothing in it yet says so once, on the page's own empty line — not as a

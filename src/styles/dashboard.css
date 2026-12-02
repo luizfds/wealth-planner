@@ -481,6 +481,9 @@
 .home-todo-btn.warn{ border-left-color:#d99a00; } .home-todo-btn.bad{ border-left-color:var(--bad); }
 .home-todo-btn .att-icon{ margin-right:-2px; }
 .home-todo-title{ flex:1 1 auto; min-width:0; }
+.home-todo-detail{ display:block; color:var(--ink-soft); font-size:var(--fs-xs); }
+.home-todo-action{ flex:none; color:var(--brass-strong); font-size:var(--fs-xs); font-weight:600; }
+.home-todo-title:has(.home-todo-detail){ overflow-wrap:anywhere; }
 .home-period-note{ margin:0 0 8px; font-size:var(--fs-sm); color:var(--brass-strong); }
 @media (max-width: 640px){ .home-grid{ grid-template-columns: 1fr; } }
 

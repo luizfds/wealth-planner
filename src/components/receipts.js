@@ -52,10 +52,10 @@ export function receiptHolder(key, create){
 }
 export function txOwnerKey(t, idx){ return t && t.id ? "tx:" + t.id : "txi:" + idx; }
 
-export function purchaseInvoiceFieldHtml(section, id, cost){
+export function purchaseInvoiceFieldHtml(section, id, cost, readPdf = false){
   const owner = section + "-invoice:" + JSON.stringify([id, cost.id]);
   return '<div class="purchase-invoice"><span class="field-label">Invoice</span>' +
-    receiptsFieldHtml(owner, cost.receipts, { label:"Attach invoice", noun:"invoice" }) + '</div>';
+    receiptsFieldHtml(owner, cost.receipts, { label:"Attach invoice", noun:"invoice", readPdf }) + '</div>';
 }
 
 // The control: each receipt (open it, or remove it) and Attach.
@@ -64,8 +64,12 @@ export function receiptsFieldHtml(owner, refs, opts){
   refs = refs || [];
   const removeLabel = "Remove the " + (opts.noun || "receipt") + " ";
   return '<div class="rc-field">' + refs.map(function(r){
-    return '<span class="rc-item"><button type="button" class="link-btn rc-open" data-rc-open="' + escapeAttr(r.id) + '" title="Open ' + escapeAttr(r.name) + '">' + CLIP + ' ' + escapeAttr(r.name) + ' <small>' + sizeText(r.size) + '</small></button>' +
+    const file = '<span class="rc-item"><button type="button" class="link-btn rc-open" data-rc-open="' + escapeAttr(r.id) + '" title="Open ' + escapeAttr(r.name) + '">' + CLIP + ' ' + escapeAttr(r.name) + ' <small>' + sizeText(r.size) + '</small></button>' +
       '<button type="button" class="btn btn-danger btn-sm rc-del" data-rc-del="' + escapeAttr(r.id) + '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="' + escapeAttr(removeLabel + r.name) + '">✕</button></span>';
+    if(!opts.readPdf || !(r.type === "application/pdf" || /\.pdf$/i.test(r.name))) return file;
+    return '<div class="rc-invoice-pdf">' + file +
+      '<button type="button" class="btn btn-sm btn-ghost" data-property-invoice-pdf="' + escapeAttr(r.id) +
+      '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="Read PDF details for ' + escapeAttr(r.name) + '">Read PDF details</button></div>';
   }).join("") +
   '<button type="button" class="btn btn-sm btn-ghost rc-add" data-rc-add="' + escapeAttr(owner) + '">' + CLIP + ' ' + (refs.length ? "Add another" : (opts.label || "Attach a receipt")) + '</button></div>';
 }

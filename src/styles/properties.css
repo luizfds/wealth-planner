@@ -791,6 +791,7 @@
 .purchase-invoice .rc-open{ min-height:44px; overflow-wrap:anywhere; text-align:start; }
 .purchase-invoice .rc-open svg{ flex-shrink:0; }
 .purchase-invoice .rc-del{ min-width:44px; min-height:44px; }
+.rc-invoice-pdf{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; width:100%; min-width:0; }
 .bc-add{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:2px 0 8px; }
 .bc-add-k{ font-size:var(--fs-sm); font-weight:600; margin-right:2px; }
 .bc-quick{ all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; min-height:44px; padding:0 12px; border-radius:100px;

@@ -6205,3 +6205,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Keep invoices with property purchase costs (December 2026)
 
 `[x]` Attach PDFs or photos to Buying costs and carried purchase bills, keep the invoices and linked payments together after settlement, and carry the files in backups.
+
+## Suggest property bill details from invoice PDFs (December 2026)
+
+`[x]` Read a purchase bill's invoice PDF on the device and suggest its full total and due date for review. Keep linked payments and leave unclear values for manual entry.

@@ -365,7 +365,7 @@ function carriedPurchaseBillsHtml(p, st, today){
           help:(balance.paid > 0 ? purchasePaymentAmountText(balance.paid) + " already paid. Enter the full invoice total. " : "") +
             (purchaseBillCostRecord(p, bill) ? "Updates the cash forecast and the linked cost record." :
             "Updates the cash forecast.") }) +
-        purchaseInvoiceFieldHtml("property", p.id, bill) +
+        purchaseInvoiceFieldHtml("property", p.id, bill, true) +
         purchaseBillCostHtml(p, bill, base) +
         (balance.open ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:bill.dueDate,
           attrs:{"data-property-bill-date":""} }) +

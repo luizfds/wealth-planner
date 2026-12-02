@@ -819,6 +819,10 @@ export function wireReceipts(){
       attachReceipt(holder, ref);
       afterReceiptChange(owner);
       showToast((/^(purchase|property)-invoice:/.test(owner) ? "Invoice" : "Receipt") + " attached — " + ref.name);
+      if(owner.startsWith("property-invoice:")){
+        document.querySelector('[data-property-invoice-pdf="' + CSS.escape(ref.id) + '"][data-rc-owner="' +
+          CSS.escape(owner) + '"]')?.click();
+      }
     }, function(err){ showToast((err && err.reason) || "Couldn't keep that file on this device"); });
   });
   setTimeout(function(){ pruneReceipts(state).catch(function(){}); }, 4000);

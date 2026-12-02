@@ -6019,7 +6019,7 @@ Tax-returns, Import-rules, Tools). Nothing is removed — every feature stays, o
 
 ## Rental tax savings in monthly take-home (December 2026)
 
-`[~]` Isolate the rental tax effect so a PAYG withholding variation moves only that amount into pay. Reconcile monthly cash and the amount at lodgement to the annual estimate.
+`[x]` Isolate the rental tax effect so a PAYG withholding variation moves only that amount into pay. Reconcile monthly cash and the amount at lodgement to the annual estimate.
 
 ## One take-home, a net worth day you can fix, faster screens (November 2026)
 

@@ -608,7 +608,7 @@ export function recalcComputedItems(){
       var refundRow = state.income.find(function(i){ return i.syntheticRefundFor === person; });
       var amt = split.refund.amount, isRefund = amt >= 0;
       var why = [];
-      if(split.refund.rental > 0) why.push("the investment property's loss (" + fmtCurrency0.format(split.refund.rental) + ")");
+      if(split.refund.rental > 0) why.push("the rental tax saving (" + fmtCurrency0.format(split.refund.rental) + ")");
       why.push("tax on the whole year against what each pay withholds");
       var refundFields = { what: person + (isRefund ? " — Tax refund at lodgement" : " — Tax to pay at lodgement"), amount: amt, freq: "Yearly", irregular: true, dueMonth: split.refund.dueMonth,
         computed: true, incomeType: "Net", person: person,

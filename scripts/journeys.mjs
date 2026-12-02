@@ -10118,10 +10118,65 @@ const JOURNEYS = {
     check(await row('Personal deductions') === '−$900.00/yr', 'the taxable income calculation did not show deductions');
     check(await row('Dividends incl. franking credits') === '+$300.00/yr', 'the taxable income calculation did not show grossed-up dividends');
     check(await row('Taxable income') === '$107,080.00/yr', 'the displayed taxable income does not reconcile');
-    check(/investment income and the year’s tax adjustments/.test(await breakdown.locator('.rb-ip-note').innerText()),
+    check(/twelve months at the current payslip rate/.test(await breakdown.locator('.rb-ip-note').innerText()),
       'the annual take-home note attributed the difference to a property');
     await page.setViewportSize({width:320,height:844});
     check(await breakdown.evaluate(el => el.scrollWidth <= el.clientWidth+1), 'the tax breakdown overflowed a narrow phone');
+  },
+  async rentalwithholdingeffect(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const {state, commit} = await import('/src/state.js');
+      const {setPeriod} = await import('/src/calc/ledger.js');
+      const {recalcComputedItems} = await import('/src/calc/engine.js');
+      state.yearBasis = 'financial';
+      setPeriod(null, '');
+      state.income = [{id:'example-salary', what:'Salary', person:'Sam', incomeType:'Gross', amount:108000, freq:'Yearly'}];
+      state.tax = {...state.tax, privateHospitalCover:true, familyThresholds:false, phiPremiums:0, phiLineId:'', settings:{Sam:{}}};
+      state.properties = [{
+        id:'example-rental', what:'4 Sample Lane', kind:'IP', ownership:{Sam:100}, value:500000,
+        income:[{id:'sample-rent', what:'Rent', amount:400, freq:'Weekly'}],
+        expenses:[{id:'sample-costs', what:'Rental costs', amount:34800, freq:'Yearly'}],
+        loans:[], acquisitionCosts:[], history:[], pmFee:{percent:0,flat:0}
+      }];
+      state.assets = [{id:'example-shares',what:'Example Shares',category:'Shares',quantity:100,amount:10000,dividendPerUnit:7,frankedPct:100,person:'Sam'}];
+      state.shared = [{id:'example-tools',what:'Work tools',amount:1500,freq:'Yearly',deductible:true,deductiblePct:100,deductiblePerson:'Sam'}];
+      state.incomeLog = [];
+      recalcComputedItems();
+      commit(['yearBasis','income','tax','properties','assets','shared','incomeLog']);
+    });
+    const read = () => page.evaluate(async () => {
+      const {computePersonTax,personTakeHomeParts} = await import('/src/calc/tax.js');
+      const {monthlyCashFlowForecast} = await import('/src/calc/cashflow.js');
+      const forecast = monthlyCashFlowForecast(12);
+      return {
+        parts:personTakeHomeParts('Sam'), annual:computePersonTax('Sam').netTakeHome, baseline:forecast.baselineNet,
+        forecastRefund:forecast.months.flatMap(m=>m.items).filter(e=>e.what.includes('tax refund at lodgement')).map(e=>e.amount)
+      };
+    });
+    await go(page,'tax','data-tax-sub','year');
+    const card = page.locator('[data-tax-person="Sam"]');
+    check(await card.locator('[data-out="takehomemo"]').innerText() === '$6,910', 'the Tax card did not show the monthly payslip estimate');
+    const before = await read();
+    check(before.parts.refund.rental === 4480 && before.parts.refund.amount > 4480, 'the refund did not distinguish the rental saving');
+    await go(page,'tax','data-tax-sub','people');
+    const variation = page.locator('[data-pp-card="Sam"] .pp-var');
+    check(/\$4,480\.00 annual rental tax saving/.test(await variation.locator('..').innerText()), 'People did not show the rental-only estimate');
+    await variation.check();
+    const after = await read();
+    check(after.parts.regularMonthly === 7283.33 && after.parts.refund.amount === 1160.04, 'the PAYG setting moved more than the rental saving');
+    check(after.annual === before.annual && Math.abs(after.parts.regularMonthly*12 + after.parts.refund.amount - after.annual) < 0.01,
+      'monthly pay and the amount at lodgement do not reconcile to the annual estimate');
+    check(Math.abs(after.baseline-before.baseline-373.33) < 0.01 && after.forecastRefund.join() === '1160.04',
+      'the cash forecast timing did not follow the PAYG setting');
+    await go(page,'tax','data-tax-sub','year');
+    check(await card.locator('[data-out="takehomemo"]').innerText() === '$7,283' &&
+      (await card.locator('[data-out="takehomeyear"]').innerText()).includes('$1,160 refund at lodgement'),
+      'the Tax card did not keep the remaining refund separate from monthly pay');
+    await go(page,'plan','data-plan-sub','scenarios');
+    const forecast = page.locator('#cashFlowForecastFold');
+    if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
+    check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
   }
 };
 

@@ -989,17 +989,12 @@ be reverted without touching the others.
   row (e.g. to "Transfer Fee (custom)") exempts it from the auto-resync, same as any other row —
   verified this exact behavior (rename → survives a state change; leave the label alone → syncs,
   even overwriting a manually-typed amount) in the browser, not just by reading the code.
-- **Negative gearing / tax refund timing** (`tax.js: computePersonTax`) — this is the one most
-  worth understanding before touching: `netTakeHome` folds a property's tax effect (loss or
-  profit) evenly across the year, but that's not how it actually arrives unless the person has an
-  active PAYG withholding variation — by default it's a lump sum after lodging a return.
-  `payslipTakeHome` (tax computed as if the property's result were zero) and `ipTaxEffect`
-  (`netTakeHome - payslipTakeHome`) exist specifically to surface that gap in
-  `personBreakdownHtml()` (the "▸ Breakdown" / flip-card view), **additively** — the existing
-  `netTakeHome` figure used everywhere else (Dashboard, Scenarios affordability) is deliberately
-  left untouched. If asked to make the rest of the app "cash-flow accurate," that's a bigger,
-  separate decision (would need a real "how is this refund actually received" setting) — don't
-  fold it in casually.
+- **Negative gearing / tax refund timing** (`tax.js: rentalTaxSaving`) — compare the same tax
+  estimate with that person's rental share set to zero. Other income, deductions and the other
+  owners' rental shares stay in the comparison. `personTakeHomeParts` spreads that saving across
+  regular pay when the person has a PAYG withholding variation. The rest of the difference
+  from `netTakeHome` is represented at lodgement after allowing for bonuses and pay that ends.
+  Tax's payslip estimate and the cash forecast read the same split.
 - Loan interest-only vs P&I, offset accounts, rate-shock stress test, property equity/gearing —
   see the doc comments directly above each function in `calc/property.js`; they're dense but
   current and explain the "why," not just the "what."

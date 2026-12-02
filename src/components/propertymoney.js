@@ -324,7 +324,7 @@ function purchaseBillCostHtml(property, bill, base){
     const label = bill.costRecord.type === "loan" ?
       (record.what || "Loan") + " · " + purchasePaymentAmountText(bill.costRecord.includedAmount) + " in borrowing costs" :
       (record.what || "Cost") + " · " + purchasePaymentAmountText(Number(record.amount) || 0) + " in acquisition costs";
-    return '<details class="settle-bank"><summary>Linked cost record</summary><p class="field-help">' +
+    return '<details class="settle-bank" data-property-bill-cost-record><summary>Linked cost record</summary><p class="field-help">' +
       escapeAttr(label) + '</p><button class="btn btn-sm" type="button" data-property-bill-cost-unlink>Unlink cost record</button></details>';
   }
   const options = [{ value:"", label:"Choose a cost record" }].concat(purchaseBillCostChoices(property).map(choice => ({
@@ -332,7 +332,7 @@ function purchaseBillCostHtml(property, bill, base){
     label:!choice.row ? "Add an acquisition cost" : (choice.row.what || (choice.type === "loan" ? "Loan" : "Cost")) +
       " · " + (choice.type === "loan" ? "borrowing costs " : "") + purchasePaymentAmountText(choice.amount)
   })));
-  return '<details class="settle-bank"><summary>Link a cost record</summary>' +
+  return '<details class="settle-bank" data-property-bill-cost-record><summary>Link a cost record</summary>' +
     fieldHtml({ id:base+"-cost-record", label:"Cost record", type:"select", box:true, options,
       attrs:{"data-property-bill-cost-choice":""},
       help:bill.invoicePending || bill.amount == null ? "The final invoice total will update this record." :

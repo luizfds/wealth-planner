@@ -7983,6 +7983,8 @@ const JOURNEYS = {
     await included.fill('300');
     await oldLoan.getByRole('button',{name:'Link cost record',exact:true}).click();
     check(await stored(page, 'state.properties.find(p => p.id === "older-home").loans[0].borrowingCosts === 850'), 'linking an older fee did not replace its share of borrowing costs');
+    const bankPayment = oldLoan.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})});
+    check(!await bankPayment.evaluate(el => el.open), 'linking the loan fee opened the unrelated bank payment form');
   },
   async purchaseinstalments(page){
     await quiet(page);

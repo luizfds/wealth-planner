@@ -10177,6 +10177,73 @@ const JOURNEYS = {
     const forecast = page.locator('#cashFlowForecastFold');
     if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
     check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
+  },
+  async bankpurchasebillmatches(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const {state,commit,genId} = await import('/src/state.js');
+      const {settledProperty} = await import('/src/calc/purchase.js');
+      const property = settledProperty({what:'4 Sample Lane', kind:'PPOR', price:700000}, '2026-10-01', genId);
+      const account = state.accounts.find(a => a.name === 'Everyday Account');
+      property.id = 'example-home';
+      const bill = (id, what, amount) => ({id,what,amount,dueDate:'2026-10-28',accountId:account.id});
+      property.purchaseBills = [
+        bill('example-legal','Conveyancing',1200), bill('example-val1','Valuation fee',400),
+        bill('example-val2','Valuation fee',400), {...bill('example-search','Title searches',300),invoicePending:true}
+      ];
+      state.properties.push(property);
+      state.transactions.push({id:'example-part',what:'Sample deposit',date:'2026-10-15',amount:250,forProperty:'example-home',forCost:'example-legal'});
+      state.shared.push({id:'ordinary-services',what:'Example services',amount:60,freq:'Monthly'});
+      commit(['properties','transactions','shared']);
+    });
+    const commitments = () => page.evaluate(async () => {
+      const {state} = await import('/src/state.js');
+      const {purchaseBillCommitments} = await import('/src/calc/liquidity.js');
+      const {localDateStr} = await import('/src/lib/format.js');
+      return purchaseBillCommitments(state,localDateStr()).filter(entry=>entry.what.includes('Sample Lane · Conveyancing')).map(entry=>entry.amount);
+    });
+    await go(page,'dashboard','data-dashboard-sub','overview');
+    const reminder = page.locator('[data-home-card="needs"] [data-notif-action="purchasebill"]').filter({hasText:'Conveyancing'});
+    check(await reminder.isVisible() && (await commitments()).join() === '-950', 'the fixture did not start with an outstanding bill');
+    await go(page,'expenses','data-expenses-sub','spending');
+    const importer=page.locator('#bankImportCard'), review=page.locator('#bankImportPanel');
+    if(!await importer.evaluate(el=>el.open)) await importer.locator('summary').first().click();
+    await page.setInputFiles('#bankImportFile',{
+      name:'Example payments.csv',mimeType:'text/csv',buffer:Buffer.from(
+        'Date,Description,Debit,Credit\n2026-10-28,Example Solicitor,950,\n2026-10-29,Example Solicitor,35,\n2026-10-28,Example Valuation,400,\n2026-10-28,Example Title Search,300,\n')
+    });
+    const account = review.locator('[data-bank-account]');
+    const use = review.getByRole('button',{name:'Use match for Conveyancing · 4 Sample Lane',exact:true});
+    check(!await use.count(), 'the match appeared before selecting the named paying account');
+    await account.selectOption('Everyday Account');
+    check(await review.getByText('Suggested purchase bill',{exact:true}).count() === 1, 'an ambiguous, pending, or unrelated debit was suggested');
+    const legalGroup = review.locator('.bank-import-group').filter({has:page.getByRole('button',{name:'Use match for Conveyancing · 4 Sample Lane',exact:true})});
+    await legalGroup.getByLabel('Goes to').selectOption('ordinary-services');
+    await use.click();
+    check(await review.getByText('Match selected',{exact:false}).isVisible(), 'Use match did not stage the debit');
+    check(await stored(page,'state.transactions.filter(t=>t.forCost==="example-legal").length === 1'), 'the match changed the household before import');
+
+    await review.getByRole('button',{name:'Save review for later',exact:true}).click();
+    await page.getByRole('button',{name:'Resume review',exact:true}).click();
+    check(await review.getByText('Match selected',{exact:false}).isVisible(), 'the saved review lost the selected match');
+    await account.selectOption('High Interest Savings');
+    await review.getByText('Purchase bill match changed',{exact:true}).waitFor();
+    await review.getByRole('button',{name:/^Import \d+ transactions/}).click();
+    await page.getByText('A purchase bill match changed. Review the debit before importing.',{exact:true}).waitFor();
+    check(await stored(page,'!state.transactions.some(t=>t.what==="Example Solicitor")'), 'an invalidated match imported part of the statement');
+
+    await account.selectOption('Everyday Account');
+    await use.click();
+    await review.getByRole('button',{name:/^Import \d+ transactions/}).click();
+    await review.waitFor({state:'hidden'});
+    check(await stored(page,'state.transactions.filter(t=>t.what==="Example Solicitor").length===2 && state.transactions.some(t=>t.what==="Example Solicitor" && t.amount===950 && t.forProperty==="example-home" && t.forCost==="example-legal" && !t.linkedExpenseId) && state.transactions.some(t=>t.what==="Example Solicitor" && t.amount===35 && t.linkedExpenseId==="ordinary-services" && !t.forCost)'), 'the match did not preserve the other debit’s destination');
+    check(!(await commitments()).length, 'the fully paid bill was still in the forecast');
+    await go(page,'dashboard','data-dashboard-sub','overview');
+    check(!await reminder.count(), 'the fully paid bill still needed attention');
+    await go(page,'properties');
+    const home=page.locator('[data-property-id="example-home"]');
+    await home.getByRole('tab',{name:'Money',exact:true}).click();
+    check(/Conveyancing.*Paid/s.test(await home.locator('[data-property-bill="example-legal"] > summary').innerText()), 'Property → Money did not show the bill as paid');
   }
 };
 

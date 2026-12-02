@@ -6200,4 +6200,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Suggest purchase bill matches during bank review (December 2026)
 
-`[~]` Suggest individual debits for open purchase bills, require confirmation, and update the bill, reminders and forecasts when the payment imports.
+`[x]` Suggest individual debits for open purchase bills, require confirmation, and update the bill, reminders and forecasts when the payment imports.

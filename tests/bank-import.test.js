@@ -3,9 +3,31 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   detectDateOrder, parseBankDate, parseBankAmount, looksLikeHeaderRow, detectColumns,
-  normaliseDescription, transactionKey, parseBankCsv, bankImportSummary, parseDiagnosis, matchPlannedEventPayments
+  normaliseDescription, transactionKey, parseBankCsv, bankImportSummary, parseDiagnosis, matchPlannedEventPayments, matchPurchaseBillPayments
 } from "../src/calc/bank-import.js";
 import { parseCsv } from "../src/lib/backup.js";
+
+test("a purchase bill suggestion needs a distinctive description, exact balance, date and compatible account", function(){
+  const bill = {id:"home", cost:"legal", name:"Conveyancing", date:"2026-11-04", accountId:"saver", remaining:950.25};
+  const row = {row:1, direction:"debit", date:"2026-11-03", description:"Pay Anyone Example Solicitor ref 112", amount:950.25};
+  assert.equal(matchPurchaseBillPayments([row], [bill], "saver").get(1), bill);
+  assert.equal(matchPurchaseBillPayments([row], [bill], "other").size, 0);
+  assert.equal(matchPurchaseBillPayments([row], [bill]).size, 0);
+  assert.equal(matchPurchaseBillPayments([row], [{...bill, accountId:""}]).size, 1);
+  for(const extra of [{description:"Example invoice payment"}, {amount:950.24}, {date:"2026-10-20"},
+    {direction:"credit"}, {duplicate:true}, {possibleDuplicate:true}]){
+    assert.equal(matchPurchaseBillPayments([{...row,...extra}], [bill], "saver").size, 0);
+  }
+  assert.equal(matchPurchaseBillPayments([row], [{...bill,name:"Final invoice payment"}], "saver").size, 0);
+});
+
+test("purchase bill suggestions require a unique pairing across both bills and debits", function(){
+  const bill = {id:"home", cost:"search", name:"Title searches", date:"2026-11-04", remaining:450};
+  const row = {row:1, direction:"debit", date:"2026-11-03", description:"Example Title Search", amount:450};
+  assert.deepEqual([...matchPurchaseBillPayments([row, {...row,row:2,amount:30}], [bill])], [[1,bill]]);
+  assert.equal(matchPurchaseBillPayments([row], [bill,{...bill,id:"second-home"}]).size, 0);
+  assert.equal(matchPurchaseBillPayments([row,{...row,row:2}], [bill]).size, 0);
+});
 
 // The fixtures below are shaped like the real exports, not like an ideal CSV: the point of this
 // module is the shapes it survives, so a test written against a tidy file tests nothing.

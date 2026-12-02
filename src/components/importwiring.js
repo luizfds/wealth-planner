@@ -20,7 +20,7 @@ import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
-import { setBankPropertyPayment } from "./bank-import.js";
+import { setBankPropertyPayment, useBankPurchaseBillMatch } from "./bank-import.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel } from "./expenses.js";
@@ -375,6 +375,8 @@ export function wireImports(){
     if(lineSel || catSel) patchBankImportPanel((lineSel || catSel).getAttribute("data-bank-group"));
   });
   document.getElementById("bankImportPanel").addEventListener("click", function(e){
+    const billMatch = e.target.closest("[data-bank-use-bill-match]");
+    if(billMatch){ useBankPurchaseBillMatch(billMatch); return; }
     const match = e.target.closest("[data-bank-use-repayment], [data-bank-use-payment]");
     if(match){
       const payment = match.dataset.bankUsePayment;

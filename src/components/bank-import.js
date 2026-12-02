@@ -13,21 +13,21 @@ import { keepUi } from "../lib/keepui.js";
 import { redraw } from "../lib/views.js";
 import { state, commit, onSaved } from "../state.js";
 import { parseCsv } from "../lib/backup.js";
-import { matchPlannedEventPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
+import { matchPlannedEventPayments, matchPurchaseBillPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
 import { cleanMerchantName } from "../calc/merchantbook.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { applySuggestions, learnRule, coverageOf, merchantKey, proposedLineFor, suggestedLineName, pruneRules, detectTransfer, closingBalance, matchIncomeTarget } from "../calc/import-rules.js";
 import { addTransfer, deleteTransfer } from "../calc/cashflowlist.js";
 import { accountBalance, restoreImportedBalance, setAccountBalance, isOwedType, resolveLink, loanAccountFor, addTransferAccount, removeAccounts } from "../calc/accounts.js";
 import { splitLoanStatement, bankRepaymentOf, loanRowKind, looksLikeLoanStatement } from "../calc/loancharges.js";
-import { fmtCurrency0, fmtCurrency2, fmtDate } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories } from "./expenses.js";
 import { incomeTargets, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
 import { INBOX_DIR, inboxMessage } from "../calc/inbox.js";
-import { propertyPaymentChoices, propertyPaymentTarget } from "../calc/propertymoney.js";
+import { propertyPaymentChoices, propertyPaymentTarget, propertyPurchaseBills, purchaseBillBalance } from "../calc/propertymoney.js";
 import { propertyPaymentFieldsHtml, recordPropertyPayment } from "./propertymoney.js";
 
 // Active reviews stay in memory until explicitly saved for later or confirmed.
@@ -278,6 +278,55 @@ function rowKey(row){ return JSON.stringify([row.date, row.description, row.amou
 function paymentRowKey(row){ return row.row + ":" + rowKey(row); }
 
 function importPropertyPayment(row){ return bankImport.propertyPayments.get(paymentRowKey(row)); }
+function bankPurchaseBillMatches(){
+  const reserved = new Set(), rows = [];
+  const today = localDateStr();
+  for(const group of bankImport.groups){
+    for(const row of group.rows){
+      const selected = importPropertyPayment(row);
+      if(selected?.cost && !selected.suggested) reserved.add(JSON.stringify([selected.id, selected.cost]));
+      if(row.date <= today && (selected?.suggested || (!selected && !group.choice.transferAccount && !group.choice.project))) rows.push(row);
+    }
+  }
+  const bills = (state.properties || []).flatMap(property => {
+    if(!property?.id || property.soldDate) return [];
+    return propertyPurchaseBills(property).flatMap(bill => {
+      if(reserved.has(JSON.stringify([property.id, bill.id]))) return [];
+      const balance = purchaseBillBalance(state, property, bill);
+      return balance.remaining > 0 && !balance.pending ? [{
+        id:property.id, cost:bill.id, name:bill.what, property:property.what || "Property",
+        date:bill.dueDate, accountId:bill.accountId, remaining:balance.remaining
+      }] : [];
+    });
+  });
+  const accountId = state.accounts.find(account => account.name === bankImport.account)?.id;
+  return matchPurchaseBillPayments(rows, bills, accountId);
+}
+
+function samePurchaseBill(selection, match){
+  return !!match && selection.id === match.id && selection.cost === match.cost;
+}
+
+function purchaseBillHintHtml(group, matches){
+  return group.rows.map(row => {
+    const selected = importPropertyPayment(row), match = matches.get(row.row);
+    if(selected?.suggested && !samePurchaseBill(selected, match)){
+      return '<div class="bank-repayment-hint is-ambiguous"><div><strong>Purchase bill match changed</strong>' +
+        '<p class="ledger-note">Check the amount, date and paying account before importing this debit.</p></div></div>';
+    }
+    if(!match) return "";
+    const label = match.name + " · " + match.property;
+    return '<div class="bank-repayment-hint" data-bank-purchase-bill-hint><div><strong>Suggested purchase bill</strong><b>' +
+      escapeAttr(label) + '</b><p class="ledger-note">' + fmtCurrency2.format(match.remaining) + ' remaining · due ' +
+      escapeAttr(fmtDate(match.date, {year:true})) + '</p><p class="ledger-note">Debit on ' + escapeAttr(fmtDate(row.date, {year:true})) +
+      (group.rows.length > 1 ? ' · ' + escapeAttr(row.description) : '') + '</p></div>' +
+      (selected?.suggested ? '<span class="bank-repayment-selected">✓ Match selected</span>' :
+        '<button type="button" class="btn btn-sm" data-bank-use-bill-match="' + row.row +
+        '" data-bank-bill-property="' + escapeAttr(match.id) + '" data-bank-bill-cost="' + escapeAttr(match.cost) +
+        '" aria-label="' + escapeAttr("Use match for " + label) + '">Use match</button>') + '</div>';
+  }).join("");
+}
+
 function otherDebitGroups(){
   return bankImport.groups.flatMap(g => {
     const rows = g.rows.filter(row => !importPropertyPayment(row)?.cost);
@@ -612,17 +661,37 @@ export function setBankPropertyPayment(input){
   const g = wrapper && findGroup(wrapper.closest(".bank-import-group").dataset.bankGroup);
   const row = g?.rows.find(r => r.row === Number(wrapper.dataset.bankPropertyRow));
   if(!row) return;
-  const key = paymentRowKey(row);
   const selectingProperty = input.hasAttribute("data-payment-property");
   const id = selectingProperty ? input.value : importPropertyPayment(row)?.id;
   const cost = selectingProperty ? "" : input.value;
-  if(id) bankImport.propertyPayments.set(key, { id, cost });
+  setPropertyPayment(g, row, id ? {id, cost} : null, wrapper, selectingProperty);
+}
+
+export function useBankPurchaseBillMatch(button){
+  const groupNode = button.closest(".bank-import-group");
+  const group = findGroup(groupNode?.dataset.bankGroup);
+  const row = group?.rows.find(item => item.row === Number(button.dataset.bankUseBillMatch));
+  if(!row || importPropertyPayment(row)) return;
+  const match = bankPurchaseBillMatches().get(row.row);
+  if(!samePurchaseBill({id:button.dataset.bankBillProperty, cost:button.dataset.bankBillCost}, match)){
+    patchBankImportPanel(group.key);
+    return;
+  }
+  const wrapper = groupNode.querySelector('[data-bank-property-row="' + row.row + '"]');
+  if(!wrapper) return;
+  wrapper.closest("details").open = true;
+  setPropertyPayment(group, row, {id:match.id, cost:match.cost, suggested:true}, wrapper, true);
+}
+
+function setPropertyPayment(g, row, selection, wrapper, redrawFields){
+  const key = paymentRowKey(row);
+  if(selection) bankImport.propertyPayments.set(key, selection);
   else bankImport.propertyPayments.delete(key);
   refreshPlannedPaymentMatches();
   bankImport.coverage = coverageOfGroups(bankImport.groups);
-  if(selectingProperty){
-    wrapper.querySelector(".property-payment-fields").outerHTML = propertyPaymentFieldsHtml("bankProperty" + row.row, id, cost, true);
-    const select = wrapper.querySelector(id ? "[data-payment-cost]" : "[data-payment-property]");
+  if(redrawFields){
+    wrapper.querySelector(".property-payment-fields").outerHTML = propertyPaymentFieldsHtml("bankProperty" + row.row, selection?.id, selection?.cost, true);
+    const select = wrapper.querySelector(selection ? "[data-payment-cost]" : "[data-payment-property]");
     select?.focus({ preventScroll:true });
   }
   const assigned = g.rows.filter(r => importPropertyPayment(r)?.cost).length;
@@ -890,6 +959,7 @@ function bankImportHeaderHtml(s){
 // Unplaced merchants first and in bold, because they're the only thing on this screen that needs a
 // decision. Everything else is there to be skimmed and confirmed.
 function bankImportGroupsHtml(){
+  const billMatches = bankPurchaseBillMatches();
   var unplaced = bankImport.groups.filter(function(g){ return !groupIsPlaced(g); });
   var placed = bankImport.groups.filter(groupIsPlaced);
   var html = "";
@@ -898,11 +968,11 @@ function bankImportGroupsHtml(){
   // after you'd dealt with two of them, which is worse than not showing a count at all.
   if(unplaced.length){
     html += '<h3 class="bank-import-subhead">Needs you (<span data-bank-count="unplaced">' + unplaced.length + '</span>)</h3>' +
-      '<div class="m-card"><div class="m-rows">' + unplaced.map(function(g){ return groupRowHtml(g); }).join("") + '</div></div>';
+      '<div class="m-card"><div class="m-rows">' + unplaced.map(g => groupRowHtml(g, billMatches)).join("") + '</div></div>';
   }
   if(placed.length){
     html += '<h3 class="bank-import-subhead">Ready (<span data-bank-count="placed">' + placed.length + '</span>)</h3>' +
-      '<div class="m-card"><div class="m-rows">' + placed.map(function(g){ return groupRowHtml(g); }).join("") + '</div></div>';
+      '<div class="m-card"><div class="m-rows">' + placed.map(g => groupRowHtml(g, billMatches)).join("") + '</div></div>';
   }
   if(bankImport.creditGroups.length){
     html += '<h3 class="bank-import-subhead">Money in (' + bankImport.creditGroups.length + ')</h3>' +
@@ -913,7 +983,8 @@ function bankImportGroupsHtml(){
   return html;
 }
 
-function groupRowHtml(g){
+function groupRowHtml(g, billMatches){
+  const billHint = g.isCredit ? "" : purchaseBillHintHtml(g, billMatches);
   const payment = bankImport.paymentMatches.get(g.key);
   const allRepayments = repaymentChoices(g, 0);
   const repaymentHintContent = repaymentHintHtml(g, repaymentHint(g, allRepayments));
@@ -971,6 +1042,7 @@ function groupRowHtml(g){
       '</details>' +
       newLineNoteHtml(g) +
       tripQuestionHtml(g) +
+      (g.isCredit ? "" : '<div data-bank-purchase-hints' + (billHint ? "" : " hidden") + '>' + billHint + '</div>') +
       bankPropertyPaymentsHtml(g) +
     '</div>' +
   '</div>';
@@ -1185,6 +1257,13 @@ export function patchBankImportPanel(groupKey){
   if(!bankImport) return;
   var panel = document.getElementById("bankImportPanel");
   if(!panel) return;
+  const billMatches = bankPurchaseBillMatches();
+  for(const slot of panel.querySelectorAll("[data-bank-purchase-hints]")){
+    const group = findGroup(slot.closest(".bank-import-group").dataset.bankGroup);
+    const html = purchaseBillHintHtml(group, billMatches);
+    if(slot.innerHTML !== html) slot.innerHTML = html;
+    slot.hidden = !html;
+  }
   var g = findGroup(groupKey);
   var row = panel.querySelector('.bank-import-group[data-bank-group="' + cssEscape(groupKey) + '"]');
   if(g && row){
@@ -1256,15 +1335,26 @@ function cssEscape(s){
 // and offers Undo; a rejected save stays available for recovery without another confirmation.
 export function commitBankImport(inboxSource){
   if(!bankImport || bankImport.saveFailed) return { saved: false, ids: [], learned: 0, lineIds: [], linesCreated: 0 };
-  const propertyRows = [];
+  const propertyRows = [], staleBillMatches = [];
+  const billMatches = bankPurchaseBillMatches();
   for(const g of bankImport.groups){
     for(const row of g.rows){
       const choice = importPropertyPayment(row);
       if(!choice) continue;
+      if(choice.suggested && !samePurchaseBill(choice, billMatches.get(row.row))){
+        staleBillMatches.push(paymentRowKey(row));
+        continue;
+      }
       const target = propertyPaymentTarget(state, choice.id, choice.cost, true);
       if(!target) return { saved:false, problem:"Choose a valid purchase cost for each property payment, or clear its property." };
       propertyRows.push({ row, target });
     }
+  }
+  if(staleBillMatches.length){
+    for(const key of staleBillMatches) bankImport.propertyPayments.delete(key);
+    refreshPlannedPaymentMatches();
+    bankImport.coverage = coverageOfGroups(bankImport.groups);
+    return { saved:false, problem:"A purchase bill match changed. Review the debit before importing." };
   }
   const debits = otherDebitGroups();
   const groups = debits.concat(bankImport.creditGroups);

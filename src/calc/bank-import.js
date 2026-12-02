@@ -500,20 +500,22 @@ export function statementTextToCsv(text, fileName){
   }).join("\n") + "\n";
 }
 
+function paymentWords(value){
+  return String(value || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]{3,}/gu) || [];
+}
+
 // Suggest an explicitly confirmed match only for a single debit. Require a
 // distinctive item word, or an exact payment on the planned account near its
 // date. A row or item with competing matches stays unassigned.
 export function matchPlannedEventPayments(groups, payments, accountId){
-  const keyWords = value => String(value || "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
-    .match(/[\p{L}\p{N}]{3,}/gu) || [];
   const generic = new Set(["payment", "deposit", "balance", "invoice", "booking", "instalment", "installment"]);
-  const candidates = payments.map(payment => ({ payment, words:keyWords(payment.itemName).filter(word => !generic.has(word)) }));
+  const candidates = payments.map(payment => ({ payment, words:paymentWords(payment.itemName).filter(word => !generic.has(word)) }));
   const possible = new Map(), uses = new Map();
   for(const group of groups){
     const row = group.rows.length === 1 && group.rows[0];
     if(!row || row.direction !== "debit" || group.transferHint || group.choice?.transferAccount) continue;
     const amount = Math.round(row.amount * 100);
-    const text = new Set(keyWords(row.description));
+    const text = new Set(paymentWords(row.description));
     const matches = candidates.filter(({ payment, words }) => {
       if(payment.accountId && payment.accountId !== accountId) return false;
       const days = Math.abs(Date.parse(payment.date) - Date.parse(row.date)) / 86400000;
@@ -525,4 +527,38 @@ export function matchPlannedEventPayments(groups, payments, accountId){
     if(matches.length === 1) possible.set(group.key, matches[0]);
   }
   return new Map([...possible].filter(([, payment]) => uses.get(payment.value) === 1));
+}
+
+const PURCHASE_BILL_NOISE = new Set(["the", "and", "for", "payment", "purchase", "bill", "cost", "costs", "fee", "fees",
+  "balance", "deposit", "invoice", "final", "ref", "reference", "instalment", "installment"]);
+function purchaseBillWords(value){
+  return paymentWords(value).filter(word => !PURCHASE_BILL_NOISE.has(word) && /\p{L}/u.test(word)).map(word =>
+    /^(conveyanc\w*|solicitors?|lawyers?)$/.test(word) ? "conveyancing" : word === "searches" ? "search" : word);
+}
+
+// The row must fit one bill, and that bill must fit only one row in the statement.
+export function matchPurchaseBillPayments(rows, bills, accountId){
+  const byAmount = new Map();
+  for(const bill of bills){
+    if(bill.accountId && bill.accountId !== accountId) continue;
+    const date = Date.parse(bill.date);
+    const words = purchaseBillWords(bill.name);
+    if(!Number.isFinite(date) || !words.length) continue;
+    const amount = Math.round(bill.remaining * 100);
+    if(!byAmount.has(amount)) byAmount.set(amount, []);
+    byAmount.get(amount).push({ bill, date, words });
+  }
+  const unique = new Map(), uses = new Map();
+  for(const row of rows){
+    if(row.direction !== "debit" || row.duplicate || row.possibleDuplicate || !(row.amount > 0)) continue;
+    const options = byAmount.get(Math.round(row.amount * 100));
+    if(!options) continue;
+    const date = Date.parse(row.date);
+    const words = new Set(purchaseBillWords(row.description));
+    const matches = options.filter(option => Math.abs(date - option.date) <= 14 * 86400000 &&
+      option.words.every(word => words.has(word)));
+    for(const {bill} of matches) uses.set(bill, (uses.get(bill) || 0) + 1);
+    if(matches.length === 1) unique.set(row.row, matches[0].bill);
+  }
+  return new Map([...unique].filter(([, bill]) => uses.get(bill) === 1));
 }

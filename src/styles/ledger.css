@@ -971,6 +971,7 @@
   .bank-repayment-hint b{ display:block; color:var(--ink); }
   .bank-repayment-hint p{ margin:2px 0 0; }
   .bank-repayment-hint .btn{ min-height:44px; }
+  [data-bank-purchase-hints] > .bank-repayment-hint + .bank-repayment-hint{ margin-top:8px; }
   .bank-import-field{ display:flex; flex-direction:column; gap:3px; min-width:0; }
   .bank-import-field > span{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); }
   /* "What this reads" / "Why N rows were skipped". A <details> so it costs nothing closed, and

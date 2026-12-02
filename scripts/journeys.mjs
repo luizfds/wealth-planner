@@ -7847,7 +7847,7 @@ const JOURNEYS = {
     await quick.getByRole('button', { name:'Log payment', exact:true }).click();
     await quick.getByRole('dialog').waitFor({state:'detached'});
     check(/\$500 remaining/.test(await billSummary.innerText()), 'a part payment did not leave the rest due');
-    await open(bill.locator('.settle-bank'));
+    await open(bill.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})}));
     await bill.getByLabel('Search transactions').fill('Example final legal');
     await bill.getByLabel('Transaction for Conveyancing').selectOption('example-legal-last');
     await bill.getByRole('button', {name:'Link payment', exact:true}).click();
@@ -7860,16 +7860,24 @@ const JOURNEYS = {
     await quiet(page);
     const id = await page.evaluate(async () => {
       const { state, commit, genId } = await import('/src/state.js');
-      const { addPurchase } = await import('/src/calc/purchase.js');
+      const { addPurchase, settledProperty } = await import('/src/calc/purchase.js');
       const { localDateStr } = await import('/src/lib/format.js');
       const p = addPurchase(state, { what:'4 Example Lane', kind:'PPOR', price:700000, deposit:50000,
         loanAmount:650000, rate:6, settlementDate:localDateStr(), costs:[
           { id:'example-legal', what:'Conveyancing', amount:1200, tbc:true, kind:'purchase' },
-          { id:'example-search', what:'Title searches', amount:0, tbc:true, kind:'purchase' }
+          { id:'example-search', what:'Title searches', amount:0, tbc:true, kind:'purchase' },
+          { id:'example-fee', what:'Valuation fee', amount:300, tbc:true, kind:'loan' },
+          { id:'example-other-fee', what:'Loan establishment fee', amount:600, kind:'loan', paid:true }
         ] }, genId);
+      const older = settledProperty({what:'8 Example Lane', kind:'PPOR', price:500000, loanAmount:450000, rate:6}, '2026-09-01', genId);
+      older.id = 'older-home';
+      Object.assign(older.loans[0], {id:'older-loan', borrowingCosts:900});
+      older.acquisitionCosts.push({id:'older-legal-cost', what:'Conveyancing', amount:1000});
+      older.purchaseBills = [{id:'older-legal-invoice', what:'Conveyancing', amount:850}, {id:'older-loan-invoice', what:'Valuation fee', amount:250}];
+      state.properties.push(older);
       state.transactions.push({ id:'example-invoice-payment', date:localDateStr(), amount:950,
         what:'Example conveyancing invoice', account:'Everyday Account' });
-      commit(['purchases', 'assets', 'transactions']);
+      commit(['purchases', 'properties', 'assets', 'transactions']);
       (await import('/src/components/parts.js')).applyParts();
       return p.id;
     });
@@ -7888,6 +7896,8 @@ const JOURNEYS = {
     await sheet.locator('[data-settle-bill-date="example-legal"]').fill('2026-12-09');
     await sheet.getByLabel('Pay Title searches separately').check();
     await sheet.locator('[data-settle-bill-date="example-search"]').fill('2026-12-11');
+    await sheet.getByLabel('Pay Valuation fee separately').check();
+    await sheet.locator('[data-settle-bill-date="example-fee"]').fill('2026-12-11');
     check(/1 awaiting an invoice total/.test(await sheet.locator('.settle-row').filter({hasText:'Bills to pay separately'}).innerText()), 'settlement did not identify the unpriced bill');
     await sheet.locator('[data-settle-go]').click();
     await sheet.waitFor({state:'detached'});
@@ -7897,6 +7907,7 @@ const JOURNEYS = {
     await goMoney();
     const legal = page.locator('[data-property-bill="example-legal"]');
     const searches = page.locator('[data-property-bill="example-search"]');
+    const fee = page.locator('[data-property-bill="example-fee"]');
     const legalSummary = legal.locator(':scope > summary');
     const searchSummary = searches.locator(':scope > summary');
     check(/Invoice total pending.*Due 11 Dec/s.test(await searchSummary.innerText()), 'the unpriced bill did not survive settlement and reload');
@@ -7920,7 +7931,7 @@ const JOURNEYS = {
     await quick.getByRole('button',{name:'Close',exact:true}).click();
     await quick.getByRole('dialog').waitFor({state:'detached'});
     await open(legal);
-    await open(legal.locator('.settle-bank'));
+    await open(legal.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})}));
     await legal.getByLabel('Search transactions').fill('Example conveyancing invoice');
     await legal.getByLabel('Transaction for Conveyancing').selectOption('example-invoice-payment');
     await legal.getByRole('button',{name:'Link payment',exact:true}).click();
@@ -7937,9 +7948,41 @@ const JOURNEYS = {
     await searchInvoice.fill('480');
     await searchInvoice.press('Tab');
     check(/\$480 remaining/.test(await searchSummary.innerText()), 'confirming an unknown total did not set the balance');
+    await open(fee);
+    const feeInvoice = fee.getByLabel('Final invoice total');
+    await feeInvoice.fill('240');
+    await feeInvoice.press('Tab');
+    check(/\$240 remaining/.test(await fee.locator(':scope > summary').innerText()), 'confirming a loan fee did not set the balance');
+    await open(fee.locator('details').filter({has:page.getByText('Linked cost record', {exact:true})}));
+    check(await fee.getByText('Home loan · $240 in borrowing costs', {exact:true}).isVisible(), 'the loan fee did not identify its updated cost record');
+    check(await stored(page, 'state.properties.find(p => p.what === "4 Example Lane").loans[0].borrowingCosts === 840'), 'updating the loan fee did not preserve the unrelated borrowing costs');
+    const settled = page.locator('.property-card').filter({hasText:'4 Example Lane'});
+    check(await settled.locator('[data-prop-panel="money"]').getByText('$701,430', {exact:true}).isVisible(), 'the settled property’s cost base did not use both final acquisition amounts');
     await goForecast();
     check(!await cost('Conveyancing').count(), 'the confirmed and paid bill stayed in the forecast');
     check(/480/.test(await cost('Title searches').locator('..').innerText()), 'the newly confirmed amount was missing from the forecast');
+    await go(page, 'properties');
+    const older = page.locator('[data-property-id="older-home"]');
+    await older.locator('[data-prop-tab][data-tab="money"]').click();
+    const oldLegal = older.locator('[data-property-bill="older-legal-invoice"]');
+    const link = async (row, value) => {
+      await open(row);
+      await open(row.locator('details').filter({has:page.getByText('Link a cost record', {exact:true})}));
+      await row.getByLabel('Cost record', {exact:true}).selectOption(value);
+    };
+    await link(oldLegal,'acquisition:older-legal-cost');
+    check(await stored(page, 'state.properties.find(p => p.id === "older-home").acquisitionCosts[0].amount === 1000'), 'selecting an older record changed it before confirmation');
+    await oldLegal.getByRole('button',{name:'Link cost record',exact:true}).click();
+    check(await older.locator('[data-prop-panel="money"]').getByText('$500,850', {exact:true}).isVisible(), 'linking an older bill did not update its acquisition cost');
+    const oldLoan = older.locator('[data-property-bill="older-loan-invoice"]');
+    await link(oldLoan,'loan:older-loan');
+    const included = oldLoan.getByLabel('Amount already included');
+    await included.fill('1000');
+    await oldLoan.getByRole('button',{name:'Link cost record',exact:true}).click();
+    check(await included.getAttribute('aria-invalid') === 'true', 'an older bill was allowed to replace more than the total borrowing costs');
+    await included.fill('300');
+    await oldLoan.getByRole('button',{name:'Link cost record',exact:true}).click();
+    check(await stored(page, 'state.properties.find(p => p.id === "older-home").loans[0].borrowingCosts === 850'), 'linking an older fee did not replace its share of borrowing costs');
   },
   async purchaseinstalments(page){
     await quiet(page);

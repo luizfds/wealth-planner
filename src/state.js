@@ -1036,6 +1036,7 @@ export var MIGRATION_STEPS = [
         const valid = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
         return [{ id:bill.id, what:typeof bill.what === "string" && bill.what.trim() ? bill.what : "Purchase bill", amount:bill.amount,
           ...(bill.invoicePending === true ? { invoicePending:true } : {}),
+          ...(bill.costRecord ? { costRecord:bill.costRecord } : {}),
           dueDate:valid ? date : "", accountId:typeof bill.accountId === "string" ? bill.accountId : "" }];
       });
       if(!p.purchaseBills.length) delete p.purchaseBills;
@@ -1047,6 +1048,22 @@ export var MIGRATION_STEPS = [
         if(bill.amount === null || bill.invoicePending === true) bill.invoicePending = true;
         else delete bill.invoicePending;
         if(Number.isFinite(bill.amount)) bill.amount = Math.round(bill.amount * 100) / 100;
+      }
+    }
+  } },
+  { n: 48, name: "purchase bills linked to property cost records", run: function(s){
+    for(const p of s.properties || []){
+      const used = new Set();
+      for(const bill of p?.purchaseBills || []){
+        const link = bill.costRecord;
+        if(link?.type === "acquisition" && typeof link.id === "string" && link.id && !used.has(link.id) &&
+          p.acquisitionCosts?.some(row => row.id === link.id)){
+          used.add(link.id);
+          bill.costRecord = { type:"acquisition", id:link.id };
+        } else if(link?.type === "loan" && typeof link.id === "string" && link.id && p.loans?.some(row => row.id === link.id) &&
+          Number.isSafeInteger(Math.round(link.includedAmount * 100)) && Number.isFinite(link.includedAmount) && link.includedAmount >= 0){
+          bill.costRecord = { type:"loan", id:link.id, includedAmount:Math.round(link.includedAmount * 100) / 100 };
+        } else delete bill.costRecord;
       }
     }
   } }

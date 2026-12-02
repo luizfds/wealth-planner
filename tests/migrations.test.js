@@ -493,3 +493,26 @@ test("step 47: preserves pending, estimated, confirmed and zero invoice totals",
   migrateBills();
   assert.deepEqual(s, once);
 });
+
+test("step 48: keeps valid cost record links and leaves older bills available for review", function(){
+  const validCost = { type:"acquisition", id:"legal" };
+  const validLoan = { type:"loan", id:"loan", includedAmount:300.15 };
+  const property = { acquisitionCosts:[{ id:"legal", amount:1200 }], loans:[{ id:"loan", borrowingCosts:900 }],
+    purchaseBills:[
+      { id:"first", amount:1200, costRecord:validCost },
+      { id:"loan-fee", amount:300, costRecord:{ ...validLoan, includedAmount:300.149 } },
+      { id:"old", amount:950 },
+      { id:"duplicate", amount:100, costRecord:validCost },
+      { id:"missing", amount:100, costRecord:{...validCost, id:"deleted"} },
+      { id:"invalid", amount:100, costRecord:{...validLoan, includedAmount:-50} }
+    ] };
+  const s = { properties:[property] };
+  const migrateBills = () => { run(46,s); run(47,s); run(48,s); };
+  migrateBills();
+  assert.deepEqual(property.purchaseBills.map(bill => bill.costRecord), [validCost, validLoan, undefined, undefined, undefined, undefined]);
+  assert.equal(property.acquisitionCosts[0].amount, 1200);
+  assert.equal(property.loans[0].borrowingCosts, 900);
+  const once = JSON.parse(JSON.stringify(s));
+  migrateBills();
+  assert.deepEqual(s, once);
+});

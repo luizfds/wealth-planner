@@ -6,6 +6,7 @@ import { propertyTargets, propertyOf, isPropertyMoney, purchaseFromTransactions,
 import { nextDepositPayment, purchaseFigures, separatePurchaseBills, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
 import { liquidityForecast, purchaseBillCommitments, settlementCommitments } from "../src/calc/liquidity.js";
 import { forecastInputs } from "../src/calc/dailyforecast.js";
+import { confirmPurchaseBillInvoice, linkedBorrowingCosts, linkPurchaseBillCost, purchaseBillCostChoices, purchaseBillCostRecord } from "../src/calc/propertymoney.js";
 
 // Invented household: buying 1 Example St (a home), owning 2 Sample Rd (an investment).
 function household(){
@@ -193,14 +194,14 @@ test("an unconfirmed invoice stays open and the forecast uses only a known estim
   assert.equal(figures.cashAtSettlement, 0);
   assert.equal(figures.unpricedSeparateBills, 1);
   assert.deepEqual(bills.map(bill => [bill.amount, bill.invoicePending]), [[1200,true], [null,true]]);
-  const property = settlePurchase(st, fed, today, key => key);
-  property.purchaseBills = bills;
+  let nextId = 0;
+  const property = settlePurchase(st, fed, today, key => key + (++nextId), bills);
   moveToProperty(st, p.id, property.id, p);
   const months = [{ year:2026, month:11, net:0 }, { year:2026, month:12, net:0 }];
   const forecast = () => liquidityForecast({ ...st, today, months, startCash:10000 });
   assert.equal(forecast().months[1].net, -1200);
   assert.match(forecast().missing.join(), /Post-settlement search needs a confirmed invoice total/);
-  const [estimate, unknown] = bills;
+  const [estimate, unknown] = property.purchaseBills;
   assert.deepEqual(purchaseBillBalance(st,property,unknown,today), { paid:200, remaining:0, pending:true, open:true });
   const account = { id:"everyday", name:"Everyday", type:"everyday" };
   const accountForecast = forecastInputs(st, account, today, 90);
@@ -208,13 +209,67 @@ test("an unconfirmed invoice stays open and the forecast uses only a known estim
   assert.deepEqual(accountForecast.unpricedPurchaseBills.map(e => e.what), ["1 Example St · Post-settlement search"]);
   st.transactions.push({ id:"invoice", date:today, amount:950, forProperty:property.id, forCost:estimate.id });
   assert.equal(forecast().months[1].net,-250);
-  estimate.amount = 950;
-  delete estimate.invoicePending;
-  unknown.amount = 480;
-  delete unknown.invoicePending;
+  assert.equal(confirmPurchaseBillInvoice(property, estimate, 950), true);
+  assert.equal(confirmPurchaseBillInvoice(property, unknown, 480), true);
+  assert.equal(purchaseBillCostRecord(property, estimate).amount, 950);
+  assert.equal(purchaseBillCostRecord(property, unknown).amount, 480);
+  assert.equal(property.acquisitionCosts.length, 2);
   assert.equal(purchaseBillBalance(st,property,estimate,today).open,false);
   assert.equal(forecast().months[1].net,-280);
   assert.equal(forecast().missing.some(text => text.includes("confirmed invoice total")),false);
+});
+
+test("final loan invoices replace their own estimates and preserve the other borrowing costs", function(){
+  const st = household(), p = st.purchases[0], today = "2026-11-20";
+  p.loanAmount = 740000;
+  p.costs = [
+    { id:"estimate", what:"Valuation fee", amount:300.25, tbc:true, kind:"loan" },
+    { id:"unknown", what:"Loan administration fee", amount:0, tbc:true, kind:"loan" },
+    { id:"other", what:"LMI", amount:600, kind:"loan", financed:true }
+  ];
+  const { bills } = separatePurchaseBills(purchaseFigures(p,today,null), new Map([["estimate",{}], ["unknown",{}], ["other",{}]]));
+  const property = settlePurchase(st,p,today,key => key,bills);
+  const [estimate, unknown] = property.purchaseBills;
+  const [loan] = property.loans;
+  assert.equal(loan.borrowingCosts, 900.25);
+  assert.equal(loan.balance, 740600);
+  assert.equal(linkedBorrowingCosts(property,loan.id), 300.25);
+  assert.equal(confirmPurchaseBillInvoice(property,estimate,200.50), true);
+  assert.equal(confirmPurchaseBillInvoice(property,unknown,50.15), true);
+  assert.equal(loan.borrowingCosts, 850.65);
+  assert.equal(confirmPurchaseBillInvoice(property,estimate,200.50), true);
+  assert.equal(loan.borrowingCosts, 850.65);
+  assert.equal(confirmPurchaseBillInvoice(property,unknown,0), true);
+  assert.equal(loan.borrowingCosts, 800.50);
+  assert.equal(linkedBorrowingCosts(property,loan.id), 200.50);
+  assert.deepEqual(property.acquisitionCosts, []);
+});
+
+test("an older bill updates only the cost record expressly linked during review", function(){
+  const legal = { id:"ac", what:"Conveyancing", amount:1200 };
+  const loan = { id:"ln", borrowingCosts:900 };
+  const first = { id:"first", what:"Conveyancing", amount:950 };
+  const second = { id:"second", what:"Loan fee", amount:200 };
+  const third = { id:"third", what:"Title search", amount:null, invoicePending:true };
+  const property = { acquisitionCosts:[legal], loans:[loan], purchaseBills:[first,second,third] };
+  assert.equal(confirmPurchaseBillInvoice(property,first,950), true);
+  assert.equal(legal.amount,1200);
+  const undo = linkPurchaseBillCost(property,first,"acquisition:ac",0);
+  assert.equal(legal.amount,950);
+  assert.equal(linkPurchaseBillCost(property,third,"acquisition:ac",0),null);
+  assert.equal(linkPurchaseBillCost(property,second,"loan:ln",1000),null);
+  assert.ok(linkPurchaseBillCost(property,second,"loan:ln",300));
+  assert.equal(loan.borrowingCosts,800);
+  assert.equal(purchaseBillCostChoices(property).find(choice => choice.key === "loan:ln").available,600);
+  assert.ok(linkPurchaseBillCost(property,third,"new",0,() => "new"));
+  assert.equal(purchaseBillCostRecord(property,third).amount,0);
+  assert.equal(confirmPurchaseBillInvoice(property,third,80),true);
+  assert.equal(purchaseBillCostRecord(property,third).amount,80);
+  undo();
+  assert.equal(legal.amount,1200);
+  assert.equal(first.costRecord,undefined);
+  assert.equal(loan.borrowingCosts,800);
+  assert.equal(second.costRecord.includedAmount,200);
 });
 
 test("a new cost from a transaction; a hand-ticked cost's account balance given back", function(){

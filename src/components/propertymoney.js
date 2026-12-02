@@ -8,6 +8,7 @@ import { projectSpent } from "../calc/projects.js";
 // spendingwiring.js (a transaction), buyingwiring.js (a purchase), propertieswiring.js (a property).
 import { state } from "../state.js";
 import { propertyTargets, propertyOf, propertyCache, purchaseCostChoices, cashPurchaseCosts, propertyPurchaseBills, purchaseBillBalance, propertyPaymentChoices, linkEffect, linkTransaction, costTransactions, shortDate, settlementCheck, settlementPaymentCandidates, propertySuggestions, propertyYear, purchaseFromTransactions } from "../calc/propertymoney.js";
+import { purchaseBillCostChoices, purchaseBillCostRecord } from "../calc/propertymoney.js";
 import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { claimItems } from "../calc/claims.js";
 import { periodsOf } from "../calc/ledger.js";
@@ -317,6 +318,30 @@ export function propertyEventsHtml(id, st){
       ' · ' + fmtCurrency0.format(spent) + ' spent of ' + fmtCurrency0.format(e.budget) + ' ›</button>';
   }).join("") + '</section>';
 }
+function purchaseBillCostHtml(property, bill, base){
+  const record = purchaseBillCostRecord(property, bill);
+  if(record){
+    const label = bill.costRecord.type === "loan" ?
+      (record.what || "Loan") + " · " + purchasePaymentAmountText(bill.costRecord.includedAmount) + " in borrowing costs" :
+      (record.what || "Cost") + " · " + purchasePaymentAmountText(Number(record.amount) || 0) + " in acquisition costs";
+    return '<details class="settle-bank"><summary>Linked cost record</summary><p class="field-help">' +
+      escapeAttr(label) + '</p><button class="btn btn-sm" type="button" data-property-bill-cost-unlink>Unlink cost record</button></details>';
+  }
+  const options = [{ value:"", label:"Choose a cost record" }].concat(purchaseBillCostChoices(property).map(choice => ({
+    value:choice.key,
+    label:!choice.row ? "Add an acquisition cost" : (choice.row.what || (choice.type === "loan" ? "Loan" : "Cost")) +
+      " · " + (choice.type === "loan" ? "borrowing costs " : "") + purchasePaymentAmountText(choice.amount)
+  })));
+  return '<details class="settle-bank"><summary>Link a cost record</summary>' +
+    fieldHtml({ id:base+"-cost-record", label:"Cost record", type:"select", box:true, options,
+      attrs:{"data-property-bill-cost-choice":""},
+      help:bill.invoicePending || bill.amount == null ? "The final invoice total will update this record." :
+        "Linking applies the saved " + purchasePaymentAmountText(bill.amount) + " invoice to this record." }) +
+    '<div data-property-bill-loan-share hidden>' +
+    fieldHtml({ id:base+"-loan-share", label:"Amount already included", type:"money", value:"",
+      attrs:{"data-property-bill-included":""}, help:"Enter how much of this fee is already in the loan’s borrowing costs. Use $0 if none." }) +
+    '</div><button class="btn btn-sm" type="button" data-property-bill-cost-save disabled>Link cost record</button></details>';
+}
 function carriedPurchaseBillsHtml(p, st, today){
   var bills = propertyPurchaseBills(p);
   if(!bills.length) return "";
@@ -335,8 +360,10 @@ function carriedPurchaseBillsHtml(p, st, today){
         (total ? '<b class="bc-amt">' + total + '</b>' : '') + '</summary><div class="bc-edit">' +
         fieldHtml({ id:base+"-invoice", label:"Final invoice total", type:"money", value:balance.pending ? "" : bill.amount,
           attrs:{"data-property-bill-invoice":""},
-          help:balance.paid > 0 ? purchasePaymentAmountText(balance.paid) + " already paid. Enter the full invoice total." :
-            "This total updates the bill’s balance and cash forecast." }) +
+          help:(balance.paid > 0 ? purchasePaymentAmountText(balance.paid) + " already paid. Enter the full invoice total. " : "") +
+            (purchaseBillCostRecord(p, bill) ? "Updates the cash forecast and the linked cost record." :
+            "Updates the cash forecast.") }) +
+        purchaseBillCostHtml(p, bill, base) +
         (balance.open ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:bill.dueDate,
           attrs:{"data-property-bill-date":""} }) +
           fieldHtml({ id:base+"-account", label:"Pay from", type:"select", box:true, value:bill.accountId,

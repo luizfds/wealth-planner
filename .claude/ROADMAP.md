@@ -6184,4 +6184,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Keep property costs in sync with final purchase invoices (December 2026)
 
-`[~]` Carry each separately paid bill’s cost record through settlement. Confirmed invoices update the linked acquisition or borrowing costs, with a review step for older bills without a link.
+`[x]` Carry each separately paid bill’s cost record through settlement. Confirmed invoices update the linked acquisition or borrowing costs, with a review step for older bills without a link.

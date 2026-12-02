@@ -8,8 +8,9 @@ import { transactionsInRange, householdYearToDate } from "../calc/ledger.js";
 import { shareFlows, priceDatesNeeded, benchmarkFormula } from "../calc/performance.js";
 import { toAudAmount, currentScenario } from "../calc/engine.js";
 import { backfillStart } from "../calc/pricesheet.js";
-import { withReceiptFiles } from "../calc/receipts.js";
-import { packReceipts } from "./receipts.js";
+import { receiptIds, withReceiptFiles } from "../calc/receipts.js";
+import { backupReceiptFiles, packReceipts } from "./receipts.js";
+import { readBackupArchive, writeBackupArchive } from "./backuparchive.js";
 
 function isoDateStamp(){
   var d = new Date();
@@ -22,7 +23,7 @@ function isoDateStamp(){
 }
 // Encryption is entirely client-side (Web Crypto API): a passphrase derives an
 // AES-256-GCM key via PBKDF2 (250k iterations, random salt), which encrypts the
-// backup JSON. Nothing is sent anywhere — same privacy promise as the rest of the
+// backup on the device. Nothing is sent anywhere — same privacy promise as the rest of the
 // app — this only protects the exported *file* if it ends up somewhere less trusted
 // than this browser (cloud sync, email, a shared drive). Forgetting the passphrase
 // means the backup is unrecoverable; there's no reset path by design.
@@ -73,14 +74,90 @@ export function decryptBackup(envelope, passphrase){
   });
 }
 
+const archiveMagic = new Uint8Array([87, 80, 90, 73, 80, 1]); // WPZIP plus the format version
+const zipMagic = new Uint8Array([80, 75, 3, 4]);
+const saltSize = 16, ivSize = 12;
+const headerSize = archiveMagic.length + saltSize + ivSize;
+const archiveMime = "application/octet-stream";
+
+function hasPrefix(bytes, magic){ return magic.every((byte, index) => byte === bytes[index]); }
+
+async function protectArchive(archive, passphrase){
+  const salt = crypto.getRandomValues(new Uint8Array(saltSize));
+  const iv = crypto.getRandomValues(new Uint8Array(ivSize));
+  const key = await deriveBackupKey(passphrase, salt);
+  const cipher = await crypto.subtle.encrypt({ name:"AES-GCM", iv, additionalData:archiveMagic }, key, await archive.arrayBuffer());
+  return new Blob([archiveMagic, salt, iv, cipher], { type:archiveMime });
+}
+
+async function unlockArchive(file, passphrase){
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if(!hasPrefix(bytes, archiveMagic) || bytes.length < headerSize + 16) throw new Error("Invalid encrypted archive");
+  const salt = bytes.subarray(archiveMagic.length, archiveMagic.length + saltSize);
+  const iv = bytes.subarray(archiveMagic.length + saltSize, headerSize);
+  const key = await deriveBackupKey(passphrase, salt);
+  const zip = await crypto.subtle.decrypt({ name:"AES-GCM", iv, additionalData:archiveMagic }, key, bytes.subarray(headerSize));
+  return readBackupArchive(new Blob([zip]));
+}
+
+export async function makeBackupFile(copy, passphrase = ""){
+  const json = JSON.stringify(copy, null, 2);
+  const snapshot = JSON.parse(json);
+  const refs = receiptIds(snapshot);
+  if(!refs.length){
+    const body = passphrase ? await encryptBackup(json, passphrase) : json;
+    return { body, extension:passphrase ? "-encrypted.json" : ".json", mime:"application/json", missing:0 };
+  }
+  const files = await backupReceiptFiles(snapshot);
+  const archive = await writeBackupArchive(snapshot, files);
+  const body = passphrase ? await protectArchive(archive, passphrase) : archive;
+  return { body, extension:passphrase ? "-encrypted.wpbackup" : ".zip", mime:body.type, missing:refs.length - files.length };
+}
+
+async function parseBackupSource(source, metadataOnly){
+  if(typeof source !== "string"){
+    const prefix = new Uint8Array(await source.slice(0, archiveMagic.length).arrayBuffer());
+    if(hasPrefix(prefix, zipMagic)) return readBackupArchive(source, metadataOnly);
+    if(hasPrefix(prefix, archiveMagic)) return { protectedArchive:source };
+    source = await source.text();
+  }
+  const parsed = JSON.parse(source.replace(/^\uFEFF/, ""));
+  return parsed?.wealthPlannerEncrypted ? { envelope:parsed } : { parsed };
+}
+
+export async function backupFileMetadata(source){
+  const { parsed, envelope, protectedArchive } = await parseBackupSource(source, true);
+  return { savedAt:parsed?.savedAt, savedBy:parsed?.savedBy || "", encrypted:!!(envelope || protectedArchive) };
+}
+
+export async function readBackupSource(source){
+  let decoded;
+  try{ decoded = await parseBackupSource(source, false); }
+  catch{ throw new Error("That file doesn't look like a valid backup"); }
+  const { envelope, protectedArchive } = decoded;
+  if(!envelope && !protectedArchive) return decoded;
+  const passphrase = await textDialog("This backup is encrypted. Enter its passphrase to unlock it:", "",
+    { title:"Unlock backup", label:"Passphrase", accept:"Unlock backup", password:true });
+  if(passphrase == null) return null;
+  try{
+    if(protectedArchive) return await unlockArchive(protectedArchive, passphrase);
+    if(envelope.v === 2) return await unlockArchive(new Blob([base64ToBuf(envelope.archive)]), passphrase);
+    return { parsed:JSON.parse(await decryptBackup(envelope, passphrase)) };
+  } catch { throw new Error("Wrong passphrase, or this backup is corrupted."); }
+}
+
+export function missingBackupFilesText(missing){
+  return missing === 1 ? "One attachment was unavailable." : missing > 1 ? missing + " attachments were unavailable." : "";
+}
+export function backupAttachmentSummary(receipts, missing){
+  const count = receipts.length;
+  return (count + " attachment" + (count === 1 ? "" : "s") + " included. " + missingBackupFilesText(missing)).trim();
+}
+
 // Only a completed download handoff or successful share clears the reminder. Browser downloads
 // cannot confirm the person kept the file; cancellation and encryption failures never count.
-function preparedBackup(){
-  return backupText(true).then(function(payload){
-    var copy = JSON.parse(payload);
-    copy.lastBackupDate = localDateStr();
-    return JSON.stringify(copy, null, 2);
-  });
+function preparedBackup(passphrase){
+  return makeBackupFile({ ...state, lastBackupDate:localDateStr() }, passphrase);
 }
 function markBackedUp(){
   state.lastBackupDate = localDateStr();
@@ -88,13 +165,15 @@ function markBackedUp(){
 }
 
 export async function doExport(){
-  var passphrase = (await textDialog("Optional: encrypt this backup with a passphrase (leave blank for a plain, unencrypted backup as before). You'll need this exact passphrase to import it again — it can't be recovered if you forget it.", "", {"title":"Protect your data","label":"Passphrase","accept":"Download backup","password":true,"repeat":true,"required":false}));
+  const message = receiptIds(state).length
+    ? "Your backup includes receipts and invoices. Leave the passphrase blank for a standard ZIP. Add one to protect the backup and use it to restore in Wealth Planner."
+    : "Optional: encrypt this backup with a passphrase (leave blank for a plain, unencrypted backup as before). You'll need this exact passphrase to import it again — it can't be recovered if you forget it.";
+  var passphrase = (await textDialog(message, "", {"title":"Protect your data","label":"Passphrase","accept":"Download backup","password":true,"repeat":true,"required":false}));
   if(passphrase === null) return;
-  var filename = "wealth-planner-backup-" + isoDateStamp() + (passphrase ? "-encrypted" : "") + ".json";
-  return preparedBackup().then(function(payload){
-    return passphrase ? encryptBackup(payload, passphrase) : payload;
-  }).then(function(payload){
-    return finishExport(payload, filename).then(function(ok){ if(ok) markBackedUp(); return ok; });
+  return preparedBackup(passphrase).then(function(file){
+    const filename = "wealth-planner-backup-" + isoDateStamp() + file.extension;
+    const message = "Backup download started" + (file.missing ? ". " + missingBackupFilesText(file.missing) : "");
+    return finishExport(file.body, filename, file.mime, message).then(function(ok){ if(ok) markBackedUp(); return ok; });
   }).catch(function(){ showToast("Backup failed — nothing was exported. Try again."); return false; });
 }
 // ---------------- Share: hand the backup straight to another device ----------------
@@ -144,8 +223,7 @@ export async function doShare(){
     if(passphrase !== null) showToast("A passphrase is required to share — nothing was sent.");
     return;
   }
-  // Sent as .txt/text/plain, not .json/application/json, even though the content is identical
-  // (still valid JSON once decrypted) — Chromium's navigator.share() only hands a file to the OS
+  // Sent as .txt/text/plain with a JSON envelope — Chromium's navigator.share() only hands a file to the OS
   // share sheet if its type is on an internal safelist, checked again at share() time regardless
   // of what canShare() already approved, and application/json apparently isn't reliably on it
   // (confirmed: a real Android device's installed PWA rejected it with NotAllowedError even from
@@ -155,14 +233,17 @@ export async function doShare(){
   // is valid JSON, never the filename or MIME type.
   var filename = "wealth-planner-backup-" + isoDateStamp() + "-encrypted.txt";
   var text = "My Wealth Planner data (password-protected). Open " + welcomeUrl() + " for how to load it, or go straight to Import and enter the passphrase I gave you.";
-  return preparedBackup().then(function(payload){ return encryptBackup(payload, passphrase); }).then(function(encPayload){
+  return preparedBackup(passphrase).then(async function(backup){
+    const encPayload = typeof backup.body === "string" ? backup.body : JSON.stringify({
+      wealthPlannerEncrypted:true, v:2, archive:bufToBase64(await backup.body.arrayBuffer())
+    });
     var file = new File([encPayload], filename, { type: "text/plain" });
     // navigator.share() only works when it's the direct, synchronous result of a user gesture —
     // encryption above is async (Web Crypto), so by the time it resolves, the click that started
     // this has gone stale as far as some browsers are concerned. A persistent toast with its own
     // action button gives us a fresh, guaranteed-synchronous click to hang the real share() call
     // off of, instead of triggering it from inside this .then().
-    showPersistentToast("Ready to share (encrypted)", "Send", function(){
+    showPersistentToast("Ready to share (encrypted)" + (backup.missing ? ". " + missingBackupFilesText(backup.missing) : ""), "Send", function(){
       // The OS share sheet is handed both a file and a text/title, but plenty of apps only
       // surface one or the other when both are present — confirmed on a real device: the file
       // now attaches (see the .txt/text-plain change above) but the passphrase-and-import
@@ -215,7 +296,7 @@ function finishExport(payload, filename, mime, savedMsg){
   mime = mime || "application/json";
   savedMsg = savedMsg || "Backup download started";
   // Download and Share are deliberate, separate actions, regardless of browser capabilities.
-  if(window.claude && window.claude.use){
+  if(typeof payload === "string" && window.claude && window.claude.use){
     return window.claude.use("downloads").then(function(downloads){
       if(!downloads) return fallbackExport(payload, filename, mime, savedMsg);
       return downloads.save({filename: filename, data: payload}).then(function(){ showToast(savedMsg); return true; })
@@ -226,7 +307,10 @@ function finishExport(payload, filename, mime, savedMsg){
 }
 // Recovery exports never mark the saved household as backed up: they contain unsaved edits.
 export function downloadBackupCopy(){
-  return backupText(true).then(function(payload){ return finishExport(payload, "wealth-planner-unsaved-" + isoDateStamp() + ".json", "application/json", "Unsaved copy download started"); });
+  return makeBackupFile(state).then(function(file){
+    const msg = "Unsaved copy download started" + (file.missing ? ". " + missingBackupFilesText(file.missing) : "");
+    return finishExport(file.body, "wealth-planner-unsaved-" + isoDateStamp() + file.extension, file.mime, msg);
+  });
 }
 // On iPad/Android, a plain download link just dumps the file into Downloads with no
 // choice of where it goes — the same friction Import avoids by using the OS's native

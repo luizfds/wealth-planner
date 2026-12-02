@@ -825,7 +825,7 @@ export function wireReceipts(){
       }
     }, function(err){ showToast((err && err.reason) || "Couldn't keep that file on this device"); });
   });
-  setTimeout(function(){ pruneReceipts(state).catch(function(){}); }, 4000);
+  setTimeout(function(){ pruneReceipts(() => state).catch(function(){}); }, 4000);
 }
 
 export { firstRunRoot, renderFirstRun, renderTxReviewBanner, saveTransfer };

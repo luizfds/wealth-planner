@@ -1,6 +1,6 @@
 import { state, persist, deviceId } from "../state.js";
 import { localDateStr } from "./format.js";
-import { backupText } from "./backup.js";
+import { backupFileMetadata, makeBackupFile } from "./backup.js";
 
 // ---------------- Safekeeping (v3.63.0): backups to a folder, and a passcode ----------------
 //
@@ -55,18 +55,25 @@ export function backupToFolder(interactive){
       // overwrite each other's file.
       var now = new Date();
       var stamp = localDateStr() + "-" + String(now.getHours()).padStart(2, "0") + String(now.getMinutes()).padStart(2, "0");
-      var name = "wealth-planner-backup-" + stamp + "-" + deviceId().slice(-4) + ".json";
-      state.lastBackupDate = localDateStr();
-      state.lastFolderBackup = localDateStr();
-      if(!state.savedAt) state.savedAt = now.toISOString();
-      state.savedBy = deviceId();
-      // v3.170.0: with the receipts' files, as Export does.
-      return backupText(true).then(function(body){
-        return handle.getFileHandle(name, { create: true }).then(function(fh){ return fh.createWritable(); })
-          .then(function(w){ return w.write(body).then(function(){ return w.close(); }); });
-      })
-        // #269: the quiet weekly backup on load is a background save; one someone asked for isn't.
-        .then(function(){ persist(interactive ? undefined : { background: true }); return { ok: true, name: name, folder: handle.name }; });
+      const today = localDateStr(), device = deviceId();
+      const snapshot = { ...state, lastBackupDate:today, lastFolderBackup:today, savedAt:state.savedAt || now.toISOString(), savedBy:device };
+      return makeBackupFile(snapshot).then(async function(backup){
+        const name = "wealth-planner-backup-" + stamp + "-" + device.slice(-4) + backup.extension;
+        const handleForBackup = await handle.getFileHandle(name, { create:true });
+        const writer = await handleForBackup.createWritable();
+        try{
+          await writer.write(backup.body);
+          await writer.close();
+        } catch(err){
+          await writer.abort().catch(() => {});
+          throw err;
+        }
+        state.lastBackupDate = today;
+        state.lastFolderBackup = today;
+        // #269: the quiet weekly backup on load is a background save.
+        persist(interactive ? undefined : { background:true });
+        return { ok:true, name, folder:handle.name, missing:backup.missing };
+      });
     });
   });
 }
@@ -97,7 +104,7 @@ export function checkPasscode(code){
 }
 
 // ---------------- Restoring from the folder (v3.71.0) ----------------
-// The newest backup in the chosen folder, read: { name, savedAt, savedBy, text, fromThisDevice,
+// The newest backup in the chosen folder, read: { name, savedAt, savedBy, file, fromThisDevice,
 // newerThanHere }. "Newest" is by the savedAt inside the file (when that copy last changed), falling
 // back to the file's own modified time for backups made before savedAt existed.
 export function newestFolderBackup(interactive){
@@ -112,7 +119,7 @@ export function newestFolderBackup(interactive){
         return it.next().then(function(r){
           if(r.done) return files;
           var e = r.value;
-          if(e.kind === "file" && /^wealth-planner-backup-.*\.json$/i.test(e.name)) files.push(e);
+        if(e.kind === "file" && /^wealth-planner-backup-.*\.(json|zip|wpbackup)$/i.test(e.name)) files.push(e);
           return next();
         });
       }
@@ -122,12 +129,13 @@ export function newestFolderBackup(interactive){
         if(!all.length) return { folder: handle.name, none: true };
         all.sort(function(a, b){ return b.file.lastModified - a.file.lastModified; });
         // Read the few most recent and pick by savedAt.
-        return Promise.all(all.slice(0, 5).map(function(x){ return x.file.text().then(function(t){ return { name: x.file.name, text: t, modified: x.file.lastModified }; }); })).then(function(read){
-          var parsed = read.map(function(r){
-            var j = null; try { j = JSON.parse(r.text); } catch(e){}
-            return { name: r.name, text: r.text, savedAt: (j && j.savedAt) || new Date(r.modified).toISOString(), savedBy: j && j.savedBy || "", encrypted: !!(j && j.wealthPlannerEncrypted) };
-          }).sort(function(a, b){ return a.savedAt < b.savedAt ? 1 : -1; });
-          var best = parsed[0];
+        return Promise.all(all.slice(0, 5).map(async function({file}){
+          const meta = await backupFileMetadata(file).catch(() => ({}));
+          return { name:file.name, file, savedAt:meta.savedAt || new Date(file.lastModified).toISOString(),
+            savedBy:meta.savedBy || "", encrypted:!!meta.encrypted };
+        })).then(function(read){
+          read.sort(function(a, b){ return a.savedAt < b.savedAt ? 1 : -1; });
+          var best = read[0];
           return Object.assign(best, { folder: handle.name, fromThisDevice: best.savedBy === deviceId(),
             newerThanHere: !state.savedAt || best.savedAt > state.savedAt });
         });

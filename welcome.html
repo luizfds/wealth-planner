@@ -78,7 +78,7 @@
         <li><span class="welcome-step-num">1</span><span><b>Save the file, if you haven't already.</b><span>It's a <code>.txt</code> file — from Messages, Mail, AirDrop, etc.</span></span></li>
         <li><span class="welcome-step-num">2</span><span><b>Import it below.</b><span>You'll need the passphrase whoever sent this gave you separately.</span></span></li>
       </ol>
-      <input type="file" id="welcomeImportFile" accept="application/json,.json,text/plain,.txt" hidden>
+      <input type="file" id="welcomeImportFile" accept="application/json,.json,text/plain,.txt,application/zip,.zip,.wpbackup" hidden>
       <button type="button" class="welcome-cta btn btn-primary" id="welcomeImportBtn">Import file →</button>
       <p class="welcome-note" id="welcomeImportStatus" hidden></p>
       <p class="welcome-note">Replaces whatever's currently in the app on this device — you'll be asked to confirm first if there's anything to lose.</p>
@@ -90,10 +90,12 @@
   <div class="toast-wrap" id="toastWrap" role="status" aria-live="polite" aria-atomic="false"></div>
   <script type="module">
     import { wireModalHistory } from "./src/components/overlays.js";
-    import { textDialog, confirmDialog } from "./src/lib/dialogs.js";
+    import { confirmDialog } from "./src/lib/dialogs.js";
     import { STORAGE_KEY } from "./src/constants.js";
     import { readBackup, restoreQuestion, householdSummary, summaryIsEmpty } from "./src/calc/restore.js";
-    import { decryptBackup } from "./src/lib/backup.js";
+    import { readBackupSource, backupAttachmentSummary, missingBackupFilesText } from "./src/lib/backup.js";
+    import { takeReceiptFiles } from "./src/calc/receipts.js";
+    import { restoreReceiptRecords, unpackReceipts } from "./src/lib/receipts.js";
     import { showToast } from "./src/lib/toast.js";
 
     wireModalHistory();
@@ -113,39 +115,22 @@
     }
 
     importBtn.addEventListener("click", function(){ fileInput.click(); });
-    fileInput.addEventListener("change", function(e){
+    fileInput.addEventListener("change", async function(e){
       var file = e.target.files[0];
       fileInput.value = ""; // so re-picking the same file still fires "change" next time
       if(!file) return;
       setStatus("Reading " + file.name + "…");
-      var reader = new FileReader();
-      reader.onload = function(){ handleImportedText(reader.result); };
-      reader.onerror = function(){ setStatus(""); showToast("Couldn't read that file — try again."); };
-      reader.readAsText(file);
+      try{
+        const backup = await readBackupSource(file);
+        if(backup) await finishImport(backup);
+        else setStatus("");
+      } catch(err){ setStatus(""); showToast(err.message); }
     });
 
-    async function handleImportedText(raw){
-      var envelope;
-      try{ envelope = JSON.parse(raw); }catch(err){ setStatus(""); showToast("That file doesn't look like a valid backup"); return; }
-      if(envelope && envelope.wealthPlannerEncrypted){
-        var passphrase = await textDialog("Enter the passphrase for this encrypted backup.", "", {title:"Unlock backup",label:"Passphrase",password:true,accept:"Unlock backup"});
-        if(passphrase == null){ setStatus(""); return; }
-        setStatus("Decrypting…");
-        decryptBackup(envelope, passphrase).then(function(plainStr){
-          finishImport(plainStr);
-        }).catch(function(){
-          setStatus("");
-          showToast("Wrong passphrase, or this backup is corrupted.");
-        });
-      } else {
-        finishImport(raw);
-      }
-    }
-
-    async function finishImport(jsonStr){
+    async function finishImport({ parsed, receipts, missing }){
       // #265: checked before anything asks to replace a household (calc/restore.js), the same as Import in the app.
-      var read;
-      try{ read = readBackup(JSON.parse(jsonStr)); }catch(err){ read = { ok: false, reason: "That file doesn't look like a valid backup" }; }
+      const files = takeReceiptFiles(parsed);
+      const read = readBackup(parsed);
       if(!read.ok){ setStatus(""); showToast(read.reason); return; }
       // What this device already holds, read from what's saved: the app writes an empty household the first
       // time it opens, so "something is saved" isn't enough to mean someone has started using it.
@@ -154,17 +139,21 @@
       if(existing && !summaryIsEmpty(householdSummary(existing))){
         var when = function(iso){ try{ return new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }catch(e){ return iso; } };
         var q = restoreQuestion(read.household, existing, null, when);
-        var ok = await confirmDialog(q.message, {title:"Restore backup",accept:q.empty ? "Replace with empty household" : "Replace household",danger:true,details:q.details.slice(0, 2)});
+        const details = q.details.slice(0, 2);
+        if(receipts) details.push(backupAttachmentSummary(receipts, missing));
+        var ok = await confirmDialog(q.message, {title:"Restore backup",accept:q.empty ? "Replace with empty household" : "Replace household",danger:true,details});
         if(!ok){ setStatus(""); return; }
       }
       try{
+        if(receipts) await restoreReceiptRecords(receipts);
+        else await unpackReceipts(files);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(read.household));
       }catch(e){
         setStatus("");
         showToast("Couldn't save that here — try again, or use Import from inside the app instead.");
         return;
       }
-      setStatus("Imported — opening the app…");
+      setStatus((missing ? missingBackupFilesText(missing) + " " : "") + "Imported — opening the app…");
       setTimeout(function(){ location.href = "index.html"; }, 500);
     }
   </script>

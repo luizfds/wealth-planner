@@ -57,6 +57,25 @@ export function putReceiptFile(ref, blob){
 export function deleteReceiptFile(id){ return store("readwrite", function(s){ return s.delete(id); }).catch(function(){}); }
 function allFiles(){ return store("readonly", function(s){ return s.getAll(); }).catch(function(){ return []; }); }
 
+export async function backupReceiptFiles(st){
+  const ids = new Set(receiptIds(st));
+  return ids.size ? (await allFiles()).filter(file => ids.has(file.id) && file.blob) : [];
+}
+
+export function restoreReceiptRecords(receipts){
+  if(!receipts.length) return Promise.resolve();
+  return store("readwrite", s => {
+    const existing = s.getAllKeys();
+    existing.onsuccess = function(){
+      const ids = new Set(existing.result);
+      for(const file of receipts){
+        if(!ids.has(file.id)) s.add({ ...file, size:file.blob.size });
+      }
+    };
+    return existing;
+  });
+}
+
 // How much the receipts on this device take — for Settings → Preferences beside localStorage's use.
 export function receiptsStorageUse(){
   return allFiles().then(function(all){ return { count: all.length, bytes: all.reduce(function(n, r){ return n + (Number(r.size) || 0); }, 0) }; });
@@ -103,12 +122,14 @@ export function unpackReceipts(files){
   });
 }
 // Files nothing refers to any more (a deleted transaction's, a removed receipt's) — dropped at startup.
-export function pruneReceipts(st){
-  var want = {};
-  receiptIds(st).forEach(function(id){ want[id] = true; });
-  return allFiles().then(function(all){
-    var gone = all.filter(function(r){ return !want[r.id]; }).map(function(r){ return r.id; });
-    if(!gone.length) return 0;
-    return store("readwrite", function(s){ gone.forEach(function(id){ s.delete(id); }); }).then(function(){ return gone.length; });
+export function pruneReceipts(readState){
+  return store("readwrite", s => {
+    const keys = s.getAllKeys();
+    keys.onsuccess = function(){
+      // A restore can have replaced the household just before cleanup got its turn.
+      const keep = new Set(receiptIds(readState()));
+      for(const id of keys.result) if(!keep.has(id)) s.delete(id);
+    };
+    return keys;
   });
 }

@@ -6017,6 +6017,10 @@ Tax-returns, Import-rules, Tools). Nothing is removed — every feature stays, o
 
 `[x]` Show the actual income amounts counted in the tax year and the adjustments from gross pay to taxable income.
 
+## Rental tax savings in monthly take-home (December 2026)
+
+`[~]` Isolate the rental tax effect so a PAYG withholding variation moves only that amount into pay. Reconcile monthly cash and the amount at lodgement to the annual estimate.
+
 ## One take-home, a net worth day you can fix, faster screens (November 2026)
 
 `[x]` Agreed after the Property, Tax and Settings review:

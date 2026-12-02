@@ -7,8 +7,10 @@
   chose or the app's own Dropbox folder (OAuth PKCE). A conflict is merged three ways (`calc/syncmerge.js`) against the
   last agreed copy (IndexedDB); only the same thing changed on both devices is asked about. Per-device sync memory and
   tokens stay in localStorage, never in `state`.
-- **Receipts** are files in IndexedDB (`lib/receipts.js`); rows carry `receipts: [{ id, name, type, size }]`. Backup,
-  share, backup folders and folder sync pack them as `receiptFiles`. Dropbox sync stores each attachment as a separate
+- **Receipts** are files in IndexedDB (`lib/receipts.js`); rows carry `receipts: [{ id, name, type, size }]`. Full backups
+  with attachments use a ZIP with the original files. Passphrase protection wraps the ZIP in an authenticated binary
+  file, and Share uses a text envelope for the operating system's share sheet. Older JSON backups remain readable.
+  Folder sync packs files as `receiptFiles`. Dropbox sync stores each attachment as a separate
   encrypted binary under Receipts and records its ID in the encrypted household copy. It reads older inline copies,
   moves their attachments on the next write and uploads attachments before publishing the household revision.
   A new array of rows that can hold receipts goes in `receiptRefs`, or its files are pruned at startup.

@@ -16,7 +16,8 @@ import { unpackReceipts } from "../lib/receipts.js";
 import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder } from "../lib/safekeeping.js";
 import { showToast, showPersistentToast } from "../lib/toast.js";
 import { state, setState, persist, migrateState, onSaved } from "../state.js";
-import { importBackupText } from "./datawiring.js";
+import { importBackup } from "./datawiring.js";
+import { missingBackupFilesText } from "../lib/backup.js";
 import { renderHomeSummary } from "./home.js";
 import { checkInbox } from "./importwiring.js";
 import { showAccountsSubpage } from "./nav.js";
@@ -47,7 +48,7 @@ async function askNewPasscode(){
 }
 
 function folderResult(r){
-  if(r.ok) showToast("Backed up to " + r.folder + " (" + r.name + ")");
+  if(r.ok) showToast("Backed up to " + r.folder + " (" + r.name + ")" + (r.missing ? ". " + missingBackupFilesText(r.missing) : ""));
   else if(r.reason === "permission") showToast("The browser didn't allow writing to " + r.folder);
   renderSafekeeping(); renderHomeSummary();
 }
@@ -196,7 +197,7 @@ export function wireSafekeeping(){
       newestFolderBackup(true).then(function(r){
         if(!r || r.permission === false){ showToast("The browser didn't allow reading the folder"); return; }
         if(r.none){ showToast("No backups in " + r.folder + " yet"); return; }
-        importBackupText(r.text);
+        importBackup(r.file);
       }).catch(function(){ showToast("Couldn't read the folder"); });
       return;
     }
@@ -266,10 +267,11 @@ export function wireSafekeeping(){
   if(!syncOn()) newestFolderBackup(false).then(function(r){
     if(r && r.newerThanHere && !r.fromThisDevice && !r.none && r.permission !== false){
       var when = fmtDateTime(r.savedAt);
-      showPersistentToast("A newer copy from another device (" + when + ") is in " + r.folder + ".", "Open it", function(){ importBackupText(r.text); });
+      showPersistentToast("A newer copy from another device (" + when + ") is in " + r.folder + ".", "Open it", function(){ importBackup(r.file); });
       return;
     }
-    return maybeAutoBackup().then(function(res){ if(res && res.ok){ showToast("Weekly backup saved to " + res.folder); renderSafekeeping(); } });
+    return maybeAutoBackup().then(function(res){ if(res && res.ok){ showToast("Weekly backup saved to " + res.folder +
+      (res.missing ? ". " + missingBackupFilesText(res.missing) : "")); renderSafekeeping(); } });
   }).catch(function(){});
 }
 

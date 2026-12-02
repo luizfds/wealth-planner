@@ -10463,20 +10463,24 @@ const JOURNEYS = {
     await page.locator('#exportBtn').click();
     const downloading = page.waitForEvent('download');
     await answerDialog(page,true,'');
-    const stream = await (await downloading).createReadStream();
+    const download = await downloading;
+    check(download.suggestedFilename().endsWith('.zip'), 'an export with invoices was not a ZIP');
+    const stream = await download.createReadStream();
     const chunks = [];
     for await(const chunk of stream) chunks.push(chunk);
     const backup = Buffer.concat(chunks);
-    const packed = JSON.parse(backup).receiptFiles;
-    check(fileIds.every(id => packed?.[id]?.data) && packed[fileIds[0]].data === pdf.buffer.toString('base64') &&
-      Object.values(packed).some(file => file.name === finalPdf.name && file.data),
+    const { readBackupArchive } = await import('../src/lib/backuparchive.js');
+    const { receipts } = await readBackupArchive(new Blob([backup]));
+    const packed = new Map(receipts.map(file => [file.id, file]));
+    check(fileIds.every(id => packed.get(id)?.blob.size > 0) && Buffer.from(await packed.get(fileIds[0]).blob.arrayBuffer()).equals(pdf.buffer) &&
+      receipts.some(file => file.name === finalPdf.name && file.blob.size),
       'backup omitted an invoice or changed the PDF bytes');
 
     const freshDevice = await fresh();
     try{
       const restored = freshDevice.page;
       await quiet(restored);
-      await restored.setInputFiles('#importFile',{name:'example-backup.json',mimeType:'application/json',buffer:backup});
+      await restored.setInputFiles('#importFile',{name:'example-backup.zip',mimeType:'application/zip',buffer:backup});
       await answerDialog(restored,true);
       await restored.locator('#toastWrap').getByText('Backup restored',{exact:true}).waitFor();
       const restoredHome = await showMoney(restored);
@@ -10560,6 +10564,111 @@ const JOURNEYS = {
     await page.getByText('No clear invoice total or due date found. You can enter the details by hand.',{exact:true}).waitFor();
     check(!await dialog.count() && (await invoiceState()).amount === 1200 && (await invoiceState()).dueDate === '2026-11-12',
       'a balance reminder replaced the confirmed invoice or its due date');
+  },
+  async portablezipbackup(page){
+    await quiet(page);
+    const pdf = statementPdf([['EXAMPLE LEGAL - INVOICE'], ['Invoice total $1,200'], ['Amount received $250']]);
+    const legacy = await page.evaluate(async data => {
+      const { state, commit } = await import('/src/state.js');
+      const { putReceiptFile } = await import('/src/lib/receipts.js');
+      const { backupText, base64ToBuf } = await import('/src/lib/backup.js');
+      const makeRef = (id, name) => ({id,name,type:'application/pdf',size:0,added:'2026-10-30'});
+      const invoice = makeRef('portable-invoice','Example legal invoice.pdf');
+      const receipt = makeRef('portable-receipt','Example deposit receipt.pdf');
+      for(const ref of [invoice,receipt]){
+        const blob = new Blob([base64ToBuf(data)],{type:ref.type});
+        ref.size = blob.size;
+        await putReceiptFile(ref,blob);
+      }
+      state.properties.push({id:'portable-home',what:'5 Sample Lane',kind:'PPOR',value:700000,purchasePrice:700000,
+        purchaseDate:'2026-10-30',purchaseBills:[{id:'portable-bill',what:'Conveyancing',amount:1200,receipts:[invoice]}]});
+      state.transactions.push({id:'portable-payment',forProperty:'portable-home',forCost:'portable-bill',date:'2026-10-30',
+        what:'Example Legal deposit',amount:250,receipts:[receipt]});
+      commit(['properties','transactions']);
+      return backupText(false);
+    },pdf.toString('base64'));
+    const shots = process.env.ZIP_BACKUP_SHOTS;
+    const capture = (target, name) => shots ? target.screenshot({path:path.join(shots,name + '.png')}) : Promise.resolve();
+    const exportFile = async (passphrase, screenshot) => {
+      await page.locator('#avatarBtn').click();
+      await page.locator('#exportBtn').click();
+      await page.getByRole('dialog',{name:'Protect your data'}).getByText('Your backup includes receipts and invoices.',{exact:false}).waitFor();
+      if(screenshot) await capture(page,screenshot);
+      const downloading = page.waitForEvent('download');
+      await answerDialog(page,true,passphrase);
+      const downloaded = await downloading;
+      const chunks = [];
+      for await(const chunk of await downloaded.createReadStream()) chunks.push(chunk);
+      const name = downloaded.suggestedFilename();
+      return {name,mimeType:name.endsWith('.zip') ? 'application/zip' : 'application/octet-stream',buffer:Buffer.concat(chunks)};
+    };
+    await page.waitForFunction(async () => !!navigator.serviceWorker.controller && !!await caches.match('/vendor/zipjs/zip-native.min.mjs'));
+    await page.context().setOffline(true);
+    const plain = await exportFile('', '01-export-backup');
+    await page.context().setOffline(false);
+    check(plain.name.endsWith('.zip') && plain.buffer.length < Buffer.byteLength(legacy),
+      'the first offline export did not use a compact ZIP');
+    const passphrase = 'invented portable backup passphrase';
+    const protectedFile = await exportFile(passphrase);
+    check(protectedFile.name.endsWith('.wpbackup') && !protectedFile.buffer.includes('Example legal invoice.pdf'),
+      'an encrypted backup left an attachment name in the clear');
+    if(shots) fs.writeFileSync(path.join(shots,'sample-household.zip'),plain.buffer);
+
+    const folder = await page.evaluate(async () => {
+      window.showDirectoryPicker = () => navigator.storage.getDirectory();
+      const { chooseFolder, backupToFolder, newestFolderBackup } = await import('/src/lib/safekeeping.js');
+      await chooseFolder();
+      const saved = await backupToFolder(true);
+      const found = await newestFolderBackup(true);
+      return { saved:saved.name, found:found?.name, file:found?.file?.name, ok:saved.ok, fromThisDevice:found?.fromThisDevice };
+    });
+    check(folder.ok && folder.fromThisDevice && folder.saved?.endsWith('.zip') && folder.saved === folder.found && folder.found === folder.file,
+      'the folder backup and newest-copy lookup did not round-trip the ZIP: ' + JSON.stringify(folder));
+
+    const checkRestored = async target => {
+      const restored = await target.evaluate(async () => {
+        const { state } = await import('/src/state.js');
+        const { getReceiptFile } = await import('/src/lib/receipts.js');
+        const { bufToBase64 } = await import('/src/lib/backup.js');
+        const bill = state.properties.find(p => p.id === 'portable-home')?.purchaseBills[0];
+        const payment = state.transactions.find(t => t.id === 'portable-payment');
+        const data = await Promise.all([bill?.receipts[0]?.id,payment?.receipts[0]?.id].map(async id => {
+          const file = id && await getReceiptFile(id);
+          return file?.blob ? bufToBase64(await file.blob.arrayBuffer()) : null;
+        }));
+        return {total:bill?.amount,paid:payment?.amount,data};
+      });
+      check(restored.total === 1200 && restored.paid === 250 && restored.data.every(value => value === pdf.toString('base64')),
+        'restoring the backup lost linked finances or original attachment bytes');
+    };
+    const other = await fresh();
+    try{
+      const target = other.page;
+      const input = target.locator('#importFile');
+      await input.setInputFiles(protectedFile);
+      await answerDialog(target,true,'incorrect passphrase');
+      await target.getByText('Wrong passphrase, or this backup is corrupted.',{exact:true}).waitFor();
+      check(!await stored(target,'state.transactions.some(t=>t.id==="portable-payment")'), 'a wrong passphrase replaced the household');
+      await input.setInputFiles(protectedFile);
+      await target.getByRole('dialog',{name:'Unlock backup'}).waitFor();
+      await capture(target,'02-unlock-protected-backup');
+      await answerDialog(target,true,passphrase);
+      await target.getByRole('dialog',{name:'Restore backup'}).getByText('2 attachments included.',{exact:true}).waitFor();
+      await capture(target,'03-review-restore');
+      await answerDialog(target,true);
+      await target.getByText('Backup restored',{exact:true}).waitFor();
+      await checkRestored(target);
+    } finally { await other.ctx.close(); }
+
+    const earlierDevice = await fresh({landing:true});
+    try{
+      const target = earlierDevice.page;
+      await target.goto(base+'/welcome.html');
+      await target.locator('#welcomeImportFile').setInputFiles({name:'legacy-household.json',mimeType:'application/json',buffer:Buffer.from(legacy)});
+      await target.waitForURL('**/index.html');
+      await target.waitForFunction(() => document.documentElement.hasAttribute('data-wp-ready'));
+      await checkRestored(target);
+    } finally { await earlierDevice.ctx.close(); }
   }
 };
 

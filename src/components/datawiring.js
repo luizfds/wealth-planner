@@ -1,5 +1,5 @@
 import { clearUse } from "../lib/pageuse.js";
-import { confirmDialog, textDialog } from "../lib/dialogs.js";
+import { confirmDialog } from "../lib/dialogs.js";
 // ---------------- Your data, wired (v3.206.1, item 237) ----------------
 //
 // Export, share, import and backups, a tax year file, Reset, sample data, the setup checklist, the theme and the
@@ -15,9 +15,9 @@ import { takeReceiptFiles } from "../calc/receipts.js";
 import { incomeTargets } from "../calc/received.js";
 import { getTaxPeople, computePersonTax } from "../calc/tax.js";
 import { mergeTaxYearFile, matchPerson, taxYearRecord, TAX_YEAR_FILE_KIND } from "../calc/taxyear.js";
-import { downloadBackupCopy, decryptBackup, doExport, doShare, canShareFiles } from "../lib/backup.js";
+import { downloadBackupCopy, readBackupSource, backupAttachmentSummary, missingBackupFilesText, doExport, doShare, canShareFiles } from "../lib/backup.js";
 import { localDateStr, fmtDateTime } from "../lib/format.js";
-import { unpackReceipts } from "../lib/receipts.js";
+import { restoreReceiptRecords, unpackReceipts } from "../lib/receipts.js";
 import { compareCopies } from "../lib/safekeeping.js";
 import { readBackup, restoreQuestion } from "../calc/restore.js";
 import { showToast, showPersistentToast, showUndoToast } from "../lib/toast.js";
@@ -95,9 +95,7 @@ function replaceHousehold(next, back){
 // #265: a backup is checked before anything asks to replace the household (calc/restore.js); the question
 // says what the backup holds beside what this device holds; the household is replaced only once the save
 // is seen to happen; and Undo puts the previous one back while nothing has changed since.
-async function applyImportedBackupJson(jsonStr){
-  var parsed;
-  try{ parsed = JSON.parse(jsonStr); }catch(err){ showToast("That file doesn't look like a valid backup"); return; }
+async function applyImportedBackup({ parsed, receipts, missing }, isCurrent){
   // A tax year file picked from the main Import merges instead of replacing everything.
   if(parsed && parsed.kind === TAX_YEAR_FILE_KIND){
     try{ return await applyTaxYearFile(parsed); }catch(err){ showToast("That file doesn't look like a valid backup"); return; }
@@ -111,10 +109,22 @@ async function applyImportedBackupJson(jsonStr){
     // over a newer one.
     var when = function(iso){ try{ return fmtDateTime(iso); }catch(e){ return iso; } };
     var q = restoreQuestion(read.household, state, compareCopies(read.household.savedAt), when);
+    if(receipts) q.details.splice(2, 0, backupAttachmentSummary(receipts, missing));
     if(!(await confirmDialog(q.message, {"title":"Restore backup","accept":q.empty ? "Replace with empty household" : "Replace household","danger":true,"details":q.details}))) return;
     // The household changed while the question was open (another tab's save adopted, say): the comparison
     // it showed is out of date.
     if(state !== before){ showToast("This device's household changed while that was open — open the backup again to compare"); return; }
+  }
+  if(!isCurrent()) return;
+  if(receipts){
+    const snapshot = JSON.stringify(before);
+    try{ await restoreReceiptRecords(receipts); }
+    catch{ showToast("Couldn't store the backup's attachments. Your household wasn't replaced."); return; }
+    if(!isCurrent()) return;
+    if(state !== before || snapshot !== JSON.stringify(before)){
+      showToast("This device's household changed while the backup was opening. Pick the backup again.");
+      return;
+    }
   }
   if(!replaceHousehold(read.household, before)){
     showToast("Not restored — this browser couldn't save the backup, so this device's household is unchanged");
@@ -122,24 +132,21 @@ async function applyImportedBackupJson(jsonStr){
   }
   var restored = state;
   // v3.170.0: the receipts' files the backup carries go back into this device's store, once it's restored.
-  unpackReceipts(files).catch(function(){ showToast("The backup's receipts couldn't be stored on this device"); });
+  if(!receipts) unpackReceipts(files).catch(function(){ showToast("The backup's receipts couldn't be stored on this device"); });
   var after = JSON.stringify(state);
-  showUndoToast("Backup restored", function(){
+  showUndoToast(missing ? "Backup restored. " + missingBackupFilesText(missing) : "Backup restored", function(){
     if(state !== restored || JSON.stringify(state) !== after){ showToast("Can't undo — the household has changed since the restore. Restore an earlier backup instead."); return; }
     if(!replaceHousehold(before, restored)){ showToast("Can't undo — this browser couldn't save the previous household"); return; }
     showToast("Restore undone");
   });
 }
-// A backup's text, plain or encrypted — from a picked file or the backup folder (v3.71.0).
-async function importBackupText(raw){
-  var envelope;
-  try{ envelope = JSON.parse(raw); }catch(err){ showToast("That file doesn't look like a valid backup"); return; }
-  if(envelope && envelope.wealthPlannerEncrypted){
-    var passphrase = (await textDialog("This backup is encrypted. Enter its passphrase to unlock it:", "", {"title":"Unlock backup","label":"Passphrase","accept":"Unlock backup","password":true}));
-    if(passphrase == null) return;
-    return decryptBackup(envelope, passphrase).then(function(plainStr){ return applyImportedBackupJson(plainStr); })
-      .catch(function(){ showToast("Wrong passphrase, or this backup is corrupted."); });
-  } else return applyImportedBackupJson(raw);
+let backupReadId = 0;
+async function importBackup(file){
+  const id = ++backupReadId;
+  let decoded;
+  try{ decoded = await readBackupSource(file); }
+  catch(err){ if(id === backupReadId) showToast(err.message); return; }
+  if(decoded && id === backupReadId) await applyImportedBackup(decoded, () => id === backupReadId);
 }
 async function loadSampleData(){
   if(!(await confirmDialog("Fill in a sample household so you can try the tool? This replaces everything currently entered — export a backup first if you want to keep it.", {"title":"Use sample data","accept":"Replace with sample","danger":true}))) return;
@@ -289,11 +296,8 @@ export function wireData(){
   });
   document.getElementById("importFile").addEventListener("change", function(e){
     var file = e.target.files[0];
-    if(!file) return;
-    var reader = new FileReader();
-    reader.onload = function(){ importBackupText(reader.result); };
-    reader.readAsText(file);
     e.target.value = "";
+    if(file) importBackup(file);
   });
   document.getElementById("resetBtn").addEventListener("click", async function(){
     if(!(await confirmDialog("Clear everything back to a blank slate? This replaces everything currently entered — export a backup first if you want to keep it.", {"title":"Reset household","accept":"Clear household","danger":true}))) return;
@@ -406,4 +410,4 @@ export function wireFirstRun(){  document.addEventListener("click", function(e){
   }
 }
 
-export { buildDemoState, importBackupText };
+export { buildDemoState, importBackup };

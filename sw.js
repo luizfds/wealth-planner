@@ -1,14 +1,14 @@
 // Network-first, cache-as-you-go: every online visit refreshes the cache from the network,
 // and anything already cached keeps working with no network at all (this app is 100%
 // client-side/localStorage already — installing it should mean it also works offline).
-// No fixed precache list to keep in sync with src/ — whatever the app actually requests gets
-// cached the first time it's fetched successfully.
+// The ZIP writer is loaded on demand but needs to be available for a first backup while offline.
 var CACHE_NAME = "wealth-planner-cache-v1";
 // Pending shared files are user input, kept separately from disposable app resources.
 var SHARE_CACHE = "wealth-planner-share";
 
 self.addEventListener("install", function(event){
   self.skipWaiting();
+  event.waitUntil(primeBackupLibrary());
 });
 
 self.addEventListener("activate", function(event){
@@ -21,6 +21,13 @@ self.addEventListener("activate", function(event){
 
 var SHELL_URL = new URL("index.html", self.registration.scope).href;
 var ABOUT_PATH = new URL("about", self.registration.scope).pathname;
+var BACKUP_LIBRARY_URL = new URL("vendor/zipjs/zip-native.min.mjs", self.registration.scope).href;
+
+function primeBackupLibrary(){
+  return caches.open(CACHE_NAME).then(function(cache){
+    return cache.add(new Request(BACKUP_LIBRARY_URL, { cache:"reload" }));
+  }).catch(function(){});
+}
 
 // "Give me a genuinely clean copy" — sent by the page when the user accepts an update banner.
 // A plain reload isn't enough on its own: the version check only reads index.html, so a freshly
@@ -45,7 +52,8 @@ self.addEventListener("message", function(event){
       .then(function(){ return fetch(new Request(SHELL_URL, { cache: "no-store" })); })
       .then(function(response){
         if(!response || !(response.ok || response.type === "opaque")) return null;
-        return caches.open(CACHE_NAME).then(function(cache){ return cache.put(SHELL_URL, response.clone()); });
+        return caches.open(CACHE_NAME).then(function(cache){ return cache.put(SHELL_URL, response.clone()); })
+          .then(primeBackupLibrary);
       })
       .then(function(){ reply(true); })
       .catch(function(){ reply(false); })

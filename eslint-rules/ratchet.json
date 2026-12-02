@@ -133,6 +133,6 @@
  },
  "src/lib/safekeeping.js": {
   "persist": 0,
-  "stateWrites": 4
+  "stateWrites": 2
  }
 }

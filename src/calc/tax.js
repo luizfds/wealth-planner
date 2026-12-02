@@ -670,7 +670,8 @@ function personSurchargeIncome(person, opts){
   var settings = personTaxSettings(person);
   var people = getTaxPeople();
   var sacrifice = Math.max(0, Number(settings.superSacrificeAnnual) || 0) + (inc.autoSacrifice || 0);
-  var taxable = Math.max(0, inc.baseGross - sacrifice + personIpResultAnnual(person, people));
+  var ipShare = opts?.withoutRentalFor === person ? 0 : personIpResultAnnual(person, people);
+  var taxable = Math.max(0, inc.baseGross - sacrifice + ipShare);
   return Math.max(0, taxable + sacrifice);
 }
 // Combined surcharge income across everyone with a Gross row.
@@ -896,8 +897,7 @@ export function takeHomeAdjust(person){
 // payslip actually looks like. The parts add back up exactly to the full-year take-home, so yearly
 // totals (net worth, projections, the tax card) don't move; only where in the year the money lands.
 export function isOneOffIncome(row){ return !!(row && row.irregular && row.incomeType === "Gross"); }
-export function personOneOffSplit(person, opts){
-  var total = computePersonTax(person, opts).netTakeHome;
+export function personOneOffSplit(person, opts, total = computePersonTax(person, opts).netTakeHome){
   var base = opts && opts.includeRow ? opts.includeRow : function(r){ return isActiveOn(r, localDateStr()); };
   var oneOffRows = state.income.filter(function(r){ return r.person === person && isOneOffIncome(r) && base(r) && periodsOf(rowAmountFor(r, opts), r.freq).yearly > 0; });
   var oneOffs = oneOffRows.map(function(r){
@@ -907,24 +907,21 @@ export function personOneOffSplit(person, opts){
   var regular = total - oneOffs.reduce(function(t, o){ return t + o.net; }, 0);
   return { total: total, regularNet: regular, oneOffs: oneOffs };
 }
-// v3.145.0: what a rental's tax loss is worth, as the refund it comes back as. Tax on a year's
-// income is worked out with an investment property's loss taken off (ipTaxEffect > 0), but an
-// employer withholds as if there were no property — so the saving isn't in any payslip; it lands
-// as part of the refund once the return is lodged. Split out like a bonus, the regular take-home
-// is what a payslip actually pays, and the parts still add up to the year's take-home. Not split:
-// a property making a profit (that's tax owed, left in the year), or a person whose withholding
-// already allows for it (tax.settings[person].withholdingVariation — a PAYG withholding variation).
-// The month: when this person's last refund was logged, else October (lodged by 31 October).
+// Compare the same return with this person's rental share set to zero. The rest of their income and credits,
+// and other people's rental shares, are the same on both sides of the comparison.
+export function rentalTaxSaving(person, opts, estimate = computePersonTax(person, opts)){
+  if(!(estimate.ipShare < 0)) return 0;
+  const withoutRental = computePersonTax(person, { ...opts, withoutRentalFor:person });
+  return Math.max(0, Math.round((withoutRental.totalTax - estimate.totalTax) * 100)) / 100;
+}
+
+// Rental savings are reflected at lodgement by default. The month is when the last refund was logged, else October.
 export var REFUND_MONTH_DEFAULT = 10;
 function dayAfter(iso){ return new Date(Date.parse(iso + "T00:00:00Z") + 86400000).toISOString().slice(0, 10); }
-export function rentalRefundFor(person, opts){
-  var s = state.tax && state.tax.settings && state.tax.settings[person];
-  if(s && s.withholdingVariation) return null;
-  var effect = computePersonTax(person, opts).ipTaxEffect;
-  if(!(effect > 0.5)) return null;
-  var last = (state.incomeLog || []).filter(function(r){ return r.target === "refund:" + person && r.date; })
-    .sort(function(a, b){ return a.date < b.date ? 1 : -1; })[0];
-  return { amount: Math.round(effect * 100) / 100, dueMonth: last ? Number(last.date.slice(5, 7)) : REFUND_MONTH_DEFAULT };
+export function rentalRefundFor(person, opts, estimate){
+  if(state.tax?.settings?.[person]?.withholdingVariation) return null;
+  const amount = rentalTaxSaving(person, opts, estimate);
+  return amount > 0.5 ? { amount, dueMonth:lastRefundMonth(person) } : null;
 }
 // v3.148.0: regular pay that stops within the year (an allowance to 31 December, a contract) —
 // counted at its full rate while it's paid, then gone. Kept inside one monthly figure it made every
@@ -960,19 +957,18 @@ function payNowNet(person, opts, include){
   var taxable = Math.max(0, (r.gross || 0) - (r.sacrifice || 0));
   var help = Number(personTaxSettings(person).helpBalance) || 0;
   var tax = incomeTaxAU(taxable, fy) + medicareLevyAU(taxable, fy) + (help > 0 ? helpRepaymentAnnual(taxable, help, fy) : 0);
-  var net = (r.gross || 0) - (r.sacrifice || 0) - tax;
-  // A PAYG withholding variation puts the rental's saving in each pay.
-  var s = state.tax && state.tax.settings && state.tax.settings[person];
-  if(s && s.withholdingVariation && r.ipTaxEffect > 0) net += r.ipTaxEffect;
-  return net;
+  return (r.gross || 0) - (r.sacrifice || 0) - tax;
 }
 function lastRefundMonth(person){
   var last = (state.incomeLog || []).filter(function(r){ return r.target === "refund:" + person && r.date; })
     .sort(function(a, b){ return a.date < b.date ? 1 : -1; })[0];
   return last ? Number(last.date.slice(5, 7)) : REFUND_MONTH_DEFAULT;
 }
-export function personTakeHomeParts(person, opts){
-  var split = personOneOffSplit(person, opts);
+export function personTakeHomeParts(person, opts, estimate = computePersonTax(person, opts)){
+  var split = personOneOffSplit(person, opts, estimate.netTakeHome);
+  const varied = !!state.tax?.settings?.[person]?.withholdingVariation;
+  const rentalInPay = varied ? rentalTaxSaving(person, opts, estimate) : 0;
+  const rental = varied ? null : rentalRefundFor(person, opts, estimate);
   var base = opts && opts.includeRow ? opts.includeRow : function(r){ return isActiveOn(r, localDateStr()); };
   var inPay = function(r){ return base(r) && !isOneOffIncome(r); };
   var payYear = payNowNet(person, opts, inPay);
@@ -980,13 +976,14 @@ export function personTakeHomeParts(person, opts){
     var without = payNowNet(person, opts, function(x){ return x !== r && inPay(x); });
     return { row: r, monthly: Math.round((payYear - without) / 12 * 100) / 100, share: rowYearShare(r, opts), endDate: r.endDate };
   }).filter(function(e){ return e.monthly > 0; });
-  var monthly = payYear / 12;
+  // A variation spreads the full-year rental saving across pay periods, including when an allowance ends.
+  var monthly = (payYear + rentalInPay) / 12;
   // What pay actually brings in over the year: this month's take-home, less what stops when it stops.
-  var received = monthly * 12 - ending.reduce(function(t, e){ return t + e.monthly * 12 * (1 - e.share); }, 0);
+  var received = Math.round(monthly * 100) / 100 * 12 -
+    ending.reduce(function(t, e){ return t + e.monthly * 12 * (1 - e.share); }, 0);
   var bonuses = split.oneOffs.reduce(function(t, o){ return t + o.net; }, 0);
   var settle = Math.round((split.total - bonuses - received) * 100) / 100;
-  var rental = rentalRefundFor(person, opts);
-  var refund = Math.abs(settle) >= 1 ? { amount: settle, dueMonth: lastRefundMonth(person), rental: rental ? rental.amount : 0 } : null;
+  var refund = Math.abs(settle) >= 1 ? { amount: settle, dueMonth: rental?.dueMonth || lastRefundMonth(person), rental: rental?.amount || 0 } : null;
   return { regularMonthly: Math.round((monthly + takeHomeAdjust(person)) * 100) / 100, oneOffs: split.oneOffs, refund: refund, ending: ending };
 }
 // v3.152.0: the take-home split across the rows that earn it, to show beside each one. Tax is a
@@ -1145,10 +1142,11 @@ export function computePersonTax(person, opts){
   // Per property now, not one global percentage times the whole portfolio — see
   // personIpResultAnnual(). ownershipPct survives only as a display figure: the blended share of
   // the portfolio's result this person ends up carrying, which is what the card's note reports.
-  var ipShare = personIpResultAnnual(person, people);
+  var withoutRental = opts?.withoutRentalFor === person;
+  var ipShare = withoutRental ? 0 : personIpResultAnnual(person, people);
   // v3.176.0: a scenario's hypothetical investment property — its year's result for this person, on top
   // of the household's own (calc/scenariolegs.js prices its tax effect with this, in full).
-  if(opts && opts.extraIpResult) ipShare += Number(opts.extraIpResult) || 0;
+  if(!withoutRental && opts && opts.extraIpResult) ipShare += Number(opts.extraIpResult) || 0;
   var ipTotal = ipNetResultAnnual();
   var ownershipPct = ipTotal !== 0 ? (ipShare / ipTotal) * 100 : (people.length ? 100 / people.length : 0);
   var manualSacrifice = Math.max(0, Number(settings.superSacrificeAnnual) || 0);
@@ -1179,7 +1177,7 @@ export function computePersonTax(person, opts){
     manualSacrifice = 0; autoSacrifice = 0; sacrifice = 0;
   }
   var interest = yearMode ? interestIncome(fy, person) : 0;
-  if(yearMode){
+  if(yearMode && !withoutRental){
     // The rent schedule for that year: actuals typed from the year's documents, the model for any
     // line left blank, and that year's borrowing costs and depreciation rather than this year's.
     ipShare = ipProperties().reduce(function(sum, p){
@@ -1259,7 +1257,9 @@ export function computePersonTax(person, opts){
   var fito = Math.min(funds.fito, Math.max(0, incomeTax + medicare));
   // Private health rebate adjustment: the household's figure, shared evenly between the people
   // filing (the ATO splits it by each person's share of the premiums, which the app doesn't keep).
-  var phi = opts && opts._inner ? null : phiRebateAdjustment(yearMode ? { fy: fy } : { scenario: opts && opts.scenario });
+  var phi = opts && opts._inner ? null : phiRebateAdjustment({
+    ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor
+  });
   var phiShare = phi ? Math.round(phi.adjustment / Math.max(1, phi.family ? people.length : 1) * 100) / 100 : 0;
   var totalTax = incomeTax + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;
   // Part of take-home, not of "tax": it's a repayment of a debt, not a tax, and totalTax feeds the
@@ -1268,18 +1268,6 @@ export function computePersonTax(person, opts){
   // The dividend CASH is real money arriving; the credit is settled through the tax bill above, so
   // adding the grossed-up figure here would count it twice.
   var netTakeHome = gross - sacrifice - totalTax - helpRepayment + dividends.cash + funds.cash;
-  // netTakeHome already folds in the property's tax effect evenly across the year — but a tax
-  // refund from a negative-geared loss (or a bill from a positively-geared profit) doesn't
-  // actually arrive that way unless the PAYG withholding was varied; by default it's a lump sum
-  // after lodging a return. payslipTakeHome is what would actually land each pay cycle with
-  // withholding unaffected by the property, so the gap between the two numbers is the answer to
-  // "how much am I really saving/paying" — surfaced in personBreakdownHtml, not folded silently
-  // into the one blended figure used everywhere else in the app.
-  var taxableWithoutIp = Math.max(0, gross - sacrifice - deductions);
-  var payslipTakeHome = gross - sacrifice - incomeTaxAU(taxableWithoutIp, fy) - medicareLevyAU(taxableWithoutIp, fy) -
-    (hasCover ? 0 : Math.max(0, taxableWithoutIp + sacrifice) * mlsTierFor(tierIncome, isFamily, fy).rate) -
-    helpRepaymentAnnual(Math.max(0, gross), helpBalance, fy);
-  var ipTaxEffect = netTakeHome - payslipTakeHome;
   var sg = inc.sg;
   var totalConcessional = sg + sacrifice;
   var capAvailable = (Number(settings.concessionalCap) || 30000) + (Number(settings.carryForward) || 0);
@@ -1322,7 +1310,6 @@ export function computePersonTax(person, opts){
     // deductions, and the panel exists to not repeat it.
     deductionsWorth: Math.round(deductions * marginalRateAU(taxable + deductions, fy) * 100) / 100,
     incomeTax: incomeTax, medicare: medicare, totalTax: totalTax, netTakeHome: netTakeHome,
-    payslipTakeHome: payslipTakeHome, ipTaxEffect: ipTaxEffect,
     effectiveRate: gross > 0 ? totalTax / gross : 0,
     medicareSurcharge: medicareSurcharge, surchargeIncome: surchargeIncome, tierIncome: tierIncome,
     hasPrivateCover: hasCover, familyThresholds: isFamily,

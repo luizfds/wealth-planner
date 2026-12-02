@@ -1,10 +1,10 @@
 import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
-import { getTaxPeople, personTaxSettings, todayTaxFy, wfhRateForFy, computePersonTax } from "../calc/tax.js";
+import { getTaxPeople, personTaxSettings, todayTaxFy, wfhRateForFy, rentalTaxSaving } from "../calc/tax.js";
 import { fyLabel } from "../calc/property.js";
 import { personReferences, ageOn } from "../calc/people.js";
-import { localDateStr } from "../lib/format.js";
+import { fmtCurrency2, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { formatMoney } from "../lib/field.js";
@@ -59,6 +59,8 @@ export function personCardHtml(person, index, today){
       '<span class="fbox-suf" aria-hidden="true">hrs</span></div></div>');
   }
   var ppid = "pp-" + index + "-";
+  var rentalSaving = 0;
+  try { rentalSaving = rentalTaxSaving(person); } catch(e){}
   return '<div class="pp-card" data-error-scope="Tax details for ' + pid + '" data-pp-card="' + pid + '">' + errorSummaryLiveHtml() +
     '<div class="pp-head"><span class="m-avatar series-color-' + (index % 8) + '" aria-hidden="true">' + escapeAttr(person.charAt(0).toUpperCase()) + '</span>' +
       '<input type="text" class="pp-name inline-name" data-pp-person="' + pid + '" value="' + pid + '" aria-label="Name" aria-describedby="pp-' + index + '-uses">' +
@@ -78,15 +80,15 @@ export function personCardHtml(person, index, today){
       field(ppid + "week", "Hours worked a week", person, '<input type="number" min="0" max="168" step="0.5" class="pp-in pp-week field-control" data-pp-person="' + pid + '" id="' + ppid + 'week" aria-describedby="' + ppid + 'week-help" value="' + (st.hoursPerWeek != null && st.hoursPerWeek !== "" ? st.hoursPerWeek : "") + '" placeholder="38">',
         "What Money → Budget → Money in divides by when it's shown per hour. Empty counts as 38.") +
     '</div>' +
-    // v3.145.0: only for someone a rental's loss saves tax for — whether their pay already has it.
-    (ownsRentalLoss(person) ? '<label class="pp-variation"><input type="checkbox" class="pp-in pp-var" data-pp-person="' + pid + '"' + (st.withholdingVariation ? " checked" : "") + '> ' +
-      '<span>Pay already allows for the rental’s loss <small>— a PAYG withholding variation, so less tax comes out of each pay. Unticked, the tax it saves is planned as a refund after lodging, not in the monthly take-home.</small></span></label>' : '') +
+    (rentalSaving > 0.5 || st.withholdingVariation ? '<label class="pp-variation"><input type="checkbox" class="pp-in pp-var" data-pp-person="' + pid + '"' + (st.withholdingVariation ? " checked" : "") + '> ' +
+      '<span>Pay already allows for the rental’s loss <small>' + (rentalSaving > 0.5 ?
+        'A PAYG withholding variation puts the estimated ' + fmtCurrency2.format(rentalSaving) +
+        ' annual rental tax saving in monthly pay. With this off, the saving is included at lodgement.' :
+        'Estimated rental tax saving this year is $0.') + '</small></span></label>' : '') +
     '<div class="pp-hours-wrap"><div class="tax-inputs-label">Hours worked from home</div><div class="pp-hours-row">' + hours.join("") + '</div></div>' +
     '<div class="pp-card-actions"><button type="button" class="btn btn-sm btn-danger pp-remove" data-pp-remove="' + pid + '">Remove from tax<span class="visually-hidden">: ' + pid + '</span></button></div>' +
   '</div>';
 }
-
-function ownsRentalLoss(person){ try { return computePersonTax(person).ipTaxEffect > 0.5; } catch(e){ return false; } }
 
 export function peopleHtml(today){
   today = today || localDateStr();

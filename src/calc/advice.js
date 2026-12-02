@@ -1,6 +1,6 @@
 import { state } from "../state.js";
-import { getTaxPeople, computePersonTax } from "./tax.js";
-import { ipProperties, personIpResultAnnual, loanRateOn, loanPaidOut, calcRepaymentMonthly, propertiesTotalEquityToday } from "./property.js";
+import { getTaxPeople, computePersonTax, rentalTaxSaving } from "./tax.js";
+import { ipProperties, loanRateOn, loanPaidOut, calcRepaymentMonthly, propertiesTotalEquityToday } from "./property.js";
 import { canBuyAll } from "./canbuy.js";
 import { emergencyFund } from "./emergency.js";
 import { takeHomeDrifts } from "./takehome.js";
@@ -123,15 +123,11 @@ export function adviceFor(opts){
 
   // ---- Tax that could come in the pay: a PAYG withholding variation ----
   people.forEach(function(n){
-    var ip = personIpResultAnnual(n, people);
-    if(!(ip < 0) || !rates[n]) return;
-    // v3.148.0: already arranged (Tax → People's tick) — nothing to suggest.
-    var st = state.tax && state.tax.settings && state.tax.settings[n];
-    if(st && st.withholdingVariation) return;
-    var refund = -ip * rates[n];
+    if(!tax[n] || state.tax?.settings?.[n]?.withholdingVariation) return;
+    var refund = rentalTaxSaving(n, undefined, tax[n]);
     if(refund < 1200) return;
     add({ id: "payg:" + n, area: "tax", kind: "opportunity", title: n + ": get the rental's tax benefit in each pay",
-      detail: "The rental's loss of " + money(ip) + " a year on " + n + "'s share comes back at tax time — about " + money(refund) + " in a refund. A PAYG withholding variation (an ATO form) lets the employer withhold less instead: about " + money(refund / 12) + " more a month in the pay, the same tax overall. Once it's in place, tick “Pay already allows for the rental’s loss” for " + n + " in Tax → People and the plan's monthly take-home follows.",
+      detail: "The rental saves " + n + " an estimated " + money(refund) + " in tax at lodgement. A PAYG withholding variation lets the employer withhold less, adding about " + money(refund / 12) + " more a month in the pay. Once it's in place, tick “Pay already allows for the rental’s loss” for " + n + " in Tax → People.",
       impactYearly: null, go: { page: "tax", sub: "people" } });
   });
 

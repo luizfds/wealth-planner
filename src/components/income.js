@@ -59,6 +59,8 @@ function breakdownAdjustment(cents){ return (cents < 0 ? "−" : "+") + breakdow
 
 export function personBreakdownHtml(person){
   var r = computePersonTax(person);
+  const pay = personTakeHomeParts(person, undefined, r);
+  const annualDifference = r.netTakeHome - pay.regularMonthly * 12;
   var row = function(label, value, cls){
     return '<div class="rb-row' + (cls ? " " + cls : "") + '"><span class="rb-label">' + escapeAttr(label) + '</span><span class="rb-value">' + value + '</span></div>';
   };
@@ -95,17 +97,17 @@ export function personBreakdownHtml(person){
   html += row("Income tax", "−" + fmtCurrency0.format(r.incomeTax) + "/yr", "neg");
   html += row("Medicare levy", "−" + fmtCurrency0.format(r.medicare) + "/yr", "neg");
   html += row("Net take-home", fmtCurrency0.format(r.netTakeHome) + "/yr", "rb-total");
-  if(Math.abs(r.ipTaxEffect) > 0.5) html += row("Payslip take-home", fmtCurrency0.format(r.payslipTakeHome) + "/yr", "rb-secondary");
+  if(Math.abs(annualDifference) > 0.5) html += row("Payslip take-home", fmtCurrency2.format(pay.regularMonthly) + "/mo", "rb-secondary");
   html += '</div>';
   if(packageCents !== grossCents){
     html += '<p class="calc-note">The pay package includes ' + breakdownMoney(packageCents - grossCents) +
       ' in employer super. The breakdown starts from ' + breakdownMoney(grossCents) + ' in gross pay excluding super.</p>';
   }
-  if(Math.abs(r.ipTaxEffect) > 0.5){
+  if(Math.abs(annualDifference) > 0.5){
     html += '<p class="calc-note rb-ip-note">' +
-      "The annual take-home estimate is " + fmtCurrency2.format(Math.abs(r.ipTaxEffect)) +
-      (r.ipTaxEffect > 0 ? " higher" : " lower") + " than the payslip estimate. It includes investment income and the year’s tax adjustments." +
-      (Math.abs(r.ipShare) > 0.5 ? " If your pay includes a PAYG withholding variation for the rental, record it in Tax → People." : "") +
+      "The annual take-home estimate is " + fmtCurrency2.format(Math.abs(annualDifference)) +
+      (annualDifference > 0 ? " higher" : " lower") + " than twelve months at the current payslip rate. It includes one-off income, pay changes and the year’s tax adjustments." +
+      (pay.refund?.rental > 0 ? " Record any rental PAYG withholding variation in Tax → People." : "") +
       "</p>";
   }
   return html;
@@ -837,7 +839,7 @@ export var taxSacOpen = {};
 // a $4,208 refund at lodgement".
 function takeHomeYearText(person, r){
   var parts = null;
-  try { parts = personTakeHomeParts(person); } catch(e){ parts = null; }
+  try { parts = personTakeHomeParts(person, undefined, r); } catch(e){ parts = null; }
   var adds = [];
   if(parts){
     var bonus = (parts.oneOffs || []).reduce(function(t, o){ return t + (Number(o.net) || 0); }, 0);

@@ -22,6 +22,11 @@ export function receiptRefs(st){
   var take = function(holder){ (holder && Array.isArray(holder.receipts) ? holder.receipts : []).forEach(function(r){ if(r && r.id) out.push(r); }); };
   (st.transactions || []).forEach(take);
   (st.shared || []).forEach(take);
+  (st.purchases || []).forEach(p => (p?.costs || []).forEach(take));
+  (st.properties || []).forEach(p => {
+    (p?.purchaseBills || []).forEach(take);
+    (p?.purchaseInvoices || []).forEach(take);
+  });
   Object.keys(st.home || {}).forEach(function(k){ (st.home[k] || []).forEach(take); });
   Object.keys(st.taxYears || {}).forEach(function(fy){
     var rec = st.taxYears[fy] || {};
@@ -29,6 +34,21 @@ export function receiptRefs(st){
     Object.keys(rec.evidenceReceipts || {}).forEach(function(k){ take({ receipts: rec.evidenceReceipts[k] }); });
   });
   return out;
+}
+
+// Property invoice rows can come from a backup or an older sync copy.
+export function normalizeInvoiceReceipts(holder){
+  if(!holder || typeof holder !== "object" || !("receipts" in holder)) return;
+  const seen = new Set();
+  const refs = (Array.isArray(holder.receipts) ? holder.receipts : []).flatMap(ref => {
+    if(!ref || typeof ref.id !== "string" || !ref.id.trim() || seen.has(ref.id)) return [];
+    seen.add(ref.id);
+    return [{ id:ref.id, name:typeof ref.name === "string" && ref.name.trim() ? ref.name : "Invoice",
+      type:typeof ref.type === "string" ? ref.type : "", size:Number.isFinite(ref.size) && ref.size >= 0 ? ref.size : 0,
+      added:typeof ref.added === "string" ? ref.added : "" }];
+  });
+  if(refs.length) holder.receipts = refs;
+  else delete holder.receipts;
 }
 export function receiptIds(st){
   var seen = {};

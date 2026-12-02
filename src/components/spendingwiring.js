@@ -365,7 +365,11 @@ function txrChange(){
   if(!t || txReview.mode !== "card") return;
   txReview.editingId = t.id; txReview.mode = "change"; renderTxReview();
 }
-function afterReceiptChange(){ persist(); renderTransactions(); rerenderTableFor("shared"); renderTaxYear(); }
+function afterReceiptChange(owner){
+  if(owner.startsWith("purchase-invoice:")) commit(["purchases"]);
+  else if(owner.startsWith("property-invoice:")) commit(["properties"]);
+  else { persist(); renderTransactions(); rerenderTableFor("shared"); renderTaxYear(); }
+}
 
 export function wireSpending(){
   // ---------------- Transactions: real dated spend, separate from the planned budget ----------------
@@ -798,8 +802,9 @@ export function wireReceipts(){
       var owner = del.getAttribute("data-rc-owner"), holder = receiptHolder(owner, false);
       var gone = holder && detachReceipt(holder, del.getAttribute("data-rc-del"));
       if(!gone) return;
-      afterReceiptChange();
-      showUndoToast('Removed "' + gone.name + '"', function(){ var h = receiptHolder(owner, true); if(h){ attachReceipt(h, gone); afterReceiptChange(); } });
+      afterReceiptChange(owner);
+      if(/^(purchase|property)-invoice:/.test(owner)) document.querySelector('[data-rc-add="' + CSS.escape(owner) + '"]')?.focus({preventScroll:true});
+      showUndoToast('Removed "' + gone.name + '"', function(){ var h = receiptHolder(owner, true); if(h){ attachReceipt(h, gone); afterReceiptChange(owner); } });
     }
   });
   receiptInput.addEventListener("change", function(){
@@ -812,8 +817,8 @@ export function wireReceipts(){
       // A transaction without an id gets one, so the receipt follows it through sync.
       if(/^txi:/.test(owner) && !holder.id) holder.id = genId("t");
       attachReceipt(holder, ref);
-      afterReceiptChange();
-      showToast("Receipt attached — " + ref.name);
+      afterReceiptChange(owner);
+      showToast((/^(purchase|property)-invoice:/.test(owner) ? "Invoice" : "Receipt") + " attached — " + ref.name);
     }, function(err){ showToast((err && err.reason) || "Couldn't keep that file on this device"); });
   });
   setTimeout(function(){ pruneReceipts(state).catch(function(){}); }, 4000);

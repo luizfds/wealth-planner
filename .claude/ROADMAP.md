@@ -6204,4 +6204,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Keep invoices with property purchase costs (December 2026)
 
-`[~]` Attach PDFs or photos to Buying costs and carried purchase bills, keep the invoices and linked payments together after settlement, and carry the files in backups.
+`[x]` Attach PDFs or photos to Buying costs and carried purchase bills, keep the invoices and linked payments together after settlement, and carry the files in backups.

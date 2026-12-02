@@ -10244,6 +10244,142 @@ const JOURNEYS = {
     const home=page.locator('[data-property-id="example-home"]');
     await home.getByRole('tab',{name:'Money',exact:true}).click();
     check(/Conveyancing.*Paid/s.test(await home.locator('[data-property-bill="example-legal"] > summary').innerText()), 'Property → Money did not show the bill as paid');
+  },
+  async propertypurchaseinvoices(page){
+    await quiet(page);
+    if(process.env.PURCHASE_INVOICE_SHOTS) await page.setViewportSize({width:390,height:900});
+    const id = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const { localDateStr } = await import('/src/lib/format.js');
+      const p = addPurchase(state, { what:'3 Sample Lane', kind:'PPOR', price:700000, deposit:50000,
+        loanAmount:650000, rate:6, settlementDate:localDateStr(), costs:[
+          { id:'example-legal', what:'Conveyancing', amount:1200, kind:'purchase' },
+          { id:'example-inspection', what:'Building inspection', amount:500, kind:'purchase' }
+        ] }, genId);
+      state.transactions.push(
+        { id:'example-legal-deposit', forProperty:p.id, forCost:'example-legal', amount:250,
+          date:localDateStr(), what:'Example Legal deposit', account:'Everyday Account' },
+        { id:'example-inspection-payment', forProperty:p.id, forCost:'example-inspection', amount:500,
+          date:localDateStr(), what:'Example Inspection Services', account:'Everyday Account' }
+      );
+      commit(['purchases','assets','transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      return p.id;
+    });
+    const open = async fold => { if(!await fold.evaluate(el => el.open)) await fold.locator(':scope > summary').click(); };
+    const attach = async (row, file) => {
+      const choosing = page.waitForEvent('filechooser');
+      await row.getByRole('button',{name:'Attach invoice',exact:true}).click();
+      await (await choosing).setFiles(file);
+      await row.locator('[data-rc-open]').waitFor();
+    };
+    const shot = async (row, name) => {
+      if(!process.env.PURCHASE_INVOICE_SHOTS) return;
+      await row.evaluate(el => {
+        el.scrollIntoView({block:'start'});
+        const header = document.querySelector('.app-topbar');
+        window.scrollBy(0, -(header?.getBoundingClientRect().height || 56) - 12);
+      });
+      await settle(page);
+      await page.screenshot({path:path.join(process.env.PURCHASE_INVOICE_SHOTS, name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    const pdf = { name:'Conveyancing invoice.pdf', mimeType:'application/pdf',
+      buffer:statementPdf([['EXAMPLE LEGAL - INVOICE'], ['Conveyancing'], ['Invoice total: $1,200'], ['Deposit paid: $250']]) };
+    const photo = { name:'Inspection invoice.png', mimeType:'image/png',
+      buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2sAAAAASUVORK5CYII=','base64') };
+    await go(page,'properties');
+    const buying = page.locator(`[data-purchase="${id}"]`);
+    await open(buying.locator('details[id$="-costs"]'));
+    const legal = buying.locator('[data-buy-cost="example-legal"]');
+    await open(legal);
+    await attach(legal, pdf);
+    check(await legal.getByText('Invoice attached',{exact:true}).isVisible() && /\$950 remaining/.test(await legal.innerText()),
+      'Buying lost the outstanding amount after attaching an invoice');
+    await shot(legal, '01-buying-invoice');
+    await open(legal);
+    const inspection = buying.locator('[data-buy-cost="example-inspection"]');
+    await open(inspection);
+    await attach(inspection, photo);
+    const fileIds = await stored(page, `state.purchases.find(p=>p.id===${JSON.stringify(id)}).costs.map(c=>c.receipts[0].id)`);
+
+    await open(buying.locator('details[id$="-more"]'));
+    await buying.locator('[data-buy-settled]').click();
+    const sheet = page.locator('.settle-panel');
+    await sheet.getByLabel('Pay Conveyancing separately',{exact:false}).check();
+    await sheet.getByLabel('Due date',{exact:true}).fill('2026-11-12');
+    await sheet.locator('[data-settle-go]').click();
+    await sheet.waitFor({state:'detached'});
+    const pid = await stored(page, 'state.properties.find(p=>p.what==="3 Sample Lane").id');
+    const showMoney = async target => {
+      await go(target,'properties');
+      const home = target.locator(`[data-property-id="${pid}"]`);
+      const money = home.getByRole('tab',{name:'Money',exact:true});
+      if(await money.getAttribute('aria-selected') !== 'true') await money.click();
+      return home;
+    };
+    const home = await showMoney(page);
+    const carried = home.locator('[data-property-bill="example-legal"]');
+    await open(carried);
+    check(await carried.getByRole('button',{name:/^Conveyancing invoice\.pdf/}).isVisible() &&
+      await carried.getByText('Example Legal deposit',{exact:false}).isVisible() && /\$950 remaining/.test(await carried.innerText()),
+      'the open bill lost its invoice, linked payment, or outstanding amount at settlement');
+    await shot(home.locator('.pmoney-sec').filter({has:page.getByRole('heading',{name:'Purchase bills after settlement',exact:true})}), '02-carried-bill-invoice');
+    const filed = home.locator('[data-settled-invoice="example-inspection"]');
+    await open(filed);
+    check(await filed.getByRole('button',{name:/^Inspection invoice\./}).isVisible() &&
+      await filed.getByText('Example Inspection Services',{exact:false}).isVisible() &&
+      !await home.locator('[data-property-bill="example-inspection"]').count(), 'an invoice for a paid cost was lost or became a bill');
+    await shot(home.locator('.pmoney-sec').filter({has:page.getByRole('heading',{name:'Purchase invoices',exact:true})}), '03-paid-cost-invoice');
+    await filed.getByRole('button',{name:/Remove the invoice Inspection invoice/}).click();
+    check(await filed.getByRole('button',{name:'Attach invoice',exact:true}).evaluate(el => el === document.activeElement),
+      'removing an invoice lost keyboard focus');
+    await page.locator('#toastWrap .toast-undo-btn').last().click();
+    await filed.getByRole('button',{name:/^Inspection invoice\./}).waitFor();
+    const choosing = page.waitForEvent('filechooser');
+    await carried.getByRole('button',{name:'Add another',exact:true}).click();
+    const finalPdf = { ...pdf, name:'Final legal invoice.pdf' };
+    await (await choosing).setFiles(finalPdf);
+    await carried.getByRole('button',{name:/^Final legal invoice\.pdf/}).waitFor();
+    check(/\$950 remaining/.test(await carried.innerText()), 'an attachment on a settled property altered the bill balance');
+
+    await page.locator('#avatarBtn').click();
+    await page.locator('#exportBtn').click();
+    const downloading = page.waitForEvent('download');
+    await answerDialog(page,true,'');
+    const stream = await (await downloading).createReadStream();
+    const chunks = [];
+    for await(const chunk of stream) chunks.push(chunk);
+    const backup = Buffer.concat(chunks);
+    const packed = JSON.parse(backup).receiptFiles;
+    check(fileIds.every(id => packed?.[id]?.data) && packed[fileIds[0]].data === pdf.buffer.toString('base64') &&
+      Object.values(packed).some(file => file.name === finalPdf.name && file.data),
+      'backup omitted an invoice or changed the PDF bytes');
+
+    const freshDevice = await fresh();
+    try{
+      const restored = freshDevice.page;
+      await quiet(restored);
+      await restored.setInputFiles('#importFile',{name:'example-backup.json',mimeType:'application/json',buffer:backup});
+      await answerDialog(restored,true);
+      await restored.locator('#toastWrap').getByText('Backup restored',{exact:true}).waitFor();
+      const restoredHome = await showMoney(restored);
+      const restoredBill = restoredHome.locator('[data-property-bill="example-legal"]');
+      await open(restoredBill);
+      await restoredBill.getByRole('button',{name:/^Conveyancing invoice\.pdf/}).waitFor();
+      await restoredBill.getByRole('button',{name:/^Final legal invoice\.pdf/}).waitFor();
+      await restored.waitForFunction(async ids => {
+        const { getReceiptFile } = await import('/src/lib/receipts.js');
+        return (await Promise.all(ids.map(getReceiptFile))).every(file => file?.blob.size > 0);
+      }, fileIds);
+      const restoredArchive = restoredHome.locator('[data-settled-invoice="example-inspection"]');
+      await open(restoredArchive);
+      const opening = restored.waitForEvent('popup');
+      await restoredArchive.getByRole('button',{name:/^Inspection invoice\./}).click();
+      const viewer = await opening;
+      await viewer.waitForURL(/^blob:/);
+      check(await viewer.locator('img').evaluate(img => img.complete && img.naturalWidth > 0), 'the restored photo did not open');
+    } finally { await freshDevice.ctx.close(); }
   }
 };
 

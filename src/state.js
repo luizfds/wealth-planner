@@ -5,6 +5,7 @@ import { showToast } from "./lib/toast.js";
 import { migrateScenarios } from "./calc/scenariochanges.js";
 import { linkAllByName } from "./calc/accountlinks.js";
 import { syncLinkedPurchaseDeposits } from "./calc/purchase.js";
+import { normalizeInvoiceReceipts } from "./calc/receipts.js";
 import { localDateStr } from "./lib/format.js";
 
 export function defaultPurchaseConfig(price, depositPct, rate, termYears, stateCode, enabled){
@@ -1037,6 +1038,7 @@ export var MIGRATION_STEPS = [
         return [{ id:bill.id, what:typeof bill.what === "string" && bill.what.trim() ? bill.what : "Purchase bill", amount:bill.amount,
           ...(bill.invoicePending === true ? { invoicePending:true } : {}),
           ...(bill.costRecord ? { costRecord:bill.costRecord } : {}),
+          ...(bill.receipts ? { receipts:bill.receipts } : {}),
           dueDate:valid ? date : "", accountId:typeof bill.accountId === "string" ? bill.accountId : "" }];
       });
       if(!p.purchaseBills.length) delete p.purchaseBills;
@@ -1065,6 +1067,29 @@ export var MIGRATION_STEPS = [
           bill.costRecord = { type:"loan", id:link.id, includedAmount:Math.round(link.includedAmount * 100) / 100 };
         } else delete bill.costRecord;
       }
+    }
+  } },
+  { n: 49, name: "property purchase invoice attachments", run: function(s){
+    for(const p of s.purchases || []){
+      if(Array.isArray(p?.costs)) p.costs.forEach(normalizeInvoiceReceipts);
+    }
+    for(const p of s.properties || []){
+      (p?.purchaseBills || []).forEach(normalizeInvoiceReceipts);
+      if(!p || !("purchaseInvoices" in p)) continue;
+      const seen = new Set((p.purchaseBills || []).map(bill => bill.id));
+      const invoices = (Array.isArray(p.purchaseInvoices) ? p.purchaseInvoices : []).flatMap(invoice => {
+        if(!invoice || typeof invoice.id !== "string" || !invoice.id.trim() || seen.has(invoice.id)) return [];
+        seen.add(invoice.id);
+        const row = { id:invoice.id, what:typeof invoice.what === "string" && invoice.what.trim() ? invoice.what : "Purchase cost",
+          amount:Number.isFinite(invoice.amount) && invoice.amount >= 0 ? invoice.amount : null };
+        if(invoice.receipts){
+          row.receipts = invoice.receipts;
+          normalizeInvoiceReceipts(row);
+        }
+        return [row];
+      });
+      if(invoices.length) p.purchaseInvoices = invoices;
+      else delete p.purchaseInvoices;
     }
   } }
 ];

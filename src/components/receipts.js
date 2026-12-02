@@ -16,7 +16,7 @@ function sizeText(n){ n = Number(n) || 0; return n >= 1048576 ? (Math.round(n / 
 // An owner key → the object whose `receipts` it is: "tx:<id>" / "txi:<index>", "line:<id>",
 // "ded:<fy>:<person>:<index>", "ev:<fy>:<evidence key>" (whose holder is made on the way).
 export function receiptHolder(key, create){
-  var m = /^(tx|txi|line|ded|ev):(.*)$/.exec(String(key || ""));
+  var m = /^(tx|txi|line|ded|ev|purchase-invoice|property-invoice):(.*)$/.exec(String(key || ""));
   if(!m) return null;
   if(m[1] === "tx") return (state.transactions || []).find(function(t){ return t && t.id === m[2]; }) || null;
   if(m[1] === "txi") return state.transactions[Number(m[2])] || null;
@@ -30,6 +30,16 @@ export function receiptHolder(key, create){
     var py = p && personYear(Number(p[1]), p[2], false);
     return py ? py.deductions[Number(p[3])] || null : null;
   }
+  if(m[1] === "purchase-invoice" || m[1] === "property-invoice"){
+    const [id, costId] = JSON.parse(m[2]);
+    if(m[1] === "purchase-invoice"){
+      const purchase = state.purchases?.find(p => p?.id === id);
+      return purchase?.costs?.find(c => c?.id === costId) || null;
+    }
+    const property = state.properties?.find(p => p?.id === id);
+    return property?.purchaseBills?.find(bill => bill?.id === costId) ||
+      property?.purchaseInvoices?.find(invoice => invoice?.id === costId) || null;
+  }
   var e = /^(\d{4}):(.+)$/.exec(m[2]);
   if(!e) return null;
   var rec = taxYearRecord(Number(e[1]), !!create);
@@ -42,13 +52,20 @@ export function receiptHolder(key, create){
 }
 export function txOwnerKey(t, idx){ return t && t.id ? "tx:" + t.id : "txi:" + idx; }
 
+export function purchaseInvoiceFieldHtml(section, id, cost){
+  const owner = section + "-invoice:" + JSON.stringify([id, cost.id]);
+  return '<div class="purchase-invoice"><span class="field-label">Invoice</span>' +
+    receiptsFieldHtml(owner, cost.receipts, { label:"Attach invoice", noun:"invoice" }) + '</div>';
+}
+
 // The control: each receipt (open it, or remove it) and Attach.
 export function receiptsFieldHtml(owner, refs, opts){
   opts = opts || {};
   refs = refs || [];
+  const removeLabel = "Remove the " + (opts.noun || "receipt") + " ";
   return '<div class="rc-field">' + refs.map(function(r){
     return '<span class="rc-item"><button type="button" class="link-btn rc-open" data-rc-open="' + escapeAttr(r.id) + '" title="Open ' + escapeAttr(r.name) + '">' + CLIP + ' ' + escapeAttr(r.name) + ' <small>' + sizeText(r.size) + '</small></button>' +
-      '<button type="button" class="btn btn-danger btn-sm rc-del" data-rc-del="' + escapeAttr(r.id) + '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="Remove the receipt ' + escapeAttr(r.name) + '">✕</button></span>';
+      '<button type="button" class="btn btn-danger btn-sm rc-del" data-rc-del="' + escapeAttr(r.id) + '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="' + escapeAttr(removeLabel + r.name) + '">✕</button></span>';
   }).join("") +
   '<button type="button" class="btn btn-sm btn-ghost rc-add" data-rc-add="' + escapeAttr(owner) + '">' + CLIP + ' ' + (refs.length ? "Add another" : (opts.label || "Attach a receipt")) + '</button></div>';
 }

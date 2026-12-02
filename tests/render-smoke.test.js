@@ -1852,6 +1852,31 @@ test("take-home a little over by an after-tax payment says so", async function()
   } finally { state.income = keep; }
 });
 
+test("the tax breakdown reconciles rounded gross pay and shows the taxable income floor", async function(){
+  const { personBreakdownHtml } = await import("../src/components/income.js");
+  const { setDeductibleItemsProvider } = await import("../src/calc/tax.js");
+  const keep = {income:state.income, assets:state.assets, properties:state.properties, tax:state.tax};
+  try {
+    state.income = [
+      {what:"Pay", person:"Sam", incomeType:"Gross", amount:1000.004, freq:"Yearly", superMode:"N/A"},
+      {what:"Allowance <A>", person:"Sam", incomeType:"Gross", amount:500.004, freq:"Yearly", superMode:"N/A"}
+    ];
+    state.assets = [{category:"Shares", quantity:100, dividendPerUnit:0.7, frankedPct:100, person:"Sam"}];
+    state.properties = [];
+    state.tax = {...keep.tax, settings:{}};
+    setDeductibleItemsProvider(() => [{what:"Tools", amount:1700, freq:"Yearly", deductible:true, deductiblePct:100}]);
+    const html = personBreakdownHtml("Sam");
+    assert.match(html, /Pay \$1,000\.00 \+ Allowance &lt;A> \$500\.00 \+\$0\.01 rounding = <b>\$1,500\.01/);
+    assert.match(html, /Personal deductions<\/span><span class="rb-value">−\$1,700\.00/);
+    assert.match(html, /Dividends incl\. franking credits<\/span><span class="rb-value">\+\$100\.00/);
+    assert.match(html, /Adjustment to \$0 minimum<\/span><span class="rb-value">\+\$99\.99/);
+    assert.match(html, /Taxable income<\/span><span class="rb-value">\$0\.00/);
+  } finally {
+    setDeductibleItemsProvider(null);
+    Object.assign(state, keep);
+  }
+});
+
 test("pay that stops says what take-home drops by, on its own row", async function(){
   const { endingNoteHtml } = await import("../src/components/income.js");
   var keep = state.income;

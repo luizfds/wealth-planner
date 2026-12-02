@@ -3,7 +3,7 @@ import { FREQS, INCOME_TYPES, SUPER_MODES, SACRIFICE_MODES, MAX_SUPER_BASE, MONT
 import { formatMoney } from "../lib/field.js";
 import { periodsOf, sumField, nextPayDate, payScheduleKindFor, daysUntil, WEEKDAY_NAMES, householdYearWindow, isActiveOn } from "../calc/ledger.js";
 import { ipNetResultAnnual, ipDepreciationAnnual, ipOwnershipMismatches, propertyOwnershipTotal, fyLabel } from "../calc/property.js";
-import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts } from "../calc/tax.js";
+import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts } from "../calc/tax.js";
 import { claimItems } from "../calc/claims.js";
 import { projectWithholding } from "../calc/withholding.js";
 import { renderJuneMoves } from "./junemoves.js";
@@ -53,34 +53,53 @@ function showAsControlHtml(){
   }).join("") + '</div>' + (cur === "hour" ? '<small>Each person\'s hours a week are under Tax → People (38 until set).</small>' : '') + '</div>';
 }
 
+function breakdownCents(amount){ return Math.sign(amount) * Math.round(Math.abs(amount) * 100); }
+function breakdownMoney(cents){ return fmtCurrency2.format(cents / 100); }
+function breakdownAdjustment(cents){ return (cents < 0 ? "−" : "+") + breakdownMoney(Math.abs(cents)); }
+
 export function personBreakdownHtml(person){
   var r = computePersonTax(person);
   var row = function(label, value, cls){
     return '<div class="rb-row' + (cls ? " " + cls : "") + '"><span class="rb-label">' + escapeAttr(label) + '</span><span class="rb-value">' + value + '</span></div>';
   };
-  // The two derivations that used to sit on the front of the card, where they cost 167px above the
-  // headline they were explaining. This panel is the place for "how was this arrived at".
-  var contributingRows = state.income.filter(function(i){ return i.incomeType === "Gross" && i.person === person; });
-  var rowsSummary = contributingRows.map(function(i){ return escapeAttr(i.what) + " " + fmtCurrency0.format(periodsOf(i.amount, i.freq).yearly) + "/yr"; }).join(" + ");
+  const contributingRows = personSuperRows(person).rows;
+  const packageCents = breakdownCents(r.packageTotal);
   var html = "";
-  if(rowsSummary){
-    html += '<p class="calc-note rb-adds-up">Adds up: ' + rowsSummary + ' = <b>' + fmtCurrency0.format(r.packageTotal) + '/yr</b> total gross</p>';
+  if(contributingRows.length){
+    const rowsSummary = contributingRows.map(({row: income, annual}) => {
+      const prorated = Math.abs(annual - periodsOf(income.amount, income.freq).yearly) >= 0.005;
+      return escapeAttr(income.what || "Income") + (prorated ? " (prorated)" : "") + " " + breakdownMoney(breakdownCents(annual));
+    }).join(" + ");
+    const rounding = packageCents - contributingRows.reduce((sum, income) => sum + breakdownCents(income.annual), 0);
+    html += '<p class="calc-note rb-adds-up"><b>Gross pay counted this tax year</b><br>' + rowsSummary +
+      (rounding ? " " + breakdownAdjustment(rounding) + " rounding" : "") + ' = <b>' + breakdownMoney(packageCents) + '</b></p>';
   }
+  const taxableRows = [
+    ["Super sacrifice", -r.sacrifice], ["IP share", r.ipShare], ["Personal deductions", -r.deductions],
+    ["Dividends incl. franking credits", r.dividendGrossedUp], ["Managed fund income", r.fundIncome],
+    ["Net capital gains", r.capitalGains], ["Interest", r.interestIncome]
+  ];
+  const beforeFloor = taxableRows.reduce((sum, entry) => sum + entry[1], r.gross);
+  if(beforeFloor < 0) taxableRows.push(["Adjustment to $0 minimum", -beforeFloor]);
+  const grossCents = breakdownCents(r.gross);
+  const taxableCents = breakdownCents(r.taxable);
+  const adjustments = taxableRows.map(([label, amount]) => [label, breakdownCents(amount)]);
+  const rounding = taxableCents - adjustments.reduce((sum, entry) => sum + entry[1], grossCents);
+  if(rounding) adjustments.push(["Rounding", rounding]);
   html += '<div class="row-breakdown-panel">';
-  html += row("Gross income (excl. super)", fmtCurrency0.format(r.gross) + "/yr");
-  if(Math.abs(r.ipShare) > 0.5) html += row("IP share", (r.ipShare >= 0 ? "+" : "") + fmtCurrency0.format(r.ipShare) + "/yr");
-  html += row("Taxable income", fmtCurrency0.format(r.taxable) + "/yr");
+  html += row("Gross income (excl. super)", breakdownMoney(grossCents) + "/yr");
+  adjustments.forEach(([label, amount]) => {
+    if(amount) html += row(label, breakdownAdjustment(amount) + "/yr", amount < 0 ? "neg" : "");
+  });
+  html += row("Taxable income", breakdownMoney(taxableCents) + "/yr");
   html += row("Income tax", "−" + fmtCurrency0.format(r.incomeTax) + "/yr", "neg");
   html += row("Medicare levy", "−" + fmtCurrency0.format(r.medicare) + "/yr", "neg");
-  if(r.sacrifice > 0.5) html += row("Super sacrifice", "−" + fmtCurrency0.format(r.sacrifice) + "/yr", "neg");
   html += row("Net take-home", fmtCurrency0.format(r.netTakeHome) + "/yr", "rb-total");
   if(Math.abs(r.ipTaxEffect) > 0.5) html += row("Payslip take-home", fmtCurrency0.format(r.payslipTakeHome) + "/yr", "rb-secondary");
   html += '</div>';
-  if(Math.abs(r.packageTotal - r.gross) > 1){
-    html += '<p class="calc-note">Of that ' + fmtCurrency0.format(r.packageTotal) + ', ' + fmtCurrency0.format(r.packageTotal - r.gross) +
-      ' is super already included inside a row marked "Super: Included" — so tax and take-home are calculated on ' +
-      fmtCurrency0.format(r.gross) + ' base salary, not the full ' + fmtCurrency0.format(r.packageTotal) +
-      '. (Total super for the year, from every row, is in the cap line on the front of this card.)</p>';
+  if(packageCents !== grossCents){
+    html += '<p class="calc-note">The pay package includes ' + breakdownMoney(packageCents - grossCents) +
+      ' in employer super. The breakdown starts from ' + breakdownMoney(grossCents) + ' in gross pay excluding super.</p>';
   }
   if(Math.abs(r.ipTaxEffect) > 0.5){
     var isBenefit = r.ipTaxEffect > 0;

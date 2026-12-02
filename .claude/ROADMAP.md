@@ -6013,6 +6013,10 @@ Tax-returns, Import-rules, Tools). Nothing is removed — every feature stays, o
   is its own page's name, not Settings' — the review's screenshots had gone through it.
 - **Calculators** in the app's money fields and switches; a report's Pin / Print / CSV as a row of buttons.
 
+## Reconcile the Tax breakdown (December 2026)
+
+`[x]` Show the actual income amounts counted in the tax year and the adjustments from gross pay to taxable income.
+
 ## One take-home, a net worth day you can fix, faster screens (November 2026)
 
 `[x]` Agreed after the Property, Tax and Settings review:
@@ -6185,7 +6189,3 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Keep property costs in sync with final purchase invoices (December 2026)
 
 `[x]` Carry each separately paid bill’s cost record through settlement. Confirmed invoices update the linked acquisition or borrowing costs, with a review step for older bills without a link.
-
-## Reconcile the Tax breakdown (December 2026)
-
-`[~]` Show the actual income amounts counted in the tax year and the adjustments from gross pay to taxable income.

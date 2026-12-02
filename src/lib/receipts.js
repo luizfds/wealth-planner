@@ -50,6 +50,10 @@ export function saveReceiptFile(file, today){
   });
 }
 export function getReceiptFile(id){ return store("readonly", function(s){ return s.get(id); }).catch(function(){ return null; }); }
+export function localReceiptIds(){ return store("readonly", s => s.getAllKeys()); }
+export function putReceiptFile(ref, blob){
+  return store("readwrite", s => s.put({ ...ref, size:blob.size, blob }));
+}
 export function deleteReceiptFile(id){ return store("readwrite", function(s){ return s.delete(id); }).catch(function(){}); }
 function allFiles(){ return store("readonly", function(s){ return s.getAll(); }).catch(function(){ return []; }); }
 

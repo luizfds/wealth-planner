@@ -6168,7 +6168,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Sync encrypted attachments separately through Dropbox (December 2026)
 
-`[~]` Upload new receipt and invoice files separately, load them on the other device, and keep the existing portable full backup and legacy Dropbox sync copies readable.
+`[x]` Upload new receipt and invoice files separately, load them on the other device, and keep the existing portable full backup and legacy Dropbox sync copies readable.
 
 ## Cash in Bank accounts (December 2026)
 

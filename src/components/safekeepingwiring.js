@@ -89,6 +89,7 @@ function runSync(opts){
       showToast("Loaded the newer copy from " + r.folder + " (" + whenText(r.savedAt) + ")");
     } else if(r.status === "pushed"){ if(opts.manual) showToast("Synced"); renderSafekeeping(); }
     else if(r.status === "same"){ if(opts.manual) showToast("Already in sync"); }
+    else if(r.status === "attachment-sync-failed") showToast("Dropbox couldn't sync the attachments. Try Sync now again.");
     else if(r.status === "paused") showPersistentToast("Sync is paused until the browser is allowed to use " + r.folder + " again.", "Allow", function(){ runSync({ interactive: true }); });
     else if(r.status === "not-connected") showPersistentToast("Sync needs Dropbox connecting again on this device.", "Connect", function(){ connectDropbox(); });
     else if(r.status === "locked") showPersistentToast("Sync needs its passphrase on this computer.", "Type it", async function(){ var p = (await textDialog("Sync passphrase:", "", {"title":"Protect your data","label":"Passphrase","accept":"Unlock sync","password":true})); if(p) unlockSync(p, true).then(function(u){ if(u.ok) runSync({ interactive: true }); else showToast("That passphrase doesn't open the synced copy"); }); });

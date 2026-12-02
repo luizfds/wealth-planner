@@ -20,6 +20,7 @@ import { stackBarHtml } from "../lib/bars.js";
 import { keepUi } from "../lib/keepui.js";
 import { purchaseFromTransactions, propertySuggestions, shortDate } from "../calc/propertymoney.js";
 import { costTransactionsHtml, purchasePaymentAmountText } from "./propertymoney.js";
+import { purchaseInvoiceFieldHtml } from "./receipts.js";
 
 var STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT"];
 function money(n){ return fmtCurrency0.format(Math.round(Number(n) || 0)); }
@@ -59,6 +60,7 @@ function costRowHtml(p, c, fc, autoFigure, accounts, txs){
   else if(c.paid) chips.push('<span class="bc-chip good">Paid · no transaction</span>');
   if(c.tbc) chips.push('<span class="bc-chip warn">Amount to come</span>');
   if(fc.unclassified) chips.push('<span class="bc-chip warn">Purchase or loan?</span>');
+  if(c.receipts?.length) chips.push('<span class="bc-chip">Invoice attached</span>');
   var shown = fc.tbc && !(fc.amount > 0) ? "To come" : purchasePaymentAmountText(fc.amount);
   var amount = autoFigure ? "" : (Number(c.amount) || (fc.tbc ? "" : fc.amount) || "");
   // #452: how it's paid — in cash (yours), taken by the lender out of the money it releases, or (a loan's fee) added to
@@ -77,6 +79,7 @@ function costRowHtml(p, c, fc, autoFigure, accounts, txs){
       fieldHtml({ id: base + "-amount", label: "Amount", type: "money", value: amount, placeholder: autoFigure ? String(fc.amount) : "", attrs: fa("amount"),
         help: autoFigure ? "Worked out from the price and state — type an amount to use your own." : last ? "Enter the full invoice total, including amounts already paid." : "" }) +
       switchHtml({ id: base + "-tbc", label: "Amount still to come", sub: "Charged at cost — fill it in when the bill comes", checked: !!c.tbc, attrs: fa("tbc") }) +
+      purchaseInvoiceFieldHtml("purchase", p.id, c) +
       pillsHtml({ id: base + "-kind", label: "It's for", name: base + "-kind", value: fc.unclassified ? "" : kind, attrs: fa("kind"), options: [{ value: "purchase", label: "The purchase" }, { value: "loan", label: "The loan" }],
         help: fc.unclassified ? "Its name doesn't say — choose, so it goes to the right place at settlement." : "" }) +
       pillsHtml({ id: base + "-with", label: "Paid with", name: base + "-with", value: paidWith, attrs: fa("paidWith"), options: withOpts, help: withHelp }) +

@@ -3286,6 +3286,12 @@ test("property money: What it's for, a property's Money, the settlement check an
   var money = pmv.propertyMoneyHtml(st.properties[0], st, "2026-11-23");
   assert.match(money, /This financial year so far/);
   assert.match(money, /Claimable this year so far/);
+  const invoice = { id:"proof", name:"Invoice <Example>.pdf", size:500 };
+  const property = { ...st.properties[0], purchaseBills:[{ id:"legal", what:"Conveyancing", amount:900, receipts:[invoice] }],
+    purchaseInvoices:[{ id:"inspection", what:"Inspection", amount:300, receipts:[{ ...invoice, id:"inspection-proof" }] }] };
+  const invoices = pmv.propertyMoneyHtml(property, st, "2026-11-23");
+  assert.match(invoices, /Purchase bills after settlement.*Conveyancing.*\$900 remaining.*Invoice &lt;Example>\.pdf/);
+  assert.match(invoices, /Purchase invoices.*Inspection.*data-rc-open="inspection-proof"/);
   var f = { costs: [{ id: "bp", what: "Building & pest inspection", amount: 500, kind: "purchase" }], borrowed: 740000, lender: null, paidSoFar: 60500, cashNeeded: 30000 };
   var sheet = pmv.settlementSheetHtml(pm.purchaseFromTransactions(st, st.purchases[0]).purchase, st, [{ ref: "shared:0", what: "Rent", last: "2026-11-01" }], f);
   assert.match(sheet, /Cost base<\/span><b>\$800,500/);

@@ -6201,3 +6201,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Suggest purchase bill matches during bank review (December 2026)
 
 `[x]` Suggest individual debits for open purchase bills, require confirmation, and update the bill, reminders and forecasts when the payment imports.
+
+## Keep invoices with property purchase costs (December 2026)
+
+`[x]` Attach PDFs or photos to Buying costs and carried purchase bills, keep the invoices and linked payments together after settlement, and carry the files in backups.

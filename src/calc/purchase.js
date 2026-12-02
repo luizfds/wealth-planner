@@ -204,9 +204,17 @@ export function settledProperty(p, today, genId, bills = []){
   // The purchase's costs are the property's acquisition costs; the loan's are its borrowing costs, and the ones added
   // to the loan are in its balance from the first day.
   const carried = new Map(bills.map(bill => [bill.id, { ...bill }]));
+  const purchaseInvoices = [];
   var costs = (p.costs || []).map(function(c){
     var kind = costKind(c);
-    return { id:c.id, what:c.what || "Cost", amount:Math.round(costAmount(p, c) * 100) / 100, kind, financed:kind === "loan" && !!c.financed };
+    const what = c.what || "Cost", amount = Math.round(costAmount(p, c) * 100) / 100;
+    if(c.id && c.receipts?.length){
+      const receipts = c.receipts.map(ref => ({ ...ref }));
+      const bill = carried.get(c.id);
+      if(bill) bill.receipts = receipts;
+      else purchaseInvoices.push({ id:c.id, what, amount:c.tbc && !amount ? null : amount, receipts });
+    }
+    return { id:c.id, what, amount, kind, financed:kind === "loan" && !!c.financed };
   });
   var loanCosts = costs.filter(function(c){ return c.kind === "loan"; });
   var financed = loanCosts.filter(function(c){ return c.financed; }).reduce(function(s, c){ return s + c.amount; }, 0);
@@ -232,6 +240,7 @@ export function settledProperty(p, today, genId, bills = []){
     id, what: p.what || "Home", kind: ip ? "IP" : "PPOR", value: price, purchasePrice: price || null, purchaseDate: on,
     acquisitionCosts,
     ...(carried.size ? { purchaseBills:[...carried.values()] } : {}),
+    ...(purchaseInvoices.length ? { purchaseInvoices } : {}),
     history: price > 0 ? [{ date: on, value: price }] : [], ownership: {}, state: p.stateCode || "",
     pmFee: ip ? { percent: 6, flat: 5.5 } : { percent: 0, flat: 0 }, incomePaidFreq: "Monthly",
     loans: loan > 0 ? [loanRow] : [],

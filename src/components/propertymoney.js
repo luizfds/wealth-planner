@@ -19,6 +19,7 @@ import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format
 import { escapeAttr } from "../lib/html.js";
 import { fieldHtml } from "../lib/field.js";
 import { forecastAccountOptions } from "../calc/dailyforecast.js";
+import { purchaseInvoiceFieldHtml } from "./receipts.js";
 
 export function purchasePaymentAmountText(amount){
   return (Number.isInteger(amount) ? fmtCurrency0 : fmtCurrency2).format(amount);
@@ -166,12 +167,12 @@ function costNote(figures, costId, txs){
 }
 
 // A purchase's cost, opened: the transactions that paid it. → html (inside the cost's editor).
-export function costTransactionsHtml(st, p, costId){
+export function costTransactionsHtml(st, p, costId, readOnly = false){
   var txs = costTransactions(st, p.id, costId);
   if(!txs.length) return '<p class="field-help buy-cost-tx-none">Link an existing payment from Transactions → What it\'s for → A property.</p>';
   return '<ul class="buy-cost-txs" aria-label="Paid by">' + txs.map(function(t){
     return '<li><span>' + escapeAttr(t.what || "Transaction") + ' <small>· ' + escapeAttr(shortDate(t.date)) + (t.account ? ' · ' + escapeAttr(t.account) : '') + '</small></span><b>' + fmtCurrency2.format(Number(t.amount) || 0) + '</b>' +
-      '<button type="button" class="btn btn-sm btn-ghost" data-buy-unlink="' + st.transactions.indexOf(t) + '" aria-label="' + escapeAttr("Unlink " + (t.what || "this transaction")) + '">Unlink</button></li>';
+      (readOnly ? "" : '<button type="button" class="btn btn-sm btn-ghost" data-buy-unlink="' + st.transactions.indexOf(t) + '" aria-label="' + escapeAttr("Unlink " + (t.what || "this transaction")) + '">Unlink</button>') + '</li>';
   }).join("") + '</ul>';
 }
 
@@ -356,6 +357,7 @@ function carriedPurchaseBillsHtml(p, st, today){
       return '<li><details class="buy-cost' + (balance.open ? "" : " is-paid") + '" data-property-bill="' + escapeAttr(bill.id) + '" id="' +
         escapeAttr(base) + '"><summary><span class="bc-name">' + escapeAttr(bill.what) + '<small>' +
         '<span class="bc-chip ' + (balance.open ? "warn" : "good") + '">' + status + '</span>' +
+        (bill.receipts?.length ? ' <span class="bc-chip">Invoice attached</span>' : '') +
         (balance.open ? ' ' + escapeAttr(due) : '') + '</small></span>' +
         (total ? '<b class="bc-amt">' + total + '</b>' : '') + '</summary><div class="bc-edit">' +
         fieldHtml({ id:base+"-invoice", label:"Final invoice total", type:"money", value:balance.pending ? "" : bill.amount,
@@ -363,6 +365,7 @@ function carriedPurchaseBillsHtml(p, st, today){
           help:(balance.paid > 0 ? purchasePaymentAmountText(balance.paid) + " already paid. Enter the full invoice total. " : "") +
             (purchaseBillCostRecord(p, bill) ? "Updates the cash forecast and the linked cost record." :
             "Updates the cash forecast.") }) +
+        purchaseInvoiceFieldHtml("property", p.id, bill) +
         purchaseBillCostHtml(p, bill, base) +
         (balance.open ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:bill.dueDate,
           attrs:{"data-property-bill-date":""} }) +
@@ -379,6 +382,17 @@ function carriedPurchaseBillsHtml(p, st, today){
         (costTransactions(st, p.id, bill.id).length ? costTransactionsHtml(st, p, bill.id) : '') +
         '</div></details></li>';
     }).join("") + '</ul></section>';
+}
+function settledPurchaseInvoicesHtml(p, st){
+  if(!p.purchaseInvoices?.length) return "";
+  return '<section class="pmoney-sec"><h4>Purchase invoices</h4><ul class="buy-cost-list">' +
+    p.purchaseInvoices.map(invoice =>
+      '<li><details class="buy-cost" data-settled-invoice="' + escapeAttr(invoice.id) + '"><summary>' +
+      '<span class="bc-name">' + escapeAttr(invoice.what) + '</span>' +
+      (invoice.amount == null ? '' : '<b class="bc-amt">' + purchasePaymentAmountText(invoice.amount) + '</b>') +
+      '</summary><div class="bc-edit">' + purchaseInvoiceFieldHtml("property", p.id, invoice) +
+      (costTransactions(st, p.id, invoice.id).length ? costTransactionsHtml(st, p, invoice.id, true) : '') + '</div></details></li>'
+    ).join("") + '</ul></section>';
 }
 export function propertyMoneyHtml(p, st, today){
   st = st || state;
@@ -417,7 +431,8 @@ export function propertyMoneyHtml(p, st, today){
       : '<p class="field-help">None linked this year. In Transactions, open one and pick What it\'s for → A property.</p>') + '</section>';
   var statement = Number.isFinite(p.settlementStatementCash) ? '<section class="pmoney-sec"><h4>Settlement statement</h4><p class="field-help">' +
     purchasePaymentAmountText(p.settlementStatementCash) + ' due at settlement</p></section>' : "";
-  return '<div class="pmoney">' + hero + statement + carriedPurchaseBillsHtml(p, st, today) + propertyEventsHtml(p.id, st) + lines + txs + tax + '</div>';
+  return '<div class="pmoney">' + hero + statement + carriedPurchaseBillsHtml(p, st, today) + settledPurchaseInvoicesHtml(p, st) +
+    propertyEventsHtml(p.id, st) + lines + txs + tax + '</div>';
 }
 function act_share(act){ return act ? act.share : 1; }
 function fyStart(today){ var y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)); return (m >= 7 ? y : y - 1) + "-07-01"; }

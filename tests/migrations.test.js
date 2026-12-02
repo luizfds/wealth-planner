@@ -516,3 +516,18 @@ test("step 48: keeps valid cost record links and leaves older bills available fo
   migrateBills();
   assert.deepEqual(s, once);
 });
+
+test("step 49: preserves purchase invoice references through reload and backup restore", function(){
+  const ref = { id:"invoice-a", name:"Example invoice.pdf", type:"application/pdf", size:500, added:"2026-11-12" };
+  const s = { purchases:[{ costs:[{ id:"inspection", receipts:[ref, ref, null, {id:""}] }, { id:"transfer", receipts:{} }] }],
+    properties:[{ purchaseBills:[{ id:"legal", what:"Conveyancing", amount:900, receipts:[ref] }],
+      purchaseInvoices:[{ id:"inspection", what:"Inspection", amount:300, receipts:[ref] }, {id:"legal", amount:900}, {id:""}] }] };
+  const migrate = () => { run(46,s); run(47,s); run(48,s); run(49,s); };
+  migrate();
+  assert.deepEqual(s.purchases[0].costs, [{ id:"inspection", receipts:[ref] }, {id:"transfer"}]);
+  assert.deepEqual(s.properties[0].purchaseBills[0].receipts, [ref]);
+  assert.deepEqual(s.properties[0].purchaseInvoices, [{ id:"inspection", what:"Inspection", amount:300, receipts:[ref] }]);
+  const once = clone(s);
+  migrate();
+  assert.deepEqual(s, once);
+});

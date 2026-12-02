@@ -6213,3 +6213,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Suggest property bill details from invoice PDFs (December 2026)
 
 `[x]` Read a purchase bill's invoice PDF on the device and suggest its full total and due date for review. Keep linked payments and leave unclear values for manual entry.
+
+## Portable ZIP backups with attachments (December 2026)
+
+`[~]` Export backups with receipts and invoices as a ZIP with original files, keep passphrase protection, and restore both new archives and existing JSON backups.

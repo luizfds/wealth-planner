@@ -6217,3 +6217,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Portable ZIP backups with attachments (December 2026)
 
 `[x]` Export backups with receipts and invoices as a ZIP with original files, keep passphrase protection, and restore both new archives and existing JSON backups.
+
+## Check and recover missing attachments (December 2026)
+
+`[~]` Show which attachments are available and how much space they use, and recover missing files from Dropbox or a backup without replacing financial records.

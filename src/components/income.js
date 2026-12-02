@@ -102,14 +102,11 @@ export function personBreakdownHtml(person){
       ' in employer super. The breakdown starts from ' + breakdownMoney(grossCents) + ' in gross pay excluding super.</p>';
   }
   if(Math.abs(r.ipTaxEffect) > 0.5){
-    var isBenefit = r.ipTaxEffect > 0;
     html += '<p class="calc-note rb-ip-note">' +
-      (isBenefit ? "+" : "−") + fmtCurrency0.format(Math.abs(r.ipTaxEffect)) + "/yr " + (isBenefit ? "less" : "more") +
-      " tax from this property’s " + (r.ipShare < 0 ? "loss" : "profit") + " — “Net take-home” above includes it for the year, " +
-      (isBenefit
-        ? "but it isn't in any payslip: the monthly take-home is the payslip figure, and this is planned as a refund after lodging (unless Tax → People says a PAYG withholding variation already puts it in each pay)."
-        : "but it's owed when the return is lodged, not taken from each pay.") +
-    "</p>";
+      "The annual take-home estimate is " + fmtCurrency2.format(Math.abs(r.ipTaxEffect)) +
+      (r.ipTaxEffect > 0 ? " higher" : " lower") + " than the payslip estimate. It includes investment income and the year’s tax adjustments." +
+      (Math.abs(r.ipShare) > 0.5 ? " If your pay includes a PAYG withholding variation for the rental, record it in Tax → People." : "") +
+      "</p>";
   }
   return html;
 }

@@ -10049,6 +10049,8 @@ const JOURNEYS = {
     check(await row('Personal deductions') === '−$900.00/yr', 'the taxable income calculation did not show deductions');
     check(await row('Dividends incl. franking credits') === '+$300.00/yr', 'the taxable income calculation did not show grossed-up dividends');
     check(await row('Taxable income') === '$107,080.00/yr', 'the displayed taxable income does not reconcile');
+    check(/investment income and the year’s tax adjustments/.test(await breakdown.locator('.rb-ip-note').innerText()),
+      'the annual take-home note attributed the difference to a property');
     await page.setViewportSize({width:320,height:844});
     check(await breakdown.evaluate(el => el.scrollWidth <= el.clientWidth+1), 'the tax breakdown overflowed a narrow phone');
   }

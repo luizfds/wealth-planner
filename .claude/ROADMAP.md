@@ -6013,6 +6013,10 @@ Tax-returns, Import-rules, Tools). Nothing is removed — every feature stays, o
   is its own page's name, not Settings' — the review's screenshots had gone through it.
 - **Calculators** in the app's money fields and switches; a report's Pin / Print / CSV as a row of buttons.
 
+## Reconcile the Tax breakdown (December 2026)
+
+`[x]` Show the actual income amounts counted in the tax year and the adjustments from gross pay to taxable income.
+
 ## One take-home, a net worth day you can fix, faster screens (November 2026)
 
 `[x]` Agreed after the Property, Tax and Settings review:

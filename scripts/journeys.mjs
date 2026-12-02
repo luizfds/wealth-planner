@@ -10015,6 +10015,44 @@ const JOURNEYS = {
     await queue.getByRole("button",{name:"Keep",exact:true}).click();
     await queue.getByRole("button",{name:"Done",exact:true}).click();
     await imports.waitFor({state:"hidden"});
+  },
+  async taxbreakdownreconciliation(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const {state, commit} = await import('/src/state.js');
+      const {setPeriod} = await import('/src/calc/ledger.js');
+      const gross = (id, what, amount, extra) => ({id, what, amount, person:'Sam', incomeType:'Gross', freq:'Yearly', superMode:'N/A', ...extra});
+      state.yearBasis = 'financial';
+      setPeriod(null, '');
+      state.income = [
+        gross('example-salary','Salary',100000),
+        gross('example-allowance','Temporary allowance',7300,{endDate:'2026-12-31'}),
+        gross('example-bonus','Bonus',5000,{irregular:true,dueMonth:10}),
+        gross('example-ended','Finished contract',10000,{endDate:'2026-10-31'})
+      ];
+      state.tax.settings = {Sam:{superSacrificeAnnual:1000}};
+      state.properties = [];
+      state.assets = [{id:'example-shares',what:'Example Shares',category:'Shares',quantity:100,amount:10000,dividendPerUnit:2.1,frankedPct:100,person:'Sam'}];
+      state.shared = [{id:'example-tools',what:'Work tools',amount:900,freq:'Yearly',deductible:true,deductiblePct:100,deductiblePerson:'Sam'}];
+      commit(['yearBasis','income','tax','properties','assets','shared']);
+    });
+    await go(page,'tax','data-tax-sub','year');
+    const card = page.locator('[data-tax-person="Sam"]');
+    await card.getByRole('button',{name:/see the calculation breakdown/}).click();
+    const breakdown = card.locator('[data-flipface]');
+    const summary = await breakdown.locator('.rb-adds-up').innerText();
+    check(/Salary \$100,000\.00.*Temporary allowance \(prorated\) \$3,680\.00.*Bonus \$5,000\.00 = \$108,680\.00/s.test(summary),
+      'the pay components do not show their actual contribution for this tax year: '+summary);
+    check(!summary.includes('Finished contract'), 'the breakdown counted an ended row that the estimate excludes');
+    const row = label => breakdown.locator('.rb-row').filter({has:page.getByText(label,{exact:true})}).locator('.rb-value').innerText();
+    check(await row('Super sacrifice') === '−$1,000.00/yr', 'the taxable income calculation did not show salary sacrifice');
+    check(await row('Personal deductions') === '−$900.00/yr', 'the taxable income calculation did not show deductions');
+    check(await row('Dividends incl. franking credits') === '+$300.00/yr', 'the taxable income calculation did not show grossed-up dividends');
+    check(await row('Taxable income') === '$107,080.00/yr', 'the displayed taxable income does not reconcile');
+    check(/investment income and the year’s tax adjustments/.test(await breakdown.locator('.rb-ip-note').innerText()),
+      'the annual take-home note attributed the difference to a property');
+    await page.setViewportSize({width:320,height:844});
+    check(await breakdown.evaluate(el => el.scrollWidth <= el.clientWidth+1), 'the tax breakdown overflowed a narrow phone');
   }
 };
 

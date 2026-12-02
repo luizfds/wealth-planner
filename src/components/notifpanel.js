@@ -10,7 +10,8 @@ import { renderMonthReview, showPlanStep } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, currentView } from "./nav.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { openCashRateDialog } from "./cashrate.js";
-import { openBillsToConfirm, openBillPaidFor, openAutoPayConfirmation } from "./cashflowwiring.js";
+import { openBillsToConfirm, openBillPaidFor, openAutoPayConfirmation, openPurchaseBillPayment } from "./cashflowwiring.js";
+import { openPurchaseBillInvoice } from "./propertieswiring.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
 import { reportShown, rememberReport, renderReports } from "./reports.js";
 
@@ -55,7 +56,8 @@ function notifItemHtml(n){
 function rowButtonHtml(n){
   return '<button type="button" class="notif-item' + (n.group === "todo" && !n.read ? " is-unread" : "") + '"' + goAttrs(n) + '>' + attentionIconHtml(n) +
     '<span class="notif-item-body"><span class="notif-label ' + escapeAttr(n.tone) + '">' + escapeAttr(n.label) + '</span>' +
-    '<span class="notif-item-title">' + escapeAttr(n.title) + '</span><span class="notif-item-detail">' + escapeAttr(n.detail) + '</span></span>' +
+    '<span class="notif-item-title">' + escapeAttr(n.title) + '</span><span class="notif-item-detail">' + escapeAttr(n.detail) + '</span>' +
+    (n.actionLabel ? '<span class="notif-item-action">' + escapeAttr(n.actionLabel) + '</span>' : '') + '</span>' +
   '</button>';
 }
 function groupHtml(title, items, empty){
@@ -105,6 +107,7 @@ export function followNotification(el){
 }
 function followItem(n, opener){
   var page = n.page, sub = n.sub, action = n.action, fy = n.fy;
+  var returnFocus = action === "purchasebill" && document.querySelector('.notif-bell-btn[aria-expanded="true"]');
   markNotificationRead(n.id);
   renderNotifBadge();
   closeNotifPanel();
@@ -123,6 +126,13 @@ function followItem(n, opener){
     return;
   }
   if(action === "autopay"){ openAutoPayConfirmation(n.line, n.due, opener); return; }
+  if(action === "purchasebill"){
+    const bill = getNotifications().find(item => item.id === n.id);
+    if(!bill) return;
+    if(bill.invoicePending) openPurchaseBillInvoice(bill.propertyId, bill.billId);
+    else openPurchaseBillPayment(bill.propertyId, bill.billId, returnFocus || opener);
+    return;
+  }
   // The cash-rate form is a dialog over whatever page is showing — no navigation, which would close it again.
   if(action === "cashrate"){ openCashRateDialog(); return; }
   // #400: next year's plan — the month review, at its plan step.

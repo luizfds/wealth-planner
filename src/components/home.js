@@ -98,7 +98,9 @@ export function needsYouUrgent(today){
 function groupedBillKeys(todos){ return new Set(todos.flatMap(t => t.entries || [])); }
 function todoRow(t){
   return '<li><button type="button" class="home-todo-btn ' + (t.severity === "bad" ? "bad" : t.severity === "warn" ? "warn" : "") + '"' + todoAttrs(t) +
-    '>' + attentionIconHtml(t) + '<span class="home-todo-title">' + escapeAttr(t.title) + '</span><span aria-hidden="true">›</span></button></li>';
+    '>' + attentionIconHtml(t) + '<span class="home-todo-title">' + escapeAttr(t.title) +
+    (t.actionLabel ? '<small class="home-todo-detail">' + escapeAttr(t.detail) + '</small>' : '') + '</span>' +
+    (t.actionLabel ? '<span class="home-todo-action">' + escapeAttr(t.actionLabel) + '</span>' : '<span aria-hidden="true">›</span>') + '</button></li>';
 }
 function todoAttrs(n){
   return ' data-notif-id="' + escapeAttr(n.id) + '" data-notif-page="' + escapeAttr(n.page) + '"' + (n.sub ? ' data-notif-sub="' + escapeAttr(n.sub) + '"' : '') +
@@ -152,7 +154,8 @@ export function homeSummaryHtml(today, opts){
   var bills = upcomingBills(opts.items || loggableBudgetLineItems(currentScenario()), state.transactions, today, 14);
   var tasks = opts.todos || homeTodos();
   var auto = opts.autoPay === false ? [] : tasks.filter(t => t.action === "autopay");
-  var todos = tasks.filter(t => t.action !== "autopay");
+  var purchaseBills = tasks.filter(t => t.type === "purchasebill").sort((a, b) => a.date.localeCompare(b.date));
+  var todos = tasks.filter(t => t.action !== "autopay" && t.type !== "purchasebill");
   var grouped = groupedBillKeys(todos);
   // Needs you (the owner: Today as the place to know where you stand — what needs you first): the bills due this week,
   // each with Paid, and the to-dos, in one list. Bills further out are a link to the Bills calendar.
@@ -167,24 +170,27 @@ export function homeSummaryHtml(today, opts){
     var paid = b.card || b.agent ? '' : '<button type="button" class="home-bill-paid" data-bill-paid="' + escapeAttr(b.id) + '" data-bill-due="' + escapeAttr(b.due) + '" data-bill-amount="' + escapeAttr(String(b.amount)) + '" aria-label="Log ' + escapeAttr(b.what) + ' as paid">Paid</button>';
     return '<li><span class="home-date ' + tone + '" aria-hidden="true">' + chip + '</span><span class="home-bill-name" title="' + escapeAttr(b.what) + '">' + escapeAttr(b.what) + '</span><em class="' + tone + '">' + when + '</em><b>' + money(b.amount) + '</b>' + paid + '</li>';
   });
+  var purchaseRows = purchaseBills.slice(0, HOME_TODO_MAX).map(todoRow);
   var autoRows = auto.slice(0, HOME_TODO_MAX).map(todoRow);
   var todoRows = todos.slice(0, HOME_TODO_MAX).map(todoRow);
-  var needsCount = soon.length + auto.length + todos.length;
+  var toDoCount = purchaseBills.length + auto.length + todos.length;
+  var needsCount = soon.length + toDoCount;
   var know = [];
   if(opts.know !== false){ try { know = knowItems(today); } catch(e){ know = []; } }
   // The follow-up review (November 2026): the card is tinted only for a bill that's overdue — money late is the one thing
   // that can't wait. An urgent to-do wears its own red mark (.home-todo-btn.bad); one item no longer turns the whole
   // card red, and a count alone is the badge's to say.
-  var needsTone = soon.some(function(b){ return b.days < 0; }) ? " attn-bad" : "";
+  var needsTone = soon.some(b => b.days < 0) || purchaseBills.some(b => b.severity === "bad") ? " attn-bad" : "";
   var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><span class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</span>' +
     (billRows.length ? '<div class="home-sub">Bills this week</div><ul class="home-list home-bill-list">' + billRows.join("") + '</ul>' : '') +
+    (purchaseRows.length ? '<div class="home-sub">Property purchase bills</div><ul class="home-list">' + purchaseRows.join("") + '</ul>' : '') +
     (autoRows.length ? '<div class="home-sub">Automatic payments</div><ul class="home-list">' + autoRows.join("") + '</ul>' : '') +
-    (todoRows.length ? (billRows.length || autoRows.length ? '<div class="home-sub">To do</div>' : '') + '<ul class="home-list">' + todoRows.join("") + '</ul>' : '') +
+    (todoRows.length ? (billRows.length || purchaseRows.length || autoRows.length ? '<div class="home-sub">To do</div>' : '') + '<ul class="home-list">' + todoRows.join("") + '</ul>' : '') +
     (needsCount === 0 ? emptyStateHtml("Nothing due this week and nothing to do — you're up to date.", { done: true, className: "home-note" }) : '') +
     // The app assessment (November 2026): Insights' tips (what the app notices — an opportunity, something worth knowing)
     // are said here too, as one line opening them in the bell, so a household without Insights on screen sees them.
     (know.length ? '<button type="button" class="link-btn home-know" data-open-bell>' + know.length + ' worth knowing — ' + escapeAttr(know[0].title) + ' →</button>' : '') +
-    '<div class="home-needs-links">' + (todoRows.length < todos.length || autoRows.length < auto.length ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All ' + (todos.length + auto.length) + ' to-dos →</button>' : '') +
+    '<div class="home-needs-links">' + (purchaseRows.length + todoRows.length + autoRows.length < toDoCount ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All ' + toDoCount + ' to-dos →</button>' : '') +
       '<button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="bills">' + (later > 0 ? later + ' more bill' + (later === 1 ? '' : 's') + ' in the next fortnight →' : 'Bills calendar →') + '</button></div></div>';
 
   // The glance: net worth as the page's one hero, in Today's colour (the app assessment, November 2026: the three tiles

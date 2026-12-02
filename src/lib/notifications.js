@@ -23,6 +23,7 @@ import { proposeHouseholdBudget } from "../calc/budgetfromhistory.js";
 import { currentScenario } from "../calc/engine.js";
 import { shouldShowSetup } from "./setup.js";
 import { tripStatus, tripPending } from "../calc/trips.js";
+import { propertyPurchaseBills, purchaseBillBalance } from "../calc/propertymoney.js";
 
 // ---------------- Notifications: a small, backend-shaped layer over locally-computed alerts ----------------
 // This app has no backend (see CLAUDE.md) — every notification here is derived live from
@@ -122,6 +123,29 @@ function dueBillNotifications(pairs){
       date: b.due, page: "expenses", sub: "bills",
       ...(b.days <= 3 ? { action: "billpaid", line: b.id, due: b.due, amount: b.amount } : {})
     };
+  });
+}
+export function purchaseBillReminders(st, today){
+  return (st.properties || []).flatMap(property => {
+    if(!property?.id || property.soldDate) return [];
+    return propertyPurchaseBills(property).flatMap(bill => {
+      const days = daysUntil(bill.dueDate, today);
+      if(!Number.isFinite(days) || days > DUE_SOON_DAYS) return [];
+      const balance = purchaseBillBalance(st, property, bill, today);
+      if(!balance.open) return [];
+      const date = bill.dueDate;
+      const when = days === 0 ? "Due today" : days === 1 ? "Due tomorrow" :
+        (days < 0 ? "Overdue since " : "Due ") + fmtDate(date);
+      const amount = (Number.isInteger(balance.remaining) ? fmtCurrency0 : fmtCurrency2).format(balance.remaining);
+      return [{
+        id: "purchasebill:" + JSON.stringify([property.id, bill.id, date, balance.pending]),
+        type: "purchasebill", severity: days < 0 ? "bad" : "warn",
+        title: (bill.what || "Purchase bill") + " · " + (property.what || "Property"),
+        detail: when + " · " + (balance.pending ? "Invoice total pending" : amount + " remaining"),
+        date, page: "properties", action: "purchasebill", actionLabel: balance.pending ? "Confirm invoice" : "Log payment",
+        propertyId: property.id, billId: bill.id, invoicePending: balance.pending
+      }];
+    });
   });
 }
 function reviewDueNotifications(lines, pairs, today){
@@ -683,6 +707,7 @@ function computeLocalNotifications(){
   return [].concat(
     txReviewNotification(),
     dueBillNotifications(pairs),
+    purchaseBillReminders(state, today),
     reviewDueNotifications(lines, pairs, today),
     staleAssetNotifications(),
     sharePricesNotifications(),

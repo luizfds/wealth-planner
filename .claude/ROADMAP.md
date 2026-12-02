@@ -6188,4 +6188,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Purchase bills in Today and the bell (December 2026)
 
-`[~]` Surface due and overdue post-settlement purchase bills in Needs you and the notification bell, with direct actions to log the balance or confirm the invoice.
+`[x]` Surface due and overdue post-settlement purchase bills in Needs you and the notification bell, with direct actions to log the balance or confirm the invoice.

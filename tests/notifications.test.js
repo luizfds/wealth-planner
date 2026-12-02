@@ -5,7 +5,44 @@ import { state, setState } from "../src/state.js";
 // v3.298: notifications and advice are kept until the household changes (state.js stateVersion: every save and
 // replacement). These tests change it in place, so each read first says so, as a save would.
 const changed = () => setState(state);
-import { staleAssetNamesList, getLocalNotifications } from "../src/lib/notifications.js";
+import { staleAssetNamesList, getLocalNotifications, purchaseBillReminders } from "../src/lib/notifications.js";
+
+test("purchase bill reminders follow due dates, posted payments and invoice confirmation", function(){
+  const today = "2026-11-03";
+  const home = { id:"home", what:"4 Example Lane", purchaseBills:[
+    {id:"legal", what:"Conveyancing", dueDate:"2026-10-12", amount:1200},
+    {id:"search", what:"Title searches", dueDate:"2026-11-04", amount:480, invoicePending:true},
+    {id:"within", what:"Valuation fee", dueDate:"2026-11-10", amount:200},
+    {id:"later", dueDate:"2026-11-11", amount:200},
+    {id:"undated", amount:100},
+    {id:"paid", dueDate:today, amount:0}
+  ] };
+  const st = { properties:[home], transactions:[
+    {forProperty:"home", forCost:"legal", date:today, amount:400.25},
+    {forProperty:"home", forCost:"legal", date:"2026-11-04", amount:799.75},
+    {forProperty:"home", forCost:"search", date:today, amount:480}
+  ] };
+  const reminders = () => purchaseBillReminders(st, today);
+  const [legal, searches, within] = reminders();
+  assert.deepEqual(reminders().map(n => n.billId), ["legal", "search", "within"]);
+  assert.equal(legal.title, "Conveyancing · 4 Example Lane");
+  assert.equal(legal.date, "2026-10-12");
+  assert.equal(legal.severity, "bad");
+  assert.match(legal.detail, /Overdue since .*\$799\.75 remaining/);
+  assert.equal(legal.actionLabel, "Log payment");
+  assert.equal(searches.detail, "Due tomorrow · Invoice total pending");
+  assert.equal(searches.actionLabel, "Confirm invoice");
+  assert.equal(within.severity, "warn");
+  st.transactions.push({forProperty:"home", forCost:"legal", date:today, amount:799.75});
+  delete home.purchaseBills[1].invoicePending;
+  assert.deepEqual(reminders().map(n => n.billId), ["within"]);
+  st.transactions.push({forProperty:"home", forCost:"legal", date:today, amount:-100});
+  assert.equal(reminders()[0].id, legal.id);
+  assert.match(reminders()[0].detail, /\$100 remaining/);
+  home.purchaseBills[0].dueDate = "2026-11-04";
+  assert.notEqual(reminders()[0].id, legal.id);
+  assert.equal(reminders()[0].severity, "warn");
+});
 
 function findStaleAssetNotification(notifications){
   return notifications.find(function(n){ return n.type === "stale-asset"; });

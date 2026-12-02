@@ -6185,3 +6185,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Keep property costs in sync with final purchase invoices (December 2026)
 
 `[x]` Carry each separately paid bill’s cost record through settlement. Confirmed invoices update the linked acquisition or borrowing costs, with a review step for older bills without a link.
+
+## Purchase bills in Today and the bell (December 2026)
+
+`[~]` Surface due and overdue post-settlement purchase bills in Needs you and the notification bell, with direct actions to log the balance or confirm the invoice.

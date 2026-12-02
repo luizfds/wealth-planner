@@ -3,8 +3,7 @@
 // Sync through Dropbox, for any device with a browser — phones included, which can't keep a folder.
 // The app has no server, so it signs in the way Dropbox allows a browser-only app to: OAuth with PKCE
 // (no client secret), and access to its own app folder (Apps/<app name>/) and nothing else in the
-// person's Dropbox. The sync file is the same encrypted file as the folder way (lib/foldersync.js
-// encrypts before anything gets here) — Dropbox only ever stores ciphertext.
+// person's Dropbox. The household and its attachments are encrypted before anything gets here.
 //
 // The app key isn't a secret (it's in every browser that uses it). DROPBOX_APP_KEY is the one this
 // site is registered with; until it's set, Settings lets you paste your own key from the Dropbox App
@@ -99,16 +98,28 @@ export function readDropbox(){
 // Writes the sync file. With `rev`, only over that revision — if someone else wrote in between,
 // rejects with "conflict" and the caller reads again.
 export function writeDropbox(text, rev){
+  return uploadDropbox(PATH, text, rev);
+}
+function uploadDropbox(path, data, rev){
   return accessToken().then(function(tok){
     var mode = rev ? { ".tag": "update", update: rev } : { ".tag": "add" };
     return fetch("https://content.dropboxapi.com/2/files/upload", { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/octet-stream",
-      "Dropbox-API-Arg": JSON.stringify({ path: PATH, mode: mode, autorename: false, mute: true }) }, body: text });
+      "Dropbox-API-Arg": JSON.stringify({ path, mode, autorename: false, mute: true, strict_conflict: true }) }, body: data });
   }).then(function(r){
     if(r.status === 409) throw new Error("conflict");
     if(r.status === 401){ setTokens(null); throw new Error("not-connected"); }
     if(!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   });
+}
+
+export function writeDropboxReceipt(path, bytes){
+  return uploadDropbox(path, bytes, null);
+}
+export async function ensureDropboxReceiptFolder(){
+  const r = await api("files/create_folder_v2", { path:"/Receipts", autorename:false });
+  if(r.ok || (r.status === 409 && r.json.error?.path?.conflict?.[".tag"] === "folder")) return;
+  throw new Error("attachment-folder");
 }
 export function disconnectDropbox(){
   var t = tokens();
@@ -152,11 +163,15 @@ export function listDropboxFolder(folder){
       .map(function(e){ return { name: e.name, path: e.path_lower || e.path_display, modified: e.server_modified || e.client_modified || "", size: e.size }; });
   });
 }
-export function downloadDropboxFile(path){
+export function downloadDropboxFile(path, missingOkay = false){
   return accessToken().then(function(tok){
     return fetch("https://content.dropboxapi.com/2/files/download", { method: "POST", headers: { Authorization: "Bearer " + tok, "Dropbox-API-Arg": JSON.stringify({ path: path }) } });
   }).then(function(r){
     if(r.status === 401){ setTokens(null); throw new Error("not-connected"); }
+    if(missingOkay && r.status === 409) return r.json().then(body => {
+      if(body.error?.path?.[".tag"] === "not_found") return null;
+      throw new Error("HTTP 409");
+    });
     if(!r.ok) throw new Error("HTTP " + r.status);
     return r.blob();
   });

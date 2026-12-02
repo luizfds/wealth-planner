@@ -6166,6 +6166,10 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 `[x]` Put bills and automatic-payment confirmations together in Needs you. Today and the bell share the payment actions. A linked automatic payment takes the place of its manual bill, and only occurrences without a direct reminder appear in the bulk review. The Bills calendar and automatic-payment setup stay in Money and Accounts.
 
+## Sync encrypted attachments separately through Dropbox (December 2026)
+
+`[x]` Upload new receipt and invoice files separately, load them on the other device, and keep the existing portable full backup and legacy Dropbox sync copies readable.
+
 ## Cash in Bank accounts (December 2026)
 
 `[x]` Bring cash balance updates, interest rates, offsets, unlinked cash and recorded cash history together in Bank accounts. Cash rows in Net worth open their Bank accounts cards. Linking cash uses the existing balance record and history.

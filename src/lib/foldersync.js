@@ -5,6 +5,7 @@ import { withReceiptFiles } from "../calc/receipts.js";
 import { deriveBackupKey, bufToBase64, base64ToBuf } from "./backup.js";
 import { SYNC_FILE, syncDecision, makeEnvelope, readEnvelope, contentHash } from "../calc/syncfile.js";
 import { dropboxConnected, readDropbox, writeDropbox, disconnectDropbox } from "./dropbox.js";
+import { packDropboxState, unpackDropboxState } from "./dropboxreceipts.js";
 
 // ---------------- Sync through a synced folder (v3.134.0) — calc/syncfile.js has the rules ----------------
 // The file and the crypto. The key is derived from the passphrase (PBKDF2, the same as encrypted
@@ -69,6 +70,12 @@ function decrypt(keyRec, env){
   return crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(base64ToBuf(env.iv)) }, keyRec.key, base64ToBuf(env.ciphertext))
     .then(function(buf){ return new TextDecoder().decode(buf); });
 }
+function dropboxAttachments(work){
+  return work.catch(error => {
+    if(error.message === "not-connected") throw error;
+    throw new Error("attachment-sync-failed", { cause:error });
+  });
+}
 
 // Read whether a copy already exists without changing keys or enabling sync.
 export function inspectSyncCopy(interactive, via){
@@ -124,29 +131,42 @@ export function syncNow(opts, retried){
         var env = r.env;
         if(env && env.salt !== keyRec.salt) return { status: "other-key", folder: o.label, savedAt: env.savedAt, savedBy: env.savedBy };
         var d = opts.force || syncDecision(local, env);
-        if(d === "same") return { status: "same", folder: o.label, rev: local.base };
+        const openCopy = text => t === DROPBOX && text ? dropboxAttachments(unpackDropboxState(text, keyRec)) : text;
+        if(d === "same"){
+          const same = { status:"same", folder:o.label, rev:local.base };
+          return t === DROPBOX ? decrypt(keyRec, env).then(openCopy).then(() => same) : same;
+        }
         // v3.143.0: with the agreed copy and theirs, the caller can merge rather than ask.
-        if(d === "conflict") return Promise.all([decrypt(keyRec, env).catch(function(){ return null; }), getBase()]).then(function(x){
+        if(d === "conflict") return Promise.all([decrypt(keyRec, env).catch(function(){ return null; }).then(openCopy), getBase()]).then(function(x){
           return { status: "conflict", folder: o.label, savedAt: env.savedAt, savedBy: env.savedBy, fromThisDevice: env.savedBy === deviceId(),
             text: x[0], base: x[1] || null, rev: Number(env.rev) || 0 };
         });
-        if(d === "pull") return decrypt(keyRec, env).then(function(text){ return { status: "pull", folder: o.label, text: text, rev: Number(env.rev) || 0, savedAt: env.savedAt }; });
+        if(d === "pull") return decrypt(keyRec, env).then(openCopy).then(function(text){ return { status: "pull", folder: o.label, text: text, rev: Number(env.rev) || 0, savedAt: env.savedAt }; });
         var rev = Math.max(env ? Number(env.rev) || 0 : 0, Number(local.base) || 0) + 1;
         var meta = { rev: rev, savedAt: new Date().toISOString(), savedBy: deviceId() };
         var plain = JSON.stringify(state);
-        // v3.170.0: the file carries the receipts' files too; the agreed copy kept here doesn't need them.
-        return packReceipts(state).then(function(files){ return encrypt(keyRec, JSON.stringify(withReceiptFiles(state, files))); })
+        const snapshot = JSON.parse(plain);
+        // Folders still use a single portable sync copy. Dropbox stores attachment bytes
+        // in separate encrypted files before it publishes the smaller household revision.
+        const nextCopy = t === DROPBOX
+          ? (env ? decrypt(keyRec, env) : Promise.resolve("{}")).then(text => dropboxAttachments(packDropboxState(snapshot, keyRec, JSON.parse(text))))
+          : packReceipts(snapshot).then(files => withReceiptFiles(snapshot, files));
+        return nextCopy.then(copy => encrypt(keyRec, JSON.stringify(copy)))
           .then(function(c){ return t.write(o, JSON.stringify(makeEnvelope(meta, c)), r.rev); }).then(function(){
-          setSyncLocal({ base: rev, dirty: false, hash: contentHash(state), lastAt: meta.savedAt });
-          putBase(plain);
-          return { status: "pushed", folder: o.label, rev: rev };
+          const hash = contentHash(snapshot);
+          setSyncLocal({ base:rev, dirty:contentHash(state) !== hash, hash, lastAt:meta.savedAt });
+          return putBase(plain).then(() => ({ status:"pushed", folder:o.label, rev }));
         }, function(e){
           if(e && e.message === "conflict" && !retried) return syncNow(Object.assign({}, opts, { force: null }), true);
           throw e;
         });
       });
     });
-  }).catch(function(e){ if(e && e.message === "not-connected") return { status: "not-connected", folder: "Dropbox" }; throw e; });
+  }).catch(function(e){
+    if(e?.message === "not-connected") return { status:"not-connected", folder:"Dropbox" };
+    if(e?.message === "attachment-sync-failed") return { status:"attachment-sync-failed", folder:"Dropbox" };
+    throw e;
+  });
 }
 // After the caller has applied a pulled copy (and migrated it): this content is where the device now is.
 export function pulled(rev){ setSyncLocal({ base: rev, dirty: false, hash: contentHash(state), lastAt: new Date().toISOString() }); putBase(JSON.stringify(state)); }

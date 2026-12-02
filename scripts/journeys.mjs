@@ -10245,6 +10245,122 @@ const JOURNEYS = {
     await home.getByRole('tab',{name:'Money',exact:true}).click();
     check(/Conveyancing.*Paid/s.test(await home.locator('[data-property-bill="example-legal"] > summary').innerText()), 'Property → Money did not show the bill as paid');
   },
+  async dropboxattachments(page){
+    await quiet(page);
+    const household = '/wealth-planner-sync.json';
+    const files = new Map();
+    const uploaded = [];
+    let receiptUploadsBeforeFailure = -1, folderExists = false;
+    const connect = async target => {
+      const ctx = target.context();
+      await ctx.route('https://api.dropboxapi.com/2/files/create_folder_v2', route => {
+        if(folderExists) return route.fulfill({status:409,json:{error:{'.tag':'path',path:{'.tag':'conflict',conflict:{'.tag':'folder'}}}}});
+        folderExists = true;
+        return route.fulfill({json:{}});
+      });
+      await ctx.route('https://content.dropboxapi.com/2/files/*', async route => {
+        const req = route.request();
+        const {path:name, mode} = JSON.parse(req.headers()['dropbox-api-arg']);
+        const old = files.get(name);
+        if(req.url().endsWith('/download')){
+          if(!old) return route.fulfill({status:409,json:{error:{'.tag':'path',path:{'.tag':'not_found'}}}});
+          return route.fulfill({body:old.body,headers:{'access-control-expose-headers':'Dropbox-API-Result',
+            'dropbox-api-result':JSON.stringify({rev:old.rev})}});
+        }
+        if(name.startsWith('/Receipts/') && receiptUploadsBeforeFailure-- === 0) return route.fulfill({status:503});
+        if(old ? mode.update !== old.rev : mode['.tag'] !== 'add') return route.fulfill({status:409});
+        const rev = String(Number(old?.rev || '0') + 1);
+        files.set(name,{body:req.postDataBuffer(),rev});
+        uploaded.push(name);
+        return route.fulfill({json:{rev}});
+      });
+      await target.evaluate(() => localStorage.setItem('wealthPlanner.dropbox', JSON.stringify({access:'sample-token',expiresAt:Date.now()+3600000})));
+    };
+    await connect(page);
+    const legacy = await page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { backupText, bufToBase64, deriveBackupKey } = await import('/src/lib/backup.js');
+      const { putReceiptFile } = await import('/src/lib/receipts.js');
+      const ref = {id:'rc-example-first',name:'Sample invoice.pdf',type:'application/pdf',size:24000,added:'2026-11-02'};
+      state.transactions.push({id:'attachment-payment',what:'Sample deposit',amount:250,date:'2026-11-02',receipts:[ref]});
+      await putReceiptFile(ref,new Blob(['%PDF-1.4\n' + 'Sample PDF bytes. '.repeat(1200)],{type:ref.type}));
+      const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveBackupKey('sample passphrase',salt);
+      const encrypted = await crypto.subtle.encrypt({name:'AES-GCM',iv}, key, new TextEncoder().encode(await backupText(false)));
+      return {wealthPlannerSync:1,rev:1,savedAt:new Date().toISOString(),savedBy:'earlier-device',
+        salt:bufToBase64(salt),iv:bufToBase64(iv),ciphertext:bufToBase64(encrypted)};
+    });
+    files.set(household,{body:Buffer.from(JSON.stringify(legacy)),rev:'1'});
+    const unlock = target => target.evaluate(async () => (await import('/src/lib/foldersync.js')).unlockSync('sample passphrase',false,'dropbox'));
+    const sync = (target, opts={}) => target.evaluate(async o => (await import('/src/lib/foldersync.js')).syncNow(o),opts);
+    const pull = async target => {
+      const result = await sync(target,{force:'pull'});
+      check(result.status === 'pull','the Dropbox copy was not read: ' + result.status);
+      await target.evaluate(async ({text,rev}) => {
+        const { setState, migrateState } = await import('/src/state.js');
+        setState(migrateState(JSON.parse(text)));
+        await (await import('/src/lib/foldersync.js')).pulled(rev);
+      },result);
+      return JSON.parse(result.text);
+    };
+    check((await unlock(page)).ok,'the existing inline copy could not be unlocked');
+    const other = await fresh();
+    try{
+      await quiet(other.page);
+      await connect(other.page);
+      check((await unlock(other.page)).ok,'the second device could not unlock Dropbox');
+      const legacyCopy = await pull(other.page);
+      check(!legacyCopy.receiptFiles && await other.page.evaluate(async () => !!(await (await import('/src/lib/receipts.js')).getReceiptFile('rc-example-first'))?.blob),
+        'the existing inline receipt did not open on another device');
+      await pull(page);
+      await page.evaluate(async () => {
+        const { state } = await import('/src/state.js');
+        const { putReceiptFile } = await import('/src/lib/receipts.js');
+        const ref = {id:'rc-example-other',name:'Sample inspection invoice.pdf',type:'application/pdf',size:33,added:'2026-11-02'};
+        await putReceiptFile(ref,new Blob(['%PDF-1.4\nSample inspection invoice'],{type:ref.type}));
+        state.transactions.find(t => t.id === 'attachment-payment').receipts.push(ref);
+        (await import('/src/lib/foldersync.js')).markChanged();
+      });
+      receiptUploadsBeforeFailure = 1;
+      check((await sync(page)).status === 'attachment-sync-failed' && files.get(household).rev === '1',
+        'a failed attachment upload published a household revision');
+      check((await sync(page)).status === 'pushed','retrying the Dropbox sync failed');
+      const attachments = [...files.keys()].filter(name => name.startsWith('/Receipts/'));
+      check(attachments.length === 2 && attachments.every(name => /^\/Receipts\/[a-f0-9]{64}\.bin$/.test(name) &&
+        !files.get(name).body.toString().includes('Sample')), 'separate files exposed invoice names or plain bytes');
+      check(files.get(household).body.length < Buffer.byteLength(JSON.stringify(legacy)) - 15000, 'the finance file still carries the attachment bytes');
+      const original = files.get(attachments[1]);
+      const damaged = Buffer.from(original.body);
+      damaged[damaged.length - 1] ^= 1;
+      files.set(attachments[1],{ ...original, body:damaged });
+      check((await sync(other.page,{force:'pull'})).status === 'attachment-sync-failed', 'a corrupt attachment was accepted as valid');
+      files.set(attachments[1],original);
+      const latest = await pull(other.page);
+      check(!latest.receiptFiles && !latest.dropboxReceiptIds, 'the sync storage format leaked into household state');
+      const backup = await other.page.evaluate(async () => JSON.parse(await (await import('/src/lib/backup.js')).backupText(false)).receiptFiles);
+      check(Buffer.from(backup['rc-example-other'].data,'base64').toString().includes('Sample inspection invoice') &&
+        Buffer.from(backup['rc-example-first'].data,'base64').length > 20000, 'the full backup on the second device missed an encrypted attachment');
+      const count = uploaded.filter(name => name.startsWith('/Receipts/')).length;
+      await page.evaluate(async () => {
+        (await import('/src/state.js')).state.transactions.find(t => t.id === 'attachment-payment').amount = 300;
+        (await import('/src/lib/foldersync.js')).markChanged();
+      });
+      check((await sync(page)).status === 'pushed' && uploaded.filter(name => name.startsWith('/Receipts/')).length === count,
+        'a finance edit re-uploaded an existing attachment');
+      await pull(other.page);
+      await other.page.evaluate(async () => (await import('/src/lib/receipts.js')).deleteReceiptFile('rc-example-other'));
+      check((await sync(other.page)).status === 'same' && await other.page.evaluate(async () => !!(await (await import('/src/lib/receipts.js')).getReceiptFile('rc-example-other'))?.blob),
+        'Sync now did not recover a missing device file from the same Dropbox revision');
+      await go(other.page,'settings','data-accounts-sub','preferences');
+      const status = other.page.locator('#safekeepingBody').getByText('Receipts and invoices sync separately as encrypted files.',{exact:false});
+      await status.waitFor();
+      if(process.env.DROPBOX_ATTACHMENT_SHOTS){
+        await status.evaluate(el => el.closest('.sk-block').scrollIntoView({block:'center'}));
+        await settle(other.page);
+        await other.page.screenshot({path:path.join(process.env.DROPBOX_ATTACHMENT_SHOTS,'dropbox-attachment-sync.png'),style:'#toastWrap { visibility:hidden; }'});
+      }
+    } finally { await other.ctx.close(); }
+  },
   async propertypurchaseinvoices(page){
     await quiet(page);
     if(process.env.PURCHASE_INVOICE_SHOTS) await page.setViewportSize({width:390,height:900});

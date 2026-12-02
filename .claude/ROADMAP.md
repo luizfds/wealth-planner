@@ -6197,3 +6197,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Purchase bills in Today and the bell (December 2026)
 
 `[x]` Surface due and overdue post-settlement purchase bills in Needs you and the notification bell, with direct actions to log the balance or confirm the invoice.
+
+## Suggest purchase bill matches during bank review (December 2026)
+
+`[~]` Suggest individual debits for open purchase bills, require confirmation, and update the bill, reminders and forecasts when the payment imports.

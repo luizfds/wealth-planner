@@ -217,6 +217,12 @@ export function transactionKey(dateStr, amount, description){
   return [dateStr || "", Math.round(Math.abs(Number(amount) || 0) * 100), normaliseDescription(description)].join("|");
 }
 
+function bankPurchaseMatchKey(t){
+  return JSON.stringify([t.id, t.date, t.amount, t.what, t.account, t.accountId, t.bankWhat, t.matched,
+    t.reviewed, t.linkedExpenseId, t.project, t.trip, t.eventItemId, t.forProperty, t.forCost,
+    (t.receipts || []).map(ref => ref.id)]);
+}
+
 // ---------------- The parse ----------------
 // opts.existing: the transactions already in state, used only for duplicate flagging; opts.received and
 // opts.transfers (v3.209.1): money received and transfers, likewise.
@@ -276,7 +282,8 @@ export function parseBankCsv(rows, opts){
   var pool = (opts.existing || []).map(function(t){
     var amt = Number(t.amount) || 0, said = t.bankWhat || t.what || "";
     return { id: t.id || null, described: !!normaliseDescription(said), key: transactionKey(t.date, t.amount, said), ukey: transactionKey(t.date, t.amount, ""),
-      date: t.date || "", cents: Math.round(Math.abs(amt) * 100), spend: amt >= 0, account: t.account || "", what: t.what || "", kind: "tx", used: false };
+      date: t.date || "", cents: Math.round(Math.abs(amt) * 100), spend: amt >= 0, account: t.account || "", what: t.what || "", kind: "tx", used: false, transaction:t,
+      reviewExact:!!(t.id && t.receipts?.length && !t.bankWhat && !t.matched && t.reviewed == null) };
   });
   // v3.209.1: money received (opts.received — pay, rent, a property manager's statement's payment) and transfers
   // (opts.transfers) are already in the app too, and a bank statement shows them as well: received as money in,
@@ -300,9 +307,17 @@ export function parseBankCsv(rows, opts){
     });
   });
   // What a row matched, for the preview; `kind` says when it was money received or a transfer.
-  function matchOf(e){ var m = { id: e.id, date: e.date, what: e.what, amount: e.cents / 100 }; if(e.kind !== "tx") m.kind = e.kind; return m; }
-  // A received or transfer entry only matches a row going the same way, through the same account when both say.
-  function sameWay(e, spend){ return e.kind === "tx" || (e.spend === spend && !(opts.account && e.account && e.account !== opts.account)); }
+  function matchOf(e){
+    const m = { id:e.id, date:e.date, what:e.what, amount:e.cents / 100 };
+    if(e.kind !== "tx") m.kind = e.kind;
+    else if(opts.reviewMatches){
+      m.key = bankPurchaseMatchKey(e.transaction);
+      m.hasReceipt = !!e.transaction.receipts?.length;
+    }
+    return m;
+  }
+  function sameWay(e, spend){ return e.spend === spend && !(opts.account && e.account && e.account !== opts.account); }
+  if(opts.account) pool.sort((a, b) => Number(b.account === opts.account) - Number(a.account === opts.account));
   function take(test){
     var hit = pool.find(function(e){ return !e.used && test(e); });
     if(hit) hit.used = true;
@@ -323,14 +338,15 @@ export function parseBankCsv(rows, opts){
     if(signed === 0) return; // a $0 line is a statement artifact, not a transaction
     var description = (columns.description !== undefined ? (cells[columns.description] || "") : "").trim();
     var key = transactionKey(dateStr, signed, description);
-    var dupOf = take(function(e){ return e.described && e.key === key; });
+    var dupOf = take(function(e){ return e.described && !e.reviewExact && e.key === key && sameWay(e, signed < 0); });
     var duplicate = !!dupOf;
     // Only ever a *possible* duplicate, and only when it isn't already a certain one — consumed per
     // match, so two hand-logged $20 rows on a day absorb two bank rows and a third stays new.
     var possibleDuplicate = false, matched = null;
     if(!duplicate){
       var ukey = transactionKey(dateStr, signed, "");
-      matched = take(function(e){ return !e.described && e.ukey === ukey && sameWay(e, signed < 0); });
+      matched = take(function(e){ return e.reviewExact && e.key === key && sameWay(e, signed < 0); }) ||
+        take(function(e){ return !e.described && e.ukey === ukey && sameWay(e, signed < 0); });
       possibleDuplicate = !!matched;
     }
     out.push({

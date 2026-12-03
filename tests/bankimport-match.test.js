@@ -48,8 +48,33 @@ test("a hand-logged row takes the bank's amount and date, keeping its line and w
 test("imported as new instead, nothing is matched", function(){
   withLedger(function(){
     startBankImport(CSV, "card-a.csv");
-    BI.bankImport.includePossibleDuplicates = true;
+    BI.setIncludePossibleDuplicates(true);
     assert.equal(commitBankImport().reconciled.length, 0);
+  });
+});
+
+test("receipt matches need a choice and can be mixed with new transactions in the same import", function(){
+  withLedger(function(){
+    const receipt = { id:"sample-receipt", name:"Sample receipt.pdf" };
+    state.transactions[0].receipts = [receipt];
+    startBankImport(CSV,"card-a.csv");
+    BI.setStatementAccount("Card A");
+    assert.match(commitBankImport().problem,/Review the possible receipt matches/);
+    assert.equal(state.transactions.length,2);
+    assert.equal(BI.setBankMatchChoice(2,"match"),true);
+    assert.equal(BI.setBankMatchChoice(3,"new"),true);
+    const res = commitBankImport();
+    assert.equal(res.saved,true);
+    assert.deepEqual(res.reconciled.map(row=>row.id),["h1"]);
+    assert.equal(res.ids.length,2);
+    assert.equal(state.transactions[0].amount,18.54);
+    assert.equal(state.transactions[0].receipts[0],receipt);
+    assert.equal(state.transactions[1].what,"");
+    assert.equal(state.transactions[1].date,"2026-03-12");
+    undoBankImport(res.ids,res.lineIds,res.receivedIds,res.transferIds,res.balanceSet,res.reconciled);
+    assert.equal(state.transactions.length,2);
+    assert.equal(state.transactions[0].amount,18);
+    assert.equal(state.transactions[0].receipts[0],receipt);
   });
 });
 
@@ -61,7 +86,7 @@ test("what's logged on the account inside the statement's dates and not on it is
     startBankImport(CSV, "card-a.csv");
     BI.bankImport.account = "Card A";
     assert.deepEqual(BI.strayLogged().map(function(t){ return t.id; }), ["h3"], "inside the dates, on the card, matched by nothing");
-    BI.bankImport.includePossibleDuplicates = true;
+    BI.setIncludePossibleDuplicates(true);
     assert.deepEqual(BI.strayLogged().map(function(t){ return t.id; }).sort(), ["h1", "h3"], "imported as new, the hand-logged one is left over");
   });
 });

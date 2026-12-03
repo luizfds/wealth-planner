@@ -6229,3 +6229,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Save receipts before filing (December 2026)
 
 `[x]` Capture photos and PDFs in the Money review inbox, suggest related transactions or property bills for confirmation, and preserve unfiled receipts in backups and Dropbox sync.
+
+## Match unfiled receipts during bank import (December 2026)
+
+`[x]` Suggest inbox receipts next to matching statement debits, confirm the receipt in review, and file it when the import saves. Keep receipts in the inbox on cancellation or a failed save.

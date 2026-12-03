@@ -7,9 +7,12 @@ import { openImportChooser } from "./importchooserwiring.js";
 import { persist } from "../state.js";
 import { detailTarget, detailView } from "./detail.js";
 import { renderSharedGroups, renderBudgetGroupByToggle, revealBudgetLine } from "./expenses.js";
-import { showPage, showAssetsSubpage, showExpensesSubpage, showAccountsSubpage, goBackInApp } from "./nav.js";
-import { openSearch, closeSearch, setSearchQuery, getSearchResult, unavailableSearchResult } from "./search.js";
+import { currentView, showPage, showAssetsSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, goBackInApp } from "./nav.js";
+import { openSearch, closeSearch, setSearchQuery, getSearchResult, searchFileMissing, unavailableSearchResult } from "./search.js";
 import { pushActiveOverlay, requestCloseActiveOverlay, forgetActiveOverlay } from "../lib/overlaystack.js";
+import { openReceipt } from "../lib/receipts.js";
+import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
+import { renderSafekeeping } from "./safekeeping.js";
 
 // ---------------- Cross-page search ----------------
 function openSearchOverlay(){
@@ -56,22 +59,79 @@ export function openDetail(kind, id, opts){
   showPage("detail", { replace: !!(opts && opts.replace) });
 }
 
+function leaveSearch(){
+  closeSearch();
+  // Replace the overlay's history entry with the destination so Back returns to the previous page.
+  forgetActiveOverlay();
+}
+
+function revealSearchTarget(element){
+  if(!element) return;
+  for(let fold = element.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+  element.focus({ preventScroll:true });
+  element.scrollIntoView({ block:"center" });
+}
+
+async function viewAttachmentSource({ extra }){
+  const replace = { replace:true };
+  if(extra.detail){ openDetail(extra.detail.kind, extra.detail.id, replace); return; }
+  const { kind, propertyId, rowId, fy, ownerKey } = extra.attachment.source;
+  const file = '[data-rc-open="' + CSS.escape(extra.attachment.id) + '"]';
+  if(fy){
+    if(!await showPage("tax", replace)) return;
+    setTaxYearSelected(fy);
+    await showTaxSubpage("documents", replace);
+    renderTaxYear();
+    const field = document.querySelector('#taxSub-documents [data-rc-add="' + CSS.escape(ownerKey) + '"]')?.closest(".rc-field");
+    revealSearchTarget(field?.querySelector(file));
+    return;
+  }
+  if(!await showPage("properties", replace)) return;
+  const buying = kind === "purchase-cost";
+  const card = document.getElementById((buying ? "buying-" : "property-card-") + propertyId);
+  if(!buying) card?.querySelector('[data-prop-tab][data-tab="money"]')?.click();
+  const attribute = buying ? "data-buy-cost" : kind === "property-bill" ? "data-property-bill" : "data-settled-invoice";
+  const row = card?.querySelector("[" + attribute + '="' + CSS.escape(rowId) + '"]');
+  revealSearchTarget(row?.querySelector(file) || row?.querySelector("summary") || card);
+}
+
+async function recoverSearchFile(){
+  leaveSearch();
+  const replace = { replace:true };
+  if(!await showPage("settings", replace)) return;
+  await showAccountsSubpage("preferences", replace);
+  await renderSafekeeping();
+  if(currentView().page !== "settings" || currentView().sub !== "preferences") return;
+  const missing = document.getElementById("attachmentCheckMissing");
+  if(missing) missing.open = true;
+  revealSearchTarget(document.getElementById("attachmentCheckTitle"));
+}
+
 export function wireSearch(){  document.getElementById("searchBtn").addEventListener("click", openSearchOverlay);
-  document.getElementById("searchRoot").addEventListener("click", function(e){
+  document.getElementById("searchRoot").addEventListener("click", async function(e){
     if(e.target.closest("[data-search-close]") || e.target === e.target.closest("[data-search-backdrop]")){
       requestCloseActiveOverlay();
       return;
     }
-    var resultBtn = e.target.closest("[data-search-result]");
+    const sourceBtn = e.target.closest("[data-search-source]");
+    var resultBtn = sourceBtn || e.target.closest("[data-search-result]");
     if(!resultBtn) return;
-    var result = getSearchResult(Number(resultBtn.getAttribute("data-search-result")));
+    var result = getSearchResult(Number(sourceBtn ? sourceBtn.dataset.searchSource : resultBtn.dataset.searchResult));
     if(!result){ unavailableSearchResult(); return; }
-    closeSearch();
-    // Not requestCloseActiveOverlay() — we're navigating to a specific destination right away, so
-    // the search-open history entry gets replaced by that destination's own (via showPage's
-    // {replace:true}) instead of popped: pressing back from there should land wherever the user
-    // was *before* opening search, not resurrect an empty search overlay in between.
-    forgetActiveOverlay();
+    if(sourceBtn){
+      leaveSearch();
+      await viewAttachmentSource(result);
+      return;
+    }
+    const file = result.extra.attachment;
+    if(file){
+      const dialog = resultBtn.closest("dialog");
+      if(searchFileMissing(file.id) || !(await openReceipt(file.id))){
+        if(dialog.open) await recoverSearchFile();
+      }
+      return;
+    }
+    leaveSearch();
     if(result.extra.importChooser){ openImportChooser(null, { replace: true }); return; }
     // v3.128.0: a thing with a page of its own lands there.
     if(result.extra.detail){ openDetail(result.extra.detail.kind, result.extra.detail.id, { replace: true }); return; }

@@ -158,3 +158,30 @@ test("computed income retains its source identity when regenerated", function(){
     assert.equal(resolveSearchResult(hit.key).label, "Updated take-home");
   });
 });
+
+test("attachments match filenames and related records without opening the files", function(){
+  const ref = (id, name) => ({ id, name });
+  withState({
+    purchases: [{ id:"buying-home", what:"8 Example Road", costs:[{ id:"survey", what:"Building survey", receipts:[ref("survey-pdf", "report.pdf")] }] }],
+    properties: [{ id:"owned-home", what:"4 Sample Lane", purchaseBills:[{ id:"bill", what:"Conveyancing", receipts:[ref("legal-pdf", "invoice-076.pdf")] }],
+      purchaseInvoices:[{ id:"historic", what:"Inspection", receipts:[ref("archive-pdf", "condition.pdf")] }] }],
+    transactions: [{ id:"payment", what:"Elm Legal", date:"2026-11-30", forProperty:"owned-home", forCost:"bill", receipts:[ref("proof", "payment.jpg")] }],
+    shared: [{ id:"internet", what:"Home internet", receipts:[ref("internet-pdf", "monthly-charge.pdf")] }],
+    home: { Move:[{ id:"moving", what:"Moving quote", receipts:[ref("quote", "removals.pdf")] }] },
+    taxYears: { 2025:{ people:{ Alex:{ deductions:[{ what:"Equipment", receipts:[ref("equipment", "purchase.png")] }] } },
+      evidenceReceipts:{ "prop:owned-home:agent":[ref("summary", "annual.pdf")] } } }
+  }, function(){
+    const attachment = query => searchApp(query).find(r => r.extra.attachment);
+    assert.equal(attachment("SURVEY Example Road").label, "report.pdf");
+    assert.deepEqual(attachment("sample conveyancing invoice").extra.attachment.source, { kind:"property-bill", propertyId:"owned-home", rowId:"bill" });
+    assert.equal(attachment("sample elm legal").extra.detail.id, "payment");
+    assert.equal(attachment("inspection sample").extra.attachment.source.kind, "property-invoice");
+    assert.equal(attachment("home internet receipt").extra.detail.id, "internet");
+    assert.equal(attachment("move removals").label, "removals.pdf");
+    assert.equal(attachment("FY25/26 Alex equipment").extra.attachment.source.ownerKey, "ded:2025:Alex:0");
+    assert.equal(attachment("sample agent annual").extra.attachment.source.ownerKey, "ev:2025:prop:owned-home:agent");
+    const key = attachment("invoice-076.pdf").key;
+    state.properties[0].purchaseBills[0].receipts = [];
+    assert.equal(resolveSearchResult(key), null);
+  });
+});

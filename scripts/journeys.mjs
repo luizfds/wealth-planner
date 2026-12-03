@@ -10799,6 +10799,98 @@ const JOURNEYS = {
     check(afterRecovery === beforeRecovery,'recovery changed saved household keys: ' + Object.keys(afterKeys)
       .filter(key => JSON.stringify(beforeKeys[key]) !== JSON.stringify(afterKeys[key])).join(', '));
     await capture('03-all-attachments-available');
+  },
+  async attachmentsearch(page){
+    await quiet(page);
+    const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmWQAAAAASUVORK5CYII=';
+    const pdf = statementPdf([['Sample conveyancing invoice']]).toString('base64');
+    await page.evaluate(async ({image,pdf}) => {
+      const { state, commit } = await import('/src/state.js');
+      const { putReceiptFile } = await import('/src/lib/receipts.js');
+      const { base64ToBuf } = await import('/src/lib/backup.js');
+      const ref = (id, name, type = 'application/pdf') => ({id,name,type,added:'2026-10-30'});
+      const invoice = ref('search-invoice','Conveyancing invoice.pdf');
+      const receipt = ref('search-receipt','Payment receipt.png','image/png');
+      const missing = ref('search-missing','Survey invoice.pdf');
+      const archived = ref('search-archive','Inspection invoice.pdf');
+      const checklist = ref('search-tax','Equipment receipt.png','image/png');
+      state.properties.push({id:'search-house',what:'5 Sample Lane',kind:'PPOR',purchasePrice:700000,value:700000,purchaseDate:'2026-10-30',
+        loans:[],expenses:[],income:[],
+        purchaseBills:[{id:'search-bill',what:'Conveyancing',amount:1200,receipts:[invoice]}],
+        purchaseInvoices:[{id:'search-inspection',what:'Building inspection',amount:375,receipts:[archived]}]});
+      state.purchases = [{id:'search-buying',what:'9 Sample Road',price:600000,settleDate:'2026-11-30',
+        costs:[{id:'search-survey',what:'Building survey',kind:'cash',amount:500,receipts:[missing]}]}];
+      state.transactions.push({id:'search-payment',what:'Elm Legal',amount:325,date:'2026-10-30',
+        forProperty:'search-house',forCost:'search-bill',receipts:[receipt]});
+      const { getTaxPeople } = await import('/src/calc/tax.js');
+      const { personYear } = await import('/src/calc/taxyear.js');
+      const person = getTaxPeople()[0];
+      personYear(2024,person,true).deductions.push({what:'Work equipment',label:'D5',amount:275,receipts:[checklist]});
+      for(const file of [invoice,receipt,archived,checklist]) await putReceiptFile(file,
+        new Blob([base64ToBuf(file.type === 'image/png' ? image : pdf)],{type:file.type}));
+      commit(['properties','purchases','transactions','tax']);
+    },{image,pdf});
+
+    const shots = process.env.ATTACHMENT_SEARCH_SHOTS;
+    const capture = async name => {
+      if(shots) await page.screenshot({path:path.join(shots,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    const input = page.locator('#searchInput');
+    const open = async query => {
+      await click(page,'#searchBtn');
+      await input.fill(query);
+    };
+    const result = title => page.locator('.search-file-row').filter({has:page.getByText(title,{exact:true})});
+    await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+    await open('sample lane');
+    const missing = result('Survey invoice.pdf');
+    await result('Conveyancing invoice.pdf').getByText('Open file',{exact:true}).waitFor();
+    check(await page.locator('.search-file-row').count() === 3,'property context missed an attachment');
+    await capture('01-search-results');
+    await page.setViewportSize({width:320,height:844});
+    check(await page.locator('.search-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1),'attachment search overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await input.fill('Elm Legal receipt');
+    const receipt = result('Payment receipt.png');
+    await receipt.getByText('Open file',{exact:true}).waitFor();
+    const opening = page.waitForEvent('popup');
+    await input.press('Enter');
+    const viewer = await opening;
+    await viewer.waitForURL(/^blob:/);
+    await viewer.waitForFunction(() => document.querySelector('img')?.naturalWidth > 0);
+    await viewer.close();
+    check(await input.inputValue() === 'Elm Legal receipt','opening a receipt left the search');
+    await receipt.getByRole('button',{name:'View transaction for Payment receipt.png',exact:true}).click();
+    await waited(page,() => location.pathname.endsWith('/detail/transaction/search-payment'),'the receipt’s transaction');
+    await page.locator('#detailBody').getByText('Elm Legal',{exact:true}).waitFor();
+    await capture('02-transaction');
+    await page.goBack();
+    await waited(page,() => document.body.dataset.currentPage === 'dashboard' && !document.querySelector('.search-dialog'),'the page before attachment search');
+
+    const openSource = async (query, name, action, selector) => {
+      await open(query);
+      await result(name).getByRole('button',{name:action + ' for ' + name,exact:true}).click();
+      await page.waitForFunction(sel => document.activeElement?.matches(sel),selector);
+    };
+    await openSource('5 sample conveyancing','Conveyancing invoice.pdf','View bill','[data-property-bill="search-bill"] [data-rc-open="search-invoice"]');
+    await capture('03-purchase-bill');
+    await openSource('inspection invoice.pdf','Inspection invoice.pdf','View cost','[data-settled-invoice="search-inspection"] [data-rc-open="search-archive"]');
+    await openSource('survey 9 sample','Survey invoice.pdf','View bill','[data-buy-cost="search-survey"] [data-rc-open="search-missing"]');
+    await openSource('work equipment fy24/25','Equipment receipt.png','View tax record','#taxSub-documents [data-rc-open="search-tax"]');
+    await open('survey invoice.pdf');
+    await missing.getByText('Missing on this device',{exact:true}).waitFor();
+    await capture('04-missing-file');
+    await missing.getByRole('button',{name:'Recover file Survey invoice.pdf',exact:true}).click();
+    await page.locator('#attachmentCheckMissing[open]').getByText('Survey invoice.pdf',{exact:true}).waitFor();
+    await page.locator('#attachmentCheck').getByRole('button',{name:'Recover from a backup',exact:true}).waitFor();
+    await capture('05-recover-file');
+    await open('survey invoice.pdf');
+    await page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      state.purchases[0].costs[0].receipts = [];
+    });
+    await missing.locator('[data-search-result]').click();
+    await page.getByRole('status').filter({hasText:'That record is no longer available.'}).waitFor();
   }
 };
 

@@ -6224,4 +6224,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Find receipts and invoices in search (December 2026)
 
-`[~]` Search attachments by file and record details, open the file or its source, and find recovery for files missing on this device.
+`[x]` Search attachments by file and record details, open the file or its source, and find recovery for files missing on this device.

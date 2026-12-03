@@ -11157,6 +11157,108 @@ const JOURNEYS = {
     await panel.locator('[data-bank-save-status]').evaluate(el=>el.scrollIntoView({block:'center'}));
     await shot('04-receipts-safe-on-failure');
     await page.evaluate(() => { Storage.prototype.setItem = window.bankReceiptSetItem; });
+  },
+  async readreceiptpdf(page){
+    await quiet(page);
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await go(page,'expenses','data-expenses-sub','budget');
+    const folder = process.env.RECEIPT_PDF_SHOTS;
+    const shot = async name => {
+      if(folder) await page.screenshot({path:path.join(folder,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await page.evaluate(() => window.scrollTo(0,0));
+    await settle(page);
+    await shot('00-money-budget');
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('button',{name:'+ Add receipt',exact:true}).click();
+    await (await picker).setFiles([
+      {name:'receipt-017.pdf',mimeType:'application/pdf',buffer:statementPdf([
+        ['Tax invoice'], ['Supplier:', 'Millstone Lunch'], ['Receipt date:', '02/11/2026'], ['Due date:', '27/11/2026'],
+        ['Subtotal:', '$43.64'], ['GST:', '$4.36'], ['Invoice total:', '$48.00'], ['Amount due:', '$38.00']
+      ])},
+      {name:'ambiguous.pdf',mimeType:'application/pdf',buffer:statementPdf([
+        ['Merchant: Sample Services'], ['Due date: 15/11/2026'], ['Total $25.00'], ['Receipt total $30.00']
+      ])},
+      {name:'no-text.pdf',mimeType:'application/pdf',buffer:statementPdf([[]])}
+    ]);
+
+    const inbox = page.locator('[data-review-section="receipts"]');
+    await inbox.getByRole('heading',{name:'Needs filing 3'}).waitFor();
+    const dialog = page.getByRole('dialog',{name:'File receipt',exact:true});
+    const merchant = dialog.getByLabel('Merchant (optional)');
+    const date = dialog.getByLabel('Receipt date (optional)');
+    const amount = dialog.getByLabel('Total (optional)');
+    const status = dialog.locator('[data-receipt-pdf-status]');
+    const open = async name => {
+      const row = inbox.locator('.bh-review-item').filter({has:page.getByText(name,{exact:true})});
+      if(!await row.isVisible()) await inbox.locator('[data-review-more] > summary').click();
+      if(!await row.evaluate(el => el.open)) await row.locator('summary').click();
+      await row.getByRole('button',{name:'Review & file',exact:true}).click();
+    };
+    const close = async () => {
+      await dialog.getByRole('button',{name:'Close',exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
+    };
+    const read = () => dialog.getByRole('button',{name:'Read details',exact:true}).click();
+    const suggested = 'Review the suggested details and save them when ready.';
+    const savedHints = () => stored(page,`state.receiptInbox.some(row=>row.name==='receipt-017.pdf' && row.merchant==='Millstone Lunch Bar' && row.date==='2026-11-02' && row.amount===48)`);
+    await open('receipt-017.pdf');
+    await shot('01-read-details');
+    await read();
+    await status.getByText(suggested,{exact:true}).waitFor();
+    check(await merchant.inputValue() === 'Millstone Lunch' && await date.inputValue() === '2026-11-02' &&
+      Number(await amount.inputValue()) === 48, 'the PDF reader did not recognise the supplier, receipt date and full total');
+    check(await stored(page,`state.receiptInbox.some(row=>row.name==='receipt-017.pdf' && !row.merchant && !row.date && row.amount===null)`),
+      'reading the PDF saved matching details before confirmation');
+    await page.setViewportSize({width:320,height:844});
+    check(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1),'matching details overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    await shot('02-suggested-details');
+    await close();
+    await open('receipt-017.pdf');
+    check(await merchant.inputValue() === '' && await date.inputValue() === '' && await amount.inputValue() === '',
+      'closing the review kept unconfirmed details');
+    await read();
+    await status.getByText(suggested,{exact:true}).waitFor();
+    await merchant.fill('Millstone Lunch Bar');
+    await read();
+    await status.getByText(/Your existing details are unchanged/).waitFor();
+    check(await merchant.inputValue() === 'Millstone Lunch Bar','reading again overwrote the user’s edit');
+    await dialog.getByRole('button',{name:'Save matching details',exact:true}).click();
+    check(await savedHints(),'edited suggestions were not saved');
+    await status.getByText('Matching details saved.',{exact:true}).waitFor();
+    await close();
+    await open('ambiguous.pdf');
+    await read();
+    await status.getByText(suggested,{exact:true}).waitFor();
+    check(await merchant.inputValue() === 'Sample Services' && await date.inputValue() === '' && await amount.inputValue() === '',
+      'the PDF reader guessed a due date or chose between competing totals');
+    await shot('03-unclear-fields');
+    await close();
+    await open('no-text.pdf');
+    await read();
+    await status.getByText(/No selectable text found/).waitFor();
+    await shot('04-no-selectable-text');
+    await close();
+    await page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { deleteReceiptFile } = await import('/src/lib/receipts.js');
+      await deleteReceiptFile(state.receiptInbox.find(row=>row.name==='no-text.pdf').id);
+    });
+    await open('no-text.pdf');
+    await read();
+    await status.getByText(/The PDF is missing on this device/).waitFor();
+    await close();
+
+    await go(page,'expenses','data-expenses-sub','spending');
+    const bank = page.locator('#bankImportCard');
+    if(!await bank.evaluate(el => el.open)) await bank.locator('summary').first().click();
+    await page.setInputFiles('#bankImportFile',{
+      name:'Everyday Account sample.csv',mimeType:'text/csv',
+      buffer:Buffer.from('Date,Description,Debit,Credit\n2026-11-02,Millstone Lunch Bar,48,\n')
+    });
+    await bank.getByRole('button',{name:'Use receipt receipt-017.pdf',exact:true}).waitFor();
+    check(await savedHints(),'bank import changed the unfiled matching details without confirmation');
   }
 };
 

@@ -90,11 +90,15 @@ export function detachReceipt(holder, id){
   return gone;
 }
 
+export function receiptIsPdf(file){
+  return file?.type === "application/pdf" || /\.pdf$/i.test(String(file?.name || ""));
+}
+
 // Whether a file can be kept: an image (any size — it's shrunk first) or a PDF under the cap.
 export function receiptAccepts(file){
   var type = String(file && file.type || ""), name = String(file && file.name || "");
   var isImage = /^image\//.test(type) || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(name);
-  var isPdf = type === "application/pdf" || /\.pdf$/i.test(name);
+  var isPdf = receiptIsPdf(file);
   if(!isImage && !isPdf) return { ok: false, reason: "A receipt has to be a photo or a PDF." };
   if(isPdf && (Number(file.size) || 0) > MAX_FILE_BYTES) return { ok: false, reason: "That PDF is over 4 MB — a receipt that size is usually a scan at too high a setting." };
   return { ok: true, image: isImage };

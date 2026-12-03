@@ -1,16 +1,19 @@
 import { state, commit, genId, onPendingWork } from "../state.js";
 import { attachReceipt, detachReceipt, receiptRefsById } from "../calc/receipts.js";
 import { findReceiptTargets, receiptFilingTargets, receiptHints, receiptTargetDescription } from "../calc/receiptinbox.js";
+import { receiptPdfDetails } from "../calc/purchaseinvoice.js";
 import { confirmDialog } from "../lib/dialogs.js";
-import { fieldHtml } from "../lib/field.js";
+import { formatMoney } from "../lib/field.js";
 import { escapeAttr } from "../lib/html.js";
 import { localDateStr, parseAmountInput } from "../lib/format.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
-import { saveReceiptFile } from "../lib/receipts.js";
+import { getReceiptFile, saveReceiptFile } from "../lib/receipts.js";
+import { pdfLines } from "../lib/pdftext.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { budgetLineItems } from "./expenses.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
+import { receiptReviewHtml } from "./receipts.js";
 
 let review;
 let capturing = 0;
@@ -75,20 +78,47 @@ export async function revealReceiptInbox(id, replace = false){
   focusInbox(id);
 }
 
-function reviewHtml(row){
-  return '<form><h2 id="receiptReviewTitle">File receipt</h2><p class="receipt-review-name">' + escapeAttr(row.name) + '</p>' +
-    '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-rc-open="' + escapeAttr(row.id) + '">Open file</button>' +
-    '<button type="button" class="btn btn-sm btn-danger" data-receipt-discard>Remove receipt</button></div>' +
-    '<details class="receipt-review-hints"><summary>Matching details</summary><div class="receipt-review-fields">' +
-      fieldHtml({ id:"receiptMerchant", label:"Merchant (optional)", value:row.merchant, attrs:{ maxlength:160 } }) +
-      fieldHtml({ id:"receiptDate", label:"Receipt date (optional)", type:"date", value:row.date }) +
-      fieldHtml({ id:"receiptAmount", label:"Total (optional)", type:"money", value:row.amount }) +
-      '<button type="button" class="btn btn-sm" data-receipt-save-details>Save matching details</button></div></details>' +
-    fieldHtml({ id:"receiptTargetSearch", type:"search", label:"Find a transaction or property bill", placeholder:"Search by name, amount or property",
-      attrs:{ autocomplete:"off" } }) +
-    '<p class="field-help" data-receipt-match-count role="status"></p><div class="receipt-review-targets" data-receipt-matches></div>' +
-    '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-receipt-close>Close</button>' +
-    '<button type="submit" class="btn btn-primary" disabled>File receipt</button></div></form>';
+async function readMatchingDetails(dialog, button, ref, current, drawTargets){
+  if(button.hasAttribute("aria-disabled")) return;
+  const fields = {
+    merchant:dialog.querySelector("#receiptMerchant"),
+    date:dialog.querySelector("#receiptDate"),
+    amount:dialog.querySelector("#receiptAmount")
+  };
+  const empty = Object.entries(fields).filter(([, field]) => !field.value.trim());
+  dialog.querySelector(".receipt-review-hints").open = true;
+  const status = dialog.querySelector("[data-receipt-pdf-status]");
+  status.textContent = "Reading the PDF on this device…";
+  button.setAttribute("aria-disabled", "true");
+  try{
+    const file = await getReceiptFile(ref.id);
+    if(!current()) return;
+    if(!file?.blob){
+      status.textContent = "The PDF is missing on this device. Recover it from Backup & sync or enter the details below.";
+      return;
+    }
+    const lines = await pdfLines(new Uint8Array(await file.blob.arrayBuffer()));
+    if(!current()) return;
+    if(!lines.length){
+      status.textContent = "No selectable text found. You can enter the details below.";
+      return;
+    }
+    const suggested = receiptPdfDetails(lines);
+    const filled = empty.filter(([key, field]) => suggested[key] !== null && !field.value.trim());
+    for(const [key, field] of filled) field.value = key === "amount" ? formatMoney(suggested[key]) : suggested[key];
+    if(filled.length){
+      status.textContent = "Review the suggested details and save them when ready.";
+      drawTargets();
+    }else{
+      status.textContent = Object.values(suggested).some(value => value !== null)
+        ? "Your existing details are unchanged. Clear a field to try reading it again."
+        : "No clear matching details found. You can enter them below.";
+    }
+  }catch{
+    if(current()) status.textContent = "Couldn’t read this PDF. You can enter the details below.";
+  }finally{
+    button.removeAttribute("aria-disabled");
+  }
 }
 
 function displayedHints(dialog){
@@ -141,7 +171,7 @@ function openReview(id){
   review = dialog;
   dialog.className = "app-dialog receipt-review";
   dialog.setAttribute("aria-labelledby", "receiptReviewTitle");
-  dialog.innerHTML = reviewHtml(row);
+  dialog.innerHTML = receiptReviewHtml(row);
   const search = dialog.querySelector("#receiptTargetSearch");
   const matches = dialog.querySelector("[data-receipt-matches]");
   const status = dialog.querySelector("[data-receipt-match-count]");
@@ -171,6 +201,9 @@ function openReview(id){
       selected = options[Number(button.dataset.receiptTarget)]?.target;
       matches.querySelectorAll("button").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
       submit.disabled = !selected;
+    }else if(button.hasAttribute("data-receipt-read-pdf")){
+      const ref = row.receipts[0];
+      await readMatchingDetails(dialog, button, ref, () => current() && dialog.open && row.receipts[0] === ref, drawTargets);
     }else if(button.hasAttribute("data-receipt-save-details")){
       const before = receiptHints(row.merchant, row.date, row.amount), next = displayedHints(dialog);
       if(dialog.querySelector("#receiptAmount").value.trim() && next.amount === null){
@@ -178,7 +211,11 @@ function openReview(id){
         return;
       }
       Object.assign(row, next);
-      if(saveInboxChange(["receiptInbox"], () => Object.assign(row, before))) showToast("Matching details saved");
+      if(saveInboxChange(["receiptInbox"], () => Object.assign(row, before))){
+        const readStatus = dialog.querySelector("[data-receipt-pdf-status]");
+        if(readStatus?.textContent) readStatus.textContent = "Matching details saved.";
+        showToast("Matching details saved");
+      }
     }else if(button.hasAttribute("data-receipt-discard")){
       const ok = await confirmDialog("Remove " + row.name + " from Needs filing?", { title:"Remove receipt", accept:"Remove receipt", danger:true });
       if(!ok || !dialog.open || !current()) return;

@@ -2101,6 +2101,17 @@ test("bank review draws an unselected receipt choice and escapes the filename", 
   }
 });
 
+test("Needs filing offers PDF text reading beside the existing receipt controls", async () => {
+  const { receiptReviewHtml } = await import("../src/components/receipts.js");
+  const row = { id:"sample", name:"Example <receipt>.pdf", receipts:[{ name:"sample.PDF", type:"application/octet-stream" }] };
+  const pdf = receiptReviewHtml(row);
+  assert.match(pdf, /data-receipt-read-pdf>Read details/);
+  assert.match(pdf, /role="status" data-receipt-pdf-status/);
+  assert.match(pdf, /Example &lt;receipt>\.pdf/);
+  assert.match(pdf, /data-receipt-save-details/);
+  assert.doesNotMatch(receiptReviewHtml({ ...row, name:"photo.png", receipts:[{ name:"photo.png", type:"image/png" }] }), /data-receipt-read-pdf/);
+});
+
 test("receipts: the attach control and Tax → Documents' deductions draw", async function(){
   var rc = await import("../src/components/receipts.js");
   var html = rc.receiptsFieldHtml("tx:t1", [{ id: "rc1", name: "drill.jpg", size: 120000 }]);

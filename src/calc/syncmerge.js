@@ -148,7 +148,7 @@ export function rowLabel(r){
   if(!r || typeof r !== "object") return "";
   return String(r.what || r.name || r.description || r.merchant || r.label || r.symbol || r.title || r.date || "a row");
 }
-var SECTION_LABELS = { transactions: "Spending", transfers: "Transfers", eventSharing: "Shared event spending", incomeLog: "Income received", shared: "Budget", income: "Income",
+var SECTION_LABELS = { transactions: "Spending", receiptInbox: "Receipts to file", transfers: "Transfers", eventSharing: "Shared event spending", incomeLog: "Income received", shared: "Budget", income: "Income",
   assets: "Investments", properties: "Property", accounts: "Accounts", debts: "Debts", importRules: "Import rules", categories: "Categories",
   savingsGoals: "Savings goals", goals: "Goals", trips: "Trips", txViews: "Saved views", activity: "Who changed what", taxYears: "Tax years", home: "Home costs", monthReviews: "Month reviews",
   netWorthLog: "Net worth history", tax: "Tax settings", projection: "Projections", fire: "Retirement", purchase: "Purchase", invest: "Investing plan", purchases: "Buying", scenarioArchive: "Archived scenarios" };

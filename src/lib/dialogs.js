@@ -60,7 +60,7 @@ function question(message, options){
     }
     if(o.alternative){
       var alternate = document.createElement("button");
-      alternate.type = "button"; alternate.className = "btn btn-danger";
+      alternate.type = "button"; alternate.className = o.alternativeNeutral ? "btn" : "btn btn-danger";
       alternate.textContent = o.alternative;
       alternate.addEventListener("click", function(){ answer = "alternative"; close(); });
       d.querySelector(".app-dialog-actions").insertBefore(alternate, submit);

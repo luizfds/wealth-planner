@@ -531,3 +531,18 @@ test("step 49: preserves purchase invoice references through reload and backup r
   migrate();
   assert.deepEqual(s, once);
 });
+
+test("step 50: keeps unfiled receipts once, and drops stale inbox entries already filed on another device", function(){
+  const ref = { id:"unfiled", name:"Example.pdf", type:"application/pdf", size:500, added:"2026-11-12" };
+  const filed = { ...ref, id:"filed" };
+  const queued = { receipts:[ref], merchant:" Example shops ", date:"2026-02-30", amount:100.125 };
+  const s = { transactions:[{ receipts:[filed] }], receiptInbox:[queued, queued, { receipts:[filed] }, null] };
+  run(50,s);
+  assert.deepEqual(s.receiptInbox, [{ id:ref.id, name:ref.name, receipts:[ref], merchant:"Example shops", date:"", amount:100.13 }]);
+  const once = clone(s);
+  run(50,s);
+  assert.deepEqual(s, once);
+  const older = {};
+  run(50,older);
+  assert.deepEqual(older.receiptInbox, []);
+});

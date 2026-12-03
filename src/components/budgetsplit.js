@@ -18,7 +18,7 @@ import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../c
 import { currentScenario } from "../calc/engine.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses.js";
 import { currentStrays } from "./tidy.js";
-import { fmtCurrency0, localDateStr } from "../lib/format.js";
+import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { viewItems, attentionIconHtml, canDismiss } from "../lib/attention.js";
@@ -72,6 +72,7 @@ export function budgetSplitModel(today){
   } catch(e){ notices = []; }
   return { ym: ym, today: today, lines: lines.length, split: split, notices: notices,
     importReviews: importReviewItems(bankReviewDraftSummary(), reviewCount()),
+    receiptInbox: state.receiptInbox || [],
     pace: lifestylePace(planLines, spending, ym, today, { split: split }),
     pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
     sharedCosts: sharedCostsByLine(state, today),
@@ -143,6 +144,7 @@ function reviewCardBody(c){
 
 var TIDY_KINDS = new Set(["misfiled", "property", "propline"]);
 var REVIEW_GROUPS = [
+  { key: "receipts", title: "Needs filing", icon: "receipt", rowName: "receipt" },
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },
   { key: "tidy", title: "Tidy up", icon: "txreview", rowName: "tidy item" },
   { key: "suggestions", title: "Suggestions", icon: "budgetsuggest", rowName: "suggestion" },
@@ -198,10 +200,18 @@ function reviewGroupHtml(group, items){
     group.title + ' <span>' + items.length + '</span></h3>' + items.slice(0, REVIEW_ROWS_SHOWN).map(row).join("") + more + '</section>';
 }
 
-function budgetReviewHtml(cards, notices, imports){
-  var count = cards.length + notices.length + imports.length;
-  if(!count) return emptyStateHtml("All clear — nothing to look at.", { done: true, className: "bh-inbox-done" });
+function budgetReviewHtml(cards, notices, imports, receipts){
+  const add = '<div class="receipt-inbox-entry"><button type="button" class="btn btn-sm" id="receiptInboxAdd" data-receipt-inbox-add>+ Add receipt</button></div>';
+  var count = cards.length + notices.length + imports.length + receipts.length;
+  if(!count) return emptyStateHtml("All clear — nothing to look at.", { done: true, className: "bh-inbox-done" }) +
+    add;
   var groups = [
+    receipts.map(row => ({
+      id:"receipt-" + row.id, type:"receipt", label:row.merchant || "Receipt or invoice", title:row.name,
+      detail:"Added " + (fmtDate(row.receipts[0].added, { year:true }) || "to the inbox"),
+      control:'<button type="button" class="btn btn-sm" data-rc-open="' + escapeAttr(row.id) + '">Open file</button> ' +
+        '<button type="button" class="btn btn-sm btn-primary" data-receipt-inbox-review="' + escapeAttr(row.id) + '">Review &amp; file</button>'
+    })),
     imports,
     cards.filter(function(c){ return TIDY_KINDS.has(c.kind); }),
     cards.filter(function(c){ return !TIDY_KINDS.has(c.kind); }).concat(notices.filter(suggestionNotice)),
@@ -210,7 +220,7 @@ function budgetReviewHtml(cards, notices, imports){
   var names = REVIEW_GROUPS.filter(function(group, i){ return groups[i].length; }).map(function(group){ return group.title; }).join(" · ");
   var open = budgetSplitUi.inboxOpen;
   var sections = open ? REVIEW_GROUPS.map(function(group, i){ return reviewGroupHtml(group, groups[i]); }).join("") : "";
-  return '<div class="bh-review"><button type="button" class="bh-review-toggle" id="moneyReviewInbox" data-inbox-toggle aria-expanded="' + open +
+  return add + '<div class="bh-review"><button type="button" class="bh-review-toggle" id="moneyReviewInbox" data-inbox-toggle aria-expanded="' + open +
     '" aria-controls="bhInboxBody"><span class="bh-review-toggle-text"><b>' + count + ' to look at</b><small>' + names +
     '</small></span><span class="bh-review-action">' + (open ? "Close" : "Review") +
     '<span class="bh-review-chevron" aria-hidden="true"></span></span></button><div class="bh-review-body" id="bhInboxBody"' + (open ? "" : " hidden") + '>' +
@@ -220,9 +230,10 @@ function budgetReviewHtml(cards, notices, imports){
 export function budgetSplitHtml(m){
   var notices = m.notices || [];
   var imports = m.importReviews || [];
+  var receipts = m.receiptInbox || [];
   if(!m.lines){
     var empty = emptyStateHtml("No budget lines yet — add what you spend, and this shows what's left each month.", { scroll: "#sharedGroups", label: "Go to the budget ↓" });
-    return m.inbox.length || notices.length || imports.length ? '<div class="bh-col">' + empty + budgetReviewHtml(m.inbox, notices, imports) + '</div>' : empty;
+    return '<div class="bh-col">' + empty + budgetReviewHtml(m.inbox, notices, imports, receipts) + '</div>';
   }
   var s = m.split, p = m.pace;
   var isNow = m.ym === m.today.slice(0, 7);
@@ -243,7 +254,7 @@ export function budgetSplitHtml(m){
     '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' +
   '</section>';
   // 2. What needs you.
-  var inbox = budgetReviewHtml(m.inbox, notices, imports);
+  var inbox = budgetReviewHtml(m.inbox, notices, imports, receipts);
   // 3. What's coming.
   var dueTotal = m.upcoming.reduce(function(t, b){ return t + (Number(b.amount) || 0); }, 0);
   var coming = '<section class="bh-sec"><h3>Coming up <small>' + (m.upcoming.length ? 'next 7 days · ' + money(dueTotal) : 'next 7 days') + '</small></h3>' +

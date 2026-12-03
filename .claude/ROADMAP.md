@@ -6225,3 +6225,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Find receipts and invoices in search (December 2026)
 
 `[x]` Search attachments by file and record details, open the file or its source, and find recovery for files missing on this device.
+
+## Save receipts before filing (December 2026)
+
+`[x]` Capture photos and PDFs in the Money review inbox, suggest related transactions or property bills for confirmation, and preserve unfiled receipts in backups and Dropbox sync.

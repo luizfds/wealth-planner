@@ -39,6 +39,7 @@ function unlock(){
   try{ sessionStorage.setItem("wealthPlanner.unlocked", "1"); }catch(e){}
   document.documentElement.classList.remove("is-locked");
   lockScreen.hidden = true;
+  window.dispatchEvent(new Event("wp-unlocked"));
 }
 async function askNewPasscode(){
   var pass = await textDialog("Choose a passcode for this device. This hides the app on a shared screen; it does not encrypt browser storage.", "", {title:"Set device passcode",label:"Passcode",password:true,repeat:true,required:true,minLength:4,accept:"Set passcode"});

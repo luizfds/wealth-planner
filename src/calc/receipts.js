@@ -24,6 +24,7 @@ export function* receiptOwners(st){
     }
   }
   yield* holders(st.transactions, "transaction");
+  yield* holders(st.receiptInbox, "receipt-inbox");
   yield* holders(st.shared, "line");
   for(const purchase of st.purchases || []) yield* holders(purchase?.costs, "purchase-cost", { property:purchase });
   for(const property of st.properties || []){

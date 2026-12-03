@@ -3228,6 +3228,12 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   assert.doesNotMatch(withNotices, /data-attn-line/);
   assert.match(budgetSplitHtml(Object.assign({}, m, { lines: 0, inbox: [], notices })), /3 to look at/);
   assert.match(budgetSplitHtml(Object.assign({}, m, { inbox: [] })), /All clear.*nothing to look at/);
+  const files = budgetSplitHtml(Object.assign({}, m, { inbox:[], receiptInbox:[{
+    id:"example-inbox", name:"Receipt <example>.pdf", receipts:[{ added:"2026-11-02" }]
+  }] }));
+  assert.match(files, /Needs filing <span>1<\/span>/);
+  assert.match(files, /Receipt &lt;example>\.pdf/);
+  assert.match(files, /data-receipt-inbox-review="example-inbox"/);
   budgetSplitUi.inboxOpen = false;
 });
 

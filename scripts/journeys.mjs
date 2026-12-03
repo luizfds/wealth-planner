@@ -10318,7 +10318,7 @@ const JOURNEYS = {
         const { putReceiptFile } = await import('/src/lib/receipts.js');
         const ref = {id:'rc-example-other',name:'Sample inspection invoice.pdf',type:'application/pdf',size:33,added:'2026-11-02'};
         await putReceiptFile(ref,new Blob(['%PDF-1.4\nSample inspection invoice'],{type:ref.type}));
-        state.transactions.find(t => t.id === 'attachment-payment').receipts.push(ref);
+        state.receiptInbox.push({id:ref.id,name:ref.name,receipts:[ref]});
         (await import('/src/lib/foldersync.js')).markChanged();
       });
       receiptUploadsBeforeFailure = 1;
@@ -10337,6 +10337,7 @@ const JOURNEYS = {
       files.set(attachments[1],original);
       const latest = await pull(other.page);
       check(!latest.receiptFiles && !latest.dropboxReceiptIds, 'the sync storage format leaked into household state');
+      check(latest.receiptInbox[0]?.receipts[0]?.id === 'rc-example-other','the unfiled receipt did not sync into the inbox');
       const backup = await other.page.evaluate(async () => JSON.parse(await (await import('/src/lib/backup.js')).backupText(false)).receiptFiles);
       check(Buffer.from(backup['rc-example-other'].data,'base64').toString().includes('Sample inspection invoice') &&
         Buffer.from(backup['rc-example-first'].data,'base64').length > 20000, 'the full backup on the second device missed an encrypted attachment');
@@ -10365,8 +10366,7 @@ const JOURNEYS = {
         const { deleteReceiptFile } = await import('/src/lib/receipts.js');
         const payment = state.transactions.find(t => t.id === 'attachment-payment');
         payment.amount = 375;
-        payment.receipts = [payment.receipts.find(ref => ref.id === 'rc-example-other'),
-          {id:'rc-local-only',name:'Example receipt from this device.pdf'}];
+        payment.receipts = [{id:'rc-local-only',name:'Example receipt from this device.pdf'}];
         await deleteReceiptFile('rc-example-first');
         await deleteReceiptFile('rc-example-other');
         localStorage.setItem('wealthPlanner.v1',JSON.stringify(state));
@@ -10891,6 +10891,149 @@ const JOURNEYS = {
     });
     await missing.locator('[data-search-result]').click();
     await page.getByRole('status').filter({hasText:'That record is no longer available.'}).waitFor();
+  },
+  async receiptinbox(page){
+    await quiet(page);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmWQAAAAASUVORK5CYII=','base64');
+    const pdf = statementPdf([['Example roof inspection invoice']]);
+    const shots = process.env.RECEIPT_INBOX_SHOTS;
+    const capture = async name => {
+      if(shots) await page.screenshot({path:path.join(shots,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.properties.push({id:'sample-house',what:'8 Example Lane',kind:'PPOR',purchasePrice:700000,value:700000,purchaseDate:'2026-10-22',
+        loans:[],expenses:[],income:[],purchaseBills:[{id:'roof-bill',what:'Roof inspection',amount:450}]});
+      commit(['properties']);
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.evaluate(() => window.scrollTo(0,0));
+    await capture('00-budget-entry');
+    const choosable = page.waitForEvent('filechooser');
+    await page.getByRole('button',{name:'+ Add receipt',exact:true}).click();
+    await (await choosable).setFiles([
+      {name:'Willow Lunch.png',mimeType:'image/png',buffer:png},
+      {name:'Roof inspection.pdf',mimeType:'application/pdf',buffer:pdf}
+    ]);
+    const receipts = page.locator('[data-review-section="receipts"]');
+    const item = name => receipts.locator('details.bh-review-item').filter({hasText:name});
+    const open = async name => {
+      if(!await item(name).evaluate(el => el.open)) await item(name).locator('summary').click();
+      await item(name).getByRole('button',{name:'Review & file',exact:true}).click();
+    };
+    await receipts.getByRole('heading',{name:'Needs filing 2'}).waitFor();
+    await settle(page);
+    await receipts.evaluate(el => el.scrollIntoView({block:'center'}));
+    await capture('01-needs-filing');
+    check(await page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { makeBackupFile, readBackupSource } = await import('/src/lib/backup.js');
+      const backup = await makeBackupFile(state);
+      const restored = await readBackupSource(backup.body);
+      return restored.parsed.receiptInbox.length === 2 && restored.receipts.length === 2 && restored.missing === 0;
+    }), 'the full ZIP did not include both unfiled files');
+
+    await open('Willow Lunch.png');
+    const dialog = page.getByRole('dialog',{name:'File receipt',exact:true});
+    await dialog.getByText('No match yet.',{exact:false}).waitFor();
+    await dialog.getByText('Matching details',{exact:true}).click();
+    await dialog.getByLabel('Receipt date (optional)').fill('2026-11-02');
+    await dialog.getByLabel('Total (optional)').fill('26');
+    await dialog.getByRole('button',{name:'Save matching details',exact:true}).click();
+    await dialog.getByRole('button',{name:'Close',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await go(page,'expenses','data-expenses-sub','spending');
+    const bank = page.locator('#bankImportCard');
+    if(!await bank.evaluate(el => el.open)) await bank.locator('summary').first().click();
+    await page.setInputFiles('#bankImportFile',{
+      name:'Example statement.csv',mimeType:'text/csv',
+      buffer:Buffer.from('Date,Description,Debit,Credit\n2026-11-02,Willow Lunch,26,\n')
+    });
+    const importer = page.locator('#bankImportPanel');
+    await importer.locator('[data-bank-account]').selectOption('Everyday Account');
+    await importer.getByRole('button',{name:/^Import \d+ transaction/}).click();
+    await importer.waitFor({state:'hidden'});
+    await go(page,'expenses','data-expenses-sub','budget');
+    await open('Willow Lunch.png');
+    await dialog.getByText(/Transaction.*\$26.*Possible match/).waitFor();
+    check(await dialog.getByRole('button',{name:'File receipt',exact:true}).isDisabled(),'a possible match was selected automatically');
+    await dialog.getByRole('button',{name:/Willow Lunch.*Transaction/}).click();
+    await capture('02-suggested-transaction');
+    await dialog.getByRole('button',{name:'File receipt',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    const filedTo = await page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const tx = state.transactions.find(t => t.what === 'Willow Lunch');
+      return [tx.amount, tx.receipts[0].name, state.receiptInbox.length];
+    });
+    check(JSON.stringify(filedTo) === '[26,"Willow Lunch.png",1]','filing did not preserve the payment or attachment');
+
+    await open('Roof inspection.pdf');
+    await dialog.getByLabel('Find a transaction or property bill').fill('8 example roof');
+    await dialog.getByRole('button',{name:/Roof inspection.*8 Example Lane/}).click();
+    await page.setViewportSize({width:320,height:844});
+    check(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1),'filing dialog overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await capture('03-file-to-property-bill');
+    await dialog.getByRole('button',{name:'File receipt',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    check(await st(page,'state.properties.find(p=>p.id==="sample-house").purchaseBills[0].receipts[0].name') === 'Roof inspection.pdf',
+      'the invoice was not filed on the selected bill');
+    await page.locator('#toastWrap').getByRole('button',{name:'Undo',exact:true}).last().click();
+    await item('Roof inspection.pdf').waitFor();
+    check(await st(page,'!state.properties.find(p=>p.id==="sample-house").purchaseBills[0].receipts'), 'Undo kept the bill attachment');
+
+    // The installed app's share flow uses a navigation POST; the worker hands it back to the app.
+    await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const share = async (name, mime, bytes) => {
+      await page.evaluate(({name,mime,bytes}) => {
+        const form = document.createElement('form');
+        form.method = 'post'; form.enctype = 'multipart/form-data'; form.action = '/share-target';
+        const input = document.createElement('input');
+        input.type = 'file'; input.name = 'statement';
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))],name,{type:mime}));
+        input.files = transfer.files;
+        form.append(input); document.body.append(form); form.submit();
+      },{name,mime,bytes:bytes.toString('base64')});
+    };
+    await share('Shared roof invoice.pdf','application/octet-stream',pdf);
+    const choice = page.getByRole('dialog',{name:'Where should this PDF go?',exact:true});
+    await choice.getByRole('button',{name:'Import as a statement',exact:true}).waitFor();
+    await capture('04-shared-pdf-choice');
+    await choice.getByRole('button',{name:'Save to Needs filing',exact:true}).click();
+    await item('Shared roof invoice.pdf').waitFor();
+    check(await st(page,'state.receiptInbox.find(row=>row.name==="Shared roof invoice.pdf").receipts[0].type') === 'application/pdf',
+      'the app did not recognise a shared PDF given a generic file type');
+    await share('Shared receipt.png','image/png',png);
+    await item('Shared receipt.png').waitFor();
+    check(await st(page,'state.receiptInbox.length') === 3,'shared files did not stay in the inbox');
+    await share('Shared statement.pdf','application/pdf',statementPdf());
+    await choice.getByRole('button',{name:'Import as a statement',exact:true}).click();
+    await page.locator('#bankImportConfirmBtn').waitFor();
+    await page.locator('#bankImportCancelBtn').click();
+    check(await st(page,'state.receiptInbox.length') === 3,'importing a shared statement queued it as a receipt');
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.locator('#searchBtn').click();
+    await page.locator('#searchInput').fill('Shared roof invoice');
+    await page.getByRole('button',{name:'View in inbox for Shared roof invoice.pdf',exact:true}).click();
+    await open('Shared roof invoice.pdf');
+    await dialog.getByLabel('Find a transaction or property bill').fill('roof inspection');
+    await dialog.getByRole('button',{name:/Roof inspection.*8 Example Lane/}).click();
+    await page.evaluate(() => {
+      window.filingSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key,value){
+        if(key === 'wealthPlanner.v1') throw new Error('Synthetic receipt filing save failure');
+        return window.filingSetItem.call(this,key,value);
+      };
+    });
+    await dialog.getByRole('button',{name:'File receipt',exact:true}).click();
+    await page.locator('#toastWrap').getByText('Couldn’t save the receipt change.',{exact:false}).waitFor();
+    check(await st(page,'state.receiptInbox.length===3 && !state.properties.find(p=>p.id==="sample-house").purchaseBills[0].receipts'),
+      'a failed filing moved the receipt or changed the bill');
+    await page.evaluate(() => { Storage.prototype.setItem = window.filingSetItem; });
   }
 };
 

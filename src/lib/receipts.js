@@ -25,6 +25,8 @@ function store(mode, fn){
   });
 }
 function newId(){ return "rc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+const fileTypesByExtension = { pdf:"application/pdf", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif",
+  webp:"image/webp", heic:"image/heic", heif:"image/heif" };
 
 // A photo, redrawn no larger than IMAGE_MAX_SIDE as a JPEG; anything that can't be drawn is kept as it is.
 function shrinkImage(file){
@@ -40,13 +42,15 @@ function shrinkImage(file){
 
 // Keeps a chosen file and resolves to the reference a row stores: { id, name, type, size, added }.
 // Rejects with { reason } for anything that isn't a photo or a PDF under the cap.
-export function saveReceiptFile(file, today){
+export function saveReceiptFile(file, today, id = newId()){
   var ok = receiptAccepts(file);
   if(!ok.ok) return Promise.reject({ reason: ok.reason });
   return (ok.image ? shrinkImage(file) : Promise.resolve(file)).then(function(blob){
     var name = String(file.name || "Receipt");
     if(blob !== file && !/\.jpe?g$/i.test(name)) name = name.replace(/\.[^.]+$/, "") + ".jpg";
-    var rec = { id: newId(), name: name, type: blob.type || file.type || "", size: blob.size, added: today || "", blob: blob };
+    let type = receiptPreviewType(blob.type || file.type || "");
+    if(type === "application/octet-stream") type = receiptPreviewType(fileTypesByExtension[name.split(".").pop().toLowerCase()]);
+    var rec = { id: id, name: name, type: type, size: blob.size, added: today || "", blob: blob.slice(0, blob.size, type) };
     return store("readwrite", function(s){ return s.put(rec); }).then(function(){ return { id: rec.id, name: rec.name, type: rec.type, size: rec.size, added: rec.added }; });
   });
 }
@@ -112,7 +116,8 @@ export function openReceipt(id){
   var w = typeof window !== "undefined" ? window.open("", "_blank") : null;
   return getReceiptFile(id).then(function(rec){
     if(!rec || !rec.blob){ if(w) w.close(); return false; }
-    var url = URL.createObjectURL(rec.blob);
+    var type = receiptPreviewType(rec.blob.type);
+    var url = URL.createObjectURL(rec.blob.type === type ? rec.blob : rec.blob.slice(0, rec.blob.size, type));
     if(w) w.location.href = url; else window.location.href = url;
     setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
     return true;

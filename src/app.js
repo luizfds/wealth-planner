@@ -37,7 +37,8 @@ import { wireSearch } from "./components/searchwiring.js";
 import { wireSpending, wireReviewQueue, wireReceipts } from "./components/spendingwiring.js";
 import { wireTrips } from "./components/tripswiring.js";
 import { wireAccounts, wireGoals, renderGoalsTab } from "./components/accountswiring.js";
-import { wirePayslip, wireImports } from "./components/importwiring.js";
+import { wirePayslip, wireImports, pickUpSharedFiles } from "./components/importwiring.js";
+import { wireReceiptInbox } from "./components/receiptinboxwiring.js";
 import { wireSettings, wireActivity, wireErrorLog, renderSettingsTab } from "./components/settingswiring.js";
 import { wireCards, wireMonthReview, wireBenchmarks, wireHomeArrange, wireHomeSummary } from "./components/homewiring.js";
 import { wireData, wireFirstRun, buildDemoState, hasRealUserData } from "./components/datawiring.js";
@@ -217,6 +218,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireBudgetHistory();
   wireTidy();
   wireBudgetSplit();
+  wireReceiptInbox();
   wireAdjust();
   wireTrades();
   wireRetirement();
@@ -281,6 +283,8 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   }
   wireShortcuts();
   wireMoneyFields();
+  window.addEventListener("wp-unlocked", pickUpSharedFiles);
+  queueMicrotask(pickUpSharedFiles);
 
   // Matching #appLoading's inline styles in index.html — fades out only once the real UI above
   // has actually been built, not on a fixed timer, so a slow first load (cold cache, slow device)

@@ -1835,6 +1835,20 @@
   .bh-review-more > summary{ cursor:pointer; }
   .bh-review-item > summary:focus-visible, .bh-review-more > summary:focus-visible{ outline:2px solid var(--tab-ink); outline-offset:2px; border-radius:var(--inner-radius); }
   .bh-review-footer{ padding-block:3px; }
+  .receipt-inbox-entry{ display:flex; justify-content:flex-end; margin-top:-4px; }
+  .receipt-inbox-entry button{ min-height:44px; }
+  .receipt-review .receipt-review-name{ overflow-wrap:anywhere; color:var(--ink-soft); }
+  .receipt-review-actions{ display:flex; gap:8px; flex-wrap:wrap; margin-block:8px; }
+  .receipt-review-actions button, .receipt-review-fields button{ min-height:44px; }
+  .receipt-review-hints{ padding:0 10px 8px; border:1px solid var(--border); border-radius:var(--inner-radius); margin-block:12px; }
+  .receipt-review-hints summary{ min-height:44px; align-content:center; cursor:pointer; font-size:var(--fs-sm); font-weight:600; }
+  .receipt-review-fields{ display:grid; gap:8px; }
+  .receipt-review-targets{ display:grid; gap:6px; max-height:27vh; overflow:auto; overscroll-behavior:contain; }
+  .receipt-review-target{ display:grid; gap:2px; min-height:44px; padding:8px 10px; text-align:left; color:var(--ink);
+    background:var(--paper-sunken); border:1px solid var(--border); border-radius:var(--inner-radius); overflow-wrap:anywhere; cursor:pointer; }
+  .receipt-review-target small{ color:var(--ink-soft); }
+  .receipt-review-target[aria-pressed="true"]{ border-color:var(--tab-ink); background:var(--tab-wash); }
+  .receipt-review-target:focus-visible{ outline:none; box-shadow:inset var(--focus-ring); }
   #budgetSplitCard, #historyBudgetCard, #trimCard, #budgetLines, #allSuggestions{ scroll-margin-top:96px; }
   .bh-due{ list-style:none; margin:0; padding:0; }
   .bh-due li{ display:grid; grid-template-columns: 76px minmax(0,1fr) auto; gap:10px; align-items:center; min-height:40px; border-bottom:1px solid var(--paper-sunken); }

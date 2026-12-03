@@ -60,22 +60,29 @@ self.addEventListener("message", function(event){
   );
 });
 
-// v3.93.0: a statement shared to the installed app from a banking app (the manifest's
-// share_target) arrives here as a POST. The file is parked in its own cache and the app opened on
-// the import screen, which picks it up — nothing leaves the device.
-var SHARE_KEY = new URL("shared-statement", self.registration.scope).href;
+// Share Target POSTs stay on this device. Keep batches separate so a second share
+// cannot overwrite a receipt or statement still waiting for the app to pick it up.
 self.addEventListener("fetch", function(event){
   if(event.request.method !== "POST" || !/\/share-target\/?$/.test(new URL(event.request.url).pathname)) return;
-  event.respondWith(event.request.formData().then(function(form){
-    var file = form.get("statement");
-    var done = Promise.resolve();
-    if(file && typeof file !== "string"){
-      done = caches.open(SHARE_CACHE).then(function(cache){
-        return cache.put(SHARE_KEY, new Response(file, { headers: { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || "statement") } }));
-      });
+  event.respondWith(event.request.formData().then(async function(form){
+    const files = form.getAll("statement").filter(file => typeof file !== "string");
+    if(!files.length) return Response.redirect(new URL("./", self.registration.scope).href, 303);
+    const batch = crypto.randomUUID();
+    const cache = await caches.open(SHARE_CACHE);
+    const keys = files.map((_, index) => new URL("shared-files/" + batch + "/" + index, self.registration.scope).href);
+    try{
+      for(const [index, file] of files.entries()){
+        await cache.put(keys[index], new Response(file, { headers:{
+          "Content-Type": file.type || "application/octet-stream",
+          "X-File-Name": encodeURIComponent(file.name || "Shared file")
+        } }));
+      }
+    }catch(error){
+      await Promise.allSettled(keys.map(key => cache.delete(key)));
+      throw error;
     }
-    return done.then(function(){ return Response.redirect(new URL("./?shared=1", self.registration.scope).href, 303); });
-  }).catch(function(){ return Response.redirect(new URL("./", self.registration.scope).href, 303); }));
+    return Response.redirect(new URL("./?shared=" + batch, self.registration.scope).href, 303);
+  }).catch(function(){ return Response.redirect(new URL("./?shareError=1", self.registration.scope).href, 303); }));
 });
 
 self.addEventListener("fetch", function(event){

@@ -29,6 +29,10 @@ function* attachmentEntries(lines, scenarioNow){
         detail = { kind, id:identity };
         sourceLabel = "View transaction";
       }
+    }else if(kind === "receipt-inbox"){
+      context = [row.merchant, "Needs filing"];
+      source = { kind, rowId:row.id };
+      sourceLabel = "View in inbox";
     }else if(kind === "line"){
       context = [row.what, scenario, "Budget line"];
       identity = [scenario, row.id];

@@ -885,14 +885,19 @@ export function quickLogChipOrder(){
     })
     .map(function(x){ return x.item; });
 }
-export function openQuickLog(projectId, itemId, payment){
+export function openQuickLog(projectId, itemId, payment, receipt){
   quickLog = { projectId: typeof projectId === "string" ? projectId : null, linkedId: null, dateOpen: false, showAllChips: false, chipFilter: "", sign: 1, refundOf: null, tripYes: true };
   if(payment) Object.assign(quickLog, { propertyMode:true, propertyId:payment.id, costId:payment.cost, accountId:payment.accountId, dateOpen:true, payment });
+  if(receipt) Object.assign(quickLog, { receipt, date:receipt.details.date || localDateStr(), dateOpen:true });
   var event = eventBudget(state, quickLog.projectId);
   var item = eventItem(event, itemId);
   if(item) quickLog.eventItemId = item.id;
   renderQuickLogSheet();
   if(payment?.amount > 0) document.getElementById("quickLogAmount").value = payment.amount;
+  if(receipt){
+    document.getElementById("quickLogAmount").value = receipt.details.amount ?? "";
+    document.getElementById("quickLogNote").value = receipt.details.merchant;
+  }
   if(item){
     var amount = Math.round(item.budget * 100) - (itemSpending(event, eventBudgetTransactions(state, event)).get(item.id) || 0);
     var input = document.getElementById("quickLogAmount");
@@ -1064,6 +1069,7 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
       if(paymentAccount) setRowAccount(t, "account", paymentAccount.id);
     }
   }
+  if(quickLog.receipt && quickLog.accountId) setRowAccount(t, "account", quickLog.accountId);
   if(!draft) state.transactions.push(t);
   return t;
 }
@@ -1211,7 +1217,7 @@ function quickLogChipsHtml(){
   return '<div class="qlog-chip-area" data-qlog-chip-area>' + note + '<div class="qlog-chips">' + chips + '</div></div>';
 }
 function quickLogDateRowHtml(){
-  var today = quickLog.date || localDateStr();
+  var today = quickLog.receipt ? quickLog.date : quickLog.date || localDateStr();
   if(quickLog.dateOpen){
     return '<div class="qlog-date-row"><label class="qlog-date-label" for="quickLogDate">Date</label>' +
       '<input type="date" id="quickLogDate" class="qlog-date field-control" value="' + escapeAttr(today) + '" aria-label="Date to log this under"></div>';
@@ -1225,7 +1231,7 @@ export function renderQuickLogSheet(){
   var root = document.getElementById("quickLogRoot");
   if(!root) return;
   if(!quickLog){ root.innerHTML = ""; return; }
-  if(!state.shared.length && !(state.projects || []).length && !(state.trips || []).length){
+  if(!quickLog.receipt && !state.shared.length && !(state.projects || []).length && !(state.trips || []).length){
     // Nothing to log against yet — the sheet would be all "One-off", which teaches the wrong
     // model of what this page is for. Point at the budget instead.
     root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +
@@ -1241,8 +1247,8 @@ export function renderQuickLogSheet(){
   var canShare = event?.splitWithFriends === true && quickLog.sign > 0;
   var title = quickLog.payment ? "Log payment" : quickLog.sign < 0 ? "Log refund" : "Log spend";
   var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment) : "";
-  var paymentAccount = quickLog.propertyMode ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
-    '<option value="">Choose an account</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
+  var paymentAccount = quickLog.propertyMode || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
+    '<option value="">' + (quickLog.propertyMode ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
       (quickLog.accountId === a.id ? ' selected' : '') + '>' + escapeAttr(a.name) + '</option>').join("") + '</select></div></div>' : "";
   root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +
     // The heading follows the toggle. It is the first thing read on the way back to the sheet and
@@ -1252,6 +1258,7 @@ export function renderQuickLogSheet(){
     '<div class="review-panel qlog-panel" role="dialog" aria-label="' + title + '">' +
       '<div class="review-head"><h4>' + title + '</h4>' +
       '<button type="button" class="icon-btn" data-qlog-close aria-label="Close">✕</button></div>' +
+      (quickLog.receipt ? '<p class="field-help qlog-receipt">Receipt to attach · ' + escapeAttr(quickLog.receipt.ref.name) + '</p>' : '') +
       quickLogAmountRowHtml() +
       (quickLog.payment ? "" : '<div class="qlog-section-label">What was it for?</div>' +
       quickLogSearchHtml() +
@@ -1270,7 +1277,8 @@ export function renderQuickLogSheet(){
       '<button type="button" class="btn review-log-btn qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
         (canShare && quickLog.share ? "Continue to split" : title) + '</button>' +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
-      '<button type="button" class="link-btn qlog-full" data-tx-add-full>Every field — account, link, description →</button>' +
+      '<button type="button" class="link-btn qlog-full" data-tx-add-full>' +
+        (quickLog.receipt ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field — account, link, description →') + '</button>' +
     '</div></div>';
   var amountInput = document.getElementById("quickLogAmount");
   // Focus lands on the amount every time the sheet re-renders (a chip page change, expanding the
@@ -1720,13 +1728,13 @@ export function visibleSpendingIndices(){
   return filterEntries(all.filter(function(e){ return !win || (e.date >= win.start && e.date <= win.end); }), currentTxFilter())
     .filter(function(e){ return e.kind === "out"; }).map(function(e){ return e.ref; });
 }
-export function addTransaction(draft){
-  state.transactions.push(draft || { id: genId("t"), date: localDateStr(), amount: 0, what: "", linkedExpenseId: null, account: "" });
+export function addTransaction(draft, alreadySaved = false){
+  if(!alreadySaved) state.transactions.push(draft || { id: genId("t"), date: localDateStr(), amount: 0, what: "", linkedExpenseId: null, account: "" });
   quickEditorId = draft?.id || null;
   openingQuickEditor = !!draft;
   renderTransactions();
   renderActualVsPlannedPanel();
-  commit(draft?.amount && draft.forCost ? ["transactions", "purchases", "accounts", "assets", "properties", "debts"] : ["transactions"]);
+  if(!alreadySaved) commit(draft?.amount && draft.forCost ? ["transactions", "purchases", "accounts", "assets", "properties", "debts"] : ["transactions"]);
   openingQuickEditor = false;
 }
 export function deleteTransaction(idx){

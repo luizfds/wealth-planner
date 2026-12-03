@@ -37,14 +37,15 @@ import { readInput, markField } from "../lib/validate.js";
 
 var txTable, cfSearchTimer, txGridWide, txGridTimer, firstRunRoot, txReviewRoot, receiptInput, receiptFor;
 
-export async function openFullTransaction(draft, propertyMode, propertyId){
+export async function openFullTransaction(draft, propertyMode, propertyId, alreadySaved = false){
   if(await showPage("expenses") === false) return;
   showExpensesSubpage("spending", { replace:true });
-  if(draft.amount && draft.forCost){
+  if(!alreadySaved && draft.amount && draft.forCost){
     var target = propertyPaymentTarget(state, draft.forProperty, draft.forCost);
     if(target?.type === "purchase") recordPropertyPayment(draft, target);
   }
-  var idx = state.transactions.length;
+  var idx = alreadySaved ? state.transactions.indexOf(draft) : state.transactions.length;
+  if(idx < 0) return;
   if(propertyMode){
     txForUi.mode[idx] = "prop";
     txForUi.prop ||= {};
@@ -52,7 +53,7 @@ export async function openFullTransaction(draft, propertyMode, propertyId){
   } else {
     delete txForUi.mode[idx];
   }
-  addTransaction(draft);
+  addTransaction(draft, alreadySaved);
   openNewRowModal("transactionsTable", "tx", idx, modernTransactionRowOpen, draft.amount ? null : draft);
 }
 

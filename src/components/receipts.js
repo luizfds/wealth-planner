@@ -89,6 +89,7 @@ export function receiptReviewHtml(row){
     fieldHtml({ id:"receiptTargetSearch", type:"search", label:"Find a transaction or property bill", placeholder:"Search by name, amount or property",
       attrs:{ autocomplete:"off" } }) +
     '<p class="field-help" data-receipt-match-count role="status"></p><div class="receipt-review-targets" data-receipt-matches></div>' +
+    '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-receipt-log>Log spend from receipt</button></div>' +
     '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-receipt-close>Close</button>' +
     '<button type="submit" class="btn btn-primary" disabled>File receipt</button></div></form>';
 }

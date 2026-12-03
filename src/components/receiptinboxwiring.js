@@ -11,6 +11,7 @@ import { getReceiptFile, saveReceiptFile } from "../lib/receipts.js";
 import { receiptDocumentLines } from "../lib/receiptdocument.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
+import { openQuickLogSheet } from "./cashflowwiring.js";
 import { budgetLineItems } from "./expenses.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
 import { receiptReviewHtml } from "./receipts.js";
@@ -229,6 +230,26 @@ function openReview(id){
         if(readStatus?.textContent) readStatus.textContent = "Matching details saved.";
         showToast("Matching details saved");
       }
+    }else if(button.hasAttribute("data-receipt-log")){
+      const ref = row.receipts[0], details = displayedHints(dialog);
+      button.disabled = true;
+      if(!await close() || !current()) return;
+      openQuickLogSheet(null, null, null, () => focusInbox(id), {
+        ref, details,
+        move(transaction){
+          if(!current() || row.receipts[0] !== ref){
+            showToast("This receipt is no longer in Needs filing. Reopen it to try again.");
+            return null;
+          }
+          const inbox = household.receiptInbox, index = inbox.indexOf(row);
+          attachReceipt(transaction, ref);
+          inbox.splice(index, 1);
+          return () => {
+            detachReceipt(transaction, ref.id);
+            inbox.splice(index, 0, row);
+          };
+        }
+      });
     }else if(button.hasAttribute("data-receipt-discard")){
       const ok = await confirmDialog("Remove " + row.name + " from Needs filing?", { title:"Remove receipt", accept:"Remove receipt", danger:true });
       if(!ok || !dialog.open || !current()) return;

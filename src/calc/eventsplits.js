@@ -57,12 +57,20 @@ export function ensureSharing(st, eventId){
 
 export function saveSharedPurchase(st, eventId, next, previous, tx, draft){
   const refile = tx && (tx.project || tx.trip) !== eventId;
-  if(refile && !fileProject(st, tx, eventId)) return [];
-  const group = ensureSharing(st, eventId);
+  if(refile && !fileProject(st, tx, eventId)) return { keys:[] };
+  const existing = sharingFor(st, eventId);
+  const group = existing || ensureSharing(st, eventId);
   if(previous) group.purchases.splice(group.purchases.indexOf(previous), 1, next);
   else group.purchases.push(next);
   if(draft) st.transactions.push(draft);
-  return refile || draft ? ["eventSharing", "transactions"] : ["eventSharing"];
+  return {
+    keys:refile || draft ? ["eventSharing", "transactions"] : ["eventSharing"],
+    undoDraft:draft && (() => {
+      st.transactions.splice(st.transactions.indexOf(draft), 1);
+      if(existing) group.purchases.splice(group.purchases.indexOf(next), 1);
+      else st.eventSharing.splice(st.eventSharing.indexOf(group), 1);
+    })
+  };
 }
 
 export function participants(group){

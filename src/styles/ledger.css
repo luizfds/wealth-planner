@@ -681,6 +681,7 @@
      the chips are what the thumb has to reach, and a centred card pushes both to the middle of
      the screen with the on-screen keyboard covering the Log button underneath it. */
   .qlog-panel{ max-width:400px; text-align:left; }
+  .qlog-receipt{ overflow-wrap:anywhere; margin:0 0 10px; }
   /* The amount is the headline, not a form field — it's the first thing typed and the number the
      whole sheet is about, so it gets display-size type and no box around it. */
   .qlog-amount-row{ display:flex; align-items:center; gap:6px; padding:4px 0 10px; }

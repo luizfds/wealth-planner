@@ -1,10 +1,11 @@
 import { state } from "../state.js";
-import { deductionReceipts } from "../calc/receipts.js";
+import { deductionReceipts, receiptIsPdf } from "../calc/receipts.js";
 import { taxYearRecord, personYear } from "../calc/taxyear.js";
 import { fyWindow } from "../calc/property.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
+import { fieldHtml } from "../lib/field.js";
 
 // ---------------- Receipts (v3.170.0, item 201) — calc/receipts.js decides, lib/receipts.js keeps the files ----------------
 // The attach control a transaction, budget line, worksheet deduction or tax document shows, the
@@ -66,12 +67,31 @@ export function receiptsFieldHtml(owner, refs, opts){
   return '<div class="rc-field">' + refs.map(function(r){
     const file = '<span class="rc-item"><button type="button" class="link-btn rc-open" data-rc-open="' + escapeAttr(r.id) + '" title="Open ' + escapeAttr(r.name) + '">' + CLIP + ' ' + escapeAttr(r.name) + ' <small>' + sizeText(r.size) + '</small></button>' +
       '<button type="button" class="btn btn-danger btn-sm rc-del" data-rc-del="' + escapeAttr(r.id) + '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="' + escapeAttr(removeLabel + r.name) + '">✕</button></span>';
-    if(!opts.readPdf || !(r.type === "application/pdf" || /\.pdf$/i.test(r.name))) return file;
+    if(!opts.readPdf || !receiptIsPdf(r)) return file;
     return '<div class="rc-invoice-pdf">' + file +
       '<button type="button" class="btn btn-sm btn-ghost" data-property-invoice-pdf="' + escapeAttr(r.id) +
       '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="Read PDF details for ' + escapeAttr(r.name) + '">Read PDF details</button></div>';
   }).join("") +
   '<button type="button" class="btn btn-sm btn-ghost rc-add" data-rc-add="' + escapeAttr(owner) + '">' + CLIP + ' ' + (refs.length ? "Add another" : (opts.label || "Attach a receipt")) + '</button></div>';
+}
+
+export function receiptReviewHtml(row){
+  const pdf = receiptIsPdf(row.receipts[0]);
+  return '<form><h2 id="receiptReviewTitle">File receipt</h2><p class="receipt-review-name">' + escapeAttr(row.name) + '</p>' +
+    '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-rc-open="' + escapeAttr(row.id) + '">Open file</button>' +
+    (pdf ? '<button type="button" class="btn btn-sm" data-receipt-read-pdf>Read details</button>' : '') +
+    '<button type="button" class="btn btn-sm btn-danger" data-receipt-discard>Remove receipt</button></div>' +
+    '<details class="receipt-review-hints"><summary>Matching details</summary><div class="receipt-review-fields">' +
+      (pdf ? '<p class="field-help receipt-review-pdf-status" role="status" data-receipt-pdf-status></p>' : '') +
+      fieldHtml({ id:"receiptMerchant", label:"Merchant (optional)", value:row.merchant, attrs:{ maxlength:160 } }) +
+      fieldHtml({ id:"receiptDate", label:"Receipt date (optional)", type:"date", value:row.date }) +
+      fieldHtml({ id:"receiptAmount", label:"Total (optional)", type:"money", value:row.amount }) +
+      '<button type="button" class="btn btn-sm" data-receipt-save-details>Save matching details</button></div></details>' +
+    fieldHtml({ id:"receiptTargetSearch", type:"search", label:"Find a transaction or property bill", placeholder:"Search by name, amount or property",
+      attrs:{ autocomplete:"off" } }) +
+    '<p class="field-help" data-receipt-match-count role="status"></p><div class="receipt-review-targets" data-receipt-matches></div>' +
+    '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-receipt-close>Close</button>' +
+    '<button type="submit" class="btn btn-primary" disabled>File receipt</button></div></form>';
 }
 
 // Tax → Documents: the year's deductions, those without a receipt first.

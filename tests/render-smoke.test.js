@@ -2109,6 +2109,7 @@ test("Needs filing offers reading beside the existing photo and PDF receipt cont
   assert.match(pdf, /role="status" data-receipt-read-status/);
   assert.match(pdf, /Example &lt;receipt>\.pdf/);
   assert.match(pdf, /data-receipt-save-details/);
+  assert.match(pdf, /type="button"[^>]*data-receipt-log>Log spend from receipt/);
   assert.match(receiptReviewHtml({ ...row, name:"photo.png", receipts:[{ name:"photo.png", type:"image/png" }] }), /data-receipt-read>Read details/);
 });
 

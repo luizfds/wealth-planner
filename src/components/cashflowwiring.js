@@ -3,9 +3,10 @@ import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
 import { propertyPaymentTarget, purchaseBillBalance } from "../calc/propertymoney.js";
-import { depositBalance, nextDepositPayment } from "../calc/purchase.js";
+import { depositBalance, nextDepositPayment, syncDepositAsset, usesLinkedDeposit } from "../calc/purchase.js";
 import { purchaseCardFigures } from "./buying.js";
 import { openFullTransaction } from "./spendingwiring.js";
+import { recordPropertyPayment } from "./propertymoney.js";
 // ---------------- Cash flow, wired (v3.206.1, item 237) ----------------
 //
 // Cash flow's sheets and panels: a scenario's override panel, bills to confirm, quick log, money received, the
@@ -21,7 +22,7 @@ import { setTakeHomeAdjust } from "../calc/takehome.js";
 import { takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { state, persist, commit, genId } from "../state.js";
+import { state, persist, commit, genId, onPendingWork } from "../state.js";
 import { billsView } from "./cashflow.js";
 import { renderAssets } from "./assets.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
@@ -174,11 +175,12 @@ function performReviewConfirm(){
 // The everyday "I just spent money" path — the Expenses page's primary action and what the
 // mobile quick-action fab points at there. Deliberately a thin controller: expenses.js owns the
 // sheet's markup and session state, this owns the DOM events and the cross-cutting refresh.
-function openQuickLogSheet(projectId, itemId, payment, opener){
-  openQuickLog(projectId, itemId, payment);
+function openQuickLogSheet(projectId, itemId, payment, opener, receipt){
+  openQuickLog(projectId, itemId, payment, receipt);
   if(document.querySelector("[data-qlog-backdrop]")) pushActiveOverlay(function(){
     closeQuickLog();
-    if(opener?.isConnected) opener.focus({preventScroll:true});
+    if(typeof opener === "function") opener();
+    else if(opener?.isConnected) opener.focus({preventScroll:true});
   });
 }
 export function openPurchaseBillPayment(id, billId, opener){
@@ -222,8 +224,35 @@ function patchQuickLogTrip(){
   box.innerHTML = quickLogTripHtml(dateEl && dateEl.value ? dateEl.value : undefined);
 
 }
+function saveReceiptSpend(t, receipt, target){
+  const restoreReceipt = receipt.move(t);
+  if(!restoreReceipt) return false;
+  const { transactions, assets } = state;
+  const purchase = target?.type === "purchase" && target.cost === "deposit" ? state.purchases.find(p => p.id === target.id) : null;
+  const depositAsset = purchase?.depositAssetId && assets.find(asset => asset.id === purchase.depositAssetId);
+  const undoPayment = target && recordPropertyPayment(t, target);
+  transactions.push(t);
+  const keys = ["transactions", "receiptInbox"];
+  if(target) keys.push("purchases", "accounts", "assets", "properties", "debts");
+  let saved = true;
+  commit(keys, { rollback(){
+    saved = false;
+    transactions.splice(transactions.indexOf(t), 1);
+    undoPayment?.();
+    restoreReceipt();
+    // Persistence derives the deposit holding from the new payment before writing storage.
+    if(purchase && usesLinkedDeposit(purchase)){
+      if(depositAsset && !assets.includes(depositAsset)) assets.push(depositAsset);
+      if(depositAsset) purchase.depositAssetId = depositAsset.id;
+      syncDepositAsset(state, purchase, genId, localDateStr());
+    }
+  } });
+  if(!saved) showToast("Couldn’t save the transaction. The receipt is still in Needs filing.");
+  return saved;
+}
 function performQuickLog(full = false){
   if(!quickLog || quickLog.submitting) return;
+  var receipt = quickLog.receipt;
   var amountEl = document.getElementById("quickLogAmount");
   var noteEl = document.getElementById("quickLogNote");
   var dateEl = document.getElementById("quickLogDate");
@@ -236,31 +265,47 @@ function performQuickLog(full = false){
   // and every path that could produce one — typing a minus, pasting one in — died on this line
   // with "Enter an amount first", which is not what was wrong. Magnitude is what has to be
   // non-zero; the sign comes from the Spend/Refund toggle.
-  if(!amount && !full){
+  if(receipt) amount = Number.isSafeInteger(Math.round(amount * 100)) ? Math.round(amount * 100) / 100 : 0;
+  if(!amount && (!full || receipt)){
     showToast("Enter an amount first.");
     if(amountEl) amountEl.focus();
     return;
   }
-  if(quickLog.propertyMode && !full){
-    var target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
+  if(receipt && !dateEl?.value){
+    showToast("Enter the transaction date.");
+    dateEl?.focus();
+    return;
+  }
+  var target;
+  if(quickLog.propertyMode && (!full || receipt)){
+    target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
     var missing = !target ? (quickLog.propertyId ? "Choose a property cost." : "Choose a property.") :
       !state.accounts.some(a => a.id === quickLog.accountId) ? "Choose the account you paid from." :
       dateEl && !dateEl.value ? "Enter the payment date." : "";
     if(missing){ showToast(missing); return; }
   }
   var sharing = quickLog.sign > 0 && eventBudget(state, quickLog.projectId)?.splitWithFriends === true && !!document.getElementById("quickLogShare")?.checked;
-  if(full || !sharing) quickLog.submitting = true;
+  if(!sharing || (full && !receipt)) quickLog.submitting = true;
   var catEl = document.getElementById("quickLogCategory");
-  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing || full);
+  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing || full || !!receipt);
   if(!t) return;
-  if(full){
+  if(full && !receipt){
     var propertyId = quickLog.propertyMode ? quickLog.propertyId : null;
     var propertyMode = quickLog.propertyMode;
     requestCloseActiveOverlay().then(closed => { if(closed) openFullTransaction(t, propertyMode, propertyId); });
     return;
   }
+  const closeSpend = () => requestCloseActiveOverlay().then(closed => {
+    if(closed && full) openFullTransaction(t, !!target, target?.id, true);
+  });
   if(sharing){
-    openEventSplit(quickLog.projectId, { draft:t, afterSave:requestCloseActiveOverlay });
+    openEventSplit(quickLog.projectId, { draft:t, afterSave:closeSpend, moveReceipt:receipt?.move });
+    return;
+  }
+  if(receipt){
+    if(!saveReceiptSpend(t, receipt, target)){ quickLog.submitting = false; return; }
+    closeSpend();
+    showToast("Logged " + fmtCurrency2.format(Math.abs(t.amount)) + (t.amount < 0 ? " refund" : "") + " and attached the receipt");
     return;
   }
   requestCloseActiveOverlay();
@@ -435,6 +480,7 @@ function openBillPaidSheet(btn){
 // The same, from a To do or the bell (a bill that's due): its line's own amount.
 export function openBillPaidFor(lineId, due, amount){ if(openBillPaid(lineId, due, amount)) pushActiveOverlay(closeExpenseReview); }
 export function wireCashflowSheets(){
+  onPendingWork(() => !!quickLog?.receipt);
   document.addEventListener("click", function(e){
     var paid = e.target.closest && e.target.closest("[data-bill-paid]");
     if(paid){ e.preventDefault(); openBillPaidSheet(paid); }
@@ -577,6 +623,7 @@ export function wireCashflowSheets(){
     if(e.target.id === "quickLogShare"){
       quickLog.share = e.target.checked;
       document.querySelector("[data-qlog-submit]").textContent = quickLog.share ? "Continue to split" : "Log spend";
+      if(quickLog.receipt) document.querySelector("[data-tx-add-full]").textContent = quickLog.share ? "Continue to split and edit details →" : "Log spend and edit details →";
     }
     if(e.target.id === "quickLogItem"){
       quickLog.eventItemId = e.target.value;

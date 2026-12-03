@@ -11260,6 +11260,134 @@ const JOURNEYS = {
     await bank.getByRole('button',{name:'Use receipt receipt-017.pdf',exact:true}).waitFor();
     check(await savedHints(),'bank import changed the unfiled matching details without confirmation');
   },
+  async logreceiptspend(page){
+    await quiet(page);
+    const setup = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const purchase = addPurchase(state, { what:'6 Example Lane', kind:'PPOR', price:720000,
+        deposit:40000, depositFromTransactions:true, settlementDate:'2027-02-04' }, genId);
+      purchase.costs = [{ id:'sample-inspection', what:'Building inspection', amount:140, kind:'purchase' }];
+      state.projects.push({ id:'sample-shared-meal', name:'Sample shared meal', from:'2026-11-03', budget:300, splitWithFriends:true });
+      state.eventSharing.push({ id:'sample-shared-meal', people:[{ id:'sample-guest', name:'Sam' }], purchases:[] });
+      document.documentElement.dataset.theme = 'dark';
+      commit(['purchases','assets','projects','eventSharing']);
+      return { id:purchase.id, account:state.accounts.find(a => a.name === 'Everyday Account').id,
+        groceries:state.shared.find(row => row.what === 'Groceries').id };
+    });
+    await go(page,'expenses','data-expenses-sub','budget');
+    const files = [['market.pdf','Example Market',36],['meal.pdf','Example Table',60],['inspection.pdf','Example Inspector',140],['deposit.pdf','Example Deposit',200]];
+    await page.locator('#receiptInboxFile').setInputFiles(files.map(([name,merchant,total]) => ({
+      name,mimeType:'application/pdf',buffer:statementPdf([['Receipt'],['Merchant:',merchant],['Receipt date:','02/11/2026'],['Total:','$' + total + '.00']])
+    })));
+    const inbox = page.locator('[data-review-section="receipts"]');
+    await inbox.getByRole('heading',{name:'Needs filing 4'}).waitFor();
+    const review = page.getByRole('dialog',{name:'File receipt',exact:true});
+    const quick = page.locator('.qlog-panel');
+    const shots = process.env.LOG_RECEIPT_SHOTS;
+    const shot = async name => {
+      if(shots) await page.screenshot({path:path.join(shots,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    async function read(name){
+      const row = inbox.locator('.bh-review-item').filter({has:page.getByText(name,{exact:true})});
+      if(!await row.isVisible()) await inbox.locator('[data-review-more] > summary').click();
+      if(!await row.evaluate(el => el.open)) await row.locator('summary').click();
+      await row.getByRole('button',{name:'Review & file'}).click();
+      await review.getByRole('button',{name:'Read details',exact:true}).click();
+      await review.getByText('Review the suggested details and save them when ready.',{exact:true}).waitFor();
+    }
+    async function draft(){
+      await review.getByRole('button',{name:'Log spend from receipt',exact:true}).click();
+      await quick.waitFor();
+      await review.waitFor({state:'detached'});
+    }
+    const submit = () => quick.locator('[data-qlog-submit]').click();
+    async function property(cost){
+      await quick.getByRole('button',{name:'A property',exact:true}).click();
+      await quick.getByLabel('Property',{exact:true}).selectOption(setup.id);
+      await quick.getByLabel('Cost of the purchase').selectOption(cost);
+      await quick.getByLabel('Paid from').selectOption(setup.account);
+    }
+    const inInbox = (name) => `state.receiptInbox.some(row=>row.name===${JSON.stringify(name)})`;
+    const hasFile = name => `state.transactions.filter(t=>t.receipts?.some(r=>r.name===${JSON.stringify(name)}))`;
+
+    await read('market.pdf');
+    await shot('01-read-receipt');
+    await draft();
+    check(await quick.locator('#quickLogNote').inputValue() === 'Example Market' &&
+      await quick.locator('#quickLogDate').inputValue() === '2026-11-02' &&
+      Number(await quick.locator('#quickLogAmount').inputValue()) === 36,'receipt suggestions did not reach Log spend');
+    await page.setViewportSize({width:320,height:844});
+    check(await quick.evaluate(el => el.scrollWidth <= el.clientWidth + 1),'Log spend from receipt overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    await shot('02-log-spend');
+    await quick.getByRole('button',{name:'Close',exact:true}).click();
+    await quick.waitFor({state:'detached'});
+    check(await stored(page,`${inInbox('market.pdf')} && !${hasFile('market.pdf')}.length && state.receiptInbox.find(row=>row.name==='market.pdf').amount === null`),
+      'cancelling logged the spend or saved unconfirmed matching details');
+    await read('market.pdf');
+    await draft();
+    await quick.locator('#quickLogSearch').fill('Groceries');
+    await quick.getByRole('button',{name:'Groceries',exact:true}).click();
+    await quick.getByLabel('Paid from').selectOption(setup.account);
+    await quick.locator('#quickLogDate').fill('2026-11-01');
+    await quick.locator('#quickLogAmount').fill('38.50');
+    await quick.locator('#quickLogNote').fill('Example Market groceries');
+    await quick.getByLabel('Paid from').scrollIntoViewIfNeeded();
+    await shot('03-budget-and-account');
+    await submit();
+    await inbox.getByRole('heading',{name:'Needs filing 3'}).waitFor();
+    check(await stored(page,`!${inInbox('market.pdf')} && ${hasFile('market.pdf')}.length===1 && ${hasFile('market.pdf')}.some(t=>
+      t.linkedExpenseId === '${setup.groceries}' && t.accountId === '${setup.account}' && t.amount===38.5 && t.what==='Example Market groceries' && t.date==='2026-11-01')`),
+      'saving lost the edited fields, account, budget line or receipt');
+    await quick.waitFor({state:'detached'});
+
+    await read('meal.pdf');
+    await draft();
+    await quick.locator('#quickLogSearch').fill('Sample shared meal');
+    await quick.getByRole('button',{name:'Event budget: Sample shared meal',exact:true}).click();
+    await quick.getByLabel('Split with friends').check();
+    await submit();
+    const split = page.getByRole('dialog',{name:'Split a purchase'});
+    await split.getByRole('button',{name:'Save split',exact:true}).waitFor();
+    await shot('04-split-with-friends');
+    await split.getByRole('button',{name:'Back to Log spend'}).click();
+    await split.waitFor({state:'detached'});
+    check(await stored(page,`${inInbox('meal.pdf')} && !${hasFile('meal.pdf')}.length`),'backing out of a split filed the receipt');
+    await submit();
+    await split.getByRole('button',{name:'Save split',exact:true}).click();
+    await quick.waitFor({state:'detached'});
+    check(await stored(page,`!${inInbox('meal.pdf')} && ${hasFile('meal.pdf')}.length===1 && state.eventSharing.find(g=>g.id==='sample-shared-meal').purchases[0].transactionId === ${hasFile('meal.pdf')}[0].id`),
+      'the shared purchase did not save with its receipt and split');
+
+    await read('inspection.pdf');
+    await draft();
+    await property('sample-inspection');
+    await shot('05-property-and-account');
+    await quick.getByRole('button',{name:/Log spend and edit details/}).click();
+    const editor = page.locator('#transactionsTable .tx-row.open');
+    await editor.getByRole('button',{name:/^inspection\.pdf/}).waitFor();
+    await shot('06-filed-transaction');
+    check(await stored(page,`!${inInbox('inspection.pdf')} && ${hasFile('inspection.pdf')}.length===1 &&
+      ${hasFile('inspection.pdf')}.some(t=>t.forProperty==='${setup.id}' && t.forCost==='sample-inspection' && t.amount===140 && t.accountId==='${setup.account}')`),
+      'the saved property payment was duplicated or lost its links');
+    await editor.getByRole('button',{name:'Done',exact:true}).click();
+    await go(page,'expenses','data-expenses-sub','budget');
+    await read('deposit.pdf');
+    await draft();
+    await property('deposit');
+    const deposit = `({ assets:state.assets.filter(a=>a.depositFor==='${setup.id}'), id:state.purchases.find(p=>p.id==='${setup.id}').depositAssetId })`;
+    const before = await stored(page,deposit);
+    await page.evaluate(() => {
+      Storage.prototype.setItem = function(){ throw new Error('Synthetic receipt spend save failure'); };
+    });
+    await submit();
+    await page.getByText('Couldn’t save the transaction. The receipt is still in Needs filing.',{exact:true}).waitFor();
+    check(await quick.isVisible() && await st(page,`${inInbox('deposit.pdf')} && !${hasFile('deposit.pdf')}.length`) &&
+      await stored(page,`${inInbox('deposit.pdf')} && !${hasFile('deposit.pdf')}.length`) &&
+      JSON.stringify(await st(page,deposit)) === JSON.stringify(before),
+      'a failed save changed the receipt, ledger or deposit');
+  },
   async receiptocr(page){
     await quiet(page);
     const artwork = await page.evaluate(() => {

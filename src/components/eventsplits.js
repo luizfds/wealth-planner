@@ -467,12 +467,25 @@ export function openEventSplit(eventId, config = {}){
     }
     const next = { id: record?.id || genId("split"), paidBy: now.paidBy, shares: shares.filter(part => part.cents > 0), method: method.value,
       ...(now.tx ? { transactionId: now.tx.id } : { what, date, amount: amount / 100 }) };
-    const keys = saveSharedPurchase(state, eventId, next, record, now.tx, config.draft);
-    if(!keys.length) return error(form, "This transaction is linked to another event or property.");
-    commit(keys);
+    const restoreReceipt = config.moveReceipt?.(now.tx);
+    if(config.moveReceipt && !restoreReceipt) return;
+    const { keys, undoDraft } = saveSharedPurchase(state, eventId, next, record, now.tx, config.draft);
+    if(!keys.length){
+      restoreReceipt?.();
+      return error(form, "This transaction is linked to another event or property.");
+    }
+    let saved = true;
+    if(restoreReceipt){
+      commit([...keys, "receiptInbox"], { rollback(){
+        saved = false;
+        undoDraft();
+        restoreReceipt();
+      } });
+    }else commit(keys);
+    if(!saved) return error(form, "Couldn’t save the split. The receipt is still in Needs filing.");
     ui.close();
     if(config.afterSave) ui.closed.then(config.afterSave);
-    showToast(config.draft ? "Purchase logged and split" : "Split saved");
+    showToast(restoreReceipt ? "Purchase logged and split. Receipt attached." : config.draft ? "Purchase logged and split" : "Split saved");
   });
 }
 

@@ -6244,4 +6244,6 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Log spend from a receipt (December 2026)
 
-`[~]` Start Log spend with the receipt’s merchant, date and total. Attach the receipt when the transaction saves and keep it in Needs filing if the draft is cancelled or the save fails.
+`[x]` Start Log spend with the receipt’s merchant, date and total. Attach the receipt in the same
+save as the transaction or shared split, and keep it in Needs filing if the draft is cancelled or
+the save fails.

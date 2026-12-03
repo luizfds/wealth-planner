@@ -1,5 +1,5 @@
 import { state, commit, genId, onPendingWork } from "../state.js";
-import { attachReceipt, detachReceipt, receiptRefsById } from "../calc/receipts.js";
+import { attachReceipt, detachReceipt, receiptIsPdf, receiptRefsById } from "../calc/receipts.js";
 import { findReceiptTargets, receiptFilingTargets, receiptHints, receiptTargetDescription } from "../calc/receiptinbox.js";
 import { receiptPdfDetails } from "../calc/purchaseinvoice.js";
 import { confirmDialog } from "../lib/dialogs.js";
@@ -8,7 +8,7 @@ import { escapeAttr } from "../lib/html.js";
 import { localDateStr, parseAmountInput } from "../lib/format.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { getReceiptFile, saveReceiptFile } from "../lib/receipts.js";
-import { pdfLines } from "../lib/pdftext.js";
+import { receiptDocumentLines } from "../lib/receiptdocument.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { budgetLineItems } from "./expenses.js";
@@ -78,8 +78,7 @@ export async function revealReceiptInbox(id, replace = false){
   focusInbox(id);
 }
 
-async function readMatchingDetails(dialog, button, ref, current, drawTargets){
-  if(button.hasAttribute("aria-disabled")) return;
+async function readMatchingDetails(dialog, button, ref, signal, current, drawTargets){
   const fields = {
     merchant:dialog.querySelector("#receiptMerchant"),
     date:dialog.querySelector("#receiptDate"),
@@ -87,20 +86,25 @@ async function readMatchingDetails(dialog, button, ref, current, drawTargets){
   };
   const empty = Object.entries(fields).filter(([, field]) => !field.value.trim());
   dialog.querySelector(".receipt-review-hints").open = true;
-  const status = dialog.querySelector("[data-receipt-pdf-status]");
-  status.textContent = "Reading the PDF on this device…";
+  const status = dialog.querySelector("[data-receipt-read-status]");
+  const pdf = receiptIsPdf(ref);
+  status.textContent = "Reading the receipt on this device…";
   button.setAttribute("aria-disabled", "true");
   try{
     const file = await getReceiptFile(ref.id);
     if(!current()) return;
     if(!file?.blob){
-      status.textContent = "The PDF is missing on this device. Recover it from Backup & sync or enter the details below.";
+      status.textContent = "The file is missing on this device. Recover it from Backup & sync or enter the details below.";
       return;
     }
-    const lines = await pdfLines(new Uint8Array(await file.blob.arrayBuffer()));
+    let scanned = false;
+    const lines = await receiptDocumentLines(file.blob, { pdf, signal, onScan(page, pages){
+      scanned = true;
+      if(current()) status.textContent = pdf ? "Reading scanned page " + page + " of " + pages + " on this device…" : "Reading the photo on this device…";
+    } });
     if(!current()) return;
     if(!lines.length){
-      status.textContent = "No selectable text found. You can enter the details below.";
+      status.textContent = (scanned ? "No clear text found." : "No selectable text found.") + " You can enter the details below.";
       return;
     }
     const suggested = receiptPdfDetails(lines);
@@ -115,7 +119,9 @@ async function readMatchingDetails(dialog, button, ref, current, drawTargets){
         : "No clear matching details found. You can enter them below.";
     }
   }catch{
-    if(current()) status.textContent = "Couldn’t read this PDF. You can enter the details below.";
+    if(current()) status.textContent = navigator.onLine
+      ? "Couldn’t read this file. You can enter the details below."
+      : "Couldn’t read this file while offline. Try again online or enter the details below.";
   }finally{
     button.removeAttribute("aria-disabled");
   }
@@ -176,7 +182,7 @@ function openReview(id){
   const matches = dialog.querySelector("[data-receipt-matches]");
   const status = dialog.querySelector("[data-receipt-match-count]");
   const submit = dialog.querySelector("button[type=submit]");
-  let options, selected;
+  let options, selected, reading;
   function drawTargets(){
     options = findReceiptTargets(receiptFilingTargets(state, budgetLineItems()), row.receipts[0], displayedHints(dialog), search.value);
     if(!options.some(({target}) => target.row === selected?.row)) selected = null;
@@ -201,9 +207,16 @@ function openReview(id){
       selected = options[Number(button.dataset.receiptTarget)]?.target;
       matches.querySelectorAll("button").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
       submit.disabled = !selected;
-    }else if(button.hasAttribute("data-receipt-read-pdf")){
+    }else if(button.hasAttribute("data-receipt-read") && !reading){
       const ref = row.receipts[0];
-      await readMatchingDetails(dialog, button, ref, () => current() && dialog.open && row.receipts[0] === ref, drawTargets);
+      reading = new AbortController();
+      const signal = reading.signal;
+      try{
+        await readMatchingDetails(dialog, button, ref, signal,
+          () => !signal.aborted && current() && dialog.open && row.receipts[0] === ref, drawTargets);
+      }finally{
+        reading = null;
+      }
     }else if(button.hasAttribute("data-receipt-save-details")){
       const before = receiptHints(row.merchant, row.date, row.amount), next = displayedHints(dialog);
       if(dialog.querySelector("#receiptAmount").value.trim() && next.amount === null){
@@ -212,7 +225,7 @@ function openReview(id){
       }
       Object.assign(row, next);
       if(saveInboxChange(["receiptInbox"], () => Object.assign(row, before))){
-        const readStatus = dialog.querySelector("[data-receipt-pdf-status]");
+        const readStatus = dialog.querySelector("[data-receipt-read-status]");
         if(readStatus?.textContent) readStatus.textContent = "Matching details saved.";
         showToast("Matching details saved");
       }
@@ -238,6 +251,7 @@ function openReview(id){
   document.body.append(dialog);
   dialog.showModal();
   pushActiveOverlay(() => {
+    reading?.abort();
     dialog.close();
     dialog.remove();
     review = null;

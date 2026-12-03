@@ -109,11 +109,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { STATEMENT_CSV, statementPdf, agentStatementPdf, LOAN_STATEMENT_CSV } from "./journeys/fixtures.mjs";
+import { STATEMENT_CSV, statementPdf, scannedPdf, agentStatementPdf, LOAN_STATEMENT_CSV } from "./journeys/fixtures.mjs";
 
 const root = process.env.SMOKE_ROOT ? path.resolve(process.env.SMOKE_ROOT) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".webmanifest": "application/manifest+json", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
+  ".webmanifest": "application/manifest+json", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
 let dropShellRequests = false, droppedShellRequests = 0;
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -11188,7 +11188,7 @@ const JOURNEYS = {
     const merchant = dialog.getByLabel('Merchant (optional)');
     const date = dialog.getByLabel('Receipt date (optional)');
     const amount = dialog.getByLabel('Total (optional)');
-    const status = dialog.locator('[data-receipt-pdf-status]');
+    const status = dialog.locator('[data-receipt-read-status]');
     const open = async name => {
       const row = inbox.locator('.bh-review-item').filter({has:page.getByText(name,{exact:true})});
       if(!await row.isVisible()) await inbox.locator('[data-review-more] > summary').click();
@@ -11247,7 +11247,7 @@ const JOURNEYS = {
     });
     await open('no-text.pdf');
     await read();
-    await status.getByText(/The PDF is missing on this device/).waitFor();
+    await status.getByText(/The file is missing on this device/).waitFor();
     await close();
 
     await go(page,'expenses','data-expenses-sub','spending');
@@ -11259,6 +11259,109 @@ const JOURNEYS = {
     });
     await bank.getByRole('button',{name:'Use receipt receipt-017.pdf',exact:true}).waitFor();
     check(await savedHints(),'bank import changed the unfiled matching details without confirmation');
+  },
+  async receiptocr(page){
+    await quiet(page);
+    const artwork = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 920;
+      canvas.height = 660;
+      const ctx = canvas.getContext('2d');
+      const paint = lines => {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle = '#111';
+        ctx.font = '38px sans-serif';
+        lines.forEach((line,i) => ctx.fillText(line,64,84+i*72));
+      };
+      paint(['SAMPLE RECEIPT','Merchant: Paperbark Lunch','Receipt date: 02/11/2026','Lunch and drinks','Total: $48.00']);
+      const photo = canvas.toDataURL('image/jpeg',.94).split(',')[1];
+      paint(['SAMPLE INVOICE','Supplier: Example Surveyors','Invoice date: 03/11/2026','Due date: 29/11/2026','Invoice total: $125.00','Balance due: $80.00']);
+      const scan = canvas.toDataURL('image/jpeg',.94).split(',')[1];
+      paint(['Sample cover page']);
+      const cover = canvas.toDataURL('image/jpeg',.94).split(',')[1];
+      paint([]);
+      const blank = canvas.toDataURL('image/jpeg',.94).split(',')[1];
+      return { photo, scan, cover, blank, width:canvas.width, height:canvas.height };
+    });
+    const folder = process.env.RECEIPT_OCR_SHOTS;
+    const shot = async name => {
+      if(folder) await page.screenshot({path:path.join(folder,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.evaluate(() => window.scrollTo(0,0));
+    await settle(page);
+    await shot('00-money-budget');
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('button',{name:'+ Add receipt',exact:true}).click();
+    await (await picker).setFiles([
+      {name:'photo-receipt.jpg',mimeType:'image/jpeg',buffer:Buffer.from(artwork.photo,'base64')},
+      {name:'scanned-invoice.pdf',mimeType:'application/pdf',
+        buffer:scannedPdf([Buffer.from(artwork.cover,'base64'),Buffer.from(artwork.scan,'base64')], artwork.width, artwork.height)},
+      {name:'blank-photo.jpg',mimeType:'image/jpeg',buffer:Buffer.from(artwork.blank,'base64')}
+    ]);
+    const inbox = page.locator('[data-review-section="receipts"]');
+    await inbox.getByRole('heading',{name:'Needs filing 3'}).waitFor();
+    const dialog = page.getByRole('dialog',{name:'File receipt',exact:true});
+    const merchant = dialog.getByLabel('Merchant (optional)');
+    const date = dialog.getByLabel('Receipt date (optional)');
+    const amount = dialog.getByLabel('Total (optional)');
+    const status = dialog.locator('[data-receipt-read-status]');
+    const read = () => dialog.getByRole('button',{name:'Read details',exact:true}).click();
+    const open = async name => {
+      const row = inbox.locator('.bh-review-item').filter({has:page.getByText(name,{exact:true})});
+      if(!await row.isVisible()) await inbox.locator('[data-review-more] > summary').click();
+      if(!await row.evaluate(el => el.open)) await row.locator('summary').click();
+      await row.getByRole('button',{name:'Review & file',exact:true}).click();
+    };
+    const close = async () => {
+      await dialog.getByRole('button',{name:'Close',exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
+    };
+    const waitRead = () => status.getByText('Review the suggested details and save them when ready.',{exact:true}).waitFor();
+    const external = [];
+    page.context().on('request',request => {
+      const target = new URL(request.url());
+      if(!target.hostname.match(/^(localhost|127\.0\.0\.1)$/) && /tesseract|traineddata|jsdelivr|unpkg/i.test(target.href)) external.push(target.hostname);
+    });
+    await open('photo-receipt.jpg');
+    await shot('01-read-photo');
+    await read();
+    await waitRead();
+    check(await merchant.inputValue() === 'Paperbark Lunch' && await date.inputValue() === '2026-11-02' &&
+      Number(await amount.inputValue()) === 48,'the worker did not read the photo details');
+    check(await stored(page,`state.receiptInbox.some(row=>row.name==='photo-receipt.jpg' && !row.merchant && !row.date && row.amount===null)`),
+      'reading a photo persisted unconfirmed details');
+    await page.setViewportSize({width:320,height:844});
+    check(await dialog.evaluate(el=>el.scrollWidth <= el.clientWidth+1),'photo suggestions overflow on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    await shot('02-photo-suggestions');
+    await merchant.fill('Paperbark Lunch Bar');
+    await dialog.getByRole('button',{name:'Save matching details',exact:true}).click();
+    await status.getByText('Matching details saved.',{exact:true}).waitFor();
+    check(await stored(page,`state.receiptInbox.some(row=>row.name==='photo-receipt.jpg' && row.merchant==='Paperbark Lunch Bar' && row.amount===48)`),
+      'amending an OCR suggestion did not save the edited details');
+    await close();
+
+    await open('scanned-invoice.pdf');
+    await read();
+    await status.getByText(/Reading scanned page 1 of 2/).waitFor();
+    await close();
+    await open('scanned-invoice.pdf');
+    check(await merchant.inputValue() === '','a closed read changed the next review');
+    await read();
+    await waitRead();
+    check(await merchant.inputValue() === 'Example Surveyors' && await date.inputValue() === '2026-11-03' &&
+      Number(await amount.inputValue()) === 125,'the scan did not read page two’s date and full total');
+    await shot('03-scan-suggestions');
+    await close();
+    await open('blank-photo.jpg');
+    await read();
+    await status.getByText(/No clear text found/).waitFor();
+    check(await merchant.inputValue() === '' && await amount.inputValue() === '','an unreadable image suggested details');
+    await shot('04-unreadable-photo');
+    check(external.length === 0,'OCR requested resources outside the app');
   }
 };
 

@@ -6240,4 +6240,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Read receipt photos and scanned PDFs (December 2026)
 
-`[~]` Read receipt images and scanned PDF pages on the device. Suggest clear matching details for review and apply them only when saved.
+`[x]` Read receipt images and scanned PDF pages on the device. Suggest clear matching details for review and apply them only when saved.

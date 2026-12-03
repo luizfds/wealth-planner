@@ -1846,8 +1846,8 @@
   .receipt-review-hints{ padding:0 10px 8px; border:1px solid var(--border); border-radius:var(--inner-radius); margin-block:12px; }
   .receipt-review-hints summary{ min-height:44px; align-content:center; cursor:pointer; font-size:var(--fs-sm); font-weight:600; }
   .receipt-review-fields{ display:grid; gap:8px; }
-  .receipt-review .receipt-review-pdf-status{ margin:0; color:var(--ink-soft); }
-  .receipt-review [data-receipt-read-pdf][aria-disabled="true"]{ opacity:.65; cursor:wait; }
+  .receipt-review .receipt-review-read-status{ margin:0; color:var(--ink-soft); }
+  .receipt-review [data-receipt-read][aria-disabled="true"]{ opacity:.65; cursor:wait; }
   .receipt-review-targets{ display:grid; gap:6px; max-height:27vh; overflow:auto; overscroll-behavior:contain; }
   .receipt-review-target{ display:grid; gap:2px; min-height:44px; padding:8px 10px; text-align:left; color:var(--ink);
     background:var(--paper-sunken); border:1px solid var(--border); border-radius:var(--inner-radius); overflow-wrap:anywhere; cursor:pointer; }

@@ -6247,3 +6247,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 `[x]` Start Log spend with the receipt’s merchant, date and total. Attach the receipt in the same
 save as the transaction or shared split, and keep it in Needs filing if the draft is cancelled or
 the save fails.
+
+## Review logged purchases against bank statement rows (December 2026)
+
+`[~]` Show the statement and logged purchase side by side, with its receipt, and let each row match the existing purchase or import separately. Match within the right account.

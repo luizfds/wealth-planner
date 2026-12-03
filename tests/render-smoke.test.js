@@ -1243,6 +1243,8 @@ test("Keeping your data safe: backups, the folder option and the passcode", asyn
     assert.match(html, /data-sk="pass-set">Set a passcode/);
     assert.match(html, /doesn.t encrypt/);
     assert.match(html, /data-sk="file-open">Open a backup file/);
+    const noAttachments = safekeepingHtml(null, "2026-10-18", { total:0, available:0, bytes:0, missing:[] });
+    assert.match(noAttachments, /data-empty="done">No receipts or invoices attached yet\./);
     html = safekeepingHtml(null, "2026-10-18", { total:2, available:1, bytes:24576, missing:[{name:"Example <invoice>.pdf"}] });
     assert.match(html, /1 of 2 available on this device · 24 KB/);
     assert.match(html, /1 file missing from an export<\/summary><ul><li>Example &lt;invoice>\.pdf/);

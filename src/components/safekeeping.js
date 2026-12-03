@@ -17,7 +17,7 @@ function attachmentCheckHtml(check, dropbox){
   let content;
   if(!check) content = '<p class="ledger-note sk-attachment-note">Checking attachments…</p>';
   else if(check.error) content = '<p class="ledger-note sk-attachment-note">This browser could not check attachment storage.</p>';
-  else if(!check.total) content = '<p class="ledger-note sk-attachment-note">No receipts or invoices attached yet.</p>';
+  else if(!check.total) content = emptyStateHtml("No receipts or invoices attached yet.", { done:true, className:"sk-attachment-note" });
   else{
     const size = check.bytes ? receiptStorageSize(check.bytes) : "0 KB";
     const disabled = attachmentRecoveryUi.busy ? " disabled" : "";

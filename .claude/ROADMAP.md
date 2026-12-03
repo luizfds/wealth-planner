@@ -6250,4 +6250,6 @@ the save fails.
 
 ## Review logged purchases against bank statement rows (December 2026)
 
-`[~]` Show the statement and logged purchase side by side, with its receipt, and let each row match the existing purchase or import separately. Match within the right account.
+`[x]` Review the statement and logged purchase side by side, with its receipt. Choose whether
+to match or import each row, reopen saved choices, and recheck possible matches when the account
+or saved records change. Keep the receipt, budget and shared split on the matched transaction.

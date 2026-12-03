@@ -20,7 +20,8 @@ import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
-import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice } from "./bank-import.js";
+import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
+import { keepUi } from "../lib/keepui.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel } from "./expenses.js";
@@ -427,6 +428,12 @@ export function wireImports(){
     if(lineSel || catSel) patchBankImportPanel((lineSel || catSel).getAttribute("data-bank-group"));
   });
   document.getElementById("bankImportPanel").addEventListener("click", function(e){
+    const loggedMatch = e.target.closest("[data-bank-match-choice]");
+    if(loggedMatch){
+      const row = Number(loggedMatch.closest("[data-bank-match-row]").dataset.bankMatchRow);
+      if(setBankMatchChoice(row, loggedMatch.dataset.bankMatchChoice)) keepUi(renderBankImportPanel);
+      return;
+    }
     const receipt = e.target.closest("[data-bank-receipt-use], [data-bank-receipt-clear]");
     if(receipt){
       if(!setBankReceiptChoice(receipt)) showToast("That receipt is no longer available for this debit.");
@@ -480,7 +487,7 @@ export function wireImports(){
     var maybesBtn = e.target.closest("[data-bank-maybes]");
     if(maybesBtn){
       setIncludePossibleDuplicates(maybesBtn.getAttribute("data-bank-maybes") === "1");
-      renderBankImportPanel();
+      keepUi(renderBankImportPanel);
       return;
     }
     // Item 245: "This looks like a loan statement" — read it as the loan picked.

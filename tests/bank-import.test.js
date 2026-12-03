@@ -158,7 +158,7 @@ test("re-importing the same file flags every row as a duplicate, not none and no
   var rows = parseCsv(COMMBANK);
   var first = parseBankCsv(rows);
   var committed = first.rows.map(function(r){
-    return { date: r.date, amount: r.direction === "debit" ? r.amount : r.amount, what: r.description };
+    return { date: r.date, amount: r.direction === "debit" ? r.amount : -r.amount, what: r.description };
   });
   var second = parseBankCsv(rows, { existing: committed });
   assert.equal(second.rows.filter(function(r){ return r.duplicate; }).length, 4);
@@ -270,6 +270,20 @@ test("an exact duplicate is never also counted as a possible one", function(){
   var parsed = parseBankCsv(parseCsv('02/09/2026,-45.20,"GROCERMART 1234 EXAMPLETON NS",1250.30'), { existing: existing });
   assert.equal(parsed.rows[0].duplicate, true);
   assert.equal(parsed.rows[0].possibleDuplicate, false);
+});
+
+test("exact matches respect the account and direction, and a receipt purchase can still be confirmed", () => {
+  const rows = parseCsv("Date,Description,Debit,Credit\n2026-09-02,Example Store,45,");
+  const logged = { id:"example", date:"2026-09-02", amount:45, what:"Example Store", account:"Card A" };
+  const read = (transaction, account) => parseBankCsv(rows, { existing:[transaction], account }).rows[0];
+  assert.equal(read(logged,"Card A").duplicate, true);
+  assert.equal(read(logged,"Card B").duplicate, false);
+  assert.equal(read(logged,"Card B").possibleDuplicate, false);
+  assert.equal(read({ ...logged, amount:-45 },"Card A").duplicate, false);
+  const receipt = { ...logged, receipts:[{ id:"receipt" }] };
+  assert.equal(read(receipt,"Card A").matched.id, logged.id);
+  assert.equal(read(receipt,"Card A").duplicate, false);
+  assert.equal(read({ ...receipt, bankWhat:"Example Store", matched:true },"Card A").duplicate, true);
 });
 
 test("a hand-logged row well apart in date, or a different amount, doesn't suppress anything", function(){

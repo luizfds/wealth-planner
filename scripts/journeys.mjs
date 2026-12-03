@@ -11035,6 +11035,100 @@ const JOURNEYS = {
       'a failed filing moved the receipt or changed the bill');
     await page.evaluate(() => { Storage.prototype.setItem = window.filingSetItem; });
   },
+  async bankloggedmatches(page){
+    await quiet(page);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmWQAAAAASUVORK5CYII=';
+    await page.evaluate(async bytes => {
+      const { state, commit } = await import('/src/state.js');
+      const { putReceiptFile } = await import('/src/lib/receipts.js');
+      const receipt = { id:'example-meal-receipt', name:'Example dinner.png', type:'image/png', added:'2026-10-30' };
+      const snack = { ...receipt,id:'example-snack-receipt',name:'Example snack.png' };
+      const blob = new Blob([Uint8Array.from(atob(bytes), ch=>ch.charCodeAt(0))],{type:receipt.type});
+      await putReceiptFile(receipt,blob);
+      await putReceiptFile(snack,blob);
+      state.projects.push({id:'example-weekend',name:'Example weekend',budget:300,splitWithFriends:true});
+      state.eventSharing.push({id:'example-weekend',people:[{id:'example-guest',name:'Sam'}],
+        purchases:[{id:'example-meal-split',transactionId:'example-meal',paidBy:'household',shares:[{person:'household',cents:2400},{person:'example-guest',cents:2400}]}]});
+      state.transactions.push(
+        { id:'example-meal', what:'Example dinner', date:'2026-10-30', amount:48, account:'Everyday Account', project:'example-weekend', receipts:[receipt] },
+        { id:'example-snack', what:'Example snack', date:'2026-11-01', amount:24, account:'Everyday Account', receipts:[snack] },
+        { id:'example-other-account', what:'EXAMPLE TICKETS', date:'2026-11-02', amount:70, account:'Credit Card' }
+      );
+      commit(['transactions','projects','eventSharing']);
+      document.documentElement.dataset.theme = 'dark';
+    },png);
+    const file = {name:'Sample statement.csv',mimeType:'text/csv',buffer:Buffer.from(
+      'Date,Description,Debit\n2026-11-02,EXAMPLE DINNER CARD,48\n2026-11-02,EXAMPLE SNACK EAST,24\n2026-11-02,EXAMPLE TICKETS,70\n')};
+    await go(page,'expenses','data-expenses-sub','spending');
+    const card = page.locator('#bankImportCard');
+    if(!await card.evaluate(el=>el.open)) await card.locator('summary').first().click();
+    await page.setInputFiles('#bankImportFile',file);
+    const panel = page.locator('#bankImportPanel');
+    const account = panel.locator('[data-bank-account]');
+    await panel.getByText('1 already logged.',{exact:false}).waitFor();
+    await account.selectOption('Everyday Account');
+    const section = panel.locator('.bank-logged-matches');
+    const dinner = section.locator('[data-bank-match-row="2"]');
+    const snack = section.locator('[data-bank-match-row="3"]');
+    const useDinner = dinner.getByRole('button',{name:'Match existing purchase',exact:true});
+    const newSnack = snack.getByRole('button',{name:'Import as new',exact:true});
+    const confirm = panel.locator('#bankImportConfirmBtn');
+    check(await confirm.isDisabled(),'a receipt purchase could be matched without reviewing it');
+    check(await dinner.getByText(/30 Oct.*48\.00/).isVisible() && await dinner.getByText(/2 Nov.*48\.00/).isVisible() &&
+      await dinner.getByText('Example weekend',{exact:true}).isVisible(),'the match did not show the two dates and event');
+    async function shot(name, focus = section){
+      if(!process.env.BANK_LOGGED_SHOTS) return;
+      await focus.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(process.env.BANK_LOGGED_SHOTS,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    }
+    await page.setViewportSize({width:320,height:844});
+    check(await section.evaluate(el=>el.scrollWidth <= el.clientWidth + 1),'bank match comparison overflowed at 320 px');
+    await page.setViewportSize({width:390,height:844});
+    await shot('01-possible-matches');
+    const opening = page.waitForEvent('popup');
+    await dinner.getByRole('button',{name:'Open receipt Example dinner.png'}).click();
+    const viewer = await opening;
+    await viewer.waitForURL(/^blob:/);
+    await viewer.close();
+    const tickets = panel.locator('.bank-import-group').filter({hasText:/EXAMPLE TICKETS/i});
+    const groceries = await st(page,"state.shared.find(row=>row.what==='Groceries').id");
+    await tickets.getByLabel('Goes to').selectOption(groceries);
+    await useDinner.click();
+    check(await useDinner.evaluate(el=>el===document.activeElement),'the match lost keyboard focus on redraw');
+    await newSnack.click();
+    check(await tickets.getByLabel('Goes to').inputValue()===groceries,'choosing a match reset a group assignment');
+    await shot('02-row-choices');
+    await panel.getByRole('button',{name:'Save review for later',exact:true}).click();
+    await page.locator('#bankReviewDraft [data-bank-draft-resume]').click();
+    check(await useDinner.getAttribute('aria-pressed')==='true' && await newSnack.getAttribute('aria-pressed')==='true',
+      'the saved review lost the two row choices');
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.transactions.find(tx=>tx.id==='example-meal').what = 'Example dinner for friends';
+      commit(['transactions']);
+    });
+    await confirm.click();
+    await page.locator('#toastWrap').getByText(/A logged purchase match changed/).waitFor();
+    check(await confirm.isDisabled() && await newSnack.getAttribute('aria-pressed')==='true' &&
+      await stored(page,"state.transactions.find(tx=>tx.id==='example-meal').date==='2026-10-30'"),
+      'a stale match was carried forward or another row lost its choice');
+    await useDinner.click();
+    await confirm.click();
+    await page.locator('#toastWrap').getByText(/1 matched to what you logged/).waitFor();
+    check(await stored(page,`state.transactions.some(tx=>tx.id==='example-meal' && tx.project==='example-weekend' && tx.date==='2026-11-02' &&
+      tx.bankWhat==='EXAMPLE DINNER CARD' && tx.receipts[0].id==='example-meal-receipt') &&
+      state.eventSharing.find(group=>group.id==='example-weekend').purchases[0].transactionId==='example-meal' &&
+      state.transactions.filter(tx=>tx.what==='EXAMPLE SNACK EAST').length===1 &&
+      state.transactions.find(tx=>tx.id==='example-snack').receipts[0].id==='example-snack-receipt' &&
+      state.transactions.filter(tx=>tx.what==='EXAMPLE TICKETS').length===2 &&
+      state.transactions.some(tx=>tx.what==='EXAMPLE TICKETS' && tx.account==='Everyday Account' && tx.linkedExpenseId==='${groceries}')`),
+      'import duplicated the dinner, lost its receipt or split, or skipped the purchase on another account');
+    await page.setInputFiles('#bankImportFile',{...file,name:'Everyday Account sample.csv'});
+    await panel.getByText('3 already logged.',{exact:false}).waitFor();
+    await shot('03-reimport-check',panel.locator('.bank-import-head'));
+    await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+    // The toast may have timed out while taking a screenshot, so Undo is covered in the unit test.
+  },
   async bankreceiptmatches(page){
     await quiet(page);
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmWQAAAAASUVORK5CYII=';
@@ -11141,6 +11235,7 @@ const JOURNEYS = {
     check(await stored(page,`!state.transactions.some(row=>row.what==='Creekside Bistro')`),'a stale receipt choice changed the ledger');
 
     await alternative.click();
+    await panel.locator('[data-bank-match-row="4"]').getByRole('button',{name:'Match existing purchase',exact:true}).click();
     await page.evaluate(() => {
       window.bankReceiptSetItem = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key,value){

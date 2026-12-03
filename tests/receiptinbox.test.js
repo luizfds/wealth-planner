@@ -8,7 +8,7 @@ import { householdSummary, summaryIsEmpty } from "../src/calc/restore.js";
 
 test("receipt suggestions use the live ledger and leave unrelated payments for manual search", () => {
   const ref = { name:"Fern Cafe.png" };
-  const st = { transactions:[], purchases:[{ what:"5 Example Road", costs:[{ what:"Conveyancing", amount:950 }] }] };
+  const st = { transactions:[], purchases:[{ what:"5 Example Road", costs:[{ what:"Conveyancing", amount:1200 }] }] };
   const find = (hints, query = "") => findReceiptTargets(receiptFilingTargets(st, []), ref, hints, query);
   const hints = receiptHints("", "2026-11-03", 44);
   assert.deepEqual(find(hints), []);
@@ -20,6 +20,7 @@ test("receipt suggestions use the live ledger and leave unrelated payments for m
   assert.equal(find(hints, "refund fern")[0].target.row, st.transactions[2]);
   assert.equal(find(hints, "refund fern")[0].suggested, false);
   assert.equal(find(hints, "conveyancing example")[0].target.key, "purchases");
+  assert.equal(find(hints, "1200")[0].target.title, "Conveyancing");
 });
 
 test("an unfiled receipt stays in backup references and filing merges with another device’s intake", () => {

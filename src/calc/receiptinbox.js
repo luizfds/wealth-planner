@@ -71,7 +71,7 @@ export function findReceiptTargets(targets, ref, hints, query){
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const words = nameWords(hints.merchant || ref.name);
   return targets.flatMap(target => {
-    const haystack = (target.title + " " + receiptTargetDescription(target) + " " + (target.row.what || "")).toLowerCase();
+    const haystack = [target.title, receiptTargetDescription(target), target.row.what, target.amount, target.date].join(" ").toLowerCase();
     if(terms.length && !terms.every(term => haystack.includes(term))) return [];
     const candidateWords = nameWords([target.title, target.row.what, target.context].filter(Boolean).join(" "));
     const merchant = words.length > 0 && words.every(word => candidateWords.includes(word));

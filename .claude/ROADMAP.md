@@ -6233,3 +6233,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Match unfiled receipts during bank import (December 2026)
 
 `[x]` Suggest inbox receipts next to matching statement debits, confirm the receipt in review, and file it when the import saves. Keep receipts in the inbox on cancellation or a failed save.
+
+## Read matching details from receipt PDFs (December 2026)
+
+`[~]` Read text-based receipts and invoices on the device in Needs filing. Offer a clear merchant, purchase date and total for review before saving the matching details.

@@ -32,12 +32,39 @@ export function statementPdf(lines){
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Length " + text.length + " >>\nstream\n" + text + "\nendstream"
   ];
-  let pdf = "%PDF-1.4\n", offsets = [];
-  objs.forEach(function(o, i){ offsets.push(pdf.length); pdf += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
-  const xref = pdf.length;
-  pdf += "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" + offsets.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("");
-  pdf += "trailer\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
-  return Buffer.from(pdf, "latin1");
+  return encodePdf(objs);
+}
+
+function encodePdf(objects){
+  const chunks = [Buffer.from("%PDF-1.4\n")], offsets = [];
+  let size = chunks[0].length;
+  objects.forEach((object, index) => {
+    offsets.push(size);
+    const chunk = Buffer.concat([Buffer.from(index + 1 + " 0 obj\n"),
+      typeof object === "string" ? Buffer.from(object, "latin1") : object, Buffer.from("\nendobj\n")]);
+    size += chunk.length;
+    chunks.push(chunk);
+  });
+  const xref = "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n" +
+    offsets.map(offset => String(offset).padStart(10, "0") + " 00000 n \n").join("");
+  const trailer = "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + size + "\n%%EOF\n";
+  return Buffer.concat([...chunks, Buffer.from(xref + trailer)]);
+}
+
+// A PDF of raster pages with no hidden text layer.
+export function scannedPdf(images, width, height){
+  const kids = images.map((_, i) => (3 + i * 3) + " 0 R").join(" ");
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [" + kids + "] /Count " + images.length + " >>"];
+  for(const [index, image] of images.entries()){
+    const pageId = 3 + index * 3;
+    const content = "q " + width + " 0 0 " + height + " 0 0 cm /Scan Do Q";
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + width + " " + height + "] /Resources << /XObject << /Scan " +
+      (pageId + 1) + " 0 R >> >> /Contents " + (pageId + 2) + " 0 R >>");
+    objects.push(Buffer.concat([Buffer.from("<< /Type /XObject /Subtype /Image /Width " + width + " /Height " + height +
+      " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + image.length + " >>\nstream\n"), image, Buffer.from("\nendstream")]));
+    objects.push("<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
+  }
+  return encodePdf(objects);
 }
 
 // v3.208.0 (item 240): a property manager's monthly statement — Money Out / Money In columns, rent in, the agency's

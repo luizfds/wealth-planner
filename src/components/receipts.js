@@ -76,13 +76,12 @@ export function receiptsFieldHtml(owner, refs, opts){
 }
 
 export function receiptReviewHtml(row){
-  const pdf = receiptIsPdf(row.receipts[0]);
   return '<form><h2 id="receiptReviewTitle">File receipt</h2><p class="receipt-review-name">' + escapeAttr(row.name) + '</p>' +
     '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-rc-open="' + escapeAttr(row.id) + '">Open file</button>' +
-    (pdf ? '<button type="button" class="btn btn-sm" data-receipt-read-pdf>Read details</button>' : '') +
+    '<button type="button" class="btn btn-sm" data-receipt-read>Read details</button>' +
     '<button type="button" class="btn btn-sm btn-danger" data-receipt-discard>Remove receipt</button></div>' +
     '<details class="receipt-review-hints"><summary>Matching details</summary><div class="receipt-review-fields">' +
-      (pdf ? '<p class="field-help receipt-review-pdf-status" role="status" data-receipt-pdf-status></p>' : '') +
+      '<p class="field-help receipt-review-read-status" role="status" data-receipt-read-status></p>' +
       fieldHtml({ id:"receiptMerchant", label:"Merchant (optional)", value:row.merchant, attrs:{ maxlength:160 } }) +
       fieldHtml({ id:"receiptDate", label:"Receipt date (optional)", type:"date", value:row.date }) +
       fieldHtml({ id:"receiptAmount", label:"Total (optional)", type:"money", value:row.amount }) +

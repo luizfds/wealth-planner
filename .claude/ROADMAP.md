@@ -6237,3 +6237,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Read matching details from receipt PDFs (December 2026)
 
 `[x]` Read text-based receipts and invoices on the device in Needs filing. Offer a clear merchant, purchase date and total for review before saving the matching details.
+
+## Read receipt photos and scanned PDFs (December 2026)
+
+`[x]` Read receipt images and scanned PDF pages on the device. Suggest clear matching details for review and apply them only when saved.

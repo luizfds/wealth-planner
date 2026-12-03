@@ -6241,3 +6241,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Read receipt photos and scanned PDFs (December 2026)
 
 `[x]` Read receipt images and scanned PDF pages on the device. Suggest clear matching details for review and apply them only when saved.
+
+## Log spend from a receipt (December 2026)
+
+`[~]` Start Log spend with the receipt’s merchant, date and total. Attach the receipt when the transaction saves and keep it in Needs filing if the draft is cancelled or the save fails.

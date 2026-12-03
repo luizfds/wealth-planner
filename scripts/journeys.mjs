@@ -11034,6 +11034,129 @@ const JOURNEYS = {
     check(await st(page,'state.receiptInbox.length===3 && !state.properties.find(p=>p.id==="sample-house").purchaseBills[0].receipts'),
       'a failed filing moved the receipt or changed the bill');
     await page.evaluate(() => { Storage.prototype.setItem = window.filingSetItem; });
+  },
+  async bankreceiptmatches(page){
+    await quiet(page);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmWQAAAAASUVORK5CYII=';
+    await page.evaluate(async png => {
+      const { state, commit } = await import('/src/state.js');
+      const { putReceiptFile } = await import('/src/lib/receipts.js');
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+      for(const [id, name, merchant, date, amount] of [
+        ['lunch', 'Creekside Bistro lunch.png', 'Creekside Bistro', '2026-11-01', 48],
+        ['alt', 'Camera receipt.png', '', '2026-11-01', 48],
+        ['coffee', 'Creekside Bistro coffee.png', 'Creekside Bistro', '2026-11-02', 12],
+        ['hand', 'Example Stationery receipt.png', 'Example Stationery', '2026-11-02', 31]
+      ]){
+        const ref = { id:'bank-demo-' + id, name, type:'image/png', added:date };
+        await putReceiptFile(ref,new Blob([bytes],{type:ref.type}));
+        state.receiptInbox.push({ id:ref.id, name, merchant, date, amount, receipts:[ref] });
+      }
+      state.transactions.push({id:'bank-demo-hand-tx',what:'',amount:31,date:'2026-11-02',account:'Everyday Account'});
+      commit(['transactions','receiptInbox']);
+      document.documentElement.dataset.theme = 'dark';
+    },png);
+    const csv = 'Date,Description,Debit,Credit\n2026-11-01,Creekside Bistro,48,\n2026-11-02,Creekside Bistro,12,\n2026-11-02,Example Stationery,31,\n';
+    const panel = page.locator('#bankImportPanel');
+    const receipt = name => panel.getByRole('button',{name:'Use receipt ' + name,exact:true});
+    const open = async () => {
+      await page.setInputFiles('#bankImportFile',{name:'Everyday Account sample.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+      await panel.getByText('2 possible receipts',{exact:true}).waitFor();
+    };
+    const shot = async name => {
+      if(process.env.BANK_RECEIPT_SHOTS) await page.screenshot({
+        path:path.join(process.env.BANK_RECEIPT_SHOTS,name + '.png'),style:'#toastWrap { visibility:hidden; }'
+      });
+    };
+    const lunch = receipt('Creekside Bistro lunch.png'), alternative = receipt('Camera receipt.png');
+    const coffee = receipt('Creekside Bistro coffee.png'), hand = receipt('Example Stationery receipt.png');
+    await go(page,'expenses','data-expenses-sub','spending');
+    await page.evaluate(() => window.scrollTo(0,0));
+    await shot('00-transactions-tab');
+    const card = page.locator('#bankImportCard');
+    if(!await card.evaluate(el => el.open)) await card.locator('summary').first().click();
+    await open();
+    check(await panel.locator('[data-bank-receipt-row]:visible').count() === 3,'receipt hints did not identify individual statement debits');
+    await page.setViewportSize({width:320,height:844});
+    check(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1),'receipt choices overflowed bank review');
+    await page.setViewportSize({width:390,height:844});
+    await panel.getByText('2 possible receipts',{exact:true}).evaluate(el=>el.closest('.bank-receipt-hint').scrollIntoView({block:'center'}));
+    await settle(page);
+    await shot('01-possible-receipts');
+    const opening = page.waitForEvent('popup');
+    await panel.getByRole('button',{name:'Open file Creekside Bistro lunch.png',exact:true}).click();
+    const viewer = await opening;
+    await viewer.waitForURL(/^blob:/);
+    await viewer.close();
+    await alternative.click();
+    check(await panel.getByRole('button',{name:'Clear receipt choice'}).evaluate(el => el === document.activeElement),'selecting a receipt lost focus');
+    await panel.getByRole('button',{name:'Clear receipt choice'}).click();
+    check(await alternative.evaluate(el => el === document.activeElement),'clearing a receipt lost focus');
+    await lunch.click();
+    check(await stored(page,'state.receiptInbox.length') === 4,'selecting a receipt saved the filing early');
+    await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+    check(await stored(page,'state.receiptInbox.length') === 4,'cancelling cleared a receipt');
+
+    await open();
+    await lunch.click();
+    await coffee.click();
+    await hand.click();
+    await panel.getByText('Will attach on import',{exact:true}).first().evaluate(el=>el.closest('.bank-receipt-hint').scrollIntoView({block:'center'}));
+    await settle(page);
+    await shot('02-receipt-selected');
+    await panel.getByRole('button',{name:'Save review for later',exact:true}).click();
+    await page.locator('#bankReviewDraft [data-bank-draft-resume]').click();
+    check(await panel.getByText('Will attach on import',{exact:true}).count() === 3,'saved review lost receipt selections');
+    await panel.getByRole('button',{name:'Import 3 transactions',exact:true}).click();
+    await page.locator('#toastWrap').getByText(/3 receipts attached/).waitFor();
+    check(await stored(page,`state.receiptInbox.map(row=>row.id).join() === 'bank-demo-alt' &&
+      state.transactions.find(row=>row.what==='Creekside Bistro' && row.amount===48).receipts[0].id==='bank-demo-lunch' &&
+      state.transactions.find(row=>row.what==='Creekside Bistro' && row.amount===12).receipts[0].id==='bank-demo-coffee' &&
+      state.transactions.find(row=>row.id==='bank-demo-hand-tx').receipts[0].id==='bank-demo-hand'`), 'import attached the wrong receipts');
+    await go(page,'expenses','data-expenses-sub','budget');
+    const inbox = page.locator('#moneyReviewInbox');
+    if(await inbox.getAttribute('aria-expanded') === 'false') await inbox.click();
+    const pending = page.locator('[data-review-section="receipts"]');
+    await pending.getByRole('heading',{name:'Needs filing 1'}).waitFor();
+    await pending.evaluate(el=>el.scrollIntoView({block:'center'}));
+    if(process.env.BANK_RECEIPT_SHOTS) await page.screenshot({path:path.join(process.env.BANK_RECEIPT_SHOTS,'03-inbox-after-import.png')});
+    await page.locator('#toastWrap .toast-undo-btn').last().click();
+    await pending.getByRole('heading',{name:'Needs filing 4'}).waitFor();
+    check(await stored(page,`state.receiptInbox.map(row=>row.id).join() === 'bank-demo-lunch,bank-demo-alt,bank-demo-coffee,bank-demo-hand' &&
+      !state.transactions.find(row=>row.id==='bank-demo-hand-tx').receipts && !state.transactions.some(row=>row.what==='Creekside Bistro')`),
+      'Undo failed to restore the inbox and the matched transaction');
+
+    await go(page,'expenses','data-expenses-sub','spending');
+    await open();
+    await lunch.click();
+    // A newer filing can change the live inbox while the statement is on screen.
+    await page.evaluate(async () => {
+      const {state,commit} = await import('/src/state.js');
+      const [entry] = state.receiptInbox.splice(state.receiptInbox.findIndex(row=>row.id==='bank-demo-lunch'),1);
+      state.transactions.find(row=>row.id==='bank-demo-hand-tx').receipts = entry.receipts;
+      commit(['receiptInbox','transactions']);
+    });
+    await panel.getByRole('button',{name:'Import 3 transactions',exact:true}).click();
+    await page.locator('#toastWrap').getByText(/A receipt match changed/).waitFor();
+    check(await stored(page,`!state.transactions.some(row=>row.what==='Creekside Bistro')`),'a stale receipt choice changed the ledger');
+
+    await alternative.click();
+    await page.evaluate(() => {
+      window.bankReceiptSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key,value){
+        if(key === 'wealthPlanner.v1') throw new Error('Synthetic bank receipt save failure');
+        return window.bankReceiptSetItem.call(this,key,value);
+      };
+    });
+    await panel.getByRole('button',{name:'Import 3 transactions',exact:true}).click();
+    await panel.getByText('The selected receipts stayed in Needs filing.',{exact:true}).waitFor();
+    check(await st(page,`state.receiptInbox.some(row=>row.id==='bank-demo-alt') &&
+      !state.transactions.some(row=>row.receipts?.some(ref=>ref.id==='bank-demo-alt'))`), 'a failed import filed a receipt in this tab');
+    check(await stored(page,`state.receiptInbox.some(row=>row.id==='bank-demo-alt') && !state.transactions.some(row=>row.what==='Creekside Bistro')`),
+      'a failed import changed the saved household');
+    await panel.locator('[data-bank-save-status]').evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot('04-receipts-safe-on-failure');
+    await page.evaluate(() => { Storage.prototype.setItem = window.bankReceiptSetItem; });
   }
 };
 

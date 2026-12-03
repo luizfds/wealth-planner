@@ -2079,6 +2079,28 @@ test("the bank import help names OFX, QFX and QIF and says where each bank keeps
   assert.doesNotMatch(html, /undefined|NaN/);
 });
 
+test("bank review draws an unselected receipt choice and escapes the filename", async () => {
+  const { clearBankImport, startBankImport, renderBankImportPanel } = await import("../src/components/bank-import.js");
+  const panel = {};
+  const original = globalThis.document;
+  const { receiptInbox, transactions } = state;
+  try{
+    globalThis.document = { getElementById:id => id === "bankImportPanel" ? panel : null };
+    const ref = { id:"lunch", name:"Lunch <example>.png", added:"2026-11-03" };
+    state.receiptInbox = [{ id:ref.id, name:ref.name, receipts:[ref], merchant:"Creekside Bistro", date:"2026-11-03", amount:48 }];
+    state.transactions = [];
+    startBankImport("Date,Description,Debit\n2026-11-03,Creekside Bistro,48", "Sample statement.csv");
+    renderBankImportPanel();
+    assert.match(panel.innerHTML, /Lunch &lt;example>\.png/);
+    assert.match(panel.innerHTML, /data-bank-receipt-use="lunch"/);
+    assert.doesNotMatch(panel.innerHTML, /Will attach on import/);
+  }finally{
+    clearBankImport();
+    globalThis.document = original;
+    Object.assign(state, { receiptInbox, transactions });
+  }
+});
+
 test("receipts: the attach control and Tax → Documents' deductions draw", async function(){
   var rc = await import("../src/components/receipts.js");
   var html = rc.receiptsFieldHtml("tx:t1", [{ id: "rc1", name: "drill.jpg", size: 120000 }]);

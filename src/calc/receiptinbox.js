@@ -62,6 +62,43 @@ function nameWords(text){
   return (String(text || "").normalize("NFKD").toLowerCase().match(/[a-z]{3,}/g) || []).filter(word => !COMMON.has(word));
 }
 
+function receiptEvidence(words, candidateWords, hints, candidate){
+  const merchant = words.length > 0 && words.every(word => candidateWords.includes(word));
+  const amount = hints.amount !== null && Number.isFinite(candidate.amount) &&
+    Math.round(hints.amount * 100) === Math.round(candidate.amount * 100);
+  const days = Math.abs(Date.parse(hints.date) - Date.parse(candidate.date)) / 86400000;
+  const nearDate = days <= 5;
+  const score = (merchant ? 4 : 0) + (amount ? 3 : 0) + (nearDate ? 2 : 0) + (days === 0 ? 1 : 0);
+  return { merchant, amount, nearDate, score };
+}
+
+// Compare individual debits, since a merchant group can contain several visits.
+// An explicit date or amount that disagrees rules out a file. The capture date
+// can support a merchant match when there is no receipt date.
+export function matchBankReceipts(debits, inbox){
+  const matches = new Map();
+  if(!inbox?.length) return matches;
+  const files = inbox.flatMap(entry => {
+    const ref = entry?.receipts?.[0];
+    if(!ref?.id || entry.id !== ref.id) return [];
+    const hints = receiptHints(entry.merchant, entry.date, entry.amount);
+    return [{ entry, hints, words:nameWords(hints.merchant || ref.name), added:Date.parse(ref.added) }];
+  });
+  for(const row of debits){
+    if(row.direction !== "debit" || !(row.amount > 0)) continue;
+    const candidateWords = nameWords(row.description);
+    const ranked = [];
+    for(const { entry, hints, words, added } of files){
+      const { merchant, amount, nearDate, score } = receiptEvidence(words, candidateWords, hints, row);
+      if(hints.amount !== null && !amount || hints.date && !nearDate) continue;
+      const capturedNear = !hints.date && Math.abs(Date.parse(row.date) - added) <= 5 * 86400000;
+      if((amount && nearDate) || (merchant && (amount || nearDate || capturedNear))) ranked.push({ entry, score });
+    }
+    if(ranked.length) matches.set(row, ranked.sort((a, b) => b.score - a.score).map(match => match.entry));
+  }
+  return matches;
+}
+
 export function receiptTargetDescription(target){
   return [target.type, target.context, target.date ? fmtDate(target.date, { year:true }) : "",
     Number.isFinite(target.amount) ? fmtCurrency2.format(target.amount) : ""].filter(Boolean).join(" · ");
@@ -74,12 +111,7 @@ export function findReceiptTargets(targets, ref, hints, query){
     const haystack = [target.title, receiptTargetDescription(target), target.row.what, target.amount, target.date].join(" ").toLowerCase();
     if(terms.length && !terms.every(term => haystack.includes(term))) return [];
     const candidateWords = nameWords([target.title, target.row.what, target.context].filter(Boolean).join(" "));
-    const merchant = words.length > 0 && words.every(word => candidateWords.includes(word));
-    const amount = hints.amount !== null && Number.isFinite(target.amount) &&
-      Math.round(hints.amount * 100) === Math.round(target.amount * 100);
-    const days = Math.abs(Date.parse(hints.date) - Date.parse(target.date)) / 86400000;
-    const nearDate = days <= 5;
-    const score = (merchant ? 4 : 0) + (amount ? 3 : 0) + (nearDate ? 2 : 0) + (days === 0 ? 1 : 0);
+    const { merchant, amount, nearDate, score } = receiptEvidence(words, candidateWords, hints, target);
     const canSuggest = target.key !== "transactions" || target.amount > 0;
     const suggested = canSuggest && ((merchant && (amount || nearDate || words.length >= 2)) || (amount && nearDate));
     return terms.length || suggested ? [{ target, suggested, score }] : [];

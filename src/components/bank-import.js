@@ -29,6 +29,8 @@ import { tripProtectedLineIds } from "./trips.js";
 import { INBOX_DIR, inboxMessage } from "../calc/inbox.js";
 import { propertyPaymentChoices, propertyPaymentTarget, propertyPurchaseBills, purchaseBillBalance } from "../calc/propertymoney.js";
 import { propertyPaymentFieldsHtml, recordPropertyPayment } from "./propertymoney.js";
+import { matchBankReceipts } from "../calc/receiptinbox.js";
+import { attachReceipt, detachReceipt } from "../calc/receipts.js";
 
 // Active reviews stay in memory until explicitly saved for later or confirmed.
 export var bankImport = null;
@@ -194,6 +196,7 @@ function rebuildBankImport(parsed, fileName, rawRows, includePossibleDuplicates,
     coverage: coverageOf(spend),
     groups: markTransfers(groupRows(spend), statementAccount, false),
     propertyPayments:previous?.propertyPayments || new Map(),
+    receiptSelections:previous?.receiptSelections || new Map(),
     // v3.64.0: the account this statement is for, its closing balance, and whether to set it.
     account: statementAccount,
     draftId:previous?.draftId,
@@ -231,6 +234,10 @@ function rebuildBankImport(parsed, fileName, rawRows, includePossibleDuplicates,
     credits: suggested.filter(function(r){ return r.direction === "credit" && !r.duplicate && !r.possibleDuplicate; })
   };
   markTransfers(bankImport.creditGroups, statementAccount, true);
+  if(bankImport.receiptSelections.size){
+    const visible = new Set(bankImport.groups.flatMap(g => g.rows).concat(reconcilable()).map(paymentRowKey));
+    for(const key of bankImport.receiptSelections.keys()) if(!visible.has(key)) bankImport.receiptSelections.delete(key);
+  }
   refreshPlannedPaymentMatches();
   bankImport.coverage = coverageOfGroups(bankImport.groups);
   return bankImport;
@@ -327,6 +334,87 @@ function purchaseBillHintHtml(group, matches){
   }).join("");
 }
 
+function bankReceiptReview(){
+  const debits = [], rows = new Map();
+  const selected = bankImport.receiptSelections;
+  const assigned = new Map([...selected].map(([key, id]) => [id, key]));
+  if(!state.receiptInbox?.length && !selected.size) return { rows, matches:new Map(), selected, assigned };
+  for(const group of bankImport.groups){
+    for(const row of group.rows){
+      rows.set(paymentRowKey(row), row);
+      if(importPropertyPayment(row)?.cost || (!group.choice.transferAccount && !group.choice.repayment)) debits.push(row);
+    }
+  }
+  for(const row of reconcilable()){
+    rows.set(paymentRowKey(row), row);
+    debits.push(row);
+  }
+  return { rows, matches:matchBankReceipts(debits, state.receiptInbox), selected, assigned };
+}
+
+function receiptChoiceHtml(row, review){
+  if(!row) return "";
+  const key = paymentRowKey(row);
+  const candidates = review.matches.get(row) || [];
+  const active = review.selected.get(key);
+  const activeMatch = active && candidates.some(entry => active === entry.id);
+  if(!candidates.length && !active) return "";
+  const title = active && !activeMatch ? "Receipt match changed" : candidates.length === 1 ? "Suggested receipt" : candidates.length + " possible receipts";
+  return '<div class="bank-repayment-hint bank-receipt-hint' + (!activeMatch && (active || candidates.length > 1) ? ' is-ambiguous' : '') + '">' +
+    '<div><strong>' + title + '</strong><p class="ledger-note">' + escapeAttr(row.description || "Debit") + ' · ' +
+    escapeAttr(fmtDate(row.date, { year:true })) + ' · ' + fmtCurrency2.format(row.amount) + '</p>' +
+    candidates.map(entry => {
+      const here = active === entry.id;
+      const elsewhere = !here && review.assigned.has(entry.id);
+      const details = [entry.merchant, entry.date && fmtDate(entry.date, { year:true }),
+        Number.isFinite(entry.amount) ? fmtCurrency2.format(entry.amount) : ""].filter(Boolean).join(" · ");
+      return '<div class="bank-receipt-option"><b>' + escapeAttr(entry.name) + '</b>' +
+        (details ? '<p class="ledger-note">' + escapeAttr(details) + '</p>' : '') +
+        '<div class="bank-receipt-actions"><button type="button" class="btn btn-sm btn-ghost" data-rc-open="' + escapeAttr(entry.id) +
+        '" aria-label="' + escapeAttr("Open file " + entry.name) + '">Open file</button>' +
+        (here ? '<span class="bank-repayment-selected">Will attach on import</span>' :
+          elsewhere ? '<span class="ledger-note">Selected for another debit</span>' :
+          '<button type="button" class="btn btn-sm" data-bank-receipt-use="' + escapeAttr(entry.id) +
+          '" aria-label="' + escapeAttr("Use receipt " + entry.name) + '">Use receipt</button>') +
+        '</div></div>';
+    }).join("") +
+    (active ? '<button type="button" class="btn btn-sm btn-ghost" data-bank-receipt-clear>Clear receipt choice</button>' : '') +
+    '</div></div>';
+}
+
+function receiptSlotHtml(row, review){
+  const html = receiptChoiceHtml(row, review);
+  return '<div data-bank-receipt-row="' + escapeAttr(paymentRowKey(row)) + '"' + (html ? '' : ' hidden') + '>' + html + '</div>';
+}
+
+function patchBankReceiptChoices(panel, review){
+  for(const slot of panel.querySelectorAll("[data-bank-receipt-row]")){
+    const html = receiptChoiceHtml(review.rows.get(slot.dataset.bankReceiptRow), review);
+    if(slot.innerHTML !== html) slot.innerHTML = html;
+    slot.hidden = !html;
+  }
+}
+
+export function setBankReceiptChoice(button){
+  if(!bankImport || bankImport.saveFailed) return false;
+  const slot = button.closest("[data-bank-receipt-row]");
+  const key = slot.dataset.bankReceiptRow;
+  const pending = bankImport.receiptSelections;
+  const review = bankReceiptReview();
+  const id = button.dataset.bankReceiptUse;
+  const candidates = review.matches.get(review.rows.get(key)) || [];
+  const cleared = !id && pending.get(key);
+  const use = id && candidates.some(entry => entry.id === id) && (!review.assigned.has(id) || review.assigned.get(id) === key);
+  if(use) pending.set(key, id);
+  if(cleared) pending.delete(key);
+  patchBankReceiptChoices(slot.closest("#bankImportPanel"), bankReceiptReview());
+  const focus = use ? slot.querySelector("[data-bank-receipt-clear]") :
+    cleared ? Array.from(slot.querySelectorAll("[data-bank-receipt-use]")).find(el => el.dataset.bankReceiptUse === cleared) : null;
+  (focus || slot.closest(".bank-import-group")?.querySelector(".bank-group-line") ||
+    document.getElementById("bankImportConfirmBtn"))?.focus({ preventScroll:true });
+  return !!(use || cleared);
+}
+
 function otherDebitGroups(){
   return bankImport.groups.flatMap(g => {
     const rows = g.rows.filter(row => !importPropertyPayment(row)?.cost);
@@ -348,6 +436,7 @@ export function saveBankReviewDraft(fromInbox = false){
     fromInbox:!!(fromInbox || bankImport.draftFromInbox),
     includedMaybes:bankImport.includePossibleDuplicates ? bankImport.possibleDuplicates.map(rowKey) : [],
     propertyPayments:[...bankImport.propertyPayments],
+    receiptSelections:[...bankImport.receiptSelections],
     assignments:groups.filter(g => g.source === "chosen").map(g => ({
       key:g.key, value:groupLineValue(g.choice), category:g.choice.category || ""
     })) };
@@ -443,6 +532,16 @@ export function resumeBankReviewDraft(id){
     }
     setBankImportGroupLine(g.key, assignment.value);
     if(catApplies(g)) setBankImportGroupCategory(g.key, categories.has(assignment.category) ? assignment.category : "");
+  }
+  const receiptReview = bankReceiptReview(), reserved = new Set();
+  for(const entry of (Array.isArray(draft.receiptSelections) ? draft.receiptSelections : [])){
+    if(!Array.isArray(entry)) continue;
+    const [key, id] = entry;
+    const choices = receiptReview.matches.get(receiptReview.rows.get(key));
+    if(!reserved.has(id) && choices?.some(row => row.id === id)){
+      bankImport.receiptSelections.set(key, id);
+      reserved.add(id);
+    }else changed++;
   }
   Object.assign(bankImport, { draftId:draft.id, draftFromInbox:!!draft.fromInbox, changedDraftChoices:changed, setBalance:draft.setBalance !== false });
   return true;
@@ -764,6 +863,7 @@ export function renderBankImportPanel(){
     panel.innerHTML = '<p class="ledger-note bank-import-source" role="status" tabindex="-1" data-bank-save-status>' + (savedLater ? 'Save warning resolved — ' : 'Not saved — ') + escapeAttr(bankImport.fileName || 'statement') + '</p>' +
       (savedLater ? '<p class="ledger-note">Your household has since been saved. This attempt cannot be confirmed again. Check your records before reviewing this statement again.</p>' :
         '<p class="ledger-note">The imported records are only in this tab. Download an unsaved copy to keep them, or reload the saved household to discard them. Closing this review keeps the unsaved records in this tab.</p>') +
+      (bankImport.saveFailed.receipts ? '<p class="ledger-note">The selected receipts stayed in Needs filing.</p>' : '') +
       (bankImport.saveFailed.inboxSource ? '<p class="ledger-note">Your inbox statement is still pending.</p>' : '<p class="ledger-note">Keep the original statement so you can choose it again after reloading.</p>') +
       '<div class="bank-import-actions"><button type="button" class="btn btn-sm" data-bank-save-export>' + (savedLater ? 'Download this tab’s copy' : 'Download unsaved copy') + '</button>' +
       '<button type="button" class="btn btn-sm btn-ghost" data-bank-save-close>Close review</button></div>';
@@ -786,11 +886,12 @@ export function renderBankImportPanel(){
       bankImportActionsHtml(false);
     return;
   }
+  const receiptReview = bankReceiptReview();
   panel.innerHTML = source +
     bankImportHeaderHtml(s) +
     loanPartHtml() +
-    bankImportGroupsHtml() +
-    bankImportAsideHtml() +
+    bankImportGroupsHtml(receiptReview) +
+    bankImportAsideHtml(receiptReview) +
     bankImportActionsHtml(true);
 }
 
@@ -958,7 +1059,7 @@ function bankImportHeaderHtml(s){
 
 // Unplaced merchants first and in bold, because they're the only thing on this screen that needs a
 // decision. Everything else is there to be skimmed and confirmed.
-function bankImportGroupsHtml(){
+function bankImportGroupsHtml(receiptReview){
   const billMatches = bankPurchaseBillMatches();
   var unplaced = bankImport.groups.filter(function(g){ return !groupIsPlaced(g); });
   var placed = bankImport.groups.filter(groupIsPlaced);
@@ -968,11 +1069,11 @@ function bankImportGroupsHtml(){
   // after you'd dealt with two of them, which is worse than not showing a count at all.
   if(unplaced.length){
     html += '<h3 class="bank-import-subhead">Needs you (<span data-bank-count="unplaced">' + unplaced.length + '</span>)</h3>' +
-      '<div class="m-card"><div class="m-rows">' + unplaced.map(g => groupRowHtml(g, billMatches)).join("") + '</div></div>';
+      '<div class="m-card"><div class="m-rows">' + unplaced.map(g => groupRowHtml(g, billMatches, receiptReview)).join("") + '</div></div>';
   }
   if(placed.length){
     html += '<h3 class="bank-import-subhead">Ready (<span data-bank-count="placed">' + placed.length + '</span>)</h3>' +
-      '<div class="m-card"><div class="m-rows">' + placed.map(g => groupRowHtml(g, billMatches)).join("") + '</div></div>';
+      '<div class="m-card"><div class="m-rows">' + placed.map(g => groupRowHtml(g, billMatches, receiptReview)).join("") + '</div></div>';
   }
   if(bankImport.creditGroups.length){
     html += '<h3 class="bank-import-subhead">Money in (' + bankImport.creditGroups.length + ')</h3>' +
@@ -983,7 +1084,7 @@ function bankImportGroupsHtml(){
   return html;
 }
 
-function groupRowHtml(g, billMatches){
+function groupRowHtml(g, billMatches, receiptReview){
   const billHint = g.isCredit ? "" : purchaseBillHintHtml(g, billMatches);
   const payment = bankImport.paymentMatches.get(g.key);
   const allRepayments = repaymentChoices(g, 0);
@@ -1042,6 +1143,7 @@ function groupRowHtml(g, billMatches){
       '</details>' +
       newLineNoteHtml(g) +
       tripQuestionHtml(g) +
+      (!g.isCredit && receiptReview.rows.size ? g.rows.map(row => receiptSlotHtml(row, receiptReview)).join("") : "") +
       (g.isCredit ? "" : '<div data-bank-purchase-hints' + (billHint ? "" : " hidden") + '>' + billHint + '</div>') +
       bankPropertyPaymentsHtml(g) +
     '</div>' +
@@ -1098,7 +1200,7 @@ function newLineNoteHtml(g){
 // what stops someone importing the same statement twice and then wondering why their spending
 // doubled. Money in is named rather than silently dropped, because a refund landing in a spending
 // import would otherwise look like the file lost rows.
-function bankImportAsideHtml(){
+function bankImportAsideHtml(receiptReview){
   var maybes = bankImport.possibleDuplicates.length;
   // Above the fold, not tucked in the disclosure below: skipping rows the user actually spent is
   // as wrong as importing rows they didn't, and only they can tell which this is.
@@ -1118,7 +1220,8 @@ function bankImportAsideHtml(){
         (bankImport.includePossibleDuplicates
           ? 'They\'re being imported as new. <button type="button" class="calc-hint-link" data-bank-maybes="0">Match them instead</button>'
           : 'Importing updates spending you logged to the bank\'s amount and date, keeping its budget line and category; money received and transfers already logged are left as they are. <button type="button" class="calc-hint-link" data-bank-maybes="1">Import them as new instead</button>') +
-      '</p><ul class="bank-maybe-list">' + examples + (maybes > 6 ? '<li>…and ' + (maybes - 6) + ' more</li>' : '') + '</ul></div>'
+      '</p><ul class="bank-maybe-list">' + examples + (maybes > 6 ? '<li>…and ' + (maybes - 6) + ' more</li>' : '') + '</ul>' +
+      (receiptReview.rows.size ? reconcilable().filter(row => row.direction === "debit").map(row => receiptSlotHtml(row, receiptReview)).join("") : "") + '</div>'
     : "";
   // v3.150.0: logged here, not on the statement.
   var strays = strayLogged();
@@ -1257,6 +1360,7 @@ export function patchBankImportPanel(groupKey){
   if(!bankImport) return;
   var panel = document.getElementById("bankImportPanel");
   if(!panel) return;
+  patchBankReceiptChoices(panel, bankReceiptReview());
   const billMatches = bankPurchaseBillMatches();
   for(const slot of panel.querySelectorAll("[data-bank-purchase-hints]")){
     const group = findGroup(slot.closest(".bank-import-group").dataset.bankGroup);
@@ -1331,6 +1435,21 @@ function cssEscape(s){
 }
 
 // ---------------- Commit ----------------
+const BANK_IMPORT_KEYS = ["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews", "purchases"];
+
+function returnBankReceipts(moves){
+  if(!moves.length) return false;
+  const inbox = state.receiptInbox;
+  const live = new Set(state.transactions);
+  let restored = false;
+  for(const { entry, index, transaction } of moves.slice().reverse()){
+    if(!live.has(transaction) || !detachReceipt(transaction, entry.id)) continue;
+    if(!inbox.some(row => row.id === entry.id)) inbox.splice(index, 0, entry);
+    restored = true;
+  }
+  return restored;
+}
+
 // Returns observed save success and the created ids. Only a saved result completes the source
 // and offers Undo; a rejected save stays available for recovery without another confirmation.
 export function commitBankImport(inboxSource){
@@ -1356,6 +1475,21 @@ export function commitBankImport(inboxSource){
     bankImport.coverage = coverageOfGroups(bankImport.groups);
     return { saved:false, problem:"A purchase bill match changed. Review the debit before importing." };
   }
+  const selectedReceipts = new Map(), usedReceipts = new Set();
+  const receiptReview = bankReceiptReview();
+  let receiptChanged = false;
+  for(const [key, id] of bankImport.receiptSelections){
+    const row = receiptReview.rows.get(key);
+    const entry = receiptReview.matches.get(row)?.find(match => match.id === id);
+    if(!entry || usedReceipts.has(id)){
+      bankImport.receiptSelections.delete(key);
+      receiptChanged = true;
+      continue;
+    }
+    usedReceipts.add(id);
+    selectedReceipts.set(row, entry);
+  }
+  if(receiptChanged) return { saved:false, problem:"A receipt match changed. Review the debit before importing. Unfiled receipts are in Needs filing." };
   const debits = otherDebitGroups();
   const groups = debits.concat(bankImport.creditGroups);
   // Check every group before writing anything. Multiple groups may be assigned
@@ -1386,9 +1520,21 @@ export function commitBankImport(inboxSource){
     watchingBankSaves = true;
   }
   var created = [];
-  function storeTransaction(t){
+  const inbox = state.receiptInbox;
+  const receiptMoves = [];
+  function fileSelectedReceipt(row, transaction){
+    const entry = selectedReceipts.get(row);
+    if(!entry) return;
+    const index = inbox.indexOf(entry);
+    if(index < 0) return;
+    attachReceipt(transaction, entry.receipts[0]);
+    inbox.splice(index, 1);
+    receiptMoves.push({ entry, index, transaction });
+  }
+  function storeTransaction(t, row){
     state.transactions.push(t);
     created.push(t.id);
+    fileSelectedReceipt(row, t);
   }
   var createdLineIds = [];
   var learned = 0;
@@ -1414,7 +1560,7 @@ export function commitBankImport(inboxSource){
   for(const { row, target } of propertyRows){
     const t = { id:genId("t"), date:row.date, amount:row.amount, what:row.description || "", account:stAcct, category:"", reviewed:false };
     propertyUndos.push(recordPropertyPayment(t, target));
-    storeTransaction(t);
+    storeTransaction(t, row);
   }
   for(const { g, match } of repayments){
     // The validated bank rows are independent cash movements. Do not learn
@@ -1488,7 +1634,7 @@ export function commitBankImport(inboxSource){
         t.eventItemId = paymentChoices.get(g.key).itemId;
         t.account = stAcct || t.account;
       }
-      storeTransaction(t);
+      storeTransaction(t, row);
     });
     // Confirming the import is confirming the suggestion, so a group the user never touched still
     // teaches its rule — which turns next month's "guessed" into "learned" and makes the coverage
@@ -1516,6 +1662,7 @@ export function commitBankImport(inboxSource){
     // The statement says which account it went through — the bank is the record.
     if(stAcct) t.account = stAcct;
     t.matched = true;
+    fileSelectedReceipt(row, t);
   });
   // The statement's closing balance onto its account (v3.64.0), remembering what it was for undo.
   var balanceSet = null;
@@ -1546,18 +1693,20 @@ export function commitBankImport(inboxSource){
   }
   var saveRevision = bankSaveRevision;
   const skippedCredits = bankImport.credits.length - assignedCreditRowCount();
-  commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews", "purchases"]);
+  commit(receiptMoves.length ? BANK_IMPORT_KEYS.concat("receiptInbox") : BANK_IMPORT_KEYS, {
+    rollback(){ returnBankReceipts(receiptMoves); }
+  });
   var saved = bankSaveRevision !== saveRevision;
-  bankImport.saveFailed = saved ? null : { inboxSource: !!inboxSource, revision: saveRevision };
+  bankImport.saveFailed = saved ? null : { inboxSource:!!inboxSource, revision:saveRevision, receipts:receiptMoves.length };
   return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet, statementReview,
            lineIds: createdLineIds, linesCreated: createdLineIds.length, receivedIds: receivedIds, reconciled: reconciled, accountIds: accountIds, propertyUndos,
-           refunds: refundGroups.reduce(function(n, g){ return n + g.rows.length; }, 0) };
+           receiptMoves:saved ? receiptMoves : [], refunds: refundGroups.reduce(function(n, g){ return n + g.rows.length; }, 0) };
 }
 
 // Undo: drop exactly the transactions this import created. Rules it taught are deliberately left
 // alone — they're a preference the user expressed, not part of the data being undone, and
 // re-importing the same file is the normal reason to undo.
-export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSet, reconciled, loanSet, accountIds, statementReview = null, propertyUndos = []){
+export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSet, reconciled, loanSet, accountIds, statementReview = null, propertyUndos = [], receiptMoves = []){
   if(statementReview && state.monthReviews?.[statementReview.ym]?.bankStatements?.[statementReview.accountId] === statementReview.statement){
     setBankStatement(state, statementReview.ym, statementReview.accountId, statementReview.before);
   }
@@ -1585,6 +1734,7 @@ export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSe
   // The balance goes back to what it was — or, if it had none, the snapshot this import added is removed.
   if(balanceSet) restoreImportedBalance(balanceSet);
   for(const undo of propertyUndos.slice().reverse()) undo();
+  const receiptsReturned = returnBankReceipts(receiptMoves);
   var kill = {};
   (ids || []).forEach(function(id){ kill[id] = true; });
   state.transactions = state.transactions.filter(function(t){ return !kill[t.id]; });
@@ -1599,5 +1749,5 @@ export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSe
     // same failure pruneRules() exists for.
     state.importRules = pruneRules(state.importRules, loggableBudgetLineItems());
   }
-  commit(["transactions", "incomeLog", "transfers", "importRules", "shared", "accounts", "assets", "debts", "properties", "monthReviews", "purchases"]);
+  commit(receiptsReturned ? BANK_IMPORT_KEYS.concat("receiptInbox") : BANK_IMPORT_KEYS);
 }

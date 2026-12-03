@@ -978,6 +978,9 @@
   .bank-repayment-hint p{ margin:2px 0 0; }
   .bank-repayment-hint .btn{ min-height:44px; }
   [data-bank-purchase-hints] > .bank-repayment-hint + .bank-repayment-hint{ margin-top:8px; }
+  .bank-receipt-hint{ margin-block:6px; }
+  .bank-receipt-option{ border-top:1px solid var(--border); padding-block:6px; margin-top:6px; }
+  .bank-receipt-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
   .bank-import-field{ display:flex; flex-direction:column; gap:3px; min-width:0; }
   .bank-import-field > span{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); }
   /* "What this reads" / "Why N rows were skipped". A <details> so it costs nothing closed, and

@@ -20,7 +20,7 @@ import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
-import { setBankPropertyPayment, useBankPurchaseBillMatch } from "./bank-import.js";
+import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice } from "./bank-import.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel } from "./expenses.js";
@@ -427,6 +427,11 @@ export function wireImports(){
     if(lineSel || catSel) patchBankImportPanel((lineSel || catSel).getAttribute("data-bank-group"));
   });
   document.getElementById("bankImportPanel").addEventListener("click", function(e){
+    const receipt = e.target.closest("[data-bank-receipt-use], [data-bank-receipt-clear]");
+    if(receipt){
+      if(!setBankReceiptChoice(receipt)) showToast("That receipt is no longer available for this debit.");
+      return;
+    }
     const billMatch = e.target.closest("[data-bank-use-bill-match]");
     if(billMatch){ useBankPurchaseBillMatch(billMatch); return; }
     const match = e.target.closest("[data-bank-use-repayment], [data-bank-use-payment]");
@@ -524,6 +529,7 @@ export function wireImports(){
         (repaymentLabel && !repaymentsOnly ? " · " + repaymentLabel : "") +
         (transferCount ? " · " + transferCount + " transfer" + (transferCount === 1 ? "" : "s") : "") +
         (result.reconciled && result.reconciled.length ? " · " + result.reconciled.length + " matched to what you logged" : "") +
+        (result.receiptMoves.length ? " · " + result.receiptMoves.length + " receipt" + (result.receiptMoves.length === 1 ? "" : "s") + " attached" : "") +
         (result.loanCharges ? " · " + result.loanCharges + " loan charge" + (result.loanCharges === 1 ? "" : "s") : "") +
         (result.balanceSet ? " · " + result.balanceSet.account + " balance updated" : "") +
         (result.statementReview ? " · saved for Monthly review" : "") +
@@ -533,7 +539,7 @@ export function wireImports(){
       function(){
         // Rules the import taught are left in place on purpose — they're a preference, not part of
         // the data being undone, and re-importing the same file is the usual reason to undo.
-        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos);
+        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos, result.receiptMoves);
         refreshAfterBankImport();
         renderAll();
       }

@@ -13,6 +13,7 @@ import { pushActiveOverlay, requestCloseActiveOverlay, forgetActiveOverlay } fro
 import { openReceipt } from "../lib/receipts.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
 import { renderSafekeeping } from "./safekeeping.js";
+import { revealReceiptInbox } from "./receiptinboxwiring.js";
 
 // ---------------- Cross-page search ----------------
 function openSearchOverlay(){
@@ -76,6 +77,7 @@ async function viewAttachmentSource({ extra }){
   const replace = { replace:true };
   if(extra.detail){ openDetail(extra.detail.kind, extra.detail.id, replace); return; }
   const { kind, propertyId, rowId, fy, ownerKey } = extra.attachment.source;
+  if(kind === "receipt-inbox"){ await revealReceiptInbox(rowId, true); return; }
   const file = '[data-rc-open="' + CSS.escape(extra.attachment.id) + '"]';
   if(fy){
     if(!await showPage("tax", replace)) return;

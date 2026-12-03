@@ -6228,4 +6228,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Save receipts before filing (December 2026)
 
-`[~]` Capture photos and PDFs in the Money review inbox, suggest related transactions or property bills for confirmation, and preserve unfiled receipts in backups and Dropbox sync.
+`[x]` Capture photos and PDFs in the Money review inbox, suggest related transactions or property bills for confirmation, and preserve unfiled receipts in backups and Dropbox sync.

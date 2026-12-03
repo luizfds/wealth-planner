@@ -35,11 +35,82 @@ import { renderTrips } from "./trips.js";
 import { wireRowImports } from "./rowimport.js";
 import { chooseInvestmentProperty, openStatementForm, investmentProperties } from "./rentstatement.js";
 import { agentStatementFromLines, isAgentStatement, propertyNamedIn } from "../calc/pdfstatement.js";
+import { receiptAccepts } from "../calc/receipts.js";
+import { choiceDialog, whenDialogsClosed } from "../lib/dialogs.js";
+import { captureReceipt, revealReceiptInbox } from "./receiptinboxwiring.js";
 
 // Rows read from a spreadsheet, waiting for Import — nothing touches state.shared, state.income or state.assets
 // until its confirm button (handled in assetswiring.js's click delegate).
 
 var inbox;
+
+let takingShare = false;
+export async function pickUpSharedFiles(){
+  if(takingShare || typeof caches === "undefined" || document.documentElement.classList.contains("is-locked")) return;
+  const params = new URLSearchParams(location.search);
+  const batch = params.get("shared");
+  const clearShareQuery = () => {
+    const url = new URL(location.href);
+    url.searchParams.delete("shared");
+    url.searchParams.delete("shareError");
+    history.replaceState(history.state, "", url);
+  };
+  if(params.has("shareError")){
+    clearShareQuery();
+    showToast("Couldn’t open the shared files. Share them again or choose them in the app.");
+    return;
+  }
+  if(batch !== "1" && !/^[0-9a-f-]{36}$/.test(batch || "")) return;
+  takingShare = true;
+  const scope = new URL(appAssetUrl("sw.js"), location.href);
+  try{
+    await whenDialogsClosed();
+    if(document.documentElement.classList.contains("is-locked")) return;
+    const cache = await caches.open("wealth-planner-share");
+    const prefix = new URL("shared-files/" + batch + "/", scope).href;
+    const keys = batch === "1" ? [new URL("shared-statement", scope).href]
+      : (await cache.keys()).map(request => request.url).filter(url => url.startsWith(prefix));
+    let savedId, remaining = keys.length, statement;
+    for(const key of keys){
+      const response = await cache.match(key);
+      if(!response){ remaining--; continue; }
+      const name = decodeURIComponent(response.headers.get("X-File-Name") || "Shared file");
+      const file = new File([await response.blob()], name, { type:response.headers.get("Content-Type") || "" });
+      const accepts = receiptAccepts(file);
+      const isImage = /^image\//i.test(file.type) || /\.(?:jpe?g|png|gif|webp|heic|heif)$/i.test(file.name);
+      const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+      let choice = isImage ? "accept" : "alternative";
+      if(pdf && batch !== "1"){
+        choice = await choiceDialog(file.name, { title:"Where should this PDF go?", accept:"Save to Needs filing",
+          alternative:"Import as a statement", alternativeNeutral:true });
+      }
+      if(!choice) break;
+      if(choice === "accept"){
+        if(!accepts.ok){ showToast(accepts.reason); break; }
+        const id = await captureReceipt(file, "rc-share-" + batch + "-" + key.slice(prefix.length));
+        if(!id) break;
+        savedId = id;
+      }else statement = file;
+      await cache.delete(key);
+      remaining--;
+      if(statement) break;
+    }
+    if(!remaining) clearShareQuery();
+    if(statement){
+      await showPage("expenses");
+      await showExpensesSubpage("spending", { replace:true });
+      importBankFile(statement);
+    }else if(savedId){
+      await revealReceiptInbox(savedId);
+      if(!remaining) showToast("Shared receipt saved to Needs filing");
+    }
+    if(remaining) showPersistentToast("Shared files are still waiting on this device.", "Resume", pickUpSharedFiles);
+  }catch{
+    showPersistentToast("Couldn’t open the shared files.", "Retry", pickUpSharedFiles);
+  }finally{
+    takingShare = false;
+  }
+}
 
 // ---------------- A payslip, read (v3.116.0) ----------------
 function redrawPayslipPanel(person){
@@ -340,26 +411,7 @@ export function wireImports(){
     e.target.value = "";
     if(!file) return;
     importBankFile(file);
-  });  // v3.93.0: a statement shared to the installed app from a banking app. sw.js parks the file in
-  // its own cache and opens the app with ?shared=1; it's picked up once and the cache cleared.
-  (function pickUpSharedStatement(){
-    if(!/[?&]shared=1\b/.test(location.search) || typeof caches === "undefined") return;
-    var key = new URL("shared-statement", new URL(appAssetUrl("sw.js"), location.href)).href;
-    try { history.replaceState(history.state, "", location.pathname + location.hash); } catch(e){}
-    caches.open("wealth-planner-share").then(function(cache){
-      return cache.match(key).then(function(res){
-        if(!res) return;
-        var name = decodeURIComponent(res.headers.get("X-File-Name") || "statement");
-        var type = res.headers.get("Content-Type") || "";
-        return res.blob().then(function(blob){
-          cache.delete(key);
-          showPage("expenses");
-          showExpensesSubpage("spending", { replace: true });
-          importBankFile(new File([blob], name, { type: type }));
-        });
-      });
-    }).catch(function(){});
-  })();  // Patched, not re-rendered. A full renderBankImportPanel() here would move the row the user just
+  });  // Patched, not re-rendered. A full renderBankImportPanel() here would move the row the user just
   // touched out of "Needs you" and into "Ready" — reordering the list under their finger mid-review,
   // on a phone, which is how a review screen gets abandoned. The counts and badge update in place
   // and the row stays where it is until the next file is loaded.

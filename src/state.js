@@ -6,6 +6,7 @@ import { migrateScenarios } from "./calc/scenariochanges.js";
 import { linkAllByName } from "./calc/accountlinks.js";
 import { syncLinkedPurchaseDeposits } from "./calc/purchase.js";
 import { normalizeInvoiceReceipts } from "./calc/receipts.js";
+import { normalizeReceiptInbox } from "./calc/receiptinbox.js";
 import { localDateStr } from "./lib/format.js";
 
 export function defaultPurchaseConfig(price, depositPct, rate, termYears, stateCode, enabled){
@@ -100,6 +101,7 @@ export function defaultState(){
     // budgeted for it; unlinked (linkedExpenseId: null) covers a one-off that has no matching
     // budget line at all. See expenses.js's renderTransactions()/renderActualVsPlannedPanel().
     transactions: [],
+    receiptInbox: [],
     recurringRules: [], // User-approved local schedules; never auto-post transactions.
     // Money received against an income line, a property's rent or (as payouts) a holding — see
     // calc/received.js (v3.46.0). Kept apart from transactions, which are spending.
@@ -1091,7 +1093,8 @@ export var MIGRATION_STEPS = [
       if(invoices.length) p.purchaseInvoices = invoices;
       else delete p.purchaseInvoices;
     }
-  } }
+  } },
+  { n: 50, name: "receipts waiting to be filed", run: normalizeReceiptInbox }
 ];
 
 export function migrateState(s){
@@ -1277,7 +1280,7 @@ function notifyCommit(keys){
 }
 export function commit(touched, opts){
   var depositBefore = depositAssetRevision;
-  persist(opts, true);
+  if(!persist(opts, true)) opts?.rollback?.();
   var t = Array.isArray(touched) && touched.length ? touched.slice() : ["*"];
   if(depositBefore !== depositAssetRevision && !t.includes("*")){
     if(!t.includes("assets")) t.push("assets");

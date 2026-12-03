@@ -24,13 +24,14 @@ function worker(options = {}){
           if(options.failPut?.(name, url)) throw new Error("Synthetic cache write failure");
           data.set(url, response.clone());
         },
-        match: async key => data.get(typeof key === "string" ? key : key.url)?.clone()
+        match: async key => data.get(typeof key === "string" ? key : key.url)?.clone(),
+        delete: async key => data.delete(key)
       };
     }
   };
   const self = { registration: { scope: SCOPE }, clients: { claim: async () => { claims++; } }, skipWaiting(){},
     addEventListener(type, fn){ (handlers[type] ||= []).push(fn); } };
-  runInNewContext(source, { self, caches, URL, Request, Response, fetch: async request => {
+  runInNewContext(source, { self, caches, crypto, URL, Request, Response, fetch: async request => {
     requests.push(request); return options.fetch ? options.fetch(request) : new Response("fresh app shell");
   } });
   async function event(type, extra = {}){
@@ -90,10 +91,21 @@ test("activation keeps pending shares and the current app cache while removing s
   assert.deepEqual([...w.entries.keys()].sort(), [APP, SHARE].sort()); assert.equal(w.claims(), 1);
 });
 
-test("a real share-target POST remains available through update cleanup", async () => {
+test("shared receipts and statements have independent batches that survive update cleanup", async () => {
   const w = worker(), form = new FormData();
-  form.set("statement", new File([bytes], "Example statement.csv", { type: "text/csv" }));
-  const response = await w.event("fetch", { request: new Request(SCOPE + "share-target", { method: "POST", body: form }) });
-  assert.equal(response.status, 303); assert.equal(response.headers.get("Location"), SCOPE + "?shared=1");
-  await w.update(); await preserved(w);
+  form.append("statement", new File([bytes], "Example statement.csv", { type:"text/csv" }));
+  form.append("statement", new File(["sample"], "Example invoice.pdf", { type:"application/pdf" }));
+  const share = body => w.event("fetch", { request:new Request(SCOPE + "share-target",{ method:"POST", body }) });
+  const response = await share(form), second = await share(form);
+  assert.equal(response.status, 303);
+  const batch = new URL(response.headers.get("Location")).searchParams.get("shared");
+  assert.match(batch, /^[0-9a-f-]{36}$/);
+  assert.notEqual(response.headers.get("Location"), second.headers.get("Location"));
+  await w.update();
+  const cache = await w.caches.open(SHARE);
+  const statement = await cache.match(SCOPE + "shared-files/" + batch + "/0");
+  const invoice = await cache.match(SCOPE + "shared-files/" + batch + "/1");
+  assert.deepEqual(new Uint8Array(await statement.arrayBuffer()), bytes);
+  assert.equal(invoice.headers.get("X-File-Name"), encodeURIComponent("Example invoice.pdf"));
+  assert.equal(await invoice.text(), "sample");
 });

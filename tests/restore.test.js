@@ -23,7 +23,7 @@ test("a backup's lists must be lists, and it must migrate — checked without ch
 
 test("what a household holds: computed rows aren't counted; an empty one says so", () => {
   const s = householdSummary({ savedAt: "2026-11-02T09:00:00Z", savedByName: "Sam", shared: [{}, {}], income: [{}, { computed: true }], transactions: [{}], accounts: [], assets: [{}], properties: [], debts: [], home: { Today: [{}] } });
-  assert.deepEqual(s, { savedAt: "2026-11-02T09:00:00Z", savedBy: "Sam", budget: 2, income: 1, transactions: 1, accounts: 0, holdings: 1, properties: 0, debts: 0 });
+  assert.deepEqual(s, { savedAt: "2026-11-02T09:00:00Z", savedBy: "Sam", budget: 2, income: 1, transactions: 1, unfiledReceipts: 0, accounts: 0, holdings: 1, properties: 0, debts: 0 });
   assert.equal(summaryText(s), "2 budget lines, 1 income row, 1 transaction, 1 asset");
   assert.equal(summaryIsEmpty(householdSummary({ income: [], home: {} })), true);
   assert.equal(summaryText(householdSummary({})), "nothing");

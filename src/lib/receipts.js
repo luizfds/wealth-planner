@@ -40,13 +40,14 @@ function shrinkImage(file){
 
 // Keeps a chosen file and resolves to the reference a row stores: { id, name, type, size, added }.
 // Rejects with { reason } for anything that isn't a photo or a PDF under the cap.
-export function saveReceiptFile(file, today){
+export function saveReceiptFile(file, today, id = newId()){
   var ok = receiptAccepts(file);
   if(!ok.ok) return Promise.reject({ reason: ok.reason });
   return (ok.image ? shrinkImage(file) : Promise.resolve(file)).then(function(blob){
     var name = String(file.name || "Receipt");
     if(blob !== file && !/\.jpe?g$/i.test(name)) name = name.replace(/\.[^.]+$/, "") + ".jpg";
-    var rec = { id: newId(), name: name, type: blob.type || file.type || "", size: blob.size, added: today || "", blob: blob };
+    var type = receiptPreviewType(blob.type || file.type || "");
+    var rec = { id: id, name: name, type: type, size: blob.size, added: today || "", blob: blob.slice(0, blob.size, type) };
     return store("readwrite", function(s){ return s.put(rec); }).then(function(){ return { id: rec.id, name: rec.name, type: rec.type, size: rec.size, added: rec.added }; });
   });
 }
@@ -112,7 +113,8 @@ export function openReceipt(id){
   var w = typeof window !== "undefined" ? window.open("", "_blank") : null;
   return getReceiptFile(id).then(function(rec){
     if(!rec || !rec.blob){ if(w) w.close(); return false; }
-    var url = URL.createObjectURL(rec.blob);
+    var type = receiptPreviewType(rec.blob.type);
+    var url = URL.createObjectURL(rec.blob.type === type ? rec.blob : rec.blob.slice(0, rec.blob.size, type));
     if(w) w.location.href = url; else window.location.href = url;
     setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
     return true;

@@ -9,7 +9,7 @@
 // the two side by side. Shared by Settings → Preferences (components/datawiring.js) and welcome.html.
 import { migrateState } from "../state.js";
 
-var LISTS = ["income", "shared", "transactions", "assets", "accounts", "properties", "debts", "incomeLog", "transfers", "savingsGoals", "scenarios", "eventSharing"];
+var LISTS = ["income", "shared", "transactions", "assets", "accounts", "properties", "debts", "incomeLog", "transfers", "savingsGoals", "scenarios", "eventSharing", "receiptInbox"];
 
 // { ok: true, household } with the backup migrated as the app would load it, or { ok: false, reason }.
 // `parsed` is not changed.
@@ -37,6 +37,7 @@ export function householdSummary(st){
     budget: count(st.shared),
     income: count(st.income, function(r){ return r && !r.computed; }),
     transactions: count(st.transactions),
+    unfiledReceipts: count(st.receiptInbox),
     accounts: count(st.accounts),
     holdings: count(st.assets),
     properties: count(st.properties),
@@ -44,7 +45,7 @@ export function householdSummary(st){
   };
 }
 
-var PARTS = [["budget", "budget line", "budget lines"], ["income", "income row", "income rows"], ["transactions", "transaction", "transactions"],
+var PARTS = [["budget", "budget line", "budget lines"], ["income", "income row", "income rows"], ["transactions", "transaction", "transactions"], ["unfiledReceipts", "unfiled receipt", "unfiled receipts"],
   ["accounts", "account", "accounts"], ["holdings", "asset", "assets"], ["properties", "property", "properties"], ["debts", "debt", "debts"]];
 
 export function summaryIsEmpty(s){ return PARTS.every(function(p){ return !s[p[0]]; }); }

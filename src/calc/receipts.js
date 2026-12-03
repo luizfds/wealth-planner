@@ -15,25 +15,35 @@
 export var MAX_FILE_BYTES = 4 * 1024 * 1024;   // a PDF over this is turned away
 export var IMAGE_MAX_SIDE = 1600;              // photos are shrunk to this, as JPEG, on the device
 
+// Share the attachment owners between backup, recovery and search.
+export function* receiptOwners(st){
+  st = st || {};
+  function* holders(rows, kind, context = {}){
+    for(const [index, row] of (rows || []).entries()){
+      if(Array.isArray(row?.receipts) && row.receipts.length) yield { ...context, kind, row, index, refs:row.receipts };
+    }
+  }
+  yield* holders(st.transactions, "transaction");
+  yield* holders(st.shared, "line");
+  for(const purchase of st.purchases || []) yield* holders(purchase?.costs, "purchase-cost", { property:purchase });
+  for(const property of st.properties || []){
+    yield* holders(property?.purchaseBills, "property-bill", { property });
+    yield* holders(property?.purchaseInvoices, "property-invoice", { property });
+  }
+  for(const [scenario, rows] of Object.entries(st.home || {})) yield* holders(rows, "line", { scenario });
+  for(const [fy, record] of Object.entries(st.taxYears || {})){
+    for(const [person, values] of Object.entries(record?.people || {})){
+      yield* holders(values?.deductions, "deduction", { fy, person });
+    }
+    for(const [evidenceKey, receipts] of Object.entries(record?.evidenceReceipts || {})){
+      if(Array.isArray(receipts) && receipts.length) yield { kind:"evidence", fy, evidenceKey, refs:receipts };
+    }
+  }
+}
+
 // Every receipt reference in the household's data, wherever it's attached.
 export function receiptRefs(st){
-  st = st || {};
-  var out = [];
-  var take = function(holder){ (holder && Array.isArray(holder.receipts) ? holder.receipts : []).forEach(function(r){ if(r && r.id) out.push(r); }); };
-  (st.transactions || []).forEach(take);
-  (st.shared || []).forEach(take);
-  (st.purchases || []).forEach(p => (p?.costs || []).forEach(take));
-  (st.properties || []).forEach(p => {
-    (p?.purchaseBills || []).forEach(take);
-    (p?.purchaseInvoices || []).forEach(take);
-  });
-  Object.keys(st.home || {}).forEach(function(k){ (st.home[k] || []).forEach(take); });
-  Object.keys(st.taxYears || {}).forEach(function(fy){
-    var rec = st.taxYears[fy] || {};
-    Object.keys(rec.people || {}).forEach(function(p){ ((rec.people[p] || {}).deductions || []).forEach(take); });
-    Object.keys(rec.evidenceReceipts || {}).forEach(function(k){ take({ receipts: rec.evidenceReceipts[k] }); });
-  });
-  return out;
+  return [...receiptOwners(st)].flatMap(owner => owner.refs.filter(ref => ref?.id));
 }
 
 // Property invoice rows can come from a backup or an older sync copy.

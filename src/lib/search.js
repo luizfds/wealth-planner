@@ -2,12 +2,66 @@ import { state } from "../state.js";
 import { fmtCurrency0, fmtDate } from "./format.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
+import { receiptOwners } from "../calc/receipts.js";
+import { fyLabel } from "../calc/property.js";
 
 // Computed income rows are regenerated, so their source identity outlives any row object.
 export function incomeSearchId(row){
   var fields = ["syntheticNetFor", "syntheticRentForProperty", "syntheticOneOffFor", "syntheticEndingFor", "syntheticRefundFor"];
   var field = fields.find(function(key){ return row[key]; });
   return field ? "computed:" + JSON.stringify([field, row[field]]) : row.id || null;
+}
+
+function* attachmentEntries(lines, scenarioNow){
+  for(const owner of receiptOwners(state)){
+    const { kind, row, property, scenario, fy, person, index, evidenceKey, refs } = owner;
+    let identity = row?.id;
+    let context, detail, source, sourceLabel, terms;
+    let type = "Receipt";
+    if(kind === "transaction"){
+      const place = row.forProperty && (state.properties.find(p => p.id === row.forProperty) ||
+        (state.purchases || []).find(p => p.id === row.forProperty));
+      const cost = place && [place.costs, place.purchaseBills, place.purchaseInvoices]
+        .flatMap(rows => rows || []).find(c => c.id === row.forCost);
+      context = [transactionDisplayName(row, lines), place?.what, cost?.what, fmtDate(row.date, { year:true })];
+      terms = [row.what, row.account];
+      if(identity){
+        detail = { kind, id:identity };
+        sourceLabel = "View transaction";
+      }
+    }else if(kind === "line"){
+      context = [row.what, scenario, "Budget line"];
+      identity = [scenario, row.id];
+      if(row.id){
+        detail = scenario && scenario !== scenarioNow ? { kind:"scenario", id:scenario } : { kind:"line", id:row.id };
+        sourceLabel = detail.kind === "scenario" ? "View scenario" : "View budget line";
+      }
+    }else if(property){
+      type = "Invoice";
+      identity = [property.id, row.id];
+      context = [row.what, property.what, kind === "purchase-cost" ? "Buying" : kind === "property-bill" ? "Purchase bill" : "Settled property"];
+      if(property.id && row.id){
+        source = { kind, propertyId:property.id, rowId:row.id };
+        sourceLabel = kind === "property-invoice" ? "View cost" : "View bill";
+      }
+    }else{
+      identity = [fy, person, row?.id, evidenceKey];
+      const evidenceProperty = evidenceKey?.startsWith("prop:") &&
+        state.properties.find(p => evidenceKey.startsWith("prop:" + p.id + ":"));
+      context = [kind === "deduction" ? row.what || row.label || "Deduction" : "Tax evidence", person, evidenceProperty?.what, fyLabel(Number(fy))];
+      terms = evidenceKey?.split(":");
+      source = { kind, fy, ownerKey:kind === "deduction" ? "ded:" + fy + ":" + person + ":" + index : "ev:" + fy + ":" + evidenceKey };
+      sourceLabel = "View tax record";
+    }
+    for(const ref of refs){
+      if(!ref?.id) continue;
+      const label = ref.name || type;
+      const sublabel = context.filter(Boolean).join(" · ");
+      yield { key:JSON.stringify(["attachment", kind, identity, ref.id]), type, label, sublabel,
+        terms:[type, label, sublabel, ...(terms || [])].join(" ").toLowerCase(),
+        extra:{ detail, attachment:{ id:ref.id, source, sourceLabel } } };
+    }
+  }
 }
 
 // Rebuild destinations from current state; callers retain the stable key shown on screen.
@@ -26,8 +80,9 @@ function searchEntries(){
   // property, but both are listed on the Budget tab alongside state.shared — so both are
   // searchable on the same terms. Mirrors expenses.js's budgetLineItems() without importing a
   // component into lib/; keep the two in step.
+  const scenarioNow = currentScenario();
   function budgetLines(){
-    var lines = (state.shared || []).concat(state.home && state.home[currentScenario()] || []);
+    var lines = (state.shared || []).concat(state.home && state.home[scenarioNow] || []);
     (state.properties || []).forEach(function(p){
       if(p.kind === "IP" && Array.isArray(p.expenses)) lines = lines.concat(p.expenses);
     });
@@ -85,13 +140,17 @@ function searchEntries(){
     { key: "action:rules", label: "Import rules", sublabel: "Manage statement matching rules in Settings", page: "settings", extra: { sub: "rules" } },
     { key: "action:calculators", label: "Calculators", sublabel: "Explore purchase and investment calculations", page: "calc" }
   ].forEach(function(action){ results.push(Object.assign({ type: "Action", extra: {} }, action)); });
+  for(const attachment of attachmentEntries(lines, scenarioNow)) results.push(attachment);
   return results;
 }
 
 export function searchApp(query){
   var q = (query || "").trim().toLowerCase();
   if(!q) return [];
-  return searchEntries().filter(function(r){ return (r.label + " " + r.sublabel).toLowerCase().indexOf(q) !== -1; });
+  const words = q.split(/\s+/);
+  return searchEntries().filter(function(r){
+    return r.terms ? words.every(word => r.terms.includes(word)) : (r.label + " " + r.sublabel).toLowerCase().includes(q);
+  });
 }
 
 export function resolveSearchResult(key){

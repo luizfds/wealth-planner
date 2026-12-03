@@ -859,6 +859,12 @@
   .search-result-body{ min-width:0; flex:1 1 auto; display:flex; flex-direction:column; }
   .search-result-label{ font-size:var(--fs-sm); font-weight:600; color: var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .search-result-sub{ font-size:var(--fs-xs); color: var(--ink-soft); }
+  .search-file-row{ padding:8px 8px 4px; border-bottom:1px solid var(--border); }
+  .search-file-summary{ display:flex; align-items:baseline; gap:10px; }
+  .search-file-row .search-result-label{ white-space:normal; overflow-wrap:anywhere; }
+  .search-file-actions{ display:flex; flex-wrap:wrap; }
+  .search-file-open, .search-file-source{ min-height:44px; text-align:left; }
+  .search-file-open{ color:var(--brass-strong); }
 
   /* ---------------- Spending over time ----------------
      Bar strips rather than a category-by-month grid: six numeric columns at 390px is a horizontal

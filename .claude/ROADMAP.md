@@ -6221,3 +6221,7 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 ## Check and recover missing attachments (December 2026)
 
 `[x]` Show which attachments are available and how much space they use, and recover missing files from Dropbox or a backup without replacing financial records.
+
+## Find receipts and invoices in search (December 2026)
+
+`[x]` Search attachments by file and record details, open the file or its source, and find recovery for files missing on this device.

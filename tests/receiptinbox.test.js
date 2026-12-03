@@ -17,6 +17,8 @@ test("receipt suggestions use the live ledger and leave unrelated payments for m
   assert.equal(find(hints)[0].target.row, st.transactions[0]);
   assert.equal(find(hints)[0].suggested, true);
   assert.equal(find(hints).some(({target}) => target.amount === -44), false);
+  assert.equal(find(hints, "refund fern")[0].target.row, st.transactions[2]);
+  assert.equal(find(hints, "refund fern")[0].suggested, false);
   assert.equal(find(hints, "conveyancing example")[0].target.key, "purchases");
 });
 

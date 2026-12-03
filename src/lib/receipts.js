@@ -25,6 +25,8 @@ function store(mode, fn){
   });
 }
 function newId(){ return "rc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+const fileTypesByExtension = { pdf:"application/pdf", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif",
+  webp:"image/webp", heic:"image/heic", heif:"image/heif" };
 
 // A photo, redrawn no larger than IMAGE_MAX_SIDE as a JPEG; anything that can't be drawn is kept as it is.
 function shrinkImage(file){
@@ -46,7 +48,8 @@ export function saveReceiptFile(file, today, id = newId()){
   return (ok.image ? shrinkImage(file) : Promise.resolve(file)).then(function(blob){
     var name = String(file.name || "Receipt");
     if(blob !== file && !/\.jpe?g$/i.test(name)) name = name.replace(/\.[^.]+$/, "") + ".jpg";
-    var type = receiptPreviewType(blob.type || file.type || "");
+    let type = receiptPreviewType(blob.type || file.type || "");
+    if(type === "application/octet-stream") type = receiptPreviewType(fileTypesByExtension[name.split(".").pop().toLowerCase()]);
     var rec = { id: id, name: name, type: type, size: blob.size, added: today || "", blob: blob.slice(0, blob.size, type) };
     return store("readwrite", function(s){ return s.put(rec); }).then(function(){ return { id: rec.id, name: rec.name, type: rec.type, size: rec.size, added: rec.added }; });
   });

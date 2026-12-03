@@ -10999,12 +10999,14 @@ const JOURNEYS = {
         form.append(input); document.body.append(form); form.submit();
       },{name,mime,bytes:bytes.toString('base64')});
     };
-    await share('Shared roof invoice.pdf','application/pdf',pdf);
+    await share('Shared roof invoice.pdf','application/octet-stream',pdf);
     const choice = page.getByRole('dialog',{name:'Where should this PDF go?',exact:true});
     await choice.getByRole('button',{name:'Import as a statement',exact:true}).waitFor();
     await capture('04-shared-pdf-choice');
     await choice.getByRole('button',{name:'Save to Needs filing',exact:true}).click();
     await item('Shared roof invoice.pdf').waitFor();
+    check(await st(page,'state.receiptInbox.find(row=>row.name==="Shared roof invoice.pdf").receipts[0].type') === 'application/pdf',
+      'the app did not recognise a shared PDF given a generic file type');
     await share('Shared receipt.png','image/png',png);
     await item('Shared receipt.png').waitFor();
     check(await st(page,'state.receiptInbox.length') === 3,'shared files did not stay in the inbox');

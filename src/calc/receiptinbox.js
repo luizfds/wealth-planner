@@ -49,7 +49,7 @@ export function receiptFilingTargets(st, lines){
     }
   }
   for(const row of st.transactions || []){
-    if(!row || Number(row.amount) <= 0) continue;
+    if(!row) continue;
     const context = [row.account, propertyNames.get(row.forProperty)].filter(Boolean).join(" · ");
     targets.push({ key:"transactions", row, title:transactionDisplayName(row, lines), context,
       date:row.date, amount:Number(row.amount), type:"Transaction" });
@@ -80,7 +80,8 @@ export function findReceiptTargets(targets, ref, hints, query){
     const days = Math.abs(Date.parse(hints.date) - Date.parse(target.date)) / 86400000;
     const nearDate = days <= 5;
     const score = (merchant ? 4 : 0) + (amount ? 3 : 0) + (nearDate ? 2 : 0) + (days === 0 ? 1 : 0);
-    const suggested = (merchant && (amount || nearDate || words.length >= 2)) || (amount && nearDate);
+    const canSuggest = target.key !== "transactions" || target.amount > 0;
+    const suggested = canSuggest && ((merchant && (amount || nearDate || words.length >= 2)) || (amount && nearDate));
     return terms.length || suggested ? [{ target, suggested, score }] : [];
   }).sort((a, b) => b.score - a.score || String(b.target.date).localeCompare(String(a.target.date))).slice(0, 12);
 }

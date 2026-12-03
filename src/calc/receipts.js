@@ -51,9 +51,16 @@ export function normalizeInvoiceReceipts(holder){
   else delete holder.receipts;
 }
 export function receiptIds(st){
-  var seen = {};
-  receiptRefs(st).forEach(function(r){ seen[r.id] = true; });
-  return Object.keys(seen);
+  return [...new Set(receiptRefs(st).map(ref => String(ref.id)))];
+}
+export function receiptRefsById(st){
+  return new Map(receiptRefs(st).map(ref => [ref.id, ref]));
+}
+
+// Restored content can come from a selected file outside the app. This type is
+// used for viewing the blob while keeping the original file bytes.
+export function receiptPreviewType(type){
+  return /^(application\/pdf|image\/(?:png|jpeg|gif|webp|heic|heif|avif|bmp|tiff))$/i.test(type || "") ? type : "application/octet-stream";
 }
 
 // Attach and detach: the reference only — the caller stores or forgets the file.

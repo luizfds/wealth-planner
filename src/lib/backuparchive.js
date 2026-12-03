@@ -1,4 +1,4 @@
-import { receiptRefs } from "../calc/receipts.js";
+import { receiptRefsById, receiptPreviewType } from "../calc/receipts.js";
 
 const zipTools = () => import("../../vendor/zipjs/zip-native.min.mjs");
 const MANIFEST = "household.json";
@@ -26,10 +26,6 @@ export async function writeBackupArchive(household, files){
 }
 
 function invalidArchive(){ return new Error("That file doesn't look like a valid Wealth Planner ZIP backup."); }
-
-function mimeType(type){
-  return /^(application\/pdf|image\/(?:png|jpeg|gif|webp|heic|heif|avif|bmp|tiff))$/i.test(type || "") ? type : "application/octet-stream";
-}
 
 // Check the decompressed size as data arrives, even if the ZIP entry lies about it.
 async function readEntry(entry, limit, type){
@@ -61,7 +57,7 @@ export async function readBackupArchive(blob, metadataOnly = false){
     const { wealthPlannerArchive, household, attachments } = JSON.parse(await (await readEntry(manifest, manifestLimit)).text());
     if(wealthPlannerArchive !== 1 || !household || !Array.isArray(attachments)) throw invalidArchive();
     if(metadataOnly) return { parsed:household };
-    const refs = new Map(receiptRefs(household).map(ref => [ref.id, ref]));
+    const refs = receiptRefsById(household);
     const receipts = [];
     const seen = new Set();
     entries.delete(MANIFEST);
@@ -73,7 +69,7 @@ export async function readBackupArchive(blob, metadataOnly = false){
         entry.compressionMethod !== 0 || entry.compressedSize !== record.size) throw invalidArchive();
       entries.delete(record.path);
       seen.add(ref.id);
-      receipts.push({ ...ref, blob:await readEntry(entry, record.size, mimeType(ref.type)) });
+      receipts.push({ ...ref, blob:await readEntry(entry, record.size, receiptPreviewType(ref.type)) });
     }
     if(entries.size) throw invalidArchive();
     return { parsed:household, receipts, missing:refs.size - receipts.length };

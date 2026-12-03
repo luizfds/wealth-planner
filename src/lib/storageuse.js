@@ -32,6 +32,9 @@ export function storageLineText(used, quota){
 // said separately so the one doesn't read as filling the other.
 export function receiptsLineText(r){
   if(!r || !r.count) return "";
-  var mb = r.bytes / 1048576;
-  return r.count + " receipt" + (r.count === 1 ? "" : "s") + " take " + (mb >= 0.1 ? (Math.round(mb * 10) / 10) + " MB" : Math.max(1, Math.round(r.bytes / 1024)) + " KB") + " of the browser's file storage.";
+  return r.count + " receipt" + (r.count === 1 ? "" : "s") + " take " + receiptStorageSize(r.bytes) + " of the browser's file storage.";
+}
+export function receiptStorageSize(bytes){
+  const mb = bytes / 1048576;
+  return mb >= 0.1 ? (Math.round(mb * 10) / 10) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB";
 }

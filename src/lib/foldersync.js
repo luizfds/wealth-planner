@@ -5,7 +5,7 @@ import { withReceiptFiles } from "../calc/receipts.js";
 import { deriveBackupKey, bufToBase64, base64ToBuf } from "./backup.js";
 import { SYNC_FILE, syncDecision, makeEnvelope, readEnvelope, contentHash } from "../calc/syncfile.js";
 import { dropboxConnected, readDropbox, writeDropbox, disconnectDropbox } from "./dropbox.js";
-import { packDropboxState, unpackDropboxState } from "./dropboxreceipts.js";
+import { packDropboxState, readDropboxAttachments, unpackDropboxState } from "./dropboxreceipts.js";
 
 // ---------------- Sync through a synced folder (v3.134.0) — calc/syncfile.js has the rules ----------------
 // The file and the crypto. The key is derived from the passphrase (PBKDF2, the same as encrypted
@@ -75,6 +75,21 @@ function dropboxAttachments(work){
     if(error.message === "not-connected") throw error;
     throw new Error("attachment-sync-failed", { cause:error });
   });
+}
+
+export async function recoverDropboxAttachments(refs){
+  if(!syncOn() || syncVia() !== "dropbox" || !dropboxConnected()) return { status:"not-connected" };
+  const key = await getKey();
+  if(!key) return { status:"locked" };
+  try{
+    const { env } = await DROPBOX.read();
+    if(!env) return { status:"no-copy" };
+    if(env.salt !== key.salt) return { status:"other-key" };
+    const cloudCopy = JSON.parse(await decrypt(key, env));
+    return await readDropboxAttachments(refs, key, cloudCopy);
+  } catch(err){
+    return { status:err.message === "not-connected" ? "not-connected" : "failed" };
+  }
 }
 
 // Read whether a copy already exists without changing keys or enabling sync.

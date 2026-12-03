@@ -4,7 +4,7 @@
 // the backup folder's). A photo is shrunk here before it's kept; a PDF is kept as it is, under the cap.
 // packReceipts / unpackReceipts turn the store into the `receiptFiles` a backup or sync file carries.
 
-import { receiptAccepts, shrunkSize, receiptIds, IMAGE_MAX_SIDE } from "../calc/receipts.js";
+import { receiptAccepts, shrunkSize, receiptIds, receiptRefsById, receiptPreviewType, IMAGE_MAX_SIDE } from "../calc/receipts.js";
 import { bufToBase64, base64ToBuf } from "./backup.js";
 
 var DB = "wealthPlanner.receipts", STORE = "files";
@@ -20,6 +20,7 @@ function store(mode, fn){
       var r = fn(tx.objectStore(STORE));
       tx.oncomplete = function(){ req.result.close(); resolve(r && r.result); };
       tx.onerror = function(){ req.result.close(); reject(tx.error); };
+      tx.onabort = tx.onerror;
     };
   });
 }
@@ -62,18 +63,44 @@ export async function backupReceiptFiles(st){
   return ids.size ? (await allFiles()).filter(file => ids.has(file.id) && file.blob) : [];
 }
 
-export function restoreReceiptRecords(receipts){
-  if(!receipts.length) return Promise.resolve();
+export function restoreReceiptRecords(receipts, readRefs){
+  if(!receipts.length) return Promise.resolve(0);
+  let added = 0;
   return store("readwrite", s => {
-    const existing = s.getAllKeys();
+    const existing = s.getAll();
     existing.onsuccess = function(){
-      const ids = new Set(existing.result);
+      const available = new Set(existing.result.filter(file => file.blob).map(file => file.id));
+      const refs = readRefs?.();
       for(const file of receipts){
-        if(!ids.has(file.id)) s.add({ ...file, size:file.blob.size });
+        const id = file.id;
+        if(available.has(id) || (refs && !refs.has(id))) continue;
+        const ref = refs?.get(id) || file;
+        s.put({ ...ref, blob:file.blob, size:file.blob.size });
+        available.add(id);
+        added++;
       }
     };
     return existing;
-  });
+  }).then(() => added);
+}
+
+export async function attachmentCheck(st){
+  const refs = receiptRefsById(st);
+  const local = refs.size ? await store("readonly", s => s.getAll()) : [];
+  let bytes = 0;
+  const available = new Set();
+  for(const file of local){
+    const id = file.id;
+    if(!refs.has(id) || !file.blob) continue;
+    available.add(id);
+    bytes += file.blob.size;
+  }
+  return { total:refs.size, available:available.size, bytes,
+    missing:[...refs].filter(([id]) => !available.has(id)).map(([, ref]) => ref) };
+}
+
+export function inlineReceiptBlob(file, type){
+  return new Blob([base64ToBuf(file.data)], { type:receiptPreviewType(type || file.type) });
 }
 
 // How much the receipts on this device take — for Settings → Preferences beside localStorage's use.

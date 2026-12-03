@@ -1,7 +1,7 @@
-import { receiptRefs, takeReceiptFiles } from "../calc/receipts.js";
+import { receiptRefsById, receiptPreviewType, takeReceiptFiles } from "../calc/receipts.js";
 import { base64ToBuf } from "./backup.js";
 import { downloadDropboxFile, ensureDropboxReceiptFolder, writeDropboxReceipt } from "./dropbox.js";
-import { getReceiptFile, localReceiptIds, putReceiptFile, unpackReceipts } from "./receipts.js";
+import { getReceiptFile, inlineReceiptBlob, localReceiptIds, putReceiptFile, unpackReceipts } from "./receipts.js";
 
 const encoder = new TextEncoder();
 const IV_BYTES = 12;
@@ -32,10 +32,6 @@ function attachmentIds(copy){
   return new Set(Array.isArray(copy.dropboxReceiptIds) ? copy.dropboxReceiptIds : []);
 }
 
-function refsById(copy){
-  return new Map(receiptRefs(copy).map(ref => [ref.id, ref]));
-}
-
 // Upload immutable attachments before writing the household revision. The encrypted
 // household remembers which IDs are already present so routine saves skip them.
 export async function packDropboxState(copy, key, previous){
@@ -43,7 +39,7 @@ export async function packDropboxState(copy, key, previous){
   const legacy = takeReceiptFiles(previous);
   const uploaded = [];
   let folderReady = false;
-  for(const [id, ref] of refsById(copy)){
+  for(const [id, ref] of receiptRefsById(copy)){
     if(known.has(id)){ uploaded.push(id); continue; }
     const file = await getReceiptFile(id);
     const inline = Object.hasOwn(legacy, id) ? legacy[id] : null;
@@ -79,7 +75,7 @@ export async function unpackDropboxState(text, key){
   const hasManifest = Array.isArray(copy.dropboxReceiptIds);
   const known = attachmentIds(copy);
   delete copy.dropboxReceiptIds;
-  const refs = refsById(copy);
+  const refs = receiptRefsById(copy);
   if(!refs.size){ takeReceiptFiles(copy); return JSON.stringify(copy); }
   const inline = takeReceiptFiles(copy);
   await unpackReceipts(inline);
@@ -92,4 +88,23 @@ export async function unpackDropboxState(text, key){
     else if(known.has(id)) throw new Error("missing-attachment");
   }
   return JSON.stringify(copy);
+}
+
+// Use the current household's attachment IDs. A separate file can still be
+// available when the latest sync copy no longer lists it or uses the old format.
+export async function readDropboxAttachments(refs, key, cloudCopy){
+  const inline = takeReceiptFiles(cloudCopy);
+  const records = [];
+  let unreadable = 0;
+  for(const ref of refs){
+    try{
+      const file = Object.hasOwn(inline, ref.id) && inline[ref.id];
+      const blob = file?.data ? inlineReceiptBlob(file, ref.type) : await downloadReceipt(key, ref, await receiptPath(key, ref.id));
+      if(blob) records.push({ ...ref, blob:blob.slice(0, blob.size, receiptPreviewType(blob.type)) });
+    } catch(err){
+      if(err.message === "not-connected") return { status:"not-connected", records, unreadable };
+      unreadable++;
+    }
+  }
+  return { status:"ok", records, unreadable };
 }

@@ -6220,4 +6220,4 @@ Give Monthly review a shortcut to the same transaction queue for the month being
 
 ## Check and recover missing attachments (December 2026)
 
-`[~]` Show which attachments are available and how much space they use, and recover missing files from Dropbox or a backup without replacing financial records.
+`[x]` Show which attachments are available and how much space they use, and recover missing files from Dropbox or a backup without replacing financial records.

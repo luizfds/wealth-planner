@@ -10359,6 +10359,43 @@ const JOURNEYS = {
         await settle(other.page);
         await other.page.screenshot({path:path.join(process.env.DROPBOX_ATTACHMENT_SHOTS,'dropbox-attachment-sync.png'),style:'#toastWrap { visibility:hidden; }'});
       }
+
+      const beforeRecovery = await other.page.evaluate(async () => {
+        const { state } = await import('/src/state.js');
+        const { deleteReceiptFile } = await import('/src/lib/receipts.js');
+        const payment = state.transactions.find(t => t.id === 'attachment-payment');
+        payment.amount = 375;
+        payment.receipts = [payment.receipts.find(ref => ref.id === 'rc-example-other'),
+          {id:'rc-local-only',name:'Example receipt from this device.pdf'}];
+        await deleteReceiptFile('rc-example-first');
+        await deleteReceiptFile('rc-example-other');
+        localStorage.setItem('wealthPlanner.v1',JSON.stringify(state));
+        (await import('/src/lib/foldersync.js')).markChanged();
+        await (await import('/src/components/safekeeping.js')).renderSafekeeping();
+        return [JSON.stringify(state),localStorage.getItem('wealthPlanner.sync')];
+      });
+      const writes = uploaded.length;
+      const cloudCheck = other.page.locator('#attachmentCheck');
+      await cloudCheck.getByText('0 of 2 available on this device · 0 KB',{exact:true}).waitFor();
+      if(process.env.ATTACHMENT_RECOVERY_SHOTS){
+        await cloudCheck.locator('summary').click();
+        await cloudCheck.evaluate(el => el.scrollIntoView({block:'center'}));
+        await settle(other.page);
+        await other.page.screenshot({path:path.join(process.env.ATTACHMENT_RECOVERY_SHOTS,'04-dropbox-recovery.png')});
+      }
+      await cloudCheck.getByRole('button',{name:'Recover from Dropbox',exact:true}).click();
+      await other.page.getByText('Recovered 1 attachment. 1 still missing.',{exact:true}).waitFor();
+      await cloudCheck.getByText('1 file missing from an export',{exact:true}).waitFor();
+      const afterRecovery = await other.page.evaluate(async () => {
+        const { state } = await import('/src/state.js');
+        const { getReceiptFile } = await import('/src/lib/receipts.js');
+        return { household:JSON.stringify(state), sync:localStorage.getItem('wealthPlanner.sync'),
+          saved:localStorage.getItem('wealthPlanner.v1'), first:!!await getReceiptFile('rc-example-first'),
+          recovered:await (await getReceiptFile('rc-example-other'))?.blob.text() };
+      });
+      check(uploaded.length === writes && afterRecovery.household === beforeRecovery[0] && afterRecovery.saved === beforeRecovery[0] &&
+        afterRecovery.sync === beforeRecovery[1] && !afterRecovery.first && afterRecovery.recovered.includes('Sample inspection invoice'),
+        'Dropbox recovery wrote a sync copy, changed household data, or kept a file outside the current household');
     } finally { await other.ctx.close(); }
   },
   async propertypurchaseinvoices(page){
@@ -10669,6 +10706,99 @@ const JOURNEYS = {
       await target.waitForFunction(() => document.documentElement.hasAttribute('data-wp-ready'));
       await checkRestored(target);
     } finally { await earlierDevice.ctx.close(); }
+  },
+  async attachmentrecovery(page){
+    await quiet(page);
+    const passphrase = 'invented attachment recovery passphrase';
+    const documents = Object.fromEntries(['Original invoice','Original deposit receipt','Different deposit document',
+      'Older copy of receipt','Current receipt bytes'].map(label => [label,statementPdf([[label]]).toString('base64')]));
+    const sample = await page.evaluate(async ({passphrase,documents}) => {
+      const { state } = await import('/src/state.js');
+      const { deleteReceiptFile, putReceiptFile } = await import('/src/lib/receipts.js');
+      const { base64ToBuf, bufToBase64, makeBackupFile } = await import('/src/lib/backup.js');
+      const ref = (id, name) => ({id,name,type:'application/pdf',added:'2026-10-30'});
+      const invoice = ref('recover-legal','Example legal invoice.pdf');
+      const missing = ref('recover-deposit','Example deposit receipt.pdf');
+      const present = ref('recover-current','Example paid receipt.pdf');
+      const unrelated = ref('recover-different','Example deposit receipt.pdf');
+      const payment = {id:'recover-payment',what:'Example Legal deposit',amount:325,date:'2026-10-30',
+        forProperty:'recover-address',forCost:'recover-bill',receipts:[missing,present]};
+      state.transactions.push(payment);
+      state.properties.push({id:'recover-address',what:'5 Sample Lane',kind:'PPOR',value:700000,purchasePrice:700000,
+        purchaseDate:'2026-10-30',purchaseBills:[{id:'recover-bill',what:'Conveyancing',amount:1200,receipts:[invoice]}]});
+      const pdf = label => new Blob([base64ToBuf(documents[label])],{type:'application/pdf'});
+      await putReceiptFile(invoice,pdf('Original invoice'));
+      await putReceiptFile(missing,pdf('Original deposit receipt'));
+      await putReceiptFile(unrelated,pdf('Different deposit document'));
+      await putReceiptFile(present,pdf('Older copy of receipt'));
+      const older = JSON.parse(JSON.stringify(state));
+      const earlierPayment = older.transactions.find(tx => tx.id === 'recover-payment');
+      earlierPayment.amount = 125;
+      const plain = await makeBackupFile(older);
+      earlierPayment.receipts = [present,unrelated];
+      const protectedFile = await makeBackupFile(older,passphrase);
+      const legacy = JSON.stringify({ ...older, receiptFiles:{'recover-deposit':{
+        name:missing.name,type:missing.type,data:bufToBase64(await pdf('Original deposit receipt').arrayBuffer())
+      }} });
+      for(const item of [invoice,missing,unrelated]) await deleteReceiptFile(item.id);
+      await putReceiptFile(present,pdf('Current receipt bytes'));
+      // Seed a saved household without scheduling history or activity writes.
+      localStorage.setItem('wealthPlanner.v1',JSON.stringify(state));
+      return { plain:bufToBase64(await plain.body.arrayBuffer()),
+        locked:bufToBase64(await protectedFile.body.arrayBuffer()), legacy,
+        current:localStorage.getItem('wealthPlanner.v1') };
+    },{passphrase,documents});
+    await go(page,'settings','data-accounts-sub','preferences');
+    const panel = page.locator('#attachmentCheck');
+    const checkOld = () => page.evaluate(() => localStorage.getItem('wealthPlanner.v1'));
+    await panel.getByText('1 of 3 available on this device · 1 KB',{exact:true}).waitFor();
+    const missingList = panel.locator('summary');
+    await missingList.click();
+    await panel.getByText('Example legal invoice.pdf',{exact:true}).waitFor();
+    await panel.getByText('Example deposit receipt.pdf',{exact:true}).waitFor();
+    await page.setViewportSize({width:320,height:844});
+    check(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1),'attachment check overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    const shots = process.env.ATTACHMENT_RECOVERY_SHOTS;
+    const capture = async name => {
+      if(!shots) return;
+      await panel.evaluate(el => el.scrollIntoView({block:'center'}));
+      await settle(page);
+      await page.screenshot({path:path.join(shots,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    if(shots){
+      fs.writeFileSync(path.join(shots,'sample-recovery.zip'),Buffer.from(sample.plain,'base64'));
+      fs.writeFileSync(path.join(shots,'sample-current-household.json'),sample.current);
+    }
+    await capture('01-missing-attachments');
+    const beforeRecovery = await checkOld();
+    const choosing = page.waitForEvent('filechooser');
+    await panel.getByRole('button',{name:'Recover from a backup',exact:true}).click();
+    await (await choosing).setFiles({name:'older-backup.wpbackup',mimeType:'application/octet-stream',buffer:Buffer.from(sample.locked,'base64')});
+    await answerDialog(page,true,passphrase);
+    await page.getByText('Recovered 1 attachment. 1 still missing.',{exact:true}).waitFor();
+    await panel.getByText('2 of 3 available on this device',{exact:false}).waitFor();
+    check(!await page.getByRole('dialog',{name:'Restore backup'}).count() && await checkOld() === beforeRecovery,
+      'recovering an invoice replaced the current financial records');
+    await capture('02-invoice-recovered');
+
+    await page.locator('#attachmentRecoveryFile').setInputFiles({name:'legacy-backup.json',mimeType:'application/json',buffer:Buffer.from(sample.legacy)});
+    await page.getByText('Recovered 1 attachment. All attachments are on this device.',{exact:true}).waitFor();
+    await panel.getByText('3 of 3 available on this device',{exact:false}).waitFor();
+    check(!await panel.getByRole('button',{name:'Recover from a backup',exact:true}).count(),'recovery remained visible after all files were available');
+    const files = await page.evaluate(async () => {
+      const { getReceiptFile } = await import('/src/lib/receipts.js');
+      return Promise.all(['recover-legal','recover-deposit','recover-current','recover-different'].map(async id => (await getReceiptFile(id))?.blob.text()));
+    });
+    check(files[0]?.includes('Original invoice'),'the recovered invoice did not have the original bytes');
+    check(files[1]?.includes('Original deposit receipt'),'the recovered receipt did not have the original bytes');
+    check(files[2]?.includes('Current receipt bytes'),'recovery overwrote a file already on this device');
+    check(!files[3],'recovery restored an unrelated attachment with the same filename');
+    const afterRecovery = await checkOld();
+    const beforeKeys = JSON.parse(beforeRecovery), afterKeys = JSON.parse(afterRecovery);
+    check(afterRecovery === beforeRecovery,'recovery changed saved household keys: ' + Object.keys(afterKeys)
+      .filter(key => JSON.stringify(beforeKeys[key]) !== JSON.stringify(afterKeys[key])).join(', '));
+    await capture('03-all-attachments-available');
   }
 };
 

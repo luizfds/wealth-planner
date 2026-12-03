@@ -388,6 +388,12 @@
   /* Safekeeping and the lock screen (v3.63.0) */
   .sk-block{ padding:10px 0; border-bottom:1px dashed var(--border); }
   .sk-block:last-child{ border-bottom:0; }
+  .sk-attachment-note{ margin:3px 0 8px; }
+  .sk-attachment-note:empty{ display:none; }
+  .sk-attachment-list{ margin-bottom:8px; }
+  .sk-attachment-list summary{ cursor:pointer; min-height:44px; align-content:center; }
+  .sk-attachment-list ul{ margin:0 0 8px; padding-inline-start:24px; overflow-wrap:anywhere; }
+  .sk-attachment-actions{ display:flex; flex-wrap:wrap; gap:8px; }
   /* v3.136.0: the two ways to sync, each in its own box. */
   .sk-way{ margin:10px 0 0; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background: var(--paper-raised); }
   .sk-way small{ color: var(--ink-soft); }

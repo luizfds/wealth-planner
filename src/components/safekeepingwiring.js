@@ -7,22 +7,23 @@ import { textDialog, confirmDialog, choiceDialog, whenDialogsClosed } from "../l
 import { recalcComputedItems, totalNetWorthValue } from "../calc/engine.js";
 import { recordNetWorth, isAutoPoint } from "../calc/nwauto.js";
 import { thinPriceHistory } from "../calc/pricesheet.js";
-import { takeReceiptFiles } from "../calc/receipts.js";
+import { receiptRefsById, takeReceiptFiles } from "../calc/receipts.js";
+import { readBackup } from "../calc/restore.js";
 import { mergeStates } from "../calc/syncmerge.js";
 import { setAppKey, connectDropbox, finishDropboxRedirect, disconnectDropbox } from "../lib/dropbox.js";
-import { syncOn, inspectSyncCopy, unlockSync, syncNow, pulled, merged as syncMerged, markChanged, stopSync } from "../lib/foldersync.js";
+import { syncOn, inspectSyncCopy, unlockSync, syncNow, pulled, merged as syncMerged, markChanged, stopSync, recoverDropboxAttachments } from "../lib/foldersync.js";
 import { localDateStr, fmtDateTime } from "../lib/format.js";
-import { unpackReceipts } from "../lib/receipts.js";
+import { attachmentCheck, inlineReceiptBlob, restoreReceiptRecords, unpackReceipts } from "../lib/receipts.js";
 import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder } from "../lib/safekeeping.js";
 import { showToast, showPersistentToast } from "../lib/toast.js";
 import { state, setState, persist, migrateState, onSaved } from "../state.js";
 import { importBackup } from "./datawiring.js";
-import { missingBackupFilesText } from "../lib/backup.js";
+import { missingBackupFilesText, readBackupSource } from "../lib/backup.js";
 import { renderHomeSummary } from "./home.js";
 import { checkInbox } from "./importwiring.js";
 import { showAccountsSubpage } from "./nav.js";
 import { renderAll } from "./redraw.js";
-import { renderSafekeeping } from "./safekeeping.js";
+import { attachmentRecoveryUi, renderSafekeeping } from "./safekeeping.js";
 import { mergeDialogHtml } from "./syncmerge.js";
 
 var lockScreen, syncTimer, mergeAskedAt, initialSync;
@@ -89,7 +90,7 @@ function runSync(opts){
       recalcComputedItems(); renderAll(); persist();
       showToast("Loaded the newer copy from " + r.folder + " (" + whenText(r.savedAt) + ")");
     } else if(r.status === "pushed"){ if(opts.manual) showToast("Synced"); renderSafekeeping(); }
-    else if(r.status === "same"){ if(opts.manual) showToast("Already in sync"); }
+    else if(r.status === "same"){ if(opts.manual) showToast("Already in sync"); renderSafekeeping(); }
     else if(r.status === "attachment-sync-failed") showToast("Dropbox couldn't sync the attachments. Try Sync now again.");
     else if(r.status === "paused") showPersistentToast("Sync is paused until the browser is allowed to use " + r.folder + " again.", "Allow", function(){ runSync({ interactive: true }); });
     else if(r.status === "not-connected") showPersistentToast("Sync needs Dropbox connecting again on this device.", "Connect", function(){ connectDropbox(); });
@@ -173,6 +174,76 @@ function keepNetWorthHistory(){
   return changed;
 }
 
+async function readBackupAttachments(file, missing){
+  const backup = await readBackupSource(file);
+  if(!backup) return null;
+  const inline = takeReceiptFiles(backup.parsed);
+  const check = readBackup(backup.parsed);
+  if(!check.ok) throw new Error(check.reason);
+  const archived = new Map((backup.receipts || []).map(record => [record.id, record.blob]));
+  const records = [];
+  let unreadable = 0;
+  for(const ref of missing){
+    const legacy = Object.hasOwn(inline, ref.id) && inline[ref.id];
+    try{
+      const blob = archived.get(ref.id) || (legacy?.data ? inlineReceiptBlob(legacy, ref.type) : null);
+      if(blob) records.push({ ...ref, blob });
+    } catch { unreadable++; }
+  }
+  return { status:"ok", records, unreadable };
+}
+
+const dropboxRecoveryMessages = {
+  "not-connected":"Reconnect Dropbox in Backup & sync to recover attachments.",
+  locked:"Unlock Dropbox sync in Backup & sync to recover attachments.",
+  "other-key":"The Dropbox copy uses a different sync passphrase.",
+  "no-copy":"There is no synced copy in Dropbox yet.",
+  failed:"The Dropbox copy could not be read. Try again."
+};
+
+function toggleRecoveryBusy(busy){
+  attachmentRecoveryUi.busy = busy;
+  const panel = document.getElementById("attachmentCheck");
+  panel?.querySelectorAll(".sk-attachment-actions button").forEach(button => { button.disabled = busy; });
+  const status = document.getElementById("attachmentRecoveryStatus");
+  if(status) status.textContent = busy ? "Recovering attachments…" : "";
+}
+
+async function recoverAttachments(file){
+  if(attachmentRecoveryUi.busy) return;
+  const wasUsingControls = document.activeElement?.closest(".sk-attachment-actions");
+  toggleRecoveryBusy(true);
+  const source = file ? "that backup" : "Dropbox";
+  try{
+    const { missing } = await attachmentCheck(state);
+    if(!missing.length){ showToast("All attachments are already on this device."); return; }
+    let result;
+    try{ result = file ? await readBackupAttachments(file, missing) : await recoverDropboxAttachments(missing); }
+    catch(err){ showToast(err.message); return; }
+    if(!result) return;
+    const restored = await restoreReceiptRecords(result.records || [], () => receiptRefsById(state));
+    const remaining = (await attachmentCheck(state)).missing.length;
+    const problem = dropboxRecoveryMessages[result.status];
+    const unreadable = result.unreadable ? " Some files could not be read." : "";
+    if(restored){
+      showToast("Recovered " + restored + (restored === 1 ? " attachment. " : " attachments. ") +
+        (remaining ? remaining + " still missing." : "All attachments are on this device.") +
+        (problem ? " " + problem : unreadable));
+    } else if(!remaining) showToast("All attachments are on this device.");
+    else if(problem) showToast(problem);
+    else if(unreadable) showToast("No attachments recovered." + unreadable);
+    else showToast("No missing attachments were found in " + source + ".");
+  } catch{
+    showToast("This browser could not check or store the attachments.");
+  } finally{
+    toggleRecoveryBusy(false);
+    await renderSafekeeping();
+    if(wasUsingControls && document.activeElement === document.body){
+      document.getElementById("attachmentCheckTitle")?.focus({ preventScroll:true });
+    }
+  }
+}
+
 export function wireSafekeeping(){
   // ---------------- Safekeeping (v3.63.0): folder backups and the passcode ----------------
   lockScreen = document.getElementById("lockScreen");
@@ -183,6 +254,12 @@ export function wireSafekeeping(){
     });
   });
   if(document.documentElement.classList.contains("is-locked")) showLock();
+  const recoveryInput = document.getElementById("attachmentRecoveryFile");
+  recoveryInput.addEventListener("change", function(){
+    const file = recoveryInput.files[0];
+    recoveryInput.value = "";
+    if(file) recoverAttachments(file);
+  });
   document.getElementById("safekeepingBody").addEventListener("click", async function(e){
     var b = e.target.closest("[data-sk]");
     if(!b) return;
@@ -202,6 +279,8 @@ export function wireSafekeeping(){
       return;
     }
     if(act === "file-open"){ document.getElementById("importFile").click(); return; }
+    if(act === "recover-backup"){ recoveryInput.click(); return; }
+    if(act === "recover-dropbox"){ recoverAttachments(); return; }
     // v3.134.0: sync through the folder.
     if(act === "sync-on"){
       savedFolder().then(function(h){ return h ? h : chooseFolder(); }).then(async function(){

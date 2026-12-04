@@ -178,6 +178,33 @@ test("a separate purchase bill follows the property and is forecast once for the
   assert.equal(purchaseBillCommitments(st, "2026-12-10")[0].date, "2026-12-10", "an overdue bill stays in the forecast");
 });
 
+test("dated Buying costs use their remaining balance and stay out of cash at settlement", function(){
+  const st = household(), p = st.purchases[0], today = "2026-11-20";
+  p.loanAmount = 700000;
+  p.settlementAccountId = "settlement";
+  p.costs = [
+    { id:"legal", what:"Conveyancing", amount:1200, dueDate:"2026-12-29", paidFrom:"everyday" },
+    { id:"search", what:"Searches", amount:250, dueDate:"2026-11-19", paidFrom:"everyday" },
+    { id:"register", what:"Registration", amount:200, dueDate:p.settlementDate, paidFrom:"everyday" },
+    { id:"not-dated", what:"Adjustments", amount:100 },
+    { id:"withheld", what:"Loan fee", amount:300, kind:"loan", withheld:true, dueDate:"2026-12-01" }
+  ];
+  st.transactions = [{ id:"part", date:today, amount:300, forProperty:p.id, forCost:"legal" }];
+  const months = [11, 12, 1].map(month => ({ year:month === 1 ? 2027 : 2026, month, net:0 }));
+  const run = () => liquidityForecast({ ...st, today, months, startCash:50000 });
+  assert.deepEqual(run().months.map(m => m.net), [-250, -900, -40600]);
+  assert.equal(run().earmarked, 41750);
+  const account = { id:"everyday", name:"Everyday", type:"everyday" };
+  assert.deepEqual(forecastInputs(st, account, today, 90).events.filter(e => e.kind === "purchase-bill").map(e => [e.date, e.dueDate, e.amount]),
+    [["2026-12-29","2026-12-29",-900], [today,"2026-11-19",-250]]);
+  const settlement = forecastInputs(st, { ...account, id:"settlement" }, today, 90).events.filter(e => e.kind === "settlement");
+  assert.deepEqual(settlement.map(e => [e.date,e.amount]), [["2027-01-15",-40600]]);
+  st.transactions.push({ id:"rest", date:today, amount:900, forProperty:p.id, forCost:"legal" });
+  assert.deepEqual(run().months.map(m => m.net), [-250, 0, -40600]);
+  p.settlementDate = "";
+  assert.deepEqual(run().months.map(m => m.net), [-250, 0, -200]);
+});
+
 test("an unconfirmed invoice stays open and the forecast uses only a known estimate or final amount", function(){
   const st = household(), p = st.purchases[0], today = "2026-11-20";
   p.loanAmount = 740000;

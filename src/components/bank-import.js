@@ -334,8 +334,8 @@ function buyingPaymentCandidates(today){
       return [{
         id:purchase.id, cost:cost.id, name:cost.what, property:purchase.what || "Buying",
         buying:true, supplier:invoice?.supplier, receiptId:invoice?.receiptId, accountId:record.paidFrom, remaining:cost.remaining,
-        date:invoice?.date || added || purchase.settlementDate,
-        dateKind:invoice?.date ? "invoice" : added ? "attached" : "settlement"
+        date:invoice?.date || cost.dueDate || added || purchase.settlementDate,
+        dateKind:invoice?.date ? "invoice" : cost.dueDate ? "due" : added ? "attached" : "settlement"
       }];
     });
   });
@@ -385,7 +385,7 @@ function purchaseBillHintHtml(group, matches){
     }
     if(!match) return "";
     const label = match.name + " · " + match.property;
-    const source = match.buying ? { invoice:"invoice dated ", attached:"invoice added ", settlement:"settles " }[match.dateKind] : "due ";
+    const source = match.buying ? { invoice:"invoice dated ", due:"due ", attached:"invoice added ", settlement:"settles " }[match.dateKind] : "due ";
     const buyingBasis = match.buying ? ' data-bank-buying-basis="' + escapeAttr(buyingMatchBasis(match, bankImport.account)) + '"' : "";
     return '<div class="bank-repayment-hint" data-bank-purchase-bill-hint><div><strong>' + (match.buying ? 'Suggested Buying cost' : 'Suggested purchase bill') + '</strong><b>' +
       escapeAttr(label) + '</b><p class="ledger-note">' + fmtCurrency2.format(match.remaining) + ' remaining · ' + source +

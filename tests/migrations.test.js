@@ -564,3 +564,14 @@ test("step 51: keeps Buying match details only for an attached invoice", functio
   run(51,s);
   assert.deepEqual(s,once);
 });
+
+test("step 52: keep valid Buying due dates and remove malformed ones", function(){
+  const costs = [
+    { dueDate:"2028-02-29" }, { dueDate:"2026-02-29" }, { dueDate:"29/02/2028" }, { dueDate:"" }, {}
+  ];
+  const s = { purchases:[{ costs }, {}] };
+  step(52).run(s);
+  assert.deepEqual(costs, [{dueDate:"2028-02-29"},{},{},{},{}]);
+  step(52).run(s);
+  assert.deepEqual(costs, [{dueDate:"2028-02-29"},{},{},{},{}]);
+});

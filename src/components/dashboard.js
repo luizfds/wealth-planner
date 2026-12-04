@@ -617,8 +617,8 @@ function liquidityHtml(f){
   if(f.shortfall > 0) notes.push('<p class="liq-note is-bad">' + fmtCurrency0.format(f.shortfall) + ' short at the lowest point — move a payment, or plan where it comes from.</p>');
   else if(f.monthsUnderReserve > 0) notes.push('<p class="liq-note is-warn">' + f.monthsUnderReserve + ' month' + (f.monthsUnderReserve === 1 ? "" : "s") + ' under your emergency reserve of ' + fmtCurrency0.format(f.reserveTarget) + '.</p>');
   if(f.earmarked > 0 && f.available != null) notes.push('<p class="liq-note">' + (f.available >= 0
-    ? fmtCurrency0.format(f.earmarked) + ' of today\'s cash is for settlement — ' + fmtCurrency0.format(f.available) + ' is free for emergencies' + (f.reserveTarget > 0 ? ' (reserve ' + fmtCurrency0.format(f.reserveTarget) + ')' : '') + '.'
-    : 'Settlement needs ' + fmtCurrency0.format(f.earmarked) + ' — ' + fmtCurrency0.format(-f.available) + ' more than today\'s cash and offsets, so none of it is free for emergencies.') + '</p>');
+    ? fmtCurrency0.format(f.earmarked) + ' of today\'s cash is for settlement and Buying costs — ' + fmtCurrency0.format(f.available) + ' is free for emergencies' + (f.reserveTarget > 0 ? ' (reserve ' + fmtCurrency0.format(f.reserveTarget) + ')' : '') + '.'
+    : 'Settlement and Buying costs need ' + fmtCurrency0.format(f.earmarked) + ' — ' + fmtCurrency0.format(-f.available) + ' more than today\'s cash and offsets, so none of it is free for emergencies.') + '</p>');
   f.events.forEach(function(e){ notes.push('<p class="liq-note">' + escapeAttr(e.what) + ' settles end of ' + label(f.months[e.index]) + ': ' + fmtCurrency0.format(e.cashToBring) + ' to bring' + (e.repayment > 0 ? ', then ' + fmtCurrency0.format(e.repayment) + '/mo on the loan' : '') + '.</p>'); });
   var scenarioOpts = [{ value: "", label: "Nothing" }].concat((state.scenarios || []).filter(function(n2){ return n2 !== currentScenario(); }).map(function(n2){ return { value: n2, label: n2 }; }));
   var controls = '<div class="liq-controls">' +
@@ -627,7 +627,8 @@ function liquidityHtml(f){
     (scenarioOpts.length > 1 ? fieldHtml({ id: "liq-compare", label: "Set beside", type: "select", box: true, value: other, options: scenarioOpts, attrs: { "data-liq-compare": "1" } }) : '') + '</div>';
   var payments = f.months.filter(function(m){ return m.payments.length; }).map(function(m){
     return '<li><b>' + label(m) + '</b><ul>' + m.payments.map(function(payment){
-      return '<li>' + cashSourceLinkHtml(payment, payment.what) + ' · ' + money(payment.amount) + '</li>';
+      return '<li>' + cashSourceLinkHtml(payment, payment.what) +
+        (payment.dueDate ? ' · Due ' + escapeAttr(fmtDate(payment.dueDate)) : '') + ' · ' + money(payment.amount) + '</li>';
     }).join("") + '</ul></li>';
   }).join("");
   var table = '<details class="liq-table"><summary>The numbers' + (f.assumptions.length || f.missing.length ? ' and what it assumes' : '') + '</summary>' +

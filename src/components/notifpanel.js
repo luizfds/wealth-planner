@@ -10,7 +10,8 @@ import { renderMonthReview, showPlanStep } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, currentView } from "./nav.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { openCashRateDialog } from "./cashrate.js";
-import { openBillsToConfirm, openBillPaidFor, openAutoPayConfirmation, openPurchaseBillPayment } from "./cashflowwiring.js";
+import { openBillsToConfirm, openBillPaidFor, openAutoPayConfirmation, openPurchaseBillPayment, openBuyingPayment } from "./cashflowwiring.js";
+import { openBuyingCost } from "./buyingwiring.js";
 import { openPurchaseBillInvoice } from "./propertieswiring.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
 import { reportShown, rememberReport, renderReports } from "./reports.js";
@@ -107,7 +108,7 @@ export function followNotification(el){
 }
 function followItem(n, opener){
   var page = n.page, sub = n.sub, action = n.action, fy = n.fy;
-  var returnFocus = action === "purchasebill" && document.querySelector('.notif-bell-btn[aria-expanded="true"]');
+  var returnFocus = (action === "purchasebill" || action === "buyingcost") && document.querySelector('.notif-bell-btn[aria-expanded="true"]');
   markNotificationRead(n.id);
   renderNotifBadge();
   closeNotifPanel();
@@ -126,10 +127,13 @@ function followItem(n, opener){
     return;
   }
   if(action === "autopay"){ openAutoPayConfirmation(n.line, n.due, opener); return; }
-  if(action === "purchasebill"){
+  if(action === "purchasebill" || action === "buyingcost"){
     const bill = getNotifications().find(item => item.id === n.id);
     if(!bill) return;
-    if(bill.invoicePending) openPurchaseBillInvoice(bill.propertyId, bill.billId);
+    if(action === "buyingcost"){
+      if(bill.invoicePending) openBuyingCost(bill.propertyId, bill.billId);
+      else openBuyingPayment(bill.propertyId, bill.billId, returnFocus || opener);
+    }else if(bill.invoicePending) openPurchaseBillInvoice(bill.propertyId, bill.billId);
     else openPurchaseBillPayment(bill.propertyId, bill.billId, returnFocus || opener);
     return;
   }

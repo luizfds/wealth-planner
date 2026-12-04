@@ -7,6 +7,23 @@ import { state, setState } from "../src/state.js";
 const changed = () => setState(state);
 import { staleAssetNamesList, getLocalNotifications, purchaseBillReminders } from "../src/lib/notifications.js";
 
+test("Buying reminders use the unpaid balance and offer invoice review when the total is pending", function(){
+  const today = "2026-11-03";
+  const st = { purchases:[{ id:"buy", what:"1 Example St", costs:[
+    {id:"legal", what:"Conveyancing", amount:1200, dueDate:"2026-11-04"},
+    {id:"pending", what:"Searches", amount:0, tbc:true, dueDate:"2026-11-02"},
+    {id:"lender", what:"Loan fee", amount:300, withheld:true, dueDate:today},
+    {id:"future", what:"Future bill", amount:200, dueDate:"2026-11-18"}
+  ] }], transactions:[{forProperty:"buy", forCost:"legal", date:today, amount:300}] };
+  const reminders = () => purchaseBillReminders(st, today);
+  assert.deepEqual(reminders().map(n => [n.billId,n.action,n.actionLabel,n.detail]), [
+    ["legal","buyingcost","Log payment","Due tomorrow · $900 remaining"],
+    ["pending","buyingcost","Confirm invoice","Overdue since 2 Nov · Invoice total pending"]
+  ]);
+  st.transactions.push({forProperty:"buy", forCost:"legal", date:today, amount:900});
+  assert.deepEqual(reminders().map(n => n.billId), ["pending"]);
+});
+
 test("purchase bill reminders follow due dates, posted payments and invoice confirmation", function(){
   const today = "2026-11-03";
   const home = { id:"home", what:"4 Example Lane", purchaseBills:[

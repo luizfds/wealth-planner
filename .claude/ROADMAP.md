@@ -6274,5 +6274,6 @@ balance before applying the payment. Keep the manual picker for instalments and 
 
 ## Schedule Buying costs by due date (December 2026)
 
-`[~]` Confirm or enter an invoice due date in Buying, forecast the unpaid balance on that date,
-and show upcoming and overdue costs in Today.
+`[x]` Confirm or enter an invoice due date in Buying. Forecast the unpaid balance separately from
+settlement when the dates differ, and surface upcoming and overdue costs in Today and the bell.
+Keep the date and linked payments when a separate bill carries over to Property → Money.

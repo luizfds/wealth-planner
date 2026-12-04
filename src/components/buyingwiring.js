@@ -1,6 +1,7 @@
 // ---------------- Buying a home: its listeners (November 2026) — buying.js draws it ----------------
 import { state, commit, genId, setState } from "../state.js";
-import { syncDepositAsset, settlePurchase, separatePurchaseBills, removePurchase, setCostPaid, setPurchaseCostAmount, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
+import { syncDepositAsset, settlePurchase, scheduledPurchaseCosts, separatePurchaseBills, removePurchase,
+  setCostPaid, setPurchaseCostAmount, paymentDate, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
 import { localDateStr } from "../lib/format.js";
 import { showUndoToast } from "../lib/toast.js";
 import { buyUi, purchaseCardFigures } from "./buying.js";
@@ -9,6 +10,7 @@ import { currentScenario } from "../calc/engine.js";
 import { markTidyOk } from "../calc/tidy.js";
 import { settleUi, settlementSheetHtml, settlementDifferenceHtml, settlementPaymentOptionsHtml } from "./propertymoney.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
+import { showPage } from "./nav.js";
 
 // November 2026: a transaction linked to a purchase's cost, or unlinked from it — one commit, with Undo.
 var LINK_KEYS = ["transactions", "purchases", "accounts"];
@@ -48,7 +50,7 @@ function openSettle(p){
   settleUi.open = p.id;
   settleUi.paymentSearch = "";
   settleUi.bankAction = null;
-  settleUi.laterBills.clear();
+  settleUi.laterBills = scheduledPurchaseCosts(purchaseCardFigures(p), p.settlementDate || localDateStr());
   var host = renderSettle();
   pushActiveOverlay(function(){ settleUi.open = null; renderSettle(); var b = document.querySelector('[data-purchase="' + p.id + '"] [data-buy-settled]'); if(b) b.focus({ preventScroll: true }); });
   var first = host.querySelector("[data-settle-go]");
@@ -125,7 +127,8 @@ export function wireSettlement(){
     if(!settleUi.open) return;
     var billId = e.target.getAttribute("data-settle-pay-separately");
     if(billId){
-      if(e.target.checked) settleUi.laterBills.set(billId, { dueDate:"", accountId:"" });
+      var cost = findPurchase(settleUi.open)?.costs?.find(c => c.id === billId);
+      if(e.target.checked) settleUi.laterBills.set(billId, { dueDate:paymentDate(cost?.dueDate), accountId:cost?.paidFrom || "" });
       else settleUi.laterBills.delete(billId);
       renderSettle().querySelector('[data-settle-pay-separately="' + CSS.escape(billId) + '"]')?.focus({preventScroll:true});
       return;
@@ -177,6 +180,18 @@ export function wireSettlement(){
 
 function findPurchase(id){ return (state.purchases || []).find(function(p){ return p.id === id; }); }
 
+export async function openBuyingCost(purchaseId, costId){
+  if(!await showPage("properties")) return;
+  const card = document.getElementById("buying-" + purchaseId);
+  const row = card?.querySelector('[data-buy-cost="' + CSS.escape(costId) + '"]');
+  if(!row) return;
+  row.parentElement.closest("details").open = true;
+  row.open = true;
+  const field = row.querySelector('[data-cost-field="amount"]');
+  field?.scrollIntoView({ block:"center" });
+  field?.focus({ preventScroll:true });
+}
+
 // A change, saved and redrawn, with Undo back to how it was (Settled and Remove change two lists at once).
 function undoable(message, keys, change){
   var before = JSON.stringify(state);
@@ -218,6 +233,11 @@ export function wireBuying(){
     if(cf === "paidFrom"){ setCostPaid(state, p, cost, !!cost.paid, e.target.value || "", localDateStr()); commit(moneyKeys); return; }
     if(cf === "amount") setPurchaseCostAmount(cost, amountOf(e.target.value));
     else if(cf === "what") cost.what = e.target.value;
+    else if(cf === "dueDate"){
+      var due = paymentDate(e.target.value);
+      if(due) cost.dueDate = due;
+      else delete cost.dueDate;
+    }
     else if(cf === "tbc") cost.tbc = e.target.checked;
     else if(cf === "kind"){ cost.kind = e.target.value === "loan" ? "loan" : "purchase"; if(cost.kind !== "loan" && cost.financed){ cost.financed = false; cost.withheld = true; } }
     // Paid with: cash (yours), taken by the lender from the money it releases, or added to the loan (and taken back) —

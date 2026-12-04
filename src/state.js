@@ -4,7 +4,7 @@ import { showToast } from "./lib/toast.js";
 // v3.172.0: a cycle (scenariochanges reads `state`), safe because neither module uses the other while loading.
 import { migrateScenarios } from "./calc/scenariochanges.js";
 import { linkAllByName } from "./calc/accountlinks.js";
-import { syncLinkedPurchaseDeposits } from "./calc/purchase.js";
+import { paymentDate, syncLinkedPurchaseDeposits } from "./calc/purchase.js";
 import { normalizeInvoiceReceipts } from "./calc/receipts.js";
 import { normalizeReceiptInbox } from "./calc/receiptinbox.js";
 import { purchaseInvoiceMatchDetails } from "./calc/purchaseinvoice.js";
@@ -1103,6 +1103,13 @@ export var MIGRATION_STEPS = [
         const details = purchaseInvoiceMatchDetails(cost, cost.invoiceMatch?.receiptId, cost.invoiceMatch);
         if(details) cost.invoiceMatch = details;
         else delete cost.invoiceMatch;
+      }
+    }
+  } },
+  { n: 52, name: "Buying cost due dates", run: function(s){
+    for(const purchase of s.purchases || []){
+      for(const cost of purchase.costs || []){
+        if("dueDate" in cost && !paymentDate(cost.dueDate)) delete cost.dueDate;
       }
     }
   } }

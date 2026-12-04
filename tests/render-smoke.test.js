@@ -1689,6 +1689,10 @@ test("a home being bought: its card says the price, the settlement, what's paid 
   // #452: settlement line by line, and the lender's figure against the purchase's.
   assert.match(html, /<dt>− What the lender releases<small>the loan \$480,000<\/small><\/dt><dd>\$480,000<\/dd>/);
   assert.match(html, /<div class="recon-row is-total"><dt>= Cash you bring<\/dt><dd>\$60,600<\/dd>/);
+  const dated = buyingHtml([{ ...p, costs:[p.costs[0], {...p.costs[1], dueDate:"2026-11-27"}] }], 50000, "2026-11-20");
+  assert.match(dated, /Due 27 Nov/);
+  assert.match(dated, /data-cost-field="dueDate"/);
+  assert.match(dated, /Cash at settlement<\/span><b>\$60,000<\/b><small>\$600 in costs due separately/);
   assert.match(html, /Type the loan amount on the lender's letter/);
   const lender = buyingHtml([Object.assign({}, p, { grossLoan: 490000, lenderSource: "approval", costs: [{ id: "c5", what: "Settlement fee", amount: 300, kind: "loan", withheld: true }, { id: "c6", what: "Sundry charge", amount: 80 }] })], 50000, "2026-11-20");
   assert.match(lender, /The lender's formal approval says <b>\$490,000<\/b>; the loan and the fees added to it make \$480,000 — \$10,000 more from the lender/);

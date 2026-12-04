@@ -113,3 +113,12 @@ export function receiptPdfDetails(lines){
     amount:!values.currency.size || unique(values.currency) === "AUD" ? unique(values.amount) : null
   };
 }
+
+// Keep statement matching evidence tied to the invoice it came from.
+export function purchaseInvoiceMatchDetails(cost, receiptId, details){
+  if(typeof receiptId !== "string" || !receiptId || !cost.receipts?.some(ref => ref.id === receiptId)) return null;
+  const supplier = typeof details?.supplier === "string" ? details.supplier.trim().slice(0, 160) : "";
+  const date = typeof details?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(details.date) && invoiceDate(details.date) === details.date
+    ? details.date : "";
+  return supplier || date ? { receiptId, supplier, date } : null;
+}

@@ -551,6 +551,7 @@ function purchaseBillWords(value){
   return paymentWords(value).filter(word => !PURCHASE_BILL_NOISE.has(word) && /\p{L}/u.test(word)).map(word =>
     /^(conveyanc\w*|solicitors?|lawyers?)$/.test(word) ? "conveyancing" : word === "searches" ? "search" : word);
 }
+const COMPANY_SUFFIX = /^(?:pty|ltd|limited|inc|plc)$/;
 
 // The row must fit one bill, and that bill must fit only one row in the statement.
 export function matchPurchaseBillPayments(rows, bills, accountId){
@@ -558,11 +559,12 @@ export function matchPurchaseBillPayments(rows, bills, accountId){
   for(const bill of bills){
     if(bill.accountId && bill.accountId !== accountId) continue;
     const date = Date.parse(bill.date);
-    const words = purchaseBillWords(bill.name);
-    if(!Number.isFinite(date) || !words.length) continue;
+    const names = [purchaseBillWords(bill.name), purchaseBillWords(bill.supplier).filter(word => !COMPANY_SUFFIX.test(word))]
+      .filter(words => words.length);
+    if(!Number.isFinite(date) || !names.length) continue;
     const amount = Math.round(bill.remaining * 100);
     if(!byAmount.has(amount)) byAmount.set(amount, []);
-    byAmount.get(amount).push({ bill, date, words });
+    byAmount.get(amount).push({ bill, date, names });
   }
   const unique = new Map(), uses = new Map();
   for(const row of rows){
@@ -571,8 +573,11 @@ export function matchPurchaseBillPayments(rows, bills, accountId){
     if(!options) continue;
     const date = Date.parse(row.date);
     const words = new Set(purchaseBillWords(row.description));
-    const matches = options.filter(option => Math.abs(date - option.date) <= 14 * 86400000 &&
-      option.words.every(word => words.has(word)));
+    const matches = options.filter(option => {
+      const days = (date - option.date) / 86400000;
+      return (option.bill.dateKind === "invoice" ? days >= 0 && days <= 31 : Math.abs(days) <= 14) &&
+        option.names.some(name => name.every(word => words.has(word)));
+    });
     for(const {bill} of matches) uses.set(bill, (uses.get(bill) || 0) + 1);
     if(matches.length === 1) unique.set(row.row, matches[0].bill);
   }

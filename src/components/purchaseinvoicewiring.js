@@ -1,6 +1,6 @@
 import { state, commit } from "../state.js";
 import { receiptIsPdf } from "../calc/receipts.js";
-import { purchaseInvoiceDetails } from "../calc/purchaseinvoice.js";
+import { purchaseInvoiceDetails, purchaseInvoiceMatchDetails, receiptPdfDetails } from "../calc/purchaseinvoice.js";
 import { purchasePaymentTotal, setPurchaseCostAmount } from "../calc/purchase.js";
 import { confirmPurchaseBillInvoice, purchaseBillCostRecord } from "../calc/propertymoney.js";
 import { confirmDialog } from "../lib/dialogs.js";
@@ -49,7 +49,7 @@ export async function reviewPurchaseInvoice(button){
   const current = () => !signal.aborted && pending === request && state === household &&
     receiptHolder(owner, false) === cost && cost.receipts?.includes(ref) && !!currentButton()?.getClientRects().length;
 
-  const fields = property ? ["amount", "invoicePending", "dueDate", "costRecord"] : ["amount", "tbc", "auto"];
+  const fields = property ? ["amount", "invoicePending", "dueDate", "costRecord"] : ["amount", "tbc", "auto", "invoiceMatch"];
   const before = Object.fromEntries(fields.map(key => [key, cost[key]]));
   const linked = property && purchaseBillCostRecord(property, cost);
   const linkedField = cost.costRecord?.type === "loan" ? "borrowingCosts" : "amount";
@@ -91,12 +91,21 @@ export async function reviewPurchaseInvoice(button){
     }
     const useAmount = amount !== null && (amount !== before.amount || before.invoicePending || before.tbc || before.auto);
     const useDate = date !== null && date !== before.dueDate;
-    if(!useAmount && !useDate){
+    let invoiceMatch;
+    if(!property && amount !== null){
+      const source = receiptPdfDetails(lines);
+      const previous = before.invoiceMatch?.receiptId === ref.id ? before.invoiceMatch : {};
+      invoiceMatch = purchaseInvoiceMatchDetails(cost, ref.id, {
+        supplier:source.merchant || previous.supplier, date:source.date || previous.date
+      });
+    }
+    const useMatch = invoiceMatch && JSON.stringify(invoiceMatch) !== JSON.stringify(before.invoiceMatch);
+    if(!useAmount && !useDate && !useMatch){
       showToast("The details found in this invoice already match the cost.");
       return;
     }
     const details = [];
-    if(useAmount){
+    if(useAmount || useMatch){
       details.push("Full invoice total: " + purchasePaymentAmountText(amount));
       if(paid > 0){
         details.push("Linked payments: " + purchasePaymentAmountText(paid));
@@ -104,6 +113,8 @@ export async function reviewPurchaseInvoice(button){
       }
     }
     if(useDate) details.push("Due date: " + fmtDate(date, {year:true}));
+    if(useMatch && invoiceMatch.supplier) details.push("Supplier: " + invoiceMatch.supplier);
+    if(useMatch && invoiceMatch.date) details.push("Invoice date: " + fmtDate(invoiceMatch.date, {year:true}));
     request.scanning = false;
     observer.disconnect();
     setReading(currentButton(), ref.name, "");
@@ -120,6 +131,7 @@ export async function reviewPurchaseInvoice(button){
       return;
     }
     if(!property && useAmount) setPurchaseCostAmount(cost, amount, {confirmed:true});
+    if(useMatch) cost.invoiceMatch = invoiceMatch;
     if(useDate) cost.dueDate = date;
     let saved = true;
     commit([property ? "properties" : "purchases"], { rollback(){

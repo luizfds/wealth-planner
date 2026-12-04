@@ -10178,6 +10178,93 @@ const JOURNEYS = {
     if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
     check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
   },
+  async bankbuyingcostmatches(page){
+    await quiet(page);
+    const invoice = statementPdf([['Tax invoice'],['Supplier: Example Partners Pty Ltd'],
+      ['Invoice date: 12/10/2026'],['Invoice total: $1,200.00'],['Deposit paid: $300.00']]);
+    const folder = process.env.BUYING_MATCH_SHOTS;
+    if(folder) fs.writeFileSync(path.join(folder,'example-buying-invoice.pdf'),invoice);
+    await page.evaluate(async data => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const { putReceiptFile } = await import('/src/lib/receipts.js');
+      const ref = {id:'buy-match-file',name:'Example legal invoice.pdf',type:'application/pdf',added:'2026-10-12'};
+      await putReceiptFile(ref,new Blob([Uint8Array.from(atob(data),ch=>ch.charCodeAt(0))],{type:ref.type}));
+      const account = state.accounts.find(row=>row.name==='Everyday Account');
+      addPurchase(state,{id:'buy-match-home',what:'6 Example Lane',price:700000,deposit:50000,loanAmount:600000,
+        settlementDate:'2026-12-21',settlementAccountId:account.id,costs:[
+          {id:'buy-match-cost',what:'Conveyancing',amount:1200,kind:'purchase',receipts:[ref],paidFrom:account.id,
+            invoiceMatch:{receiptId:ref.id,supplier:'Example Partners Pty Ltd',date:'2026-10-12'}},
+          {id:'buy-match-pending',what:'Example Surveyors',amount:300,tbc:true,kind:'purchase'}
+        ]},genId);
+      state.transactions.push({id:'buy-match-deposit',forProperty:'buy-match-home',forCost:'buy-match-cost',
+        date:'2026-10-15',amount:300,what:'Example legal deposit',account:account.name});
+      commit(['purchases','assets','transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      document.documentElement.dataset.theme = 'dark';
+    },invoice.toString('base64'));
+    const settlement = () => page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { settlementCommitments } = await import('/src/calc/liquidity.js');
+      return settlementCommitments(state,'2026-11-03').find(row=>row.purchaseId==='buy-match-home').amount;
+    });
+    const before = await settlement();
+    const csv = 'Date,Description,Debit\n2026-11-02,EXAMPLE PARTNERS 1234,900\n2026-11-03,EXAMPLE PARTNERS 4321,150\n';
+    if(folder) fs.writeFileSync(path.join(folder,'example-buying-statement.csv'),csv);
+    await go(page,'expenses','data-expenses-sub','spending');
+    const card = page.locator('#bankImportCard');
+    if(!await card.evaluate(el=>el.open)) await card.locator('summary').first().click();
+    await page.setInputFiles('#bankImportFile',{name:'Everyday Account sample.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+    const review = page.locator('#bankImportPanel');
+    const hint = review.locator('[data-bank-purchase-bill-hint]');
+    const use = name => hint.getByRole('button',{name:'Use match for Conveyancing · '+name,exact:true});
+    await use('6 Example Lane').waitFor();
+    check(await hint.count() === 1 && await hint.getByText(/\$900\.00 remaining/).isVisible() &&
+      await hint.getByText('Remaining after this payment · $0.00',{exact:true}).isVisible(),
+      'the full remaining balance was not suggested on its own');
+    await page.setViewportSize({width:320,height:844});
+    check(await hint.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'a Buying payment match overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    const shot = async (name,target) => {
+      if(!folder) return;
+      await target.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name+'.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await shot('01-suggested-buying-cost',hint);
+    await review.locator('[data-bank-account]').selectOption('Credit Card');
+    check(!await hint.count(),'a different statement account still suggested the cost');
+    await review.locator('[data-bank-account]').selectOption('Everyday Account');
+    await use('6 Example Lane').click();
+    await shot('02-match-confirmed-in-review',hint);
+    await review.getByRole('button',{name:'Save review for later',exact:true}).click();
+    await page.locator('#bankReviewDraft [data-bank-draft-resume]').click();
+    await hint.getByText(/Match selected/).waitFor();
+    check(await settlement()===before,'saving the review paid the cost early');
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.purchases.find(row=>row.id==='buy-match-home').what = '6A Example Lane';
+      commit(['purchases']);
+    });
+    const confirm = review.getByRole('button',{name:'Import 2 transactions',exact:true});
+    await confirm.click();
+    await page.getByText('A Buying cost match changed. Review the debit before importing.',{exact:true}).waitFor();
+    check(await settlement()===before,'a stale match paid the cost');
+    await use('6A Example Lane').click();
+    await confirm.click();
+    await review.waitFor({state:'hidden'});
+    check(await settlement()===before+900 && await stored(page,`state.transactions.some(tx=>tx.forProperty==='buy-match-home' &&
+      tx.forCost==='buy-match-cost' && tx.amount===900) &&
+      state.transactions.some(tx=>tx.what==='EXAMPLE PARTNERS 4321' && !tx.forProperty && tx.amount===150) &&
+      state.purchases.find(p=>p.id==='buy-match-home').costs[0].receipts[0].id==='buy-match-file'`),
+      'import applied the wrong debit, lost the invoice, or left the forecast unchanged');
+    await go(page,'properties');
+    const buying = page.locator('[data-purchase="buy-match-home"]');
+    const costs = buying.locator('details[id$="-costs"]');
+    if(!await costs.evaluate(el=>el.open)) await costs.locator(':scope > summary').click();
+    const cost = buying.locator('[data-buy-cost="buy-match-cost"]');
+    await cost.getByText('Paid · 2 transactions',{exact:true}).waitFor();
+    await shot('03-paid-buying-cost',cost);
+  },
   async bankpurchasebillmatches(page){
     await quiet(page);
     await page.evaluate(async () => {
@@ -10683,7 +10770,8 @@ const JOURNEYS = {
     await reader.click();
     await answerDialog(page,true);
     check(await buyingForecast() === beforeSettlement-100 &&
-      await stored(page,`state.purchases.find(p=>p.id==='scan-buy').costs.some(c=>c.amount===1200 && !c.tbc) &&
+      await stored(page,`state.purchases.find(p=>p.id==='scan-buy').costs.some(c=>c.amount===1200 && !c.tbc &&
+        c.invoiceMatch?.supplier==='Example Legal' && c.invoiceMatch.date==='2026-10-30') &&
         state.transactions.filter(t=>t.forCost==='scan-buy-cost').map(t=>t.amount).join()==='300'`),
       'the approved invoice did not update settlement cash or changed a linked payment');
 
@@ -11554,6 +11642,7 @@ const JOURNEYS = {
     await draft.waitFor({state:'hidden'});
     const cost = await stored(page,"state.purchases.find(p=>p.id==='new-cost-home').costs.find(c=>c.what==='Building inspection')");
     check(cost.amount===1200 && !cost.paid && cost.receipts[0].name===pdf.name &&
+      cost.invoiceMatch?.supplier==='Example Inspections' && cost.invoiceMatch.date==='2026-11-01' &&
       await stored(page,`state.receiptInbox.length===0 && !state.transactions.some(tx=>tx.forCost===${JSON.stringify(cost.id)})`),
       'saving did not move the file to one unpaid cost');
     check(JSON.stringify(await forecast())===JSON.stringify([baseCash-1200,otherCash]),'the unpaid invoice did not reach the right settlement forecast');

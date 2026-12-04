@@ -1,7 +1,7 @@
 import { state, commit, genId, onPendingWork } from "../state.js";
 import { attachReceipt, detachReceipt, receiptIsPdf, receiptRefsById } from "../calc/receipts.js";
 import { findReceiptTargets, receiptFilingTargets, receiptHints, receiptTargetDescription } from "../calc/receiptinbox.js";
-import { receiptPdfDetails } from "../calc/purchaseinvoice.js";
+import { purchaseInvoiceMatchDetails, receiptPdfDetails } from "../calc/purchaseinvoice.js";
 import { setPurchaseCostAmount } from "../calc/purchase.js";
 import { confirmDialog } from "../lib/dialogs.js";
 import { formatMoney } from "../lib/field.js";
@@ -113,9 +113,9 @@ async function readMatchingDetails(form, button, ref, signal, current, onSuggest
       field.value = key === "amount" ? formatMoney(suggested[key]) : suggested[key];
       markField(field, {ok:true});
     }
+    onSuggestions?.(suggested, !!filled.length);
     if(filled.length){
       status.textContent = "Review the suggested details and save them when ready.";
-      onSuggestions?.();
     }else{
       status.textContent = Object.values(suggested).some(value => value !== null)
         ? "Your existing details are unchanged. Clear a field to try reading it again."
@@ -177,11 +177,13 @@ function fileToTarget(row, target, household){
   return true;
 }
 
-function savePurchaseCost(row, ref, purchase, what, amount, kind){
+function savePurchaseCost(row, ref, purchase, what, amount, kind, evidence){
   const household = state, costs = purchase.costs, inbox = state.receiptInbox;
   const cost = { id:genId("pc"), what, kind, paid:false, financed:false };
   setPurchaseCostAmount(cost, Math.round(amount * 100) / 100, {confirmed:true});
   const restoreReceipt = moveInboxReceipt(row, ref, cost);
+  const invoiceMatch = purchaseInvoiceMatchDetails(cost, ref.id, evidence);
+  if(invoiceMatch) cost.invoiceMatch = invoiceMatch;
   costs.push(cost);
   const keys = ["purchases", "receiptInbox"];
   if(!saveInboxChange(keys, () => {
@@ -238,14 +240,14 @@ function openReview(id){
   const close = () => requestCloseActiveOverlay();
   dialog.addEventListener("cancel", e => { e.preventDefault(); close(); });
   matchForm.addEventListener("input", drawTargets);
-  async function read(form, button){
+  async function read(form, button, onSuggestions){
     if(reading) return;
     const ref = row.receipts[0], controller = new AbortController(), signal = controller.signal;
     reading = controller;
     try{
       await readMatchingDetails(form, button, ref, signal,
         () => !signal.aborted && current() && dialog.open && !form.hidden && form.isConnected && row.receipts[0] === ref,
-        form === matchForm ? drawTargets : undefined);
+        onSuggestions);
     }finally{
       if(reading === controller) reading = null;
     }
@@ -263,6 +265,7 @@ function openReview(id){
       return;
     }
     const ref = row.receipts[0], hints = displayedHints(dialog);
+    const evidence = { supplier:hints.merchant, date:hints.date };
     stopReading();
     dialog.insertAdjacentHTML("beforeend", receiptPurchaseCostHtml(row, purchases, hints));
     const form = dialog.querySelector("[data-receipt-purchase-cost]");
@@ -270,6 +273,12 @@ function openReview(id){
     const name = form.querySelector("#receiptCostName");
     const total = form.querySelector("#receiptCostTotal");
     const status = form.querySelector("[data-receipt-cost-save-status]");
+    const reader = form.querySelector("[data-receipt-read]");
+    const readCost = () => read(form, reader, suggested => {
+      evidence.supplier ||= suggested.merchant;
+      evidence.date ||= suggested.date;
+    });
+    reader.addEventListener("click", readCost);
     matchForm.hidden = true;
     dialog.setAttribute("aria-labelledby", "receiptPurchaseCostTitle");
     property.focus();
@@ -295,10 +304,10 @@ function openReview(id){
       if(!chosen || !named || !amount){ form.querySelector('[aria-invalid="true"]')?.focus(); return; }
       stopReading();
       const kind = form.querySelector("#receiptCostKind").value === "loan" ? "loan" : "purchase";
-      if(savePurchaseCost(row, ref, purchase, what, amount.value, kind)) close();
+      if(savePurchaseCost(row, ref, purchase, what, amount.value, kind, evidence)) close();
       else status.textContent = "The cost couldn’t be saved. The invoice is still in Needs filing.";
     });
-    if(!hints.merchant || hints.amount === null) read(form, form.querySelector("[data-receipt-read]"));
+    if(!hints.merchant || hints.amount === null) readCost();
   }
   dialog.addEventListener("click", async e => {
     const button = e.target.closest("button");
@@ -309,8 +318,8 @@ function openReview(id){
       selected = options[Number(button.dataset.receiptTarget)]?.target;
       matches.querySelectorAll("button").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
       submit.disabled = !selected;
-    }else if(button.hasAttribute("data-receipt-read")){
-      await read(button.form, button);
+    }else if(button.hasAttribute("data-receipt-read") && button.form === matchForm){
+      await read(matchForm, button, (_suggested, filled) => { if(filled) drawTargets(); });
     }else if(button.hasAttribute("data-receipt-create-cost")){
       openCostDraft(button);
     }else if(button.hasAttribute("data-receipt-save-details")){

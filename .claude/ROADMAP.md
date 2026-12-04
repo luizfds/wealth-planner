@@ -6268,4 +6268,6 @@ or a failed save keeps the invoice in the inbox, and Undo returns it there.
 
 ## Suggest matching payments for Buying costs (December 2026)
 
-`[~]` In bank review, suggest a uniquely matching debit for an unpaid Buying cost. Confirm the property, cost and remaining balance before applying the payment.
+`[x]` In bank review, suggest a unique debit for the outstanding balance of a Buying cost.
+Use the supplier and invoice date when available. Confirm the property, cost and remaining
+balance before applying the payment. Keep the manual picker for instalments and ambiguous debits.

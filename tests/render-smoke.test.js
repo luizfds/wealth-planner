@@ -2110,6 +2110,8 @@ test("Needs filing offers reading beside the existing photo and PDF receipt cont
   assert.match(pdf, /Example &lt;receipt>\.pdf/);
   assert.match(pdf, /data-receipt-save-details/);
   assert.match(pdf, /type="button"[^>]*data-receipt-log>Log spend from receipt/);
+  assert.doesNotMatch(pdf, /data-receipt-create-cost/);
+  assert.match(receiptReviewHtml(row,true), /data-receipt-create-cost>Create purchase cost from invoice/);
   assert.match(receiptReviewHtml({ ...row, name:"photo.png", receipts:[{ name:"photo.png", type:"image/png" }] }), /data-receipt-read>Read details/);
 });
 

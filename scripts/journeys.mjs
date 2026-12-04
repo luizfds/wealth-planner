@@ -11469,6 +11469,137 @@ const JOURNEYS = {
     await bank.getByRole('button',{name:'Use receipt receipt-017.pdf',exact:true}).waitFor();
     check(await savedHints(),'bank import changed the unfiled matching details without confirmation');
   },
+  async createpurchasecostfrominvoice(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const account = state.accounts.find(row=>row.name==='Everyday Account');
+      for(const [id,what] of [['new-cost-home','6 Example Lane'],['new-cost-other','7 Example Lane']]){
+        addPurchase(state,{id,what,kind:'PPOR',price:700000,deposit:50000,loanAmount:600000,settlementDate:'2026-11-27',
+          settlementAccountId:account.id,costs:[{id:id+'-cost',what:'Title searches',amount:200,kind:'purchase'}]},genId);
+      }
+      commit(['purchases','assets']);
+      (await import('/src/components/parts.js')).applyParts();
+      document.documentElement.dataset.theme = 'dark';
+    });
+    const forecast = () => page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { settlementCommitments } = await import('/src/calc/liquidity.js');
+      const entries = settlementCommitments(state,'2026-11-03');
+      return ['new-cost-home','new-cost-other'].map(id=>entries.find(row=>row.purchaseId===id).amount);
+    });
+    const [baseCash,otherCash] = await forecast();
+    const pdf = {name:'Example inspection invoice.pdf',mimeType:'application/pdf',buffer:statementPdf([
+      ['TAX INVOICE'],['Supplier:', 'Example Inspections'],['Invoice date:', '01/11/2026'],['Invoice total:', '$1,200.00'],
+      ['Deposit paid:', '$300.00'],['Balance due:', '$900.00']
+    ])};
+    const folder = process.env.NEW_COST_SHOTS;
+    if(folder) fs.writeFileSync(path.join(folder,'example-inspection-invoice.pdf'),pdf.buffer);
+    const shot = async (name, source) => {
+      if(!folder) return;
+      if(source) await source.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.locator('#receiptInboxFile').setInputFiles(pdf);
+    const inbox = page.locator('[data-review-section="receipts"]');
+    await inbox.getByRole('heading',{name:'Needs filing 1'}).waitFor();
+    const review = page.getByRole('dialog',{name:'File receipt',exact:true});
+    const draft = page.getByRole('dialog',{name:'Create purchase cost',exact:true});
+    async function open(){
+      const row = inbox.locator('.bh-review-item').filter({has:page.getByText(pdf.name,{exact:true})});
+      await row.evaluate(el=>{ el.open = true; });
+      await row.getByRole('button',{name:'Review & file',exact:true}).click();
+    }
+    async function startDraft(){
+      await review.getByRole('button',{name:'Create purchase cost from invoice',exact:true}).click();
+      await draft.getByText('Review the suggested details and save them when ready.',{exact:true}).waitFor();
+    }
+    const property = draft.getByLabel('Property in Buying');
+    const name = draft.getByLabel('Cost name');
+    const total = draft.getByLabel('Full invoice total');
+    const save = draft.getByRole('button',{name:'Save purchase cost',exact:true});
+    await open();
+    await shot('01-invoice-in-review');
+    await startDraft();
+    check(await name.inputValue()==='Example Inspections' && await total.inputValue()==='1,200',
+      'the reader suggested the wrong name or used the remaining balance as the full invoice total');
+    check(await property.inputValue()==='','a property was selected before review');
+    await page.setViewportSize({width:320,height:844});
+    check(await draft.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'the draft overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await shot('02-prefilled-purchase-cost');
+    await save.click();
+    await draft.getByText('Choose a current property in Buying.',{exact:true}).waitFor();
+    await draft.getByRole('button',{name:'Back to receipt',exact:true}).click();
+    await review.waitFor();
+    check(await stored(page,"state.receiptInbox[0].amount === null && state.purchases.find(p=>p.id==='new-cost-home').costs.length===1") &&
+      (await forecast())[0]===baseCash,'cancelling changed the saved receipt or settlement forecast');
+
+    await startDraft();
+    await property.selectOption('new-cost-home');
+    await name.fill('Building inspection');
+    await save.click();
+    const toast = page.locator('#toastWrap .toast').filter({hasText:'Unpaid cost added to 6 Example Lane'});
+    await toast.getByRole('button',{name:'Undo',exact:true}).click();
+    await inbox.getByRole('heading',{name:'Needs filing 1'}).waitFor();
+    check(await stored(page,"state.purchases.find(p=>p.id==='new-cost-home').costs.length===1") && (await forecast())[0]===baseCash,
+      'Undo did not restore the invoice and forecast');
+    await open();
+    await startDraft();
+    await property.selectOption('new-cost-home');
+    await name.fill('Building inspection');
+    await save.click();
+    await draft.waitFor({state:'hidden'});
+    const cost = await stored(page,"state.purchases.find(p=>p.id==='new-cost-home').costs.find(c=>c.what==='Building inspection')");
+    check(cost.amount===1200 && !cost.paid && cost.receipts[0].name===pdf.name &&
+      await stored(page,`state.receiptInbox.length===0 && !state.transactions.some(tx=>tx.forCost===${JSON.stringify(cost.id)})`),
+      'saving did not move the file to one unpaid cost');
+    check(JSON.stringify(await forecast())===JSON.stringify([baseCash-1200,otherCash]),'the unpaid invoice did not reach the right settlement forecast');
+    await go(page,'properties');
+    const buying = page.locator('[data-purchase="new-cost-home"]');
+    const costs = buying.locator('details[id$="-costs"]');
+    if(!await costs.evaluate(el=>el.open)) await costs.locator(':scope > summary').click();
+    const newCost = buying.locator(`[data-buy-cost="${cost.id}"]`);
+    await newCost.locator(':scope > summary').click();
+    await newCost.getByRole('button',{name:/^Example inspection invoice\.pdf/}).waitFor();
+    await shot('03-unpaid-cost-in-buying',newCost.locator(':scope > summary'));
+
+    await go(page,'expenses','data-expenses-sub','spending');
+    const bank = page.locator('#bankImportCard');
+    if(!await bank.evaluate(el=>el.open)) await bank.locator('summary').first().click();
+    await page.setInputFiles('#bankImportFile',{name:'Everyday Account sample.csv',mimeType:'text/csv',
+      buffer:Buffer.from('Date,Description,Debit\n2026-11-02,Example Inspections,300\n')});
+    const panel = page.locator('#bankImportPanel');
+    await panel.getByText('Link a debit to a purchase cost').click();
+    const debit = panel.locator('[data-bank-property-row]');
+    await debit.getByLabel('Property',{exact:true}).selectOption('new-cost-home');
+    await debit.getByLabel('Cost of the purchase').selectOption(cost.id);
+    await panel.getByRole('button',{name:'Import 1 transaction',exact:true}).click();
+    await panel.waitFor({state:'hidden'});
+    check(JSON.stringify(await forecast())===JSON.stringify([baseCash-900,otherCash]) &&
+      await stored(page,`state.transactions.filter(tx=>tx.forCost===${JSON.stringify(cost.id)}).map(tx=>tx.amount).join()==='300'`),
+      'the imported payment did not reduce the original invoice balance');
+    if(folder){
+      await go(page,'properties');
+      if(!await costs.evaluate(el=>el.open)) await costs.locator(':scope > summary').click();
+      await newCost.getByText(/\$900 remaining/).waitFor();
+      await shot('04-linked-payment-in-buying',newCost.locator(':scope > summary'));
+    }
+
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.locator('#receiptInboxFile').setInputFiles(pdf);
+    await inbox.getByRole('heading',{name:'Needs filing 1'}).waitFor();
+    await open();
+    await startDraft();
+    await property.selectOption('new-cost-other');
+    await page.evaluate(() => { Storage.prototype.setItem = function(){ throw new Error('Synthetic cost save failure'); }; });
+    await save.click();
+    await draft.getByText('The cost couldn’t be saved. The invoice is still in Needs filing.',{exact:true}).waitFor();
+    const kept = "state.purchases.find(p=>p.id==='new-cost-other').costs.length===1 && state.receiptInbox.length===1";
+    check(await st(page,kept) && await stored(page,kept),'a failed save changed the cost list or removed its invoice');
+  },
   async logreceiptspend(page){
     await quiet(page);
     const setup = await page.evaluate(async () => {

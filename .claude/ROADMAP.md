@@ -6277,3 +6277,8 @@ balance before applying the payment. Keep the manual picker for instalments and 
 `[x]` Confirm or enter an invoice due date in Buying. Forecast the unpaid balance separately from
 settlement when the dates differ, and surface upcoming and overdue costs in Today and the bell.
 Keep the date and linked payments when a separate bill carries over to Property → Money.
+
+## Schedule instalments for Buying invoices (December 2026)
+
+`[~]` Give one Buying invoice multiple due dates, show the unpaid instalments in the forecast and Today,
+suggest unique bank matches, and carry the schedule through settlement.

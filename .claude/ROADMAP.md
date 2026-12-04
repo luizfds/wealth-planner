@@ -6271,3 +6271,8 @@ or a failed save keeps the invoice in the inbox, and Undo returns it there.
 `[x]` In bank review, suggest a unique debit for the outstanding balance of a Buying cost.
 Use the supplier and invoice date when available. Confirm the property, cost and remaining
 balance before applying the payment. Keep the manual picker for instalments and ambiguous debits.
+
+## Schedule Buying costs by due date (December 2026)
+
+`[~]` Confirm or enter an invoice due date in Buying, forecast the unpaid balance on that date,
+and show upcoming and overdue costs in Today.

@@ -7638,7 +7638,7 @@ const JOURNEYS = {
     await card.locator('details[id$="-costs"] > summary').click();
     check(/Paid ·/.test(await card.locator('[data-buy-cost="example-inspection"] > summary').textContent()), 'Buying does not show the linked payment as paid');
     const legal = card.locator('[data-buy-cost="example-legal"]');
-    await legal.locator('summary').click();
+    await legal.locator(':scope > summary').click();
     await legal.getByRole('button', { name:'Log payment', exact:true }).click();
     check(await quick.locator('#quickLogAmount').inputValue() === '1250', 'Buying did not prefill the amount');
     check(/4 Example Lane · Conveyancing/.test(await quick.innerText()), 'Buying did not prefill the property and cost');
@@ -8260,7 +8260,7 @@ const JOURNEYS = {
     await log.click();
     await quick.locator('#quickLogAmount').fill('400');
     await savePayment('Example first instalment');
-    check(/\$400 paid · \$800 remaining/.test(await cost.locator('summary').innerText()), 'Buying did not show the unpaid part');
+    check(/\$400 paid · \$800 remaining/.test(await cost.locator(':scope > summary').innerText()), 'Buying did not show the unpaid part');
     check((await cost.locator('[data-cost-field="amount"]').inputValue()).replace(/,/g, '') === '1200', 'the instalment replaced the invoice total');
     check(await card.locator('.buy-tile').filter({ hasText:'Cash at settlement' }).locator('b').innerText() === '$800', 'Buying dropped the rest of the bill');
 
@@ -8275,13 +8275,13 @@ const JOURNEYS = {
     const total = cost.locator('[data-cost-field="amount"]');
     await total.fill('400');
     await total.press('Tab');
-    check(/Paid ·/.test(await cost.locator('summary').innerText()) && !await log.count(), 'the confirmed invoice total did not clear the remaining balance');
+    check(/Paid ·/.test(await cost.locator(':scope > summary').innerText()) && !await log.count(), 'the confirmed invoice total did not clear the remaining balance');
     await total.fill('1200');
     await total.press('Tab');
     await log.click();
     check(await quick.locator('#quickLogAmount').inputValue() === '800', 'the next payment did not start with the remaining balance');
     await savePayment('Example final instalment');
-    check(/Paid · 2 transactions/.test(await cost.locator('summary').innerText()) && !await log.count(), 'two payments did not close the cost');
+    check(/Paid · 2 transactions/.test(await cost.locator(':scope > summary').innerText()) && !await log.count(), 'two payments did not close the cost');
     check(await card.locator('.buy-tile').filter({ hasText:'Cash at settlement' }).locator('b').innerText() === '$0', 'settlement still includes the fully paid cost');
     check(await stored(page, `state.purchases.find(p => p.id === "${id}").costs[0].amount === 1200 && state.transactions.filter(t => t.forProperty === "${id}" && t.forCost === "example-legal").map(t => t.amount).join() === "400,800"`), 'the invoice and two instalments did not persist');
   },

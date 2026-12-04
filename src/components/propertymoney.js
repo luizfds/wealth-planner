@@ -13,7 +13,7 @@ import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { claimItems } from "../calc/claims.js";
 import { periodsOf } from "../calc/ledger.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { canCarryPurchaseBill, purchaseFigures, setCostPaid } from "../calc/purchase.js";
+import { canCarryPurchaseBill, purchaseFigures, scheduledPurchaseCosts, separatePurchaseBills, setCostPaid } from "../calc/purchase.js";
 import { accountBalance, restoreImportedBalance } from "../calc/accounts.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -445,12 +445,15 @@ export function propertyAsideHtml(st, today, figuresOf){
   var money = function(v){ return (v < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Math.round(v))); };
   return propertyTargets(st).map(function(x){
     if(x.kind === "purchase"){
-      var f = figuresOf(x.purchase), total = f.paidSoFar + f.cashNeeded;
+      var original = figuresOf(x.purchase);
+      var { figures:f } = separatePurchaseBills(original, scheduledPurchaseCosts(original, x.purchase.settlementDate));
+      var total = f.paidSoFar + f.cashNeeded + (f.paySeparately || 0);
       var pct = total > 0 ? Math.round(f.paidSoFar / total * 100) : 0;
       return '<section class="pm-aside"><span class="pm-aside-k">Buying ' + escapeAttr(x.name) + (x.purchase.settlementDate ? ' · settles ' + escapeAttr(shortDate(x.purchase.settlementDate)) : '') + '</span>' +
         '<b class="pm-aside-v">' + money(f.paidSoFar) + ' paid <small>of ' + money(total) + '</small></b>' +
         '<span class="pm-aside-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
-        '<span class="pm-aside-sub">' + money(f.cashNeeded) + ' to bring at settlement</span>' +
+        '<span class="pm-aside-sub">' + money(f.cashNeeded) + ' to bring at settlement' +
+          (f.paySeparately ? ' · ' + purchasePaymentAmountText(f.paySeparately) + ' in costs due separately' : '') + '</span>' +
         '<button type="button" class="link-btn" data-pm-open="properties">Open the purchase →</button></section>';
     }
     if(x.kind === "investment"){

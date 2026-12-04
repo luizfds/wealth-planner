@@ -9,7 +9,7 @@
 // emergency money), and which months fall under the emergency reserve — and only says there's a shortfall when the
 // balance actually goes below nothing. What it assumes and what's missing are listed, never filled in as $0.
 import { eventItem, itemSpending, projectRemaining } from "./projects.js";
-import { purchaseFigures } from "./purchase.js";
+import { paymentDate, purchaseFigures, scheduledPurchaseCosts, separatePurchaseBills } from "./purchase.js";
 import { calcRepaymentMonthly } from "./property.js";
 import { eventBudgetTransactions } from "./eventsplits.js";
 import { accountById, accountByName } from "./accountlinks.js";
@@ -21,11 +21,6 @@ function r2(n){ return Math.round(n * 100) / 100; }
 function ym(iso){ var m = /^(\d{4})-(\d{2})/.exec(String(iso || "")); return m ? { year: +m[1], month: +m[2] } : null; }
 function idx(start, at){ return (at.year - start.year) * 12 + (at.month - start.month); }
 function paymentRemaining(item, spentByItem){ return r2(Math.max(0, Number(item.budget) - (spentByItem.get(item.id) || 0) / 100)); }
-function paymentDate(value){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
-}
 function itemMonth(item){
   var at = ym(paymentDate(item.paymentDate));
   return at && at.month >= 1 && at.month <= 12 ? at : null;
@@ -111,9 +106,17 @@ export function eventPaymentSchedule(st, project, today){
 export function settlementCommitments(st, today){
   if(!st.purchases?.length) return [];
   return (st.purchases || []).map(purchase => {
-    const figures = purchaseFigures(purchaseFromTransactions(st, purchase, today).purchase, today, null);
+    const totals = purchaseFigures(purchaseFromTransactions(st, purchase, today).purchase, today, null);
+    const date = paymentDate(purchase.settlementDate);
+    const scheduled = scheduledPurchaseCosts(totals, date);
+    const { figures } = separatePurchaseBills(totals, scheduled);
     const name = purchase.what || "The home being bought";
-    return { purchase, figures, date: paymentDate(purchase.settlementDate),
+    const payments = totals.costs.filter(cost => scheduled.has(cost.id)).map(cost => ({
+      date:cost.dueDate < today ? today : cost.dueDate, dueDate:cost.dueDate, amount:cost.remaining ? -cost.remaining : 0,
+      accountId:cost.accountId, purchaseId:purchase.id, costId:cost.id, pending:cost.tbc, kind:"purchase-bill",
+      what:name + " · " + cost.what
+    }));
+    return { purchase, figures, date, payments,
       what: name + " settles — cash to bring", name, amount: -r2(figures.cashNeeded),
       accountId: purchase.settlementAccountId, purchaseId: purchase.id, kind: "settlement" };
   });
@@ -160,7 +163,8 @@ export function liquidityForecast(o){
 
   // Each purchase: its settlement month, the cash to bring, and the new loan's repayment after it.
   var events = [];
-  settlementCommitments(o, today).forEach(function(commitment){
+  const settlements = settlementCommitments(o, today);
+  settlements.forEach(function(commitment){
     var p = commitment.purchase, f = commitment.figures, at = ym(commitment.date), name = commitment.name;
     if(!at){ missing.push(name + " has no settlement date, so its cash to bring isn't placed in a month."); return; }
     var i = idx(start, at);
@@ -181,13 +185,15 @@ export function liquidityForecast(o){
       projectEntries.get(entry.index).push(entry);
     });
   });
-  for(const entry of purchaseBillCommitments(o, today)){
+  let scheduledBuyingCash = 0;
+  for(const entry of settlements.flatMap(settlement => settlement.payments).concat(purchaseBillCommitments(o, today))){
     if(entry.pending && !entry.amount) missing.push(entry.what + " needs a confirmed invoice total.");
     const due = ym(entry.date);
     if(!due){ missing.push(entry.what + " needs a due date for the forecast."); continue; }
     if(!entry.amount) continue;
     const i = Math.max(0, idx(start, due));
     if(i >= months.length) continue;
+    if(entry.purchaseId) scheduledBuyingCash -= entry.amount;
     if(entry.pending) assumptions.push(entry.what + " is forecast at the estimated balance until the invoice is confirmed.");
     if(!projectEntries.has(i)) projectEntries.set(i, []);
     projectEntries.get(i).push(entry);
@@ -211,7 +217,7 @@ export function liquidityForecast(o){
   });
 
   // Cash already spoken for: what each settlement in these months needs is set aside, not emergency money.
-  var earmarked = r2(events.reduce(function(s, e){ return s + e.cashToBring; }, 0));
+  var earmarked = r2(events.reduce(function(s, e){ return s + e.cashToBring; }, scheduledBuyingCash));
   var reserveTarget = o.reserveTarget == null ? null : num(o.reserveTarget);
   var available = known ? r2(num(o.startCash) - earmarked) : null;
   var under = reserveTarget > 0 ? out.filter(function(m){ return m.balance < reserveTarget; }).length : 0;

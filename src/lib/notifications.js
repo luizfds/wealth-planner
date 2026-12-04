@@ -23,7 +23,8 @@ import { proposeHouseholdBudget } from "../calc/budgetfromhistory.js";
 import { currentScenario } from "../calc/engine.js";
 import { shouldShowSetup } from "./setup.js";
 import { tripStatus, tripPending } from "../calc/trips.js";
-import { propertyPurchaseBills, purchaseBillBalance } from "../calc/propertymoney.js";
+import { propertyPurchaseBills, purchaseBillBalance, purchaseFromTransactions } from "../calc/propertymoney.js";
+import { canCarryPurchaseBill, purchaseFigures } from "../calc/purchase.js";
 
 // ---------------- Notifications: a small, backend-shaped layer over locally-computed alerts ----------------
 // This app has no backend (see CLAUDE.md) — every notification here is derived live from
@@ -126,27 +127,33 @@ function dueBillNotifications(pairs){
   });
 }
 export function purchaseBillReminders(st, today){
-  return (st.properties || []).flatMap(property => {
+  function reminder(property, bill, balance, action){
+    const date = bill.dueDate;
+    const days = daysUntil(date, today);
+    if(!balance.open || !Number.isFinite(days) || days > DUE_SOON_DAYS) return [];
+    const when = days === 0 ? "Due today" : days === 1 ? "Due tomorrow" :
+      (days < 0 ? "Overdue since " : "Due ") + fmtDate(date);
+    const amount = (Number.isInteger(balance.remaining) ? fmtCurrency0 : fmtCurrency2).format(balance.remaining);
+    return [{
+      id: action + ":" + JSON.stringify([property.id, bill.id, date, balance.pending]),
+      type: "purchasebill", severity: days < 0 ? "bad" : "warn",
+      title: (bill.what || "Purchase bill") + " · " + (property.what || "Property"),
+      detail: when + " · " + (balance.pending ? "Invoice total pending" : amount + " remaining"),
+      date, page: "properties", action, actionLabel: balance.pending ? "Confirm invoice" : "Log payment",
+      propertyId: property.id, billId: bill.id, invoicePending: balance.pending
+    }];
+  }
+  const existing = (st.properties || []).flatMap(property => {
     if(!property?.id || property.soldDate) return [];
-    return propertyPurchaseBills(property).flatMap(bill => {
-      const days = daysUntil(bill.dueDate, today);
-      if(!Number.isFinite(days) || days > DUE_SOON_DAYS) return [];
-      const balance = purchaseBillBalance(st, property, bill, today);
-      if(!balance.open) return [];
-      const date = bill.dueDate;
-      const when = days === 0 ? "Due today" : days === 1 ? "Due tomorrow" :
-        (days < 0 ? "Overdue since " : "Due ") + fmtDate(date);
-      const amount = (Number.isInteger(balance.remaining) ? fmtCurrency0 : fmtCurrency2).format(balance.remaining);
-      return [{
-        id: "purchasebill:" + JSON.stringify([property.id, bill.id, date, balance.pending]),
-        type: "purchasebill", severity: days < 0 ? "bad" : "warn",
-        title: (bill.what || "Purchase bill") + " · " + (property.what || "Property"),
-        detail: when + " · " + (balance.pending ? "Invoice total pending" : amount + " remaining"),
-        date, page: "properties", action: "purchasebill", actionLabel: balance.pending ? "Confirm invoice" : "Log payment",
-        propertyId: property.id, billId: bill.id, invoicePending: balance.pending
-      }];
-    });
+    return propertyPurchaseBills(property).flatMap(bill => reminder(property, bill, purchaseBillBalance(st, property, bill, today), "purchasebill"));
   });
+  const buying = (st.purchases || []).flatMap(purchase => {
+    if(!purchase?.id) return [];
+    const { costs } = purchaseFigures(purchaseFromTransactions(st, purchase, today).purchase, today, null);
+    return costs.filter(cost => cost.id && cost.dueDate && canCarryPurchaseBill(cost)).flatMap(cost =>
+      reminder(purchase, cost, { open:true, remaining:cost.remaining, pending:cost.tbc }, "buyingcost"));
+  });
+  return existing.concat(buying);
 }
 function reviewDueNotifications(lines, pairs, today){
   var pending = billsToConfirm(lines, state.transactions, today, state);

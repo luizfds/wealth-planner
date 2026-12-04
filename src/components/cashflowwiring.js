@@ -190,6 +190,18 @@ export function openPurchaseBillPayment(id, billId, opener){
   const balance = purchaseBillBalance(state, property, bill, localDateStr());
   if(balance.open) openQuickLogSheet(null, null, { id, cost:bill.id, amount:balance.pending ? 0 : balance.remaining, accountId:bill.accountId }, opener);
 }
+export function openBuyingPayment(id, cost, opener){
+  if(!propertyPaymentTarget(state, id, cost, true)) return;
+  const purchase = state.purchases.find(row => row.id === id);
+  if(cost === "deposit"){
+    const amount = nextDepositPayment(depositBalance(purchase, state.transactions, localDateStr()));
+    if(amount != null) openQuickLogSheet(null, null, { id, cost, amount }, opener);
+    return;
+  }
+  const figure = purchaseCardFigures(purchase).costs.find(row => row.id === cost);
+  if(!figure || (figure.byTx && figure.paid)) return;
+  openQuickLogSheet(null, null, { id, cost, amount:figure.byTx ? figure.remaining : figure.amount, accountId:figure.accountId }, opener);
+}
 // Chip changes and expanding the date row re-render the sheet, which would otherwise discard
 // whatever's already been typed into the amount/note. Read them out first, put them back after.
 function rerenderQuickLogPreservingInput(apply){
@@ -512,19 +524,7 @@ export function wireCashflowSheets(){
   document.addEventListener("click", function(e){
     var button = e.target.closest("[data-buy-log-payment]");
     if(!button) return;
-    var id = button.closest("[data-purchase]")?.dataset.purchase;
-    var cost = button.dataset.buyLogPayment;
-    if(!propertyPaymentTarget(state, id, cost, true)) return;
-    var p = state.purchases.find(x => x.id === id);
-    if(cost === "deposit"){
-      var deposit = nextDepositPayment(depositBalance(p, state.transactions, localDateStr()));
-      if(deposit != null) openQuickLogSheet(null, null, { id, cost, amount:deposit });
-      return;
-    }
-    var figure = purchaseCardFigures(p).costs.find(c => c.id === cost);
-    if(!figure || (figure.byTx && figure.paid)) return;
-    var c = (p.costs || []).find(x => x.id === cost);
-    openQuickLogSheet(null, null, { id, cost, amount:figure.byTx ? figure.remaining : figure.amount, accountId:c?.paidFrom });
+    openBuyingPayment(button.closest("[data-purchase]")?.dataset.purchase, button.dataset.buyLogPayment, button);
   });
   document.getElementById("quickLogRoot").addEventListener("click", function(e){
     if(e.target.closest("[data-qlog-close]") || e.target === e.target.closest("[data-qlog-backdrop]")){

@@ -7986,6 +7986,91 @@ const JOURNEYS = {
     const bankPayment = oldLoan.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})});
     check(!await bankPayment.evaluate(el => el.open), 'linking the loan fee opened the unrelated bank payment form');
   },
+  async buyingcostduedates(page){
+    await quiet(page);
+    const folder = process.env.BUYING_DUE_SHOTS;
+    const shot = async (name, target) => {
+      if(!folder) return;
+      await target.evaluate(el => el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    const account = await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const account = state.accounts.find(a => a.name === 'Everyday Account');
+      addPurchase(state,{id:'due-buy',what:'6 Example Lane',kind:'PPOR',price:700000,deposit:50000,loanAmount:600000,
+        settlementDate:'2026-12-21',settlementAccountId:account.id, costs:[
+          {id:'due-legal',what:'Conveyancing',amount:1200,kind:'purchase',paidFrom:account.id},
+          {id:'due-search',what:'Title searches',amount:0,tbc:true,kind:'purchase',dueDate:'2026-11-02'}
+        ]},genId);
+      state.transactions.push({id:'due-first',forProperty:'due-buy',forCost:'due-legal',date:'2026-11-01',amount:300,what:'Conveyancing part payment',account:account.name});
+      commit(['assets','purchases','transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      document.documentElement.dataset.theme = 'dark';
+      return account.id;
+    });
+    await go(page,'properties');
+    const open = async fold => { if(!await fold.evaluate(el=>el.open)) await fold.locator(':scope > summary').click(); };
+    const card = page.locator('[data-purchase="due-buy"]');
+    const legal = card.locator('[data-buy-cost="due-legal"]');
+    const costs = card.locator('details[id$="-costs"]');
+    await open(costs);
+    await open(legal);
+    const due = legal.getByLabel('Due date');
+    await due.fill('2026-11-06');
+    await due.press('Tab');
+    await legal.getByText('Due 6 Nov',{exact:true}).waitFor();
+    check(await stored(page,"state.purchases.find(p=>p.id==='due-buy').costs[0].dueDate === '2026-11-06'"),'the due date did not save');
+    await page.setViewportSize({width:320,height:844});
+    check(await legal.evaluate(el=>el.scrollWidth <= el.clientWidth+1),'the Buying cost editor overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await shot('01-buying-due-date', due);
+
+    const forecast = page.locator('#cashFlowForecastPanel .liq-table');
+    const goForecast = async () => {
+      await go(page,'plan','data-plan-sub','scenarios');
+      await open(page.locator('#cashFlowForecastFold'));
+      await open(forecast);
+    };
+    const planned = forecast.getByRole('button',{name:'6 Example Lane · Conveyancing',exact:true}).locator('..');
+    await goForecast();
+    await planned.getByText(/Due 6 Nov.*900/).waitFor();
+    await shot('02-cash-forecast',planned);
+    await go(page,'dashboard','data-dashboard-sub','overview');
+    const reminder = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Conveyancing'});
+    await reminder.getByText(/Due 6 Nov.*\$900 remaining/).waitFor();
+    await shot('03-today-reminder',reminder);
+    await reminder.click();
+    const quick = page.locator('#quickLogRoot');
+    const amount = quick.locator('#quickLogAmount');
+    const submit = quick.getByRole('button',{name:'Log payment',exact:true});
+    check(await amount.inputValue() === '900' && await quick.getByLabel('Paid from').inputValue() === account,'Today did not prefill the outstanding balance and account');
+    await shot('04-prefilled-payment',amount);
+    await amount.fill('250');
+    await submit.click();
+    await reminder.getByText(/\$650 remaining/).waitFor();
+    await goForecast();
+    await planned.getByText(/Due 6 Nov.*650/).waitFor();
+
+    await go(page,'dashboard','data-dashboard-sub','overview');
+    const pending = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Title searches'});
+    await pending.click();
+    const invoiceAmount = card.locator('[data-buy-cost="due-search"]').getByLabel('Amount',{exact:true});
+    await invoiceAmount.waitFor();
+    check(await invoiceAmount.evaluate(el=>el===document.activeElement),'Today did not reveal and focus the pending cost');
+    await open(card.locator('details[id$="-more"]'));
+    await card.locator('[data-buy-settled]').click();
+    const sheet = page.locator('#settleHost');
+    check(await sheet.locator('[data-settle-pay-separately="due-legal"]').isChecked() &&
+      await sheet.locator('[data-settle-bill-date="due-legal"]').inputValue() === '2026-11-06' &&
+      await sheet.locator('[data-settle-bill-account="due-legal"]').inputValue() === account,'settlement lost the separately due cost, date or account');
+    await sheet.locator('[data-settle-go]').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('wealthPlanner.v1')).properties.some(p =>
+      p.what === '6 Example Lane' && p.purchaseBills?.some(b => b.id === 'due-legal' && b.dueDate === '2026-11-06')));
+    await goForecast();
+    await planned.getByText(/650/).waitFor();
+    check(await planned.count() === 1,'the forecast repeated the cost after settlement');
+  },
   async purchasebillreminders(page){
     await quiet(page);
     const account = await page.evaluate(async () => {
@@ -10746,7 +10831,8 @@ const JOURNEYS = {
     const buyingForecast = () => page.evaluate(async () => {
       const { state } = await import('/src/state.js');
       const { settlementCommitments } = await import('/src/calc/liquidity.js');
-      return settlementCommitments(state,'2026-11-03').find(row=>row.purchaseId==='scan-buy').amount;
+      const plan = settlementCommitments(state,'2026-11-03').find(row=>row.purchaseId==='scan-buy');
+      return { cash:plan.amount, bills:plan.payments.map(bill=>[bill.date,bill.amount]) };
     });
     const beforeSettlement = await buyingForecast();
     await open(buying.locator('details[id$="-costs"]'));
@@ -10754,24 +10840,25 @@ const JOURNEYS = {
     await attach(cost,{name:'Example invoice scan.pdf',mimeType:'application/pdf',buffer:scanned});
     await review.getByText('Full invoice total: $1,200',{exact:true}).waitFor();
     check(await review.getByText('Remaining after payments: $900',{exact:true}).isVisible() &&
-      !await review.getByText(/Due date/).count(),'Buying mixed up the invoice total, linked payment or unsupported due date');
+      await review.getByText('Due date: 12 Nov 2026',{exact:true}).isVisible(),'Buying mixed up the invoice total, linked payment or due date');
     await page.setViewportSize({width:320,height:844});
     check(await review.evaluate(el=>el.scrollWidth <= el.clientWidth+1),'invoice review overflowed at 320px');
     await page.setViewportSize({width:390,height:844});
     await shot('01-buying-scan-review');
     await answerDialog(page,false);
-    check(await buyingForecast() === beforeSettlement && await stored(page,"state.purchases.find(p=>p.id==='scan-buy').costs[0].tbc"),
+    check((await buyingForecast()).cash === beforeSettlement.cash && await stored(page,"state.purchases.find(p=>p.id==='scan-buy').costs[0].tbc && !state.purchases.find(p=>p.id==='scan-buy').costs[0].dueDate"),
       'cancelling changed the settlement forecast or saved the invoice total');
     await shot('02-buying-attached-invoice',cost.locator('[data-purchase-invoice-read]'));
     const reader = cost.getByRole('button',{name:'Read details for Example invoice scan.pdf',exact:true});
     await reader.evaluate(el => { el.click(); el.click(); });
     await reader.waitFor();
-    check(await buyingForecast() === beforeSettlement && !await review.count(),'cancelled reading opened a review or changed forecast cash');
+    check((await buyingForecast()).cash === beforeSettlement.cash && !await review.count(),'cancelled reading opened a review or changed forecast cash');
     await reader.click();
     await answerDialog(page,true);
-    check(await buyingForecast() === beforeSettlement-100 &&
+    const scheduled = await buyingForecast();
+    check(scheduled.cash === beforeSettlement.cash+800 && JSON.stringify(scheduled.bills) === JSON.stringify([['2026-11-12',-900]]) &&
       await stored(page,`state.purchases.find(p=>p.id==='scan-buy').costs.some(c=>c.amount===1200 && !c.tbc &&
-        c.invoiceMatch?.supplier==='Example Legal' && c.invoiceMatch.date==='2026-10-30') &&
+        c.invoiceMatch?.supplier==='Example Legal' && c.invoiceMatch.date==='2026-10-30' && c.dueDate==='2026-11-12') &&
         state.transactions.filter(t=>t.forCost==='scan-buy-cost').map(t=>t.amount).join()==='300'`),
       'the approved invoice did not update settlement cash or changed a linked payment');
 

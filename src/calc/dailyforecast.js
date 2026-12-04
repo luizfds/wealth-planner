@@ -96,15 +96,15 @@ export function forecastInputs(st, account, today, days, opts){
       events.push({ ...entry, date, includeToday: !entry.transactionId });
     }
   }
-  const assignedPurchases = (st.purchases || []).filter(purchase => purchase.settlementAccountId && purchase.settlementAccountId === account.id);
-  for(const entry of settlementCommitments({ ...st, purchases: assignedPurchases }, today)){
+  const settlements = settlementCommitments(st, today);
+  for(const entry of settlements){
     if(entry.accountId && entry.accountId === account.id && entry.date >= today && entry.date <= end && entry.amount){
       const { date, what, amount, kind, purchaseId } = entry;
       events.push({ date, what, amount, kind, purchaseId, includeToday:true });
     }
   }
   const unpricedPurchaseBills = [];
-  for(const entry of purchaseBillCommitments(st, today)){
+  for(const entry of settlements.flatMap(settlement => settlement.payments).concat(purchaseBillCommitments(st, today))){
     if(entry.accountId !== account.id || !entry.date || entry.date > end) continue;
     if(entry.amount) events.push({ ...entry, includeToday:true });
     else if(entry.pending) unpricedPurchaseBills.push(entry);

@@ -49,7 +49,7 @@ export async function reviewPurchaseInvoice(button){
   const current = () => !signal.aborted && pending === request && state === household &&
     receiptHolder(owner, false) === cost && cost.receipts?.includes(ref) && !!currentButton()?.getClientRects().length;
 
-  const fields = property ? ["amount", "invoicePending", "dueDate", "costRecord"] : ["amount", "tbc", "auto", "invoiceMatch"];
+  const fields = property ? ["amount", "invoicePending", "dueDate", "costRecord"] : ["amount", "tbc", "auto", "invoiceMatch", "dueDate"];
   const before = Object.fromEntries(fields.map(key => [key, cost[key]]));
   const linked = property && purchaseBillCostRecord(property, cost);
   const linkedField = cost.costRecord?.type === "loan" ? "borrowingCosts" : "amount";
@@ -83,10 +83,9 @@ export async function reviewPurchaseInvoice(button){
       if(current()) setReading(currentButton(), ref.name, progress);
     } });
     if(!current()) return;
-    const { amount, dueDate } = purchaseInvoiceDetails(lines);
-    const date = property ? dueDate : null;
+    const { amount, dueDate:date } = purchaseInvoiceDetails(lines);
     if(amount === null && date === null){
-      showToast((property ? "No clear invoice total or due date found." : "No clear invoice total found.") + " You can enter the details by hand.");
+      showToast("No clear invoice total or due date found. You can enter the details by hand.");
       return;
     }
     const useAmount = amount !== null && (amount !== before.amount || before.invoicePending || before.tbc || before.auto);

@@ -7,7 +7,7 @@
 //
 // A purchase: { id, what, kind ("PPOR"|"IP"), price, contractDate, settlementDate, deposit, loanAmount, rate,
 //   stateCode, firstHome, depositTarget, depositFromTransactions, depositAssetId, settlementStatementCash, grossLoan, lenderSource,
-//   costs: [{ id, what, amount, paid, auto, kind, financed, withheld, tbc, paidFrom, paidTaken }] }
+//   costs: [{ id, what, amount, paid, auto, kind, financed, withheld, tbc, paidFrom, paidTaken, dueDate }] }
 // A cost is for the purchase (stamp duty, the conveyancer) or for the loan (the lender's fees, a low-deposit fee or
 // LMI) — `kind` — which is where it goes at settlement: the property's acquisition costs, or the loan's borrowing
 // costs. A loan cost can be added to the loan instead of paid in cash (`financed`): it's then borrowed, not needed at
@@ -145,7 +145,8 @@ export function purchaseFigures(p, today, cashOnHand){
     var paidAmount = withheld ? 0 : c.paidAmount ?? (c.paid ? amount : 0);
     var remaining = withheld ? 0 : Math.max(0, Math.round(amount * 100) - Math.round(paidAmount * 100)) / 100;
     return { id: c.id, what: c.what || "Cost", amount: amount, paid: !!c.paid, paidAmount, remaining, byTx: c.byTx || 0, auto: !!c.auto,
-      kind: kind, financed: financed, withheld: withheld, tbc: !!c.tbc, unclassified: costUnclassified(c) };
+      kind: kind, financed: financed, withheld: withheld, tbc: !!c.tbc, unclassified: costUnclassified(c),
+      dueDate: paymentDate(c.dueDate), accountId: c.paidFrom || "" };
   });
   var sum = function(list){ return list.reduce(function(s, c){ return s + c.amount; }, 0); };
   // Added to the loan: borrowed at settlement, not paid in cash — so neither paid nor still to pay. Taken out of the
@@ -184,6 +185,19 @@ export function canCarryPurchaseBill(cost){
   return !cost.withheld && (cost.remaining > 0 || (cost.tbc && !cost.paid));
 }
 
+export function paymentDate(value){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return "";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
+}
+
+export function scheduledPurchaseCosts(figures, settlementDate){
+  const settlement = paymentDate(settlementDate);
+  return new Map((figures.costs || [])
+    .filter(cost => cost.id && cost.dueDate && cost.dueDate !== settlement && canCarryPurchaseBill(cost))
+    .map(cost => [cost.id, { dueDate:cost.dueDate, accountId:cost.accountId }]));
+}
+
 export function separatePurchaseBills(figures, selections = new Map()){
   var separate = 0;
   var bills = [];
@@ -199,6 +213,7 @@ export function separatePurchaseBills(figures, selections = new Map()){
   var cashAtSettlement = (Math.round(figures.cashAtSettlement * 100) - separate) / 100;
   var cashNeeded = Math.max(0, Math.round((cashAtSettlement - figures.settlementPaid) * 100)) / 100;
   return { bills, figures:{ ...figures, cashAtSettlement, cashNeeded, paySeparately:separate / 100,
+    short:figures.cashOnHand == null ? null : Math.max(0, Math.round((cashNeeded - figures.cashOnHand) * 100) / 100),
     unpricedSeparateBills:bills.filter(bill => bill.amount == null).length,
     costsToPay:(Math.round(figures.costsToPay * 100) - separate) / 100 } };
 }

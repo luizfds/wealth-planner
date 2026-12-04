@@ -10,7 +10,8 @@ import { restoreFolds } from "../lib/folds.js";
 import { forecastAccountOptions } from "../calc/dailyforecast.js";
 import { propertyEventsHtml } from "./propertymoney.js";
 import { state } from "../state.js";
-import { purchaseFigures, commonCostsToAdd, payingAccounts, LENDER_SOURCES, loanHoldsFees, nextDepositPayment } from "../calc/purchase.js";
+import { purchaseFigures, commonCostsToAdd, payingAccounts, LENDER_SOURCES, loanHoldsFees, nextDepositPayment,
+  canCarryPurchaseBill, scheduledPurchaseCosts, separatePurchaseBills } from "../calc/purchase.js";
 import { propertiesOffsetTotal } from "../calc/property.js";
 import { toAudAmount } from "../calc/engine.js";
 import { fmtCurrency0, fmtCompact, fmtDate, localDateStr } from "../lib/format.js";
@@ -61,6 +62,7 @@ function costRowHtml(p, c, fc, autoFigure, accounts, txs){
   if(c.tbc) chips.push('<span class="bc-chip warn">Amount to come</span>');
   if(fc.unclassified) chips.push('<span class="bc-chip warn">Purchase or loan?</span>');
   if(c.receipts?.length) chips.push('<span class="bc-chip">Invoice attached</span>');
+  if(fc.dueDate && canCarryPurchaseBill(fc)) chips.push('<span class="bc-chip">Due ' + escapeAttr(fmtDate(fc.dueDate)) + '</span>');
   var shown = fc.tbc && !(fc.amount > 0) ? "To come" : purchasePaymentAmountText(fc.amount);
   var amount = autoFigure ? "" : (Number(c.amount) || (fc.tbc ? "" : fc.amount) || "");
   // #452: how it's paid — in cash (yours), taken by the lender out of the money it releases, or (a loan's fee) added to
@@ -68,7 +70,7 @@ function costRowHtml(p, c, fc, autoFigure, accounts, txs){
   var paidWith = financed ? "loan" : withheld ? "withheld" : "cash";
   var withOpts = [{ value: "cash", label: "Cash" }, { value: "withheld", label: "Taken from the loan money" }].concat(kind === "loan" ? [{ value: "loan", label: "Added to the loan" }] : []);
   var withHelp = financed ? "Borrowed, then taken back by the lender — in the loan once, not cash you need." + (Number(p.grossLoan) > 0 ? "" : " If the loan amount above already includes it, type that figure in “Lender's approved loan” instead.") :
-    withheld ? "The lender keeps it out of the money it releases — not cash you bring." : "Paid by you, at or before settlement.";
+    withheld ? "The lender keeps it out of the money it releases — not cash you bring." : "Paid by you from cash.";
   var known = accounts.some(function(a){ return a.id === c.paidFrom; });
   var acctOpts = [{ value: "", label: "Not from an account" }].concat(accounts.map(function(a){ return { value: a.id, label: a.name + (a.balance != null ? " · " + money(a.balance) : "") }; }),
     c.paidFrom && !known ? [{ value: c.paidFrom, label: "An account (deleted)" }] : []);
@@ -80,13 +82,16 @@ function costRowHtml(p, c, fc, autoFigure, accounts, txs){
         help: autoFigure ? "Worked out from the price and state — type an amount to use your own." : last ? "Enter the full invoice total, including amounts already paid." : "" }) +
       switchHtml({ id: base + "-tbc", label: "Amount still to come", sub: "Charged at cost — fill it in when the bill comes", checked: !!c.tbc, attrs: fa("tbc") }) +
       purchaseInvoiceFieldHtml("purchase", p.id, c, true) +
+      (!fc.withheld ? fieldHtml({ id:base + "-due", label:"Due date", type:"date", box:true, value:fc.dueDate, attrs:fa("dueDate"),
+        help:"Optional. A bill due on a different day from settlement is forecast separately." }) : "") +
       pillsHtml({ id: base + "-kind", label: "It's for", name: base + "-kind", value: fc.unclassified ? "" : kind, attrs: fa("kind"), options: [{ value: "purchase", label: "The purchase" }, { value: "loan", label: "The loan" }],
         help: fc.unclassified ? "Its name doesn't say — choose, so it goes to the right place at settlement." : "" }) +
       pillsHtml({ id: base + "-with", label: "Paid with", name: base + "-with", value: paidWith, attrs: fa("paidWith"), options: withOpts, help: withHelp }) +
       (!fc.withheld && (!last || !fc.paid) ? logPaymentButton(c.id) : "") +
-      (fc.withheld ? "" : txs.length ? costTransactionsHtml(state, p, c.id) : costTransactionsHtml(state, p, c.id) + (accounts.length ? fieldHtml({ id: base + "-from", label: "Paid from", type: "select", box: true, value: c.paidFrom || "", options: acctOpts, attrs: fa("paidFrom"),
-          help: "Ticked Paid, it comes off this account's balance; unticked, it goes back." }) : "") +
-        switchHtml({ id: base + "-paid", label: "Paid another way", sub: c.paid ? (c.paidTaken ? money(c.paidTaken) + " taken off the account" : "Counted in what's paid so far — no transaction of yours") : "Not yet — counted in cash at settlement. Paid by the lender or from someone else's account? Tick it.", checked: !!c.paid, attrs: fa("paid") })) +
+      (fc.withheld ? "" : costTransactionsHtml(state, p, c.id) +
+        (accounts.length && (!txs.length || (fc.dueDate && canCarryPurchaseBill(fc))) ? fieldHtml({ id: base + "-from", label: txs.length ? "Pay remaining balance from" : "Paid from", type: "select", box: true, value: c.paidFrom || "", options: acctOpts, attrs: fa("paidFrom"),
+          help: fc.dueDate ? "A separate dated bill appears in this account’s forecast." : "Ticked Paid, it comes off this account's balance; unticked, it goes back." }) : "") +
+        (txs.length ? "" : switchHtml({ id: base + "-paid", label: "Paid another way", sub: c.paid ? (c.paidTaken ? money(c.paidTaken) + " taken off the account" : "Counted in what's paid so far — no transaction of yours") : "Paid by the lender or from someone else's account? Tick it.", checked: !!c.paid, attrs: fa("paid") }))) +
       '<button type="button" class="btn btn-danger btn-sm" data-buy-cost-del aria-label="' + escapeAttr("Remove " + (c.what || "cost")) + '">Remove</button>' +
     '</div></details></li>';
 }
@@ -109,7 +114,7 @@ function reconHtml(p, f){
     row("Price", money(f.price)) +
     row("− Deposit paid", money(f.deposit)) +
     row("− What the lender releases", money(f.released), "the loan " + money(f.borrowed) + (f.withheld > 0 ? " less " + money(f.withheld) + " it keeps for fees" : "")) +
-    row("+ Costs you still pay", purchasePaymentAmountText(f.costsToPay)) +
+    row("+ Costs at settlement", purchasePaymentAmountText(f.costsToPay)) +
     row("= Cash you bring", purchasePaymentAmountText(f.cashAtSettlement), "", "is-total") +
     (f.settlementPaid > 0 ? row("− Settlement payments linked", purchasePaymentAmountText(f.settlementPaid)) +
       row("= Still to bring", purchasePaymentAmountText(f.cashNeeded), "", "is-total") : "") +
@@ -123,7 +128,8 @@ export function purchaseCardHtml(p, cash, today){
   var fed = purchaseFromTransactions(state, p, today);
   var stored = p;
   p = fed.purchase;
-  var f = purchaseFigures(p, today, cash);
+  var totals = purchaseFigures(p, today, cash);
+  var { figures:f } = separatePurchaseBills(totals, scheduledPurchaseCosts(totals, p.settlementDate));
   var byId = {};
   f.costs.forEach(function(c){ byId[c.id] = c; });
   var name = p.what || "A home";
@@ -139,7 +145,7 @@ export function purchaseCardHtml(p, cash, today){
   var bar = f.totalCost > 0 ? stackBarHtml([
     { label: "Paid so far", value: f.paidSoFar, tone: "good" },
     { label: "The loan", value: f.borrowed, tone: "in" },
-    { label: "Still to pay", value: f.cashNeeded, tone: "warn" }
+    { label: "Still to pay", value: f.cashNeeded + (f.paySeparately || 0), tone: "warn" }
   ], { label: "The whole cost, " + money(f.totalCost), keep: ["Paid so far", "The loan", "Still to pay"] }) : '';
   var covered = f.short === 0;
   // What's borrowed when a cost is added to the loan: the loan, what's added, and the two together.
@@ -147,7 +153,8 @@ export function purchaseCardHtml(p, cash, today){
   var tiles = '<div class="buy-tiles">' +
     '<div class="buy-tile"><span>Paid so far</span><b>' + purchasePaymentAmountText(f.paidSoFar) + '</b><small>' + (fed.count ? 'from ' + fed.count + ' of your transactions' : 'deposit ' + money(f.deposit) + ' · costs ' + purchasePaymentAmountText(f.costsPaid)) + '</small></div>' +
     '<div class="buy-tile ' + (f.short == null ? '' : covered ? 'is-good' : 'is-short') + '"><span>' + (f.settlementPaid > 0 ? "Cash still to bring" : "Cash at settlement") + '</span><b>' + purchasePaymentAmountText(f.cashNeeded) + '</b>' +
-      '<small>' + (f.short == null ? 'the balance and costs still to pay' : covered ? 'covered by ' + money(f.cashOnHand) + ' in cash and offsets' : money(f.short) + ' more than the ' + money(f.cashOnHand) + ' in cash and offsets') + '</small></div>' +
+      (f.paySeparately ? '<small>' + purchasePaymentAmountText(f.paySeparately) + ' in costs due separately</small>' : '') +
+      '<small>' + (f.short == null ? 'the balance and costs due at settlement' : covered ? 'covered by ' + money(f.cashOnHand) + ' in cash and offsets' : money(f.short) + ' more than the ' + money(f.cashOnHand) + ' in cash and offsets') + '</small></div>' +
   '</div>';
   var id = function(k){ return "buy-" + p.id + "-" + k; };
   var fa = function(k){ return { "data-buy-field": k }; };
@@ -185,7 +192,7 @@ export function purchaseCardHtml(p, cash, today){
   // November 2026 (the Property, Tax and Settings review): paid and still to pay as the bar and the tiles say them — the
   // deposit counts as paid, and still to pay is the cash at settlement (the price's balance with the costs). It said
   // "$509 paid" under a deposit marked Paid and a bar reading "Paid so far $65.5k".
-  var said = [purchasePaymentAmountText(f.paidSoFar) + ' paid', purchasePaymentAmountText(f.cashNeeded) + ' still to pay' + (f.balanceAtSettlement > 0 && f.costsToPay > 0 ? ' (' + purchasePaymentAmountText(f.costsToPay) + ' of it costs)' : '')].concat(f.financed ? [money(f.financed) + ' added to the loan'] : [])
+  var said = [purchasePaymentAmountText(f.paidSoFar) + ' paid', purchasePaymentAmountText(f.cashNeeded + (f.paySeparately || 0)) + ' still to pay' + (f.balanceAtSettlement > 0 && totals.costsToPay > 0 ? ' (' + purchasePaymentAmountText(totals.costsToPay) + ' of it costs)' : '')].concat(f.financed ? [money(f.financed) + ' added to the loan'] : [])
     .concat(f.withheld - f.financed > 0.5 ? [money(f.withheld - f.financed) + ' taken from the loan'] : []).concat(f.toConfirm ? [f.toConfirm + ' to confirm'] : []);
   var dep = fed.deposit;
   var depositNote = dep.target && dep.remaining > 0 ? purchasePaymentAmountText(dep.paid) + ' paid · ' + purchasePaymentAmountText(dep.remaining) + ' remaining' :

@@ -6286,4 +6286,6 @@ and linked payments with the same schedule after settlement.
 
 ## Check cash around settlement (December 2026)
 
-`[~]` Show the dated payments for a purchase and its linked event budgets in Buying. Use the daily forecast to show how much to put into the paying account.
+`[x]` Show dated Buying costs and linked event payments before, on and after settlement. Use
+the daily account forecast to explain how much to put into an account by the payment date.
+Show missing dates, missing balances and payments outside the forecast window.

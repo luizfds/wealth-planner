@@ -1667,6 +1667,8 @@ test("a home being bought: its card says the price, the settlement, what's paid 
   assert.match(html, /data-buy-edit="what" aria-label="Edit 1 Example St &lt;&amp;>"/);
   assert.match(html, /<button type="button" class="buy-settle-btn" data-buy-edit="settlementDate">Settles in 30 days/);
   assert.match(html, /Cash at settlement<\/span><b>\$60,600<\/b>/);
+  assert.match(html, /Cash check<small>Choose a settlement account/);
+  assert.match(html, /On settlement day[\s\S]*Cash to bring at settlement<\/dt><dd>\$60,600<\/dd>/);
   assert.match(html, /\$10,600 more than the \$50,000 in cash and offsets/);
   assert.match(html, /class="buy-tile is-short"/);
   // November 2026: the costs' line says paid and still to pay as the bar and the tiles do — the deposit is paid, still

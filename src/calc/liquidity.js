@@ -113,7 +113,7 @@ export function settlementCommitments(st, today){
     const name = purchase.what || "The home being bought";
     const payments = totals.costs.filter(cost => scheduled.has(cost.id)).flatMap(cost => separateBuyingPayments(cost, date).map(row => ({
       date:row.dueDate < today ? today : row.dueDate, dueDate:row.dueDate, amount:row.remaining ? -row.remaining : 0,
-      accountId:cost.accountId, purchaseId:purchase.id, costId:cost.id, pending:cost.tbc, kind:"purchase-bill",
+      accountId:cost.accountId, purchaseId:purchase.id, costId:cost.id, costName:cost.what, pending:cost.tbc, kind:"purchase-bill",
       what:name + " · " + cost.what
     })));
     return { purchase, figures, date, payments,

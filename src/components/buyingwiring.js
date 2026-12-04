@@ -182,7 +182,10 @@ function findPurchase(id){ return (state.purchases || []).find(function(p){ retu
 
 export async function openBuyingCost(purchaseId, costId){
   if(!await showPage("properties")) return;
-  const card = document.getElementById("buying-" + purchaseId);
+  focusBuyingCost(document.getElementById("buying-" + purchaseId), costId);
+}
+
+function focusBuyingCost(card, costId){
   const row = card?.querySelector('[data-buy-cost="' + CSS.escape(costId) + '"]');
   if(!row) return;
   row.parentElement.closest("details").open = true;
@@ -259,6 +262,8 @@ export function wireBuying(){
     var card = e.target.closest("[data-purchase]");
     var p = card && findPurchase(card.getAttribute("data-purchase"));
     if(!p) return;
+    var cashCost = e.target.closest("[data-buy-cash-cost]");
+    if(cashCost){ focusBuyingCost(card, cashCost.dataset.buyCashCost); return; }
     var instalment = e.target.closest("[data-instalment-save], [data-instalment-remove]");
     if(instalment){
       var cost = p.costs?.find(c => c.id === instalment.closest("[data-buy-cost]")?.dataset.buyCost);
@@ -268,10 +273,13 @@ export function wireBuying(){
     // Edit / the settlement chip: open "The purchase" and put the cursor in that field.
     var editBtn = e.target.closest("[data-buy-edit]");
     if(editBtn){
-      var fold = card.querySelector(".buy-fold");
-      if(fold) fold.open = true;
       var target = card.querySelector('[data-buy-field="' + editBtn.getAttribute("data-buy-edit") + '"]');
-      if(target){ target.scrollIntoView({ behavior: "smooth", block: "center" }); target.focus({ preventScroll: true }); }
+      if(target){
+        const fold = target.closest("details");
+        if(fold) fold.open = true;
+        target.scrollIntoView({ behavior: "smooth", block:"center" });
+        target.focus({ preventScroll:true });
+      }
       return;
     }
     // One of the usual costs, named and filed (calc/purchase.js), or another: it opens ready for its amount (its name).

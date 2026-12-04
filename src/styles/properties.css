@@ -819,6 +819,13 @@
 .recon-note.is-good{ color: var(--good-ink); }
 .recon-note.is-warn{ color: var(--warn-ink); }
 .recon-note b{ font-family: var(--font-num); }
+[data-buy-cash-check] > summary{ overflow-wrap:anywhere; }
+.buy-cash-phase{ display:grid; gap:8px; }
+.buy-cash-phase .buy-sub{ margin:0; overflow-wrap:anywhere; }
+.buy-cash-day{ display:grid; gap:6px; }
+.buy-cash-day .recon-row dt{ overflow-wrap:anywhere; }
+.buy-cash-day .link-btn{ text-align:left; }
+.buy-cash-undated{ margin:0; padding-inline-start:1.25em; }
 
 /* #455: spare cash, four ways — one row each, the best outlined. */
 .ls-spare{ grid-column:1 / -1; margin-top:10px; display:flex; flex-direction:column; gap:10px; }

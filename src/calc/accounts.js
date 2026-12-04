@@ -137,8 +137,8 @@ function valueOf(src){
 
 // { balance, owed, date, history, source } — balance null when the account has nothing behind it
 // yet. `date` is when it was last updated, from the record's history.
-export function accountBalance(account){
-  var src = resolveLink(account.link);
+export function accountBalance(account, st = state){
+  var src = resolveLink(account.link, st);
   if(!src) return { balance: null, owed: isOwedType(account.type), date: null, history: [], source: null };
   // A property manager holds no balance of the household's: the source is only which property.
   if(src.kind === "property") return { balance: null, owed: false, date: null, history: [], source: src };
@@ -188,11 +188,12 @@ export function rolledBalance(account, opts){ return rolledBalances([account], o
 // each scenario, and scanning every transaction once per account was a large share of a redraw with years of history.
 export function rolledBalances(accounts, opts){
   opts = opts || {};
+  var household = opts.household || state;
   var today = opts.today || localDateStr();
   var accountOf = opts.accountOf || function(t){ return t.account || ""; };
   var outs = [], byName = {};
   (accounts || []).forEach(function(account, k){
-    var b = accountBalance(account);
+    var b = accountBalance(account, household);
     var out = { balance: b.balance, recorded: b.balance, date: b.date, moved: 0, count: 0 };
     outs.push(out);
     if(b.balance == null || !b.date || !b.source || b.source.kind === "loan" || b.source.kind === "property") return;
@@ -204,7 +205,7 @@ export function rolledBalances(accounts, opts){
     if(!list || !date || date > today) return;
     for(var i = 0; i < list.length; i++) if(date > list[i].since){ list[i].net += amount; list[i].out.count++; }
   }
-  if(any) forEachAccountMovement(state, accountOf, each);
+  if(any) forEachAccountMovement(household, accountOf, each);
   Object.keys(byName).forEach(function(name){
     byName[name].forEach(function(e){
       e.out.moved = Math.round((e.owed ? -e.net : e.net) * 100) / 100;

@@ -7986,6 +7986,82 @@ const JOURNEYS = {
     const bankPayment = oldLoan.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})});
     check(!await bankPayment.evaluate(el => el.open), 'linking the loan fee opened the unrelated bank payment form');
   },
+  async buyingcashcheck(page){
+    await quiet(page);
+    const folder = process.env.BUYING_CASH_SHOTS;
+    const shot = async (name, target) => {
+      if(!folder) return;
+      await target.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name+'.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await page.evaluate(async () => {
+      const {state,commit,genId} = await import('/src/state.js');
+      const {addPurchase} = await import('/src/calc/purchase.js');
+      state.assets.push(
+        {id:'cashcheck-cash',what:'Settlement Cash',category:'Cash',amount:26000,history:[{date:'2026-11-03',value:26000}]},
+        {id:'cashcheck-reserve',what:'Example Savings',category:'Cash',amount:5000,history:[{date:'2026-11-03',value:5000}]}
+      );
+      state.accounts.push(
+        {id:'cashcheck-bank',name:'Settlement Cash',type:'everyday',link:'asset:cashcheck-cash'},
+        {id:'cashcheck-saver',name:'Example Savings',type:'savings',link:'asset:cashcheck-reserve'}
+      );
+      addPurchase(state,{id:'cashcheck-home',what:'6 Example Lane',kind:'PPOR',price:700000,deposit:50000,loanAmount:625000,
+        settlementAccountId:'cashcheck-bank',settlementDate:'2026-11-21',costs:[
+          {id:'cashcheck-legal',what:'Conveyancing',amount:600,kind:'purchase',dueDate:'2026-12-04',paidFrom:'cashcheck-saver'}
+        ]},genId);
+      state.projects.push({id:'cashcheck-furnishing',name:'Home setup',budget:2400,purchaseId:'cashcheck-home',
+        month:'2026-11',items:[{id:'sofa',name:'Sofa',budget:2000,paymentDate:'2026-11-08',paymentAccountId:'cashcheck-bank'}]});
+      commit(['assets','accounts','purchases','projects']);
+      (await import('/src/components/parts.js')).applyParts();
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await go(page,'properties');
+    const card = page.locator('[data-purchase="cashcheck-home"]');
+    const cash = card.locator('[data-buy-cash-check]');
+    const summary = cash.locator(':scope > summary');
+    const phase = name => cash.locator('[data-buy-cash-phase="'+name+'"]');
+    const open = async fold => { if(!await fold.evaluate(el=>el.open)) await fold.locator(':scope > summary').click(); };
+    await summary.getByText('$1,000 short in Settlement Cash',{exact:true}).waitFor();
+    await open(cash);
+    await phase('at').getByText('Move $1,000 into this account by 21 Nov',{exact:true}).waitFor();
+    check(await phase('at').getByText('$25,000',{exact:true}).isVisible() &&
+      await phase('at').getByText('$24,000 projected before the settlement payment',{exact:true}).isVisible() &&
+      await phase('before').getByRole('button',{name:'Home setup · Sofa',exact:true}).isVisible() &&
+      await phase('after').getByRole('button',{name:'Conveyancing',exact:true}).isVisible() &&
+      await cash.getByText(/has no payment date/).isVisible(),'the cash check lost a payment, phase or undated amount');
+    await page.setViewportSize({width:320,height:844});
+    check(await cash.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'the Buying cash check overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await shot('01-buying-cash-shortfall',summary);
+    await shot('02-cash-payment-timeline',phase('at'));
+
+    const costs = card.locator('details[id$="-costs"]');
+    await phase('after').getByRole('button',{name:'Conveyancing',exact:true}).click();
+    const costAmount = costs.locator('[data-buy-cost="cashcheck-legal"]').getByLabel('Amount',{exact:true});
+    check(await costAmount.evaluate(input=>input===document.activeElement),'the cost link did not focus the exact cost');
+    await phase('before').getByRole('button',{name:'Home setup · Sofa',exact:true}).click();
+    const event = page.locator('[data-event-id="cashcheck-furnishing"]');
+    await event.getByText("Planned items",{exact:false}).click();
+    await event.getByRole('button',{name:'Edit Sofa',exact:true}).click();
+    const form = event.locator('[data-event-item-form]');
+    await form.getByLabel('Payment date',{exact:false}).fill('2026-11-22');
+    await form.getByRole('button',{name:'Save item',exact:true}).click();
+    await go(page,'properties');
+    await summary.getByText('$1,000 left in Settlement Cash after settlement',{exact:true}).waitFor();
+    await open(cash);
+    await phase('after').getByText('Move $1,000 into this account by 22 Nov',{exact:true}).waitFor();
+    await shot('03-cash-after-rescheduling',phase('at'));
+    await page.evaluate(async () => {
+      const {state,commit} = await import('/src/state.js');
+      state.purchases.find(p=>p.id==='cashcheck-home').settlementAccountId = '';
+      commit(['purchases']);
+    });
+    await summary.getByText('Choose a settlement account',{exact:true}).waitFor();
+    await open(cash);
+    await cash.getByRole('button',{name:'Choose settlement account',exact:true}).click();
+    const select = card.getByLabel('Settlement account',{exact:true});
+    check(await select.evaluate(el=>el===document.activeElement),'the missing-account action did not focus the settlement account field');
+  },
   async buyingcostinstalments(page){
     await quiet(page);
     const folder = process.env.BUYING_INSTALMENT_SHOTS;

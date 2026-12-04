@@ -575,3 +575,15 @@ test("step 52: keep valid Buying due dates and remove malformed ones", function(
   step(52).run(s);
   assert.deepEqual(costs, [{dueDate:"2028-02-29"},{},{},{},{}]);
 });
+
+test("step 53: validate instalment schedules and their transaction links", function(){
+  const row = {id:"first",dueDate:"2026-12-04",amount:600};
+  const s = { purchases:[{costs:[{instalments:[row,{...row,amount:700},{id:"other",dueDate:"invalid",amount:400}]}]}],
+    properties:[{purchaseBills:[{instalments:[]},{instalments:[row]}]}],
+    transactions:[{forProperty:"home",forCost:"legal",forInstalment:"first"},{forInstalment:"first"}] };
+  step(53).run(s);
+  assert.deepEqual(s.purchases[0].costs[0].instalments,[row]);
+  assert.deepEqual(s.properties[0].purchaseBills,[{},{instalments:[row]}]);
+  assert.deepEqual(s.transactions,[{forProperty:"home",forCost:"legal",forInstalment:"first"},{}]);
+  assert.deepEqual(run(53,clone(s)),s);
+});

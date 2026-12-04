@@ -138,7 +138,7 @@ var propertyStatementReads = new WeakMap(), statementSaveRevision = 0;
 import { txFilters } from "./cashflow.js";
 import { currentView, showPage, showExpensesSubpage } from "./nav.js";
 import { canLinkSettlementPayment, confirmPurchaseBillInvoice, linkedBorrowingCosts, linkPurchaseBillCost, linkTransaction, purchaseBillBalance, purchaseBillCostChoices } from "../calc/propertymoney.js";
-import { purchaseDebitOptionsHtml } from "./propertymoney.js";
+import { editPurchaseInstalments, purchaseDebitOptionsHtml } from "./propertymoney.js";
 
 export async function openPurchaseBillInvoice(propertyId, billId){
   if(currentView().page !== "properties" && !await showPage("properties")) return;
@@ -247,6 +247,12 @@ function wirePurchaseBills(){
     row.querySelector("[data-property-bill-link]").disabled = true;
   });
   document.addEventListener("click", function(e){
+    const instalment = e.target.closest("[data-property-bill] [data-instalment-save], [data-property-bill] [data-instalment-remove]");
+    if(instalment){
+      const record = purchaseBillFrom(instalment);
+      if(record && editPurchaseInstalments(instalment, record.bill, record.bill.amount, genId)) commit(["properties"]);
+      return;
+    }
     const costButton = e.target.closest("[data-property-bill-cost-save], [data-property-bill-cost-unlink]");
     if(costButton){ savePurchaseBillCostRecord(costButton); return; }
     const button = e.target.closest("[data-property-bill-link], [data-property-bill] [data-buy-unlink]");

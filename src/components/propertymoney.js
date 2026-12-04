@@ -13,16 +13,58 @@ import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { claimItems } from "../calc/claims.js";
 import { periodsOf } from "../calc/ledger.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { canCarryPurchaseBill, purchaseFigures, scheduledPurchaseCosts, separatePurchaseBills, setCostPaid } from "../calc/purchase.js";
+import { canCarryPurchaseBill, normalisePurchaseInstalments, paymentDate, purchaseDuePayments, purchaseFigures, scheduledPurchaseCosts, separatePurchaseBills, setCostPaid } from "../calc/purchase.js";
 import { accountBalance, restoreImportedBalance } from "../calc/accounts.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { fieldHtml } from "../lib/field.js";
 import { forecastAccountOptions } from "../calc/dailyforecast.js";
 import { purchaseInvoiceFieldHtml } from "./receipts.js";
+import { markField, readInput } from "../lib/validate.js";
 
 export function purchasePaymentAmountText(amount){
   return (Number.isInteger(amount) ? fmtCurrency0 : fmtCurrency2).format(amount);
+}
+
+export function purchaseInstalmentsHtml(base, schedule, total){
+  const rows = schedule?.entries || [];
+  if(!(total > 0) && !rows.length) return "";
+  const next = rows.find(row => row.remaining > 0);
+  const inputFields = (key, row) =>
+    fieldHtml({ id:base+key+"-date", label:"Instalment due date", type:"date", box:true, value:row?.dueDate || "", attrs:{"data-instalment-date":""} }) +
+    fieldHtml({ id:base+key+"-amount", label:"Instalment amount", type:"money", value:row?.amount ?? "", attrs:{"data-instalment-amount":""} });
+  return '<details id="' + escapeAttr(base+"-instalments") + '" data-remember-fold><summary>' +
+    (rows.length ? 'Instalments' + (next ? ' · ' + purchasePaymentAmountText(next.remaining) + ' due ' + escapeAttr(fmtDate(next.dueDate)) : '') : 'Add instalments') + '</summary>' +
+    '<div class="bc-edit">' + (schedule?.excess ? '<p class="field-help">The forecast uses the invoice total. Reduce the scheduled amounts by ' +
+      purchasePaymentAmountText(schedule.excess) + ' to match it.</p>' : '') + rows.map(row =>
+      '<details><summary>' + escapeAttr(fmtDate(row.dueDate)) + ' · ' + purchasePaymentAmountText(row.amount) +
+      (row.remaining === row.amount ? '' : '<small> · ' + (row.remaining ? purchasePaymentAmountText(row.remaining) + ' remaining' : 'No balance due') + '</small>') + '</summary>' +
+      '<div class="bc-edit" data-instalment-fields="' + escapeAttr(row.id) + '">' + inputFields("-"+row.id,row) +
+      '<button type="button" class="btn btn-sm" data-instalment-save>Save instalment</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" data-instalment-remove>Remove instalment</button></div></details>'
+    ).join("") + (schedule?.unscheduled ? '<p class="field-help">' + purchasePaymentAmountText(schedule.unscheduled) + ' remaining outside these instalments.</p>' : '') +
+    '<div class="bc-edit" data-instalment-fields>' + inputFields("-new",null) +
+    '<button type="button" class="btn btn-sm" data-instalment-save>+ Add instalment</button></div></div></details>';
+}
+
+export function editPurchaseInstalments(button, cost, total, genId){
+  const fields = button.closest("[data-instalment-fields]");
+  const id = fields.dataset.instalmentFields;
+  const rows = normalisePurchaseInstalments(cost.instalments).filter(row => row.id !== id);
+  if(!button.hasAttribute("data-instalment-remove")){
+    const date = fields.querySelector("[data-instalment-date]");
+    const dueDate = paymentDate(date.value);
+    if(!dueDate){ markField(date, { ok:false, message:"Enter an instalment due date." }); date.focus(); return false; }
+    markField(date, {ok:true});
+    const maxCents = Math.round(Number(total) * 100) - rows.reduce((sum,row)=>sum + Math.round(row.amount * 100),0);
+    const amount = readInput(fields.querySelector("[data-instalment-amount]"), { min:.01, max:maxCents / 100,
+      empty:"Enter the instalment amount.", range:"Keep the instalments within the full invoice total." });
+    if(!amount) return false;
+    rows.push({id:id || genId("inst"),dueDate,amount:amount.value});
+  }
+  if(rows.length) cost.instalments = normalisePurchaseInstalments(rows);
+  else delete cost.instalments;
+  return true;
 }
 
 export function propertyPaymentFieldsHtml(prefix, propertyId, costId, purchasesOnly = false, fixed = false){
@@ -352,7 +394,9 @@ function carriedPurchaseBillsHtml(p, st, today){
       const base = "property-bill-" + p.id + "-" + bill.id;
       const status = balance.pending ? "Invoice total pending" : balance.remaining > 0 ? purchasePaymentAmountText(balance.remaining) + " remaining" :
         bill.amount > 0 ? "Paid" : "No balance due";
-      const due = bill.dueDate ? "Due " + fmtDate(bill.dueDate, {year:true}) : "No due date";
+      const next = balance.schedule && purchaseDuePayments({ ...balance, dueDate:bill.dueDate, tbc:balance.pending })[0];
+      const dueDate = next?.dueDate ?? bill.dueDate;
+      const due = dueDate ? (next?.instalmentId ? "Next instalment due " : "Due ") + fmtDate(dueDate, {year:true}) : "No due date";
       const total = bill.amount == null ? "" : purchasePaymentAmountText(bill.amount) + (balance.pending ? " estimate" : "");
       return '<li><details class="buy-cost' + (balance.open ? "" : " is-paid") + '" data-property-bill="' + escapeAttr(bill.id) + '" id="' +
         escapeAttr(base) + '"><summary><span class="bc-name">' + escapeAttr(bill.what) + '<small>' +
@@ -366,6 +410,7 @@ function carriedPurchaseBillsHtml(p, st, today){
             (purchaseBillCostRecord(p, bill) ? "Updates the cash forecast and the linked cost record." :
             "Updates the cash forecast.") }) +
         purchaseInvoiceFieldHtml("property", p.id, bill, true) +
+        purchaseInstalmentsHtml(base, balance.schedule, bill.amount) +
         purchaseBillCostHtml(p, bill, base) +
         (balance.open ? fieldHtml({ id:base+"-date", label:"Due date", type:"date", box:true, value:bill.dueDate,
           attrs:{"data-property-bill-date":""} }) +
@@ -446,7 +491,7 @@ export function propertyAsideHtml(st, today, figuresOf){
   return propertyTargets(st).map(function(x){
     if(x.kind === "purchase"){
       var original = figuresOf(x.purchase);
-      var { figures:f } = separatePurchaseBills(original, scheduledPurchaseCosts(original, x.purchase.settlementDate));
+      var { figures:f } = separatePurchaseBills(original, scheduledPurchaseCosts(original, x.purchase.settlementDate), true);
       var total = f.paidSoFar + f.cashNeeded + (f.paySeparately || 0);
       var pct = total > 0 ? Math.round(f.paidSoFar / total * 100) : 0;
       return '<section class="pm-aside"><span class="pm-aside-k">Buying ' + escapeAttr(x.name) + (x.purchase.settlementDate ? ' · settles ' + escapeAttr(shortDate(x.purchase.settlementDate)) : '') + '</span>' +

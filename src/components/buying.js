@@ -20,7 +20,7 @@ import { fieldHtml, pillsHtml, switchHtml } from "../lib/field.js";
 import { stackBarHtml } from "../lib/bars.js";
 import { keepUi } from "../lib/keepui.js";
 import { purchaseFromTransactions, propertySuggestions, shortDate } from "../calc/propertymoney.js";
-import { costTransactionsHtml, purchasePaymentAmountText } from "./propertymoney.js";
+import { costTransactionsHtml, purchaseInstalmentsHtml, purchasePaymentAmountText } from "./propertymoney.js";
 import { purchaseInvoiceFieldHtml } from "./receipts.js";
 
 var STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT"];
@@ -83,14 +83,15 @@ function costRowHtml(p, c, fc, autoFigure, accounts, txs){
       switchHtml({ id: base + "-tbc", label: "Amount still to come", sub: "Charged at cost — fill it in when the bill comes", checked: !!c.tbc, attrs: fa("tbc") }) +
       purchaseInvoiceFieldHtml("purchase", p.id, c, true) +
       (!fc.withheld ? fieldHtml({ id:base + "-due", label:"Due date", type:"date", box:true, value:fc.dueDate, attrs:fa("dueDate"),
-        help:"Optional. A bill due on a different day from settlement is forecast separately." }) : "") +
+        help:fc.schedule ? "Due date for any balance outside the instalments." : "Optional. A bill due on a different day from settlement is forecast separately." }) +
+        purchaseInstalmentsHtml(base, fc.schedule, fc.tbc || fc.auto ? 0 : fc.amount) : "") +
       pillsHtml({ id: base + "-kind", label: "It's for", name: base + "-kind", value: fc.unclassified ? "" : kind, attrs: fa("kind"), options: [{ value: "purchase", label: "The purchase" }, { value: "loan", label: "The loan" }],
         help: fc.unclassified ? "Its name doesn't say — choose, so it goes to the right place at settlement." : "" }) +
       pillsHtml({ id: base + "-with", label: "Paid with", name: base + "-with", value: paidWith, attrs: fa("paidWith"), options: withOpts, help: withHelp }) +
       (!fc.withheld && (!last || !fc.paid) ? logPaymentButton(c.id) : "") +
       (fc.withheld ? "" : costTransactionsHtml(state, p, c.id) +
-        (accounts.length && (!txs.length || (fc.dueDate && canCarryPurchaseBill(fc))) ? fieldHtml({ id: base + "-from", label: txs.length ? "Pay remaining balance from" : "Paid from", type: "select", box: true, value: c.paidFrom || "", options: acctOpts, attrs: fa("paidFrom"),
-          help: fc.dueDate ? "A separate dated bill appears in this account’s forecast." : "Ticked Paid, it comes off this account's balance; unticked, it goes back." }) : "") +
+        (accounts.length && (!txs.length || ((fc.dueDate || fc.schedule) && canCarryPurchaseBill(fc))) ? fieldHtml({ id: base + "-from", label: txs.length ? "Pay remaining balance from" : "Paid from", type: "select", box: true, value: c.paidFrom || "", options: acctOpts, attrs: fa("paidFrom"),
+          help: fc.dueDate || fc.schedule ? "Dated payments appear in this account’s forecast." : "Ticked Paid, it comes off this account's balance; unticked, it goes back." }) : "") +
         (txs.length ? "" : switchHtml({ id: base + "-paid", label: "Paid another way", sub: c.paid ? (c.paidTaken ? money(c.paidTaken) + " taken off the account" : "Counted in what's paid so far — no transaction of yours") : "Paid by the lender or from someone else's account? Tick it.", checked: !!c.paid, attrs: fa("paid") }))) +
       '<button type="button" class="btn btn-danger btn-sm" data-buy-cost-del aria-label="' + escapeAttr("Remove " + (c.what || "cost")) + '">Remove</button>' +
     '</div></details></li>';
@@ -129,7 +130,7 @@ export function purchaseCardHtml(p, cash, today){
   var stored = p;
   p = fed.purchase;
   var totals = purchaseFigures(p, today, cash);
-  var { figures:f } = separatePurchaseBills(totals, scheduledPurchaseCosts(totals, p.settlementDate));
+  var { figures:f } = separatePurchaseBills(totals, scheduledPurchaseCosts(totals, p.settlementDate), true);
   var byId = {};
   f.costs.forEach(function(c){ byId[c.id] = c; });
   var name = p.what || "A home";

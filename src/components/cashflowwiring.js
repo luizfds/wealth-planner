@@ -3,7 +3,7 @@ import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
 import { propertyPaymentTarget, purchaseBillBalance } from "../calc/propertymoney.js";
-import { depositBalance, nextDepositPayment, syncDepositAsset, usesLinkedDeposit } from "../calc/purchase.js";
+import { depositBalance, nextDepositPayment, purchaseDuePayments, syncDepositAsset, usesLinkedDeposit } from "../calc/purchase.js";
 import { purchaseCardFigures } from "./buying.js";
 import { openFullTransaction } from "./spendingwiring.js";
 import { recordPropertyPayment } from "./propertymoney.js";
@@ -183,14 +183,18 @@ function openQuickLogSheet(projectId, itemId, payment, opener, receipt){
     else if(opener?.isConnected) opener.focus({preventScroll:true});
   });
 }
-export function openPurchaseBillPayment(id, billId, opener){
+export function openPurchaseBillPayment(id, billId, opener, instalmentId){
   const property = state.properties.find(row => row.id === id);
   const bill = property?.purchaseBills?.find(row => row.id === billId);
   if(!bill) return;
   const balance = purchaseBillBalance(state, property, bill, localDateStr());
-  if(balance.open) openQuickLogSheet(null, null, { id, cost:bill.id, amount:balance.pending ? 0 : balance.remaining, accountId:bill.accountId }, opener);
+  if(!balance.open) return;
+  const payment = balance.schedule && purchaseDuePayments({ ...balance, dueDate:bill.dueDate, tbc:balance.pending })
+    .find(row=>instalmentId === undefined || row.instalmentId === instalmentId);
+  openQuickLogSheet(null, null, { id, cost:bill.id, amount:balance.pending ? 0 : (payment?.remaining ?? balance.remaining),
+    accountId:bill.accountId, instalmentId:payment?.instalmentId, dueDate:payment?.dueDate }, opener);
 }
-export function openBuyingPayment(id, cost, opener){
+export function openBuyingPayment(id, cost, opener, instalmentId){
   if(!propertyPaymentTarget(state, id, cost, true)) return;
   const purchase = state.purchases.find(row => row.id === id);
   if(cost === "deposit"){
@@ -200,7 +204,9 @@ export function openBuyingPayment(id, cost, opener){
   }
   const figure = purchaseCardFigures(purchase).costs.find(row => row.id === cost);
   if(!figure || (figure.byTx && figure.paid)) return;
-  openQuickLogSheet(null, null, { id, cost, amount:figure.byTx ? figure.remaining : figure.amount, accountId:figure.accountId }, opener);
+  const payment = figure.schedule && purchaseDuePayments(figure).find(row=>instalmentId === undefined || row.instalmentId === instalmentId);
+  openQuickLogSheet(null, null, { id, cost, amount:payment?.remaining ?? (figure.byTx ? figure.remaining : figure.amount),
+    accountId:figure.accountId, instalmentId:payment?.instalmentId, dueDate:payment?.dueDate }, opener);
 }
 // Chip changes and expanding the date row re-render the sheet, which would otherwise discard
 // whatever's already been typed into the amount/note. Read them out first, put them back after.

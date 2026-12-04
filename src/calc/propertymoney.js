@@ -12,7 +12,7 @@
 // Property money that isn't a household line — a purchase's deposit and costs, an investment's costs — is kept out of
 // spending: it's a property's, not the month's. Pure: the state is passed in; functions that change it return an undo.
 
-import { costAmount, costKind, depositBalance, purchasePaymentTotal, usesLinkedDeposit } from "./purchase.js";
+import { costAmount, costKind, depositBalance, purchaseInstalments, purchasePaymentTotal, usesLinkedDeposit } from "./purchase.js";
 
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 function lower(s){ return String(s || "").toLowerCase(); }
@@ -53,7 +53,9 @@ export function purchaseBillBalance(st, p, bill, today){
   const paid = purchasePaymentTotal(st.transactions, p.id, bill.id, today);
   const remaining = Math.max(0, Math.round((num(bill.amount) - paid) * 100)) / 100;
   const pending = bill.amount == null || bill.invoicePending === true;
-  return { paid, remaining, pending, open:pending || remaining > 0 };
+  const schedule = bill.instalments?.length ? purchaseInstalments(bill.instalments, bill.amount, paid,
+    costTransactions(st, p.id, bill.id).filter(tx => !today || !tx.date || tx.date <= today)) : null;
+  return { paid, remaining, pending, open:pending || remaining > 0, ...(schedule ? {schedule} : {}) };
 }
 
 function cents(value){ return Math.round(num(value) * 100); }
@@ -240,7 +242,8 @@ export function purchaseFromTransactions(st, p, today){
       paidAmount: paidCents / 100,
       paid: paidCents > 0 && paidCents >= expectedCents && !c.tbc,
       auto: !!c.auto && paidCents <= expectedCents,
-      byTx: txs.length
+      byTx: txs.length,
+      instalmentPayments: c.instalments?.length ? txs : undefined
     });
   }) });
   return { purchase: copy, deposit, linked: linked, count: count, paidByTx: Math.round(paidByTx * 100) / 100 };
@@ -252,7 +255,8 @@ export function purchaseFromTransactions(st, p, today){
 // opts.genId(prefix) for a new cost; opts.giveBack(purchase, cost) to put a hand-ticked cost's balance back.
 export function linkTransaction(st, t, target, opts){
   opts = opts || {};
-  var was = { linkedExpenseId: t.linkedExpenseId, forProperty: t.forProperty, forCost: t.forCost, forWhat:t.forWhat, category: t.category };
+  var was = { linkedExpenseId: t.linkedExpenseId, forProperty: t.forProperty, forCost: t.forCost,
+    forInstalment:t.forInstalment, forWhat:t.forWhat, category: t.category };
   var undoMore = [];
   delete t.forProperty; delete t.forCost; delete t.forWhat;
   if(target.type === "line"){ t.linkedExpenseId = target.lineId || null; }
@@ -277,9 +281,11 @@ export function linkTransaction(st, t, target, opts){
     t.linkedExpenseId = target.lineId || null;
     if(target.cost) t.forCost = target.cost;
   }
+  if(target.instalmentId && t.forCost) t.forInstalment = target.instalmentId;
+  else if(!t.forCost || t.forProperty !== was.forProperty || t.forCost !== was.forCost) delete t.forInstalment;
   return function(){
     undoMore.forEach(function(f){ f(); });
-    ["linkedExpenseId", "forProperty", "forCost", "forWhat", "category"].forEach(function(k){ if(was[k] === undefined) delete t[k]; else t[k] = was[k]; });
+    Object.keys(was).forEach(function(k){ if(was[k] === undefined) delete t[k]; else t[k] = was[k]; });
   };
 }
 

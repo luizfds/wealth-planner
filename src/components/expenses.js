@@ -1047,6 +1047,7 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
     var target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
     if(quickLog.accountId) setRowAccount(t, "account", quickLog.accountId);
     if(target){
+      if(quickLog.payment?.instalmentId) target.instalmentId = quickLog.payment.instalmentId;
       if(draft) linkTransaction(state, t, target);
       else recordPropertyPayment(t, target);
     }
@@ -1246,7 +1247,8 @@ export function renderQuickLogSheet(){
   var event = eventBudget(state, quickLog.projectId);
   var canShare = event?.splitWithFriends === true && quickLog.sign > 0;
   var title = quickLog.payment ? "Log payment" : quickLog.sign < 0 ? "Log refund" : "Log spend";
-  var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment) : "";
+  var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment) +
+    (quickLog.payment?.instalmentId ? '<p class="field-help">Instalment due ' + escapeAttr(fmtDate(quickLog.payment.dueDate)) + '</p>' : '') : "";
   var paymentAccount = quickLog.propertyMode || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
     '<option value="">' + (quickLog.propertyMode ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
       (quickLog.accountId === a.id ? ' selected' : '') + '>' + escapeAttr(a.name) + '</option>').join("") + '</select></div></div>' : "";

@@ -6259,3 +6259,7 @@ or saved records change. Keep the receipt, budget and shared split on the matche
 `[x]` Read text PDFs, scans and photos on the device from Buying and Property → Money.
 Confirm the full total and supported due date before updating the cost and its forecast balance.
 Keep linked payments and show the remaining amount in the review.
+
+## Create Buying costs from unfiled invoices (December 2026)
+
+`[~]` Choose a purchase in Needs filing and review the suggested name and total. Save a new unpaid cost with the original invoice, keeping the receipt in the inbox if the draft is cancelled or the save fails.

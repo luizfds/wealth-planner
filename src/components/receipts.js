@@ -76,23 +76,44 @@ export function receiptsFieldHtml(owner, refs, opts){
   '<button type="button" class="btn btn-sm btn-ghost rc-add" data-rc-add="' + escapeAttr(owner) + '">' + CLIP + ' ' + (refs.length ? "Add another" : (opts.label || "Attach a receipt")) + '</button></div>';
 }
 
-export function receiptReviewHtml(row){
+export function receiptReviewHtml(row, canCreateCost = false){
   return '<form><h2 id="receiptReviewTitle">File receipt</h2><p class="receipt-review-name">' + escapeAttr(row.name) + '</p>' +
     '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-rc-open="' + escapeAttr(row.id) + '">Open file</button>' +
     '<button type="button" class="btn btn-sm" data-receipt-read>Read details</button>' +
     '<button type="button" class="btn btn-sm btn-danger" data-receipt-discard>Remove receipt</button></div>' +
     '<details class="receipt-review-hints"><summary>Matching details</summary><div class="receipt-review-fields">' +
       '<p class="field-help receipt-review-read-status" role="status" data-receipt-read-status></p>' +
-      fieldHtml({ id:"receiptMerchant", label:"Merchant (optional)", value:row.merchant, attrs:{ maxlength:160 } }) +
-      fieldHtml({ id:"receiptDate", label:"Receipt date (optional)", type:"date", value:row.date }) +
-      fieldHtml({ id:"receiptAmount", label:"Total (optional)", type:"money", value:row.amount }) +
+      fieldHtml({ id:"receiptMerchant", label:"Merchant (optional)", value:row.merchant, attrs:{ maxlength:160, "data-receipt-read-field":"merchant" } }) +
+      fieldHtml({ id:"receiptDate", label:"Receipt date (optional)", type:"date", value:row.date, attrs:{ "data-receipt-read-field":"date" } }) +
+      fieldHtml({ id:"receiptAmount", label:"Total (optional)", type:"money", value:row.amount, attrs:{ "data-receipt-read-field":"amount" } }) +
       '<button type="button" class="btn btn-sm" data-receipt-save-details>Save matching details</button></div></details>' +
     fieldHtml({ id:"receiptTargetSearch", type:"search", label:"Find a transaction or property bill", placeholder:"Search by name, amount or property",
       attrs:{ autocomplete:"off" } }) +
     '<p class="field-help" data-receipt-match-count role="status"></p><div class="receipt-review-targets" data-receipt-matches></div>' +
-    '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-receipt-log>Log spend from receipt</button></div>' +
+    '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-receipt-log>Log spend from receipt</button>' +
+    (canCreateCost ? '<button type="button" class="btn btn-sm" data-receipt-create-cost>Create purchase cost from invoice</button>' : '') + '</div>' +
     '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-receipt-close>Close</button>' +
     '<button type="submit" class="btn btn-primary" disabled>File receipt</button></div></form>';
+}
+
+export function receiptPurchaseCostHtml(row, purchases, hints){
+  const options = [{ value:"", label:"Choose a property" }].concat(purchases.map(p => ({ value:p.id, label:p.what || "Unnamed purchase" })));
+  return '<form data-receipt-purchase-cost novalidate><h2 id="receiptPurchaseCostTitle">Create purchase cost</h2>' +
+    '<p class="receipt-review-name">' + escapeAttr(row.name) + '</p>' +
+    '<div class="receipt-review-actions"><button type="button" class="btn btn-sm" data-rc-open="' + escapeAttr(row.id) + '">Open file</button>' +
+    '<button type="button" class="btn btn-sm" data-receipt-read>Read details</button></div>' +
+    '<div class="receipt-review-fields"><p class="field-help receipt-review-read-status" role="status" data-receipt-read-status></p>' +
+    fieldHtml({ id:"receiptCostProperty", label:"Property in Buying", type:"select", options, required:true }) +
+    fieldHtml({ id:"receiptCostName", label:"Cost name", value:hints.merchant, required:true,
+      attrs:{ maxlength:160, "data-receipt-read-field":"merchant" } }) +
+    fieldHtml({ id:"receiptCostTotal", label:"Full invoice total", type:"money", value:hints.amount, required:true,
+      attrs:{ "data-receipt-read-field":"amount" }, help:"Enter the full amount before any payments." }) +
+    fieldHtml({ id:"receiptCostKind", label:"It’s for", type:"select",
+      options:[{ value:"purchase", label:"The purchase" }, { value:"loan", label:"The loan" }] }) +
+    '<p class="field-help">The invoice stays with the new unpaid cost in Buying, and the total counts towards cash needed at settlement.</p>' +
+    '<p class="field-help" role="status" data-receipt-cost-save-status></p></div>' +
+    '<div class="app-dialog-actions"><button type="button" class="btn btn-ghost" data-receipt-cost-back>Back to receipt</button>' +
+    '<button type="submit" class="btn btn-primary">Save purchase cost</button></div></form>';
 }
 
 // Tax → Documents: the year's deductions, those without a receipt first.

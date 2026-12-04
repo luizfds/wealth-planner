@@ -6262,4 +6262,6 @@ Keep linked payments and show the remaining amount in the review.
 
 ## Create Buying costs from unfiled invoices (December 2026)
 
-`[~]` Choose a purchase in Needs filing and review the suggested name and total. Save a new unpaid cost with the original invoice, keeping the receipt in the inbox if the draft is cancelled or the save fails.
+`[x]` Choose a purchase in Needs filing and review the suggested name and full invoice total.
+Save a new unpaid cost with the original invoice and include it in settlement cash. Cancelling
+or a failed save keeps the invoice in the inbox, and Undo returns it there.

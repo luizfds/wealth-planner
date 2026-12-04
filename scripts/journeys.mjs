@@ -8226,7 +8226,9 @@ const JOURNEYS = {
     check(await invoiceAmount.evaluate(el=>el===document.activeElement),'Today did not reveal and focus the pending cost');
     await waited(page, () => !document.documentElement.matches(':active-view-transition'), 'the Buying page transition to finish');
     await open(card.locator('details[id$="-more"]'));
-    await card.locator('[data-buy-settled]').click();
+    const settleButton = card.locator('[data-buy-settled]');
+    await settleButton.focus();
+    await settleButton.press('Enter');
     const sheet = page.locator('#settleHost');
     await sheet.locator('.settle-panel').waitFor();
     check(await sheet.locator('[data-settle-pay-separately="due-legal"]').isChecked() &&

@@ -6265,3 +6265,7 @@ Keep linked payments and show the remaining amount in the review.
 `[x]` Choose a purchase in Needs filing and review the suggested name and full invoice total.
 Save a new unpaid cost with the original invoice and include it in settlement cash. Cancelling
 or a failed save keeps the invoice in the inbox, and Undo returns it there.
+
+## Suggest matching payments for Buying costs (December 2026)
+
+`[~]` In bank review, suggest a uniquely matching debit for an unpaid Buying cost. Confirm the property, cost and remaining balance before applying the payment.

@@ -143,7 +143,8 @@ function defineViews(){
   defineView("incomeGroups", ["expenses"], renderIncomeGroups, ["income", "incomeLog", "tax", "properties", "people", "accounts"]);
   defineView("cashRate", ["properties"], renderCashRatePanel, ["cashRate", "properties"]); // item 249
   // A home being bought (November 2026): its card reads the cash on hand (cash accounts, offsets) too.
-  defineView("buying", ["properties"], renderBuying, ["trips", "projects", "eventSharing", "transactions", "purchases", "assets", "properties", "accounts", "balances"]);
+  defineView("buying", ["properties"], renderBuying, ["trips", "projects", "eventSharing", "transactions", "purchases", "assets", "properties", "accounts", "balances",
+    "shared", "home", "income", "incomeLog", "transfers", "autoPayments", "debts", "scenarios", "scenarioChanges"]);
   // On Cash flow it draws one block, Budget's property expenses (propertyExpensesModern).
   defineView("properties", ["properties", "expenses"], renderProperties, ["projects", "trips", "eventSharing", "properties", "balances", "shared", "transactions", "accounts", "income", "tax", "incomeLog"],
     { tabs: { expenses: ["expensesSub-budget"] } });

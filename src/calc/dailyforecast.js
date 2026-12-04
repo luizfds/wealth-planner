@@ -17,6 +17,7 @@ import { autoPayEvents, autoPayLineIds } from "./autopay.js";
 import { eventPaymentSchedule, purchaseBillCommitments, settlementCommitments } from "./liquidity.js";
 import { isPropertyMoney, propertyCache } from "./propertymoney.js";
 
+const FORECAST_DAYS = 90;
 function r2(n){ return Math.round(n * 100) / 100; }
 function addDays(iso, n){ var d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function addMonthsYm(ym, n){ var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 + n; return (y + Math.floor(m / 12)) + "-" + String(((m % 12) + 12) % 12 + 1).padStart(2, "0"); }
@@ -77,7 +78,7 @@ export function forecastInputs(st, account, today, days, opts){
   opts = opts || {};
   var end = addDays(today, days), name = account.name;
   var accountOf = opts.accountOf || function(t){ return t.account || ""; };
-  var start = rolledBalance(account, { today: today, accountOf: accountOf }).balance;
+  var start = rolledBalance(account, { household:st, today:today, accountOf:accountOf }).balance;
   // A Budget line an automatic payment stands for is drawn as that payment, not twice (v3.196.0).
   var apLines = autoPayLineIds(st);
   var items = (opts.items || st.shared || []).filter(function(i){ return !(i && apLines[i.id]); });
@@ -142,7 +143,7 @@ export function forecastInputs(st, account, today, days, opts){
 }
 
 export function accountForecast(st, account, today, days, opts){
-  days = days || 90;
+  days = days || FORECAST_DAYS;
   var inp = forecastInputs(st, account, today, days, opts);
   if(inp.start == null) return null;
   var f = dailyBalance({ start: inp.start, today: today, days: days, events: inp.events, spendDaily: inp.spendDaily, buffer: inp.buffer });
@@ -152,6 +153,59 @@ export function accountForecast(st, account, today, days, opts){
 // Everyday accounts whose lowest point in the next 90 days is under their buffer.
 export function supportsDailyForecast(account){
   return ["everyday", "savings", "offset"].includes(account?.type);
+}
+
+export function purchaseCashCheck(st, purchase, today, opts){
+  const plan = settlementCommitments({ ...st, purchases:[purchase] }, today)[0];
+  const end = addDays(today, FORECAST_DAYS);
+  const settlement = {
+    date:plan.date, amount:plan.amount, accountId:plan.accountId, kind:"settlement",
+    what:"Cash to bring at settlement", pending:!(plan.figures.price > 0), dueDate:plan.date
+  };
+  const entries = [...plan.payments, settlement];
+  const undated = [];
+  for(const project of st.projects || []){
+    if(project.purchaseId !== purchase.id) continue;
+    const { dated, rest } = eventPaymentSchedule(st, project, today);
+    for(const entry of dated){
+      if(entry.amount < 0) entries.push({ ...entry, dueDate:entry.date, date:entry.date < today ? today : entry.date });
+    }
+    if(rest > 0) undated.push({ id:project.id, name:project.name, amount:rest });
+  }
+  entries.sort((a,b) => (a.date || "9999").localeCompare(b.date || "9999"));
+
+  const accounts = new Map((st.accounts || []).map(account => [account.id, account]));
+  const forecasts = new Map();
+  const groups = new Map();
+  let settlementGroup;
+  for(const entry of entries){
+    const due = entry.dueDate || entry.date;
+    const phase = !plan.date || !due ? "other" : due < plan.date ? "before" : due === plan.date ? "at" : "after";
+    const key = JSON.stringify([phase, entry.date, entry.accountId || ""]);
+    if(!groups.has(key)){
+      const account = accounts.get(entry.accountId);
+      let status = "projected", balance = null;
+      if(!entry.date) status = "undated";
+      else if(entry.date < today) status = "past";
+      else if(entry.date > end) status = "outside";
+      else if(!entry.accountId) status = "unassigned";
+      else if(!supportsDailyForecast(account)) status = "unavailable";
+      else{
+        if(!forecasts.has(account.id)){
+          const forecast = accountForecast(st, account, today, FORECAST_DAYS, opts);
+          forecasts.set(account.id, new Map((forecast?.points || []).map(point => [point.date, point.balance])));
+        }
+        balance = forecasts.get(account.id).get(entry.date) ?? null;
+        if(balance === null) status = "no-balance";
+      }
+      groups.set(key, { phase, date:entry.date, account, status, balance, payments:[] });
+    }
+    const group = groups.get(key);
+    group.payments.push(entry);
+    if(entry === settlement) settlementGroup = group;
+  }
+  return { date:plan.date, amount:settlement.pending ? null : -plan.amount, groups:[...groups.values()], settlement:settlementGroup,
+    undated, toConfirm:plan.figures.toConfirm };
 }
 
 export function forecastAccountOptions(st, selected){

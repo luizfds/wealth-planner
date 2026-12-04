@@ -7,7 +7,7 @@ import { restoreFolds } from "../lib/folds.js";
 // card here — Today's hero style: the price and the days to settlement, what's paid so far, what's still to find,
 // the cash needed at settlement against the cash on hand, and its costs ticked off as they're paid — until "Settled"
 // makes it an ordinary property. Listeners: buyingwiring.js.
-import { forecastAccountOptions } from "../calc/dailyforecast.js";
+import { forecastAccountOptions, purchaseCashCheck } from "../calc/dailyforecast.js";
 import { propertyEventsHtml } from "./propertymoney.js";
 import { state } from "../state.js";
 import { purchaseFigures, commonCostsToAdd, payingAccounts, LENDER_SOURCES, loanHoldsFees, nextDepositPayment,
@@ -22,6 +22,7 @@ import { keepUi } from "../lib/keepui.js";
 import { purchaseFromTransactions, propertySuggestions, shortDate } from "../calc/propertymoney.js";
 import { costTransactionsHtml, purchaseInstalmentsHtml, purchasePaymentAmountText } from "./propertymoney.js";
 import { purchaseInvoiceFieldHtml } from "./receipts.js";
+import { transactionAccount } from "./expenses.js";
 
 var STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT"];
 function money(n){ return fmtCurrency0.format(Math.round(Number(n) || 0)); }
@@ -123,14 +124,73 @@ function reconHtml(p, f){
   (f.unclassified ? '<p class="recon-note is-warn">' + f.unclassified + ' cost' + (f.unclassified === 1 ? " doesn't" : "s don't") + ' say if it\'s for the purchase or the loan — open it to choose.</p>' : '') + '</div>';
 }
 
+const CASH_CHECK_STATUS = {
+  undated:"Add the settlement date", past:"Settlement date has passed", outside:"Beyond the 90-day account forecast",
+  unassigned:"Choose a paying account", unavailable:"Account forecast unavailable", "no-balance":"Record an account balance"
+};
+
+function cashCheckHtml(purchase, check){
+  const settle = check.settlement;
+  const money = purchasePaymentAmountText;
+  const summary = !check.date ? CASH_CHECK_STATUS.undated : check.amount == null ? "Enter the contract price" :
+    check.amount === 0 ? "$0 to bring at settlement" :
+    settle.balance === null ? (settle.status === "unassigned" ? "Choose a settlement account" : CASH_CHECK_STATUS[settle.status]) :
+    settle.balance < 0 ? money(-settle.balance) + " short in " + settle.account.name :
+      money(settle.balance) + " left in " + settle.account.name + " after settlement";
+  const edit = !check.date ? ["settlementDate", "Add settlement date"] : check.amount == null ? ["price", "Enter contract price"] :
+    check.amount > 0 && (settle.status === "unassigned" || settle.status === "unavailable") ? ["settlementAccountId", "Choose settlement account"] : null;
+  const groupHtml = group => {
+    const rows = group.payments.map(payment => {
+      const label = payment.costId ? '<button type="button" class="link-btn" data-buy-cash-cost="' + escapeAttr(payment.costId) + '">' +
+        escapeAttr(payment.costName) + '</button>' : payment.eventId ?
+        '<button type="button" class="link-btn" data-go="expenses/trips" data-go-record="' + escapeAttr("event-budget-" + payment.eventId) + '">' +
+        escapeAttr(payment.what) + '</button>' : escapeAttr(payment.what);
+      const note = [payment.dueDate && payment.dueDate < payment.date ? "Overdue since " + fmtDate(payment.dueDate) : "",
+        payment.pending && payment.amount ? "Estimate" : ""].filter(Boolean).join(" · ");
+      return '<div class="recon-row"><dt>' + label + (note ? '<small>' + escapeAttr(note) + '</small>' : '') +
+        '</dt><dd>' + (payment.pending && (payment.kind === "settlement" || !payment.amount) ? 'Amount pending' : money(-payment.amount)) + '</dd></div>';
+    });
+    const pendingSettlement = group === settle && check.amount == null;
+    const balance = pendingSettlement ? "Enter the contract price" : group.balance == null ? CASH_CHECK_STATUS[group.status] : group.balance < 0 ?
+      "Move " + money(-group.balance) + " into this account by " + fmtDate(group.date) : money(group.balance) + " projected after that day’s payments";
+    const before = group === settle && check.amount > 0 && group.balance !== null ?
+      '<p class="recon-note">' + money(Math.round((group.balance + check.amount) * 100) / 100) + ' projected before the settlement payment</p>' : '';
+    return '<div class="buy-cash-day"><p class="buy-sub">' + escapeAttr(group.date ? fmtDate(group.date) : "Date needed") +
+      '<small>' + escapeAttr(group.account?.name || "No account assigned") + '</small></p><dl class="recon">' + rows.join("") + '</dl>' +
+      before + '<p class="recon-note' + (group.balance < 0 ? ' is-warn' : '') + '">' + escapeAttr(balance) + '</p></div>';
+  };
+  const phases = check.date ? [["before","Before settlement"], ["at","On settlement day"], ["after","After settlement"]] : [["other","Payments"]];
+  const timeline = phases.map(([key, title]) => {
+    const groups = check.groups.filter(group => group.phase === key);
+    return '<section class="buy-cash-phase" data-buy-cash-phase="' + key + '"><h4 class="buy-sub">' + title + '</h4>' +
+      (groups.length ? groups.map(groupHtml).join("") : '<p class="recon-note">Nothing scheduled.</p>') + '</section>';
+  }).join("");
+  const undated = check.undated.map(entry =>
+    '<li>' + money(entry.amount) + ' in <button type="button" class="link-btn" data-go="expenses/trips" data-go-record="' +
+    escapeAttr("event-budget-" + entry.id) + '">' + escapeAttr(entry.name) + '</button> has no payment date.</li>').join("");
+  return '<details id="' + escapeAttr("buy-" + purchase.id + "-cash-check") + '" data-remember-fold data-buy-cash-check class="buy-fold">' +
+    '<summary><span>Cash check<small>' + escapeAttr(summary) + '</small></span><span class="buy-fold-edit" aria-hidden="true">View</span></summary>' +
+    '<div class="buy-cash-body">' +
+    (edit ? '<button type="button" class="btn btn-sm" data-buy-edit="' + edit[0] + '">' + edit[1] + '</button>' : '') +
+    (settle.account && settle.status === "no-balance" ? '<button type="button" class="btn btn-sm" data-detail="account" data-detail-id="' +
+      escapeAttr(settle.account.id) + '">Open settlement account</button>' : '') +
+    timeline +
+    (undated ? '<ul class="buy-cash-undated recon-note">' + undated + '</ul>' : '') +
+    (check.toConfirm ? '<p class="recon-note is-warn">' + check.toConfirm +
+      (check.toConfirm === 1 ? ' cost still needs confirmation.' : ' costs still need confirmation.') + '</p>' : '') +
+    '<p class="recon-note">Balances are end-of-day estimates from the account’s 90-day forecast.</p></div></details>';
+}
+
 // One purchase's card. `cash` is the cash on hand (cashOnHand()); `today` an ISO date.
 export function purchaseCardHtml(p, cash, today){
+  today = today || localDateStr();
   // November 2026: the costs as the transactions that paid them say (calc/propertymoney.js) — recorded once.
   var fed = purchaseFromTransactions(state, p, today);
   var stored = p;
   p = fed.purchase;
   var totals = purchaseFigures(p, today, cash);
   var { figures:f } = separatePurchaseBills(totals, scheduledPurchaseCosts(totals, p.settlementDate), true);
+  const check = purchaseCashCheck(state, stored, today, { accountOf:transactionAccount });
   var byId = {};
   f.costs.forEach(function(c){ byId[c.id] = c; });
   var name = p.what || "A home";
@@ -149,13 +209,18 @@ export function purchaseCardHtml(p, cash, today){
     { label: "Still to pay", value: f.cashNeeded + (f.paySeparately || 0), tone: "warn" }
   ], { label: "The whole cost, " + money(f.totalCost), keep: ["Paid so far", "The loan", "Still to pay"] }) : '';
   var covered = f.short === 0;
+  const projected = check.amount > 0 ? check.settlement.balance : null;
+  const tone = projected !== null ? (projected < 0 ? "is-short" : "is-good") :
+    p.settlementAccountId || f.short == null ? "" : covered ? "is-good" : "is-short";
   // What's borrowed when a cost is added to the loan: the loan, what's added, and the two together.
   var borrowedLine = f.financed > 0 ? '<p class="buy-borrowed">Loan ' + money(f.loan) + ' + ' + money(f.financed) + ' added = <b>' + money(f.borrowed) + '</b> borrowed' + (f.lvr != null ? ' · ' + Math.round(f.lvr * 1000) / 10 + '% of the price' : '') + '</p>' : '';
   var tiles = '<div class="buy-tiles">' +
     '<div class="buy-tile"><span>Paid so far</span><b>' + purchasePaymentAmountText(f.paidSoFar) + '</b><small>' + (fed.count ? 'from ' + fed.count + ' of your transactions' : 'deposit ' + money(f.deposit) + ' · costs ' + purchasePaymentAmountText(f.costsPaid)) + '</small></div>' +
-    '<div class="buy-tile ' + (f.short == null ? '' : covered ? 'is-good' : 'is-short') + '"><span>' + (f.settlementPaid > 0 ? "Cash still to bring" : "Cash at settlement") + '</span><b>' + purchasePaymentAmountText(f.cashNeeded) + '</b>' +
+    '<div class="buy-tile ' + tone + '"><span>' + (f.settlementPaid > 0 ? "Cash still to bring" : "Cash at settlement") + '</span><b>' + purchasePaymentAmountText(f.cashNeeded) + '</b>' +
       (f.paySeparately ? '<small>' + purchasePaymentAmountText(f.paySeparately) + ' in costs due separately</small>' : '') +
-      '<small>' + (f.short == null ? 'the balance and costs due at settlement' : covered ? 'covered by ' + money(f.cashOnHand) + ' in cash and offsets' : money(f.short) + ' more than the ' + money(f.cashOnHand) + ' in cash and offsets') + '</small></div>' +
+      '<small>' + (f.short == null ? 'the balance and costs due at settlement' : p.settlementAccountId ?
+        money(f.cashOnHand) + ' in household cash and offsets today' : covered ? 'covered by ' + money(f.cashOnHand) + ' in cash and offsets' :
+        money(f.short) + ' more than the ' + money(f.cashOnHand) + ' in cash and offsets') + '</small></div>' +
   '</div>';
   var id = function(k){ return "buy-" + p.id + "-" + k; };
   var fa = function(k){ return { "data-buy-field": k }; };
@@ -220,7 +285,7 @@ export function purchaseCardHtml(p, cash, today){
   var funding = bar || borrowedLine ? '<details class="buy-fold buy-funding-fold" data-mobile-fold data-remember-fold open id="' +
     escapeAttr(id("funding")) + '"><summary>How the purchase is funded</summary><div class="buy-funding-body">' + bar + borrowedLine + '</div></details>' : "";
   return '<section id="buying-' + escapeAttr(p.id) + '" tabindex="-1" class="buy-card" data-purchase="' + escapeAttr(p.id) + '" data-part="property" aria-label="' + escapeAttr("Buying " + name) + '">' + hero +
-    '<div class="buy-body">' + funding + tiles + suggestBannerHtml(stored, today) + propertyEventsHtml(p.id, state) + fields + '<details class="buy-fold" data-remember-fold id="' + escapeAttr(id('costs')) + '"><summary>Deposit and costs · ' + escapeAttr(said.join(' · ')) + '</summary>' + costs + '</details><details class="buy-fold" data-remember-fold id="' + escapeAttr(id('more')) + '"><summary>More detail and settlement</summary>' + reconHtml(p, f) + actions + '</details>' + '</div></section>';
+    '<div class="buy-body">' + funding + tiles + cashCheckHtml(stored, check) + suggestBannerHtml(stored, today) + propertyEventsHtml(p.id, state) + fields + '<details class="buy-fold" data-remember-fold id="' + escapeAttr(id('costs')) + '"><summary>Deposit and costs · ' + escapeAttr(said.join(' · ')) + '</summary>' + costs + '</details><details class="buy-fold" data-remember-fold id="' + escapeAttr(id('more')) + '"><summary>More detail and settlement</summary>' + reconHtml(p, f) + actions + '</details>' + '</div></section>';
 }
 
 // The purchase's figures as its transactions say — for the settlement sheet.

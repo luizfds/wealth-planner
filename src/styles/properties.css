@@ -806,7 +806,7 @@
 .buy-actions .btn{ min-height:44px; }
 
 /* #452: settlement, line by line — the price down to the cash to bring, then the lender's figure against it. */
-.buy-recon{ display:flex; flex-direction:column; gap:8px; }
+.buy-recon, .buy-cash-body{ display:flex; flex-direction:column; gap:8px; }
 .recon{ margin:0; padding:4px 14px; border-radius:14px; background: var(--paper-sunken); }
 .recon-row{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--border); }
 .recon-row:last-child{ border-bottom:0; }
@@ -819,6 +819,13 @@
 .recon-note.is-good{ color: var(--good-ink); }
 .recon-note.is-warn{ color: var(--warn-ink); }
 .recon-note b{ font-family: var(--font-num); }
+[data-buy-cash-check] > summary{ overflow-wrap:anywhere; }
+.buy-cash-phase{ display:grid; gap:8px; }
+.buy-cash-phase .buy-sub{ margin:0; overflow-wrap:anywhere; }
+.buy-cash-day{ display:grid; gap:6px; }
+.buy-cash-day .recon-row dt{ overflow-wrap:anywhere; }
+.buy-cash-day .link-btn{ text-align:left; }
+.buy-cash-undated{ margin:0; padding-inline-start:1.25em; }
 
 /* #455: spare cash, four ways — one row each, the best outlined. */
 .ls-spare{ grid-column:1 / -1; margin-top:10px; display:flex; flex-direction:column; gap:10px; }

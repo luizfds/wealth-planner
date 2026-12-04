@@ -2,7 +2,57 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state, setState, migrateState } from "../src/state.js";
-import { dailyBalance, payEvents, accountForecast, forecastWarnings } from "../src/calc/dailyforecast.js";
+import { dailyBalance, payEvents, accountForecast, forecastWarnings, purchaseCashCheck } from "../src/calc/dailyforecast.js";
+
+test("Buying checks the paying account and shares its daily forecast with linked event payments", function(){
+  const today = "2026-11-03";
+  const purchase = { id:"buy", price:700000, deposit:50000, loanAmount:625000,
+    settlementDate:"2026-11-21", settlementAccountId:"bank", costs:[
+      {id:"legal", what:"Conveyancing", amount:600, dueDate:"2026-12-04", paidFrom:"savings"},
+      {id:"search", what:"Searches", amount:100, dueDate:"2026-11-03", paidFrom:"savings"}
+    ] };
+  const sofa = { id:"sofa", name:"Sofa", budget:2000, paymentDate:"2026-11-08", paymentAccountId:"bank" };
+  const st = { purchases:[purchase], accounts:[{id:"bank",type:"everyday",name:"Example Everyday",link:"asset:cash"},
+    {id:"savings",type:"savings",name:"Example Saver",link:"asset:reserve"}], assets:[
+    {id:"cash",category:"Cash",amount:26000,history:[{date:today,value:26000}]},
+    {id:"reserve",category:"Cash",amount:5000,history:[{date:today,value:5000}]}
+  ], projects:[{id:"furnishing",name:"Furnishing",purchaseId:purchase.id,budget:2400,items:[sofa]}], transactions:[] };
+  const check = () => purchaseCashCheck(st, purchase, today);
+  const first = check();
+  assert.equal(first.amount,25000);
+  assert.equal(first.settlement.balance,-1000);
+  assert.deepEqual(first.groups.map(g=>[g.phase,g.date,g.account.name,g.balance]), [
+    ["before",today,"Example Saver",4900],
+    ["before","2026-11-08","Example Everyday",24000],
+    ["at","2026-11-21","Example Everyday",-1000],
+    ["after","2026-12-04","Example Saver",4300]
+  ]);
+  assert.deepEqual(first.undated,[{id:"furnishing",name:"Furnishing",amount:400}]);
+  sofa.paymentDate = "2026-11-21";
+  assert.equal(check().settlement.payments.length,2,"payments from the same account on settlement day share one balance");
+  assert.equal(check().settlement.balance,-1000);
+  sofa.paymentDate = "2026-11-22";
+  assert.equal(check().settlement.balance,1000);
+  st.transactions.push({ id:"search-paid",forProperty:"buy",forCost:"search",date:today,amount:100,account:"Example Saver" });
+  assert.ok(!check().groups.some(g=>g.date===today),"a posted cost no longer appears as due");
+});
+
+test("Buying explains when the settlement account cannot be checked", function(){
+  const today = "2026-11-03";
+  const purchase = { id:"buy", price:100000, settlementDate:"2026-11-21" };
+  const st = { purchases:[purchase], accounts:[{id:"bank",name:"Example Everyday",type:"everyday"}] };
+  const check = () => purchaseCashCheck(st,purchase,today).settlement;
+  assert.equal(check().status,"unassigned");
+  purchase.settlementAccountId = "bank";
+  assert.equal(check().status,"no-balance");
+  assert.equal(check().balance,null);
+  purchase.settlementDate = "2027-03-01";
+  assert.equal(check().status,"outside");
+  purchase.settlementDate = "2026-11-01";
+  assert.equal(check().status,"past");
+  purchase.settlementDate = "";
+  assert.equal(check().status,"undated");
+});
 
 test("each pay and bill lands on its own day, and spending comes off every day", function(){
   var f = dailyBalance({ start: 1000, today: "2026-11-01", days: 10, spendDaily: 10, buffer: 500,

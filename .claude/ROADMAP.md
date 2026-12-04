@@ -6283,3 +6283,9 @@ Keep the date and linked payments when a separate bill carries over to Property 
 `[x]` Give one Buying invoice multiple due dates and forecast each unpaid instalment. Today shows the
 next due amount, and bank review suggests a unique match for confirmation. Keep the invoice, amounts
 and linked payments with the same schedule after settlement.
+
+## Check cash around settlement (December 2026)
+
+`[x]` Show dated Buying costs and linked event payments before, on and after settlement. Use
+the daily account forecast to explain how much to put into an account by the payment date.
+Show missing dates, missing balances and payments outside the forecast window.

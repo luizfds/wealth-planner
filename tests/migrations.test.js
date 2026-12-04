@@ -546,3 +546,21 @@ test("step 50: keeps unfiled receipts once, and drops stale inbox entries alread
   run(50,older);
   assert.deepEqual(older.receiptInbox, []);
 });
+
+test("step 51: keeps Buying match details only for an attached invoice", function(){
+  const evidence = { receiptId:"sample-invoice", supplier:"  Example Legal  ", date:"2026-11-01", extra:"unused" };
+  const s = { purchases:[{ costs:[
+    { id:"legal", receipts:[{id:"sample-invoice"}], invoiceMatch:evidence },
+    { id:"removed", receipts:[{id:"replacement"}], invoiceMatch:evidence },
+    { id:"older" },
+    { id:"bad-date", receipts:[{id:"sample-invoice"}], invoiceMatch:{...evidence, date:"2026-02-31"} }
+  ] }] };
+  run(51,s);
+  assert.deepEqual(s.purchases[0].costs.map(c=>c.invoiceMatch),[
+    { receiptId:"sample-invoice", supplier:"Example Legal", date:"2026-11-01" },
+    undefined,undefined,{ receiptId:"sample-invoice", supplier:"Example Legal", date:"" }
+  ]);
+  const once = clone(s);
+  run(51,s);
+  assert.deepEqual(s,once);
+});

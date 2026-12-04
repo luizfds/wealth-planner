@@ -29,6 +29,19 @@ test("purchase bill suggestions require a unique pairing across both bills and d
   assert.equal(matchPurchaseBillPayments([row,{...row,row:2}], [bill]).size, 0);
 });
 
+test("a Buying cost can match its invoice supplier and full outstanding balance", function(){
+  const cost = { id:"buying", cost:"legal", name:"Conveyancing", supplier:"Example Partners Pty Ltd",
+    date:"2026-10-12", dateKind:"invoice", accountId:"everyday", remaining:900 };
+  const row = { row:1, direction:"debit", description:"PAYMENT EXAMPLE PARTNERS 0130", date:"2026-11-02", amount:900 };
+  const matches = (r,bills=[cost],account="everyday") => matchPurchaseBillPayments([r],bills,account);
+  assert.equal(matches(row).get(1),cost);
+  for(const extra of [{amount:300},{date:"2026-10-09"},{date:"2026-11-18"},{description:"SAMPLE PARTNERS"}]){
+    assert.equal(matches({...row,...extra}).size,0);
+  }
+  assert.equal(matches(row,[cost],"other").size,0);
+  assert.equal(matches(row,[cost,{...cost,id:"settled",name:"Example Partners",date:"2026-11-04",dateKind:undefined}]).size,0);
+});
+
 // The fixtures below are shaped like the real exports, not like an ideal CSV: the point of this
 // module is the shapes it survives, so a test written against a tidy file tests nothing.
 

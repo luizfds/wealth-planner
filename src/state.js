@@ -7,6 +7,7 @@ import { linkAllByName } from "./calc/accountlinks.js";
 import { syncLinkedPurchaseDeposits } from "./calc/purchase.js";
 import { normalizeInvoiceReceipts } from "./calc/receipts.js";
 import { normalizeReceiptInbox } from "./calc/receiptinbox.js";
+import { purchaseInvoiceMatchDetails } from "./calc/purchaseinvoice.js";
 import { localDateStr } from "./lib/format.js";
 
 export function defaultPurchaseConfig(price, depositPct, rate, termYears, stateCode, enabled){
@@ -1094,7 +1095,17 @@ export var MIGRATION_STEPS = [
       else delete p.purchaseInvoices;
     }
   } },
-  { n: 50, name: "receipts waiting to be filed", run: normalizeReceiptInbox }
+  { n: 50, name: "receipts waiting to be filed", run: normalizeReceiptInbox },
+  { n: 51, name: "Buying invoice match details", run: function(s){
+    for(const purchase of s.purchases || []){
+      for(const cost of purchase.costs || []){
+        if(!("invoiceMatch" in cost)) continue;
+        const details = purchaseInvoiceMatchDetails(cost, cost.invoiceMatch?.receiptId, cost.invoiceMatch);
+        if(details) cost.invoiceMatch = details;
+        else delete cost.invoiceMatch;
+      }
+    }
+  } }
 ];
 
 export function migrateState(s){

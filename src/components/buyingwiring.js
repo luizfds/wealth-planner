@@ -1,6 +1,6 @@
 // ---------------- Buying a home: its listeners (November 2026) — buying.js draws it ----------------
 import { state, commit, genId, setState } from "../state.js";
-import { syncDepositAsset, settlePurchase, separatePurchaseBills, removePurchase, setCostPaid, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
+import { syncDepositAsset, settlePurchase, separatePurchaseBills, removePurchase, setCostPaid, setPurchaseCostAmount, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
 import { localDateStr } from "../lib/format.js";
 import { showUndoToast } from "../lib/toast.js";
 import { buyUi, purchaseCardFigures } from "./buying.js";
@@ -216,14 +216,8 @@ export function wireBuying(){
     var moneyKeys = ["purchases", "accounts", "assets", "debts", "properties"];
     if(cf === "paid"){ setCostPaid(state, p, cost, e.target.checked, undefined, localDateStr()); commit(moneyKeys); return; }
     if(cf === "paidFrom"){ setCostPaid(state, p, cost, !!cost.paid, e.target.value || "", localDateStr()); commit(moneyKeys); return; }
-    if(cf === "amount"){
-      var a = amountOf(e.target.value);
-      cost.amount = a === "" ? 0 : a;
-      // A typed amount is the cost's own; cleared, stamp duty goes back to being worked out. An amount that's come
-      // isn't still to come.
-      if(!(cost.amount > 0) && (cost.auto || /stamp duty/i.test(cost.what || ""))) cost.auto = true; else delete cost.auto;
-      if(cost.amount > 0) cost.tbc = false;
-    } else if(cf === "what") cost.what = e.target.value;
+    if(cf === "amount") setPurchaseCostAmount(cost, amountOf(e.target.value));
+    else if(cf === "what") cost.what = e.target.value;
     else if(cf === "tbc") cost.tbc = e.target.checked;
     else if(cf === "kind"){ cost.kind = e.target.value === "loan" ? "loan" : "purchase"; if(cost.kind !== "loan" && cost.financed){ cost.financed = false; cost.withheld = true; } }
     // Paid with: cash (yours), taken by the lender from the money it releases, or added to the loan (and taken back) —

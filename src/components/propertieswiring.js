@@ -13,8 +13,6 @@ import { financialYearOf, fyLabel, recordRateChange, sortedRateHistory, loanRate
 import { recordRentReview } from "../calc/propertylife.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { pdfLines } from "../lib/pdftext.js";
-import { getReceiptFile } from "../lib/receipts.js";
-import { purchaseInvoiceDetails } from "../calc/purchaseinvoice.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, genId, commit, onStateReplaced, onSaved } from "../state.js";
 import { renderAssetsSummary, patchOffsetsRow } from "./assets.js";
@@ -140,7 +138,7 @@ var propertyStatementReads = new WeakMap(), statementSaveRevision = 0;
 import { txFilters } from "./cashflow.js";
 import { currentView, showPage, showExpensesSubpage } from "./nav.js";
 import { canLinkSettlementPayment, confirmPurchaseBillInvoice, linkedBorrowingCosts, linkPurchaseBillCost, linkTransaction, purchaseBillBalance, purchaseBillCostChoices } from "../calc/propertymoney.js";
-import { purchaseDebitOptionsHtml, purchasePaymentAmountText } from "./propertymoney.js";
+import { purchaseDebitOptionsHtml } from "./propertymoney.js";
 
 export async function openPurchaseBillInvoice(propertyId, billId){
   if(currentView().page !== "properties" && !await showPage("properties")) return;
@@ -161,74 +159,6 @@ function purchaseBillFrom(element){
   const property = findProperty(id);
   const bill = property?.purchaseBills?.find(rowBill => rowBill.id === row.dataset.propertyBill);
   return bill ? { row, property, bill } : null;
-}
-
-let readingPurchaseInvoice;
-async function reviewPurchaseInvoice(button){
-  const record = purchaseBillFrom(button);
-  if(!record || !button.getClientRects().length) return;
-  const { property, bill } = record;
-  const receiptId = button.dataset.propertyInvoicePdf;
-  const findRef = () => bill.receipts?.find(ref => ref.id === receiptId);
-  const request = {};
-  readingPurchaseInvoice = request;
-  const stillCurrent = () => readingPurchaseInvoice === request && findProperty(property.id) === property &&
-    property.purchaseBills?.includes(bill) && findRef();
-  const currentButton = () => Array.from(document.querySelectorAll("[data-property-invoice-pdf]")).find(el =>
-    el.dataset.propertyInvoicePdf === receiptId && el.dataset.rcOwner === button.dataset.rcOwner && el.getClientRects().length);
-  let suggested;
-  try{
-    const stored = await getReceiptFile(receiptId);
-    if(!stillCurrent() || !currentButton()) return;
-    if(!stored?.blob){
-      showToast("This invoice file is missing on this device. Sync or restore it to read the PDF.");
-      return;
-    }
-    suggested = purchaseInvoiceDetails(await pdfLines(new Uint8Array(await stored.blob.arrayBuffer())));
-  } catch {
-    if(stillCurrent() && currentButton()) showToast("Couldn't read this PDF. You can enter the invoice details by hand.");
-    return;
-  }
-  if(!stillCurrent() || !currentButton()) return;
-  const { amount, dueDate } = suggested;
-  if(amount === null && dueDate === null){
-    showToast("No clear invoice total or due date found. You can enter the details by hand.");
-    return;
-  }
-  const before = { amount:bill.amount, pending:bill.invoicePending, dueDate:bill.dueDate, costRecord:bill.costRecord };
-  const useAmount = amount !== null && (amount !== before.amount || before.pending);
-  const useDate = dueDate !== null && dueDate !== before.dueDate;
-  if(!useAmount && !useDate){
-    showToast("The details found in this PDF already match the bill.");
-    return;
-  }
-  const balance = () => purchaseBillBalance(state, property, bill, localDateStr());
-  const paid = balance().paid;
-  const details = [];
-  if(useAmount){
-    details.push("Full invoice total: " + purchasePaymentAmountText(amount));
-    if(paid > 0){
-      details.push("Linked payments: " + purchasePaymentAmountText(paid));
-      details.push("Remaining after payments: " + purchasePaymentAmountText(Math.max(0, Math.round((amount - paid) * 100)) / 100));
-    }
-  }
-  if(useDate) details.push("Due date: " + fmtDate(dueDate, {year:true}));
-  const accept = await confirmDialog("Check the details for " + bill.what + " from " + findRef().name + ".", {
-    title:"Review invoice details", accept:"Use invoice details", details
-  });
-  if(!accept) return;
-  if(!stillCurrent() || bill.amount !== before.amount || bill.invoicePending !== before.pending ||
-    bill.dueDate !== before.dueDate || bill.costRecord !== before.costRecord || balance().paid !== paid){
-    showToast("The bill changed. Read the PDF again to review the latest details.");
-    return;
-  }
-  if(useAmount && !confirmPurchaseBillInvoice(property, bill, amount)){
-    showToast("Review the linked borrowing costs before saving the invoice total.");
-    return;
-  }
-  if(useDate) bill.dueDate = dueDate;
-  commit(["properties"]);
-  showToast("Invoice details saved");
 }
 
 function savePurchaseBillCostRecord(button){
@@ -317,8 +247,6 @@ function wirePurchaseBills(){
     row.querySelector("[data-property-bill-link]").disabled = true;
   });
   document.addEventListener("click", function(e){
-    const invoicePdf = e.target.closest("[data-property-invoice-pdf]");
-    if(invoicePdf){ reviewPurchaseInvoice(invoicePdf); return; }
     const costButton = e.target.closest("[data-property-bill-cost-save], [data-property-bill-cost-unlink]");
     if(costButton){ savePurchaseBillCostRecord(costButton); return; }
     const button = e.target.closest("[data-property-bill-link], [data-property-bill] [data-buy-unlink]");

@@ -10586,7 +10586,7 @@ const JOURNEYS = {
     await answerDialog(page,false);
     check((await invoiceState()).amount === 1100 && (await invoiceState()).receipts.length === 1,
       'dismissing the review lost the PDF or saved the total');
-    await bill.getByRole('button',{name:'Read PDF details for Example legal invoice.pdf',exact:true}).click();
+    await bill.getByRole('button',{name:'Read details for Example legal invoice.pdf',exact:true}).click();
     await answerDialog(page,true);
     await bill.getByText('$950 remaining',{exact:true}).waitFor();
     const saved = await invoiceState();
@@ -10601,6 +10601,120 @@ const JOURNEYS = {
     await page.getByText('No clear invoice total or due date found. You can enter the details by hand.',{exact:true}).waitFor();
     check(!await dialog.count() && (await invoiceState()).amount === 1200 && (await invoiceState()).dueDate === '2026-11-12',
       'a balance reminder replaced the confirmed invoice or its due date');
+  },
+  async purchaseinvoicescan(page){
+    await quiet(page);
+    const photo = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 920;
+      canvas.height = 660;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,920,660);
+      ctx.fillStyle = '#111';
+      ctx.font = '38px sans-serif';
+      ['SAMPLE TAX INVOICE','Supplier: Example Legal','Invoice date: 30/10/2026','Due date: 12/11/2026','Invoice total: $1,200.00','Deposit paid: $300.00','Balance due: $900.00']
+        .forEach((line,i) => ctx.fillText(line,64,84+i*72));
+      return canvas.toDataURL('image/jpeg',.94).split(',')[1];
+    }),'base64');
+    const scanned = scannedPdf([photo],920,660);
+    const folder = process.env.INVOICE_SCAN_SHOTS;
+    if(folder){
+      fs.writeFileSync(path.join(folder,'example-invoice.jpg'),photo);
+      fs.writeFileSync(path.join(folder,'example-invoice-scan.pdf'),scanned);
+    }
+    const shot = async (name, source) => {
+      if(!folder) return;
+      if(source) await source.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name + '.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await page.evaluate(async () => {
+      const { state, commit, genId } = await import('/src/state.js');
+      const { addPurchase } = await import('/src/calc/purchase.js');
+      const account = state.accounts.find(row=>row.name==='Everyday Account');
+      addPurchase(state,{id:'scan-buy',what:'7 Example Lane',kind:'PPOR',price:700000,deposit:50000,loanAmount:600000,
+        rate:6,settlementDate:'2026-11-27',settlementAccountId:account.id,costs:[
+          {id:'scan-buy-cost',what:'Conveyancing',amount:1100,tbc:true,kind:'purchase'}]},genId);
+      state.properties.push({id:'scan-home',what:'8 Example Lane',kind:'PPOR',purchaseDate:'2026-10-20',purchasePrice:650000,
+        value:650000,expenses:[],income:[],loans:[], acquisitionCosts:[{id:'scan-cost-record',what:'Conveyancing',amount:1100}],
+        purchaseBills:[{id:'scan-bill',what:'Conveyancing',amount:1100,invoicePending:true,dueDate:'2026-11-05',
+          accountId:account.id,costRecord:{type:'acquisition',id:'scan-cost-record'}}]});
+      state.transactions.push(
+        {id:'scan-buy-payment',forProperty:'scan-buy',forCost:'scan-buy-cost',date:'2026-10-30',amount:300,what:'Example Legal deposit'},
+        {id:'scan-bill-payment',forProperty:'scan-home',forCost:'scan-bill',date:'2026-10-30',amount:300,what:'Example Legal deposit'});
+      commit(['purchases','properties','assets','transactions']);
+      (await import('/src/components/parts.js')).applyParts();
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await go(page,'properties');
+    const open = async fold => { if(!await fold.evaluate(el=>el.open)) await fold.locator(':scope > summary').click(); };
+    const attach = async (row, file) => {
+      const picker = page.waitForEvent('filechooser');
+      await row.getByRole('button',{name:'Attach invoice',exact:true}).click();
+      await (await picker).setFiles(file);
+    };
+    const review = page.getByRole('dialog',{name:'Review invoice details'});
+    const buying = page.locator('[data-purchase="scan-buy"]');
+    const cost = buying.locator('[data-buy-cost="scan-buy-cost"]');
+    const buyingForecast = () => page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { settlementCommitments } = await import('/src/calc/liquidity.js');
+      return settlementCommitments(state,'2026-11-03').find(row=>row.purchaseId==='scan-buy').amount;
+    });
+    const beforeSettlement = await buyingForecast();
+    await open(buying.locator('details[id$="-costs"]'));
+    await open(cost);
+    await attach(cost,{name:'Example invoice scan.pdf',mimeType:'application/pdf',buffer:scanned});
+    await review.getByText('Full invoice total: $1,200',{exact:true}).waitFor();
+    check(await review.getByText('Remaining after payments: $900',{exact:true}).isVisible() &&
+      !await review.getByText(/Due date/).count(),'Buying mixed up the invoice total, linked payment or unsupported due date');
+    await page.setViewportSize({width:320,height:844});
+    check(await review.evaluate(el=>el.scrollWidth <= el.clientWidth+1),'invoice review overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await shot('01-buying-scan-review');
+    await answerDialog(page,false);
+    check(await buyingForecast() === beforeSettlement && await stored(page,"state.purchases.find(p=>p.id==='scan-buy').costs[0].tbc"),
+      'cancelling changed the settlement forecast or saved the invoice total');
+    await shot('02-buying-attached-invoice',cost.locator('[data-purchase-invoice-read]'));
+    const reader = cost.getByRole('button',{name:'Read details for Example invoice scan.pdf',exact:true});
+    await reader.evaluate(el => { el.click(); el.click(); });
+    await reader.waitFor();
+    check(await buyingForecast() === beforeSettlement && !await review.count(),'cancelled reading opened a review or changed forecast cash');
+    await reader.click();
+    await answerDialog(page,true);
+    check(await buyingForecast() === beforeSettlement-100 &&
+      await stored(page,`state.purchases.find(p=>p.id==='scan-buy').costs.some(c=>c.amount===1200 && !c.tbc) &&
+        state.transactions.filter(t=>t.forCost==='scan-buy-cost').map(t=>t.amount).join()==='300'`),
+      'the approved invoice did not update settlement cash or changed a linked payment');
+
+    const home = page.locator('[data-property-id="scan-home"]');
+    await home.getByRole('tab',{name:'Money',exact:true}).click();
+    const bill = home.locator('[data-property-bill="scan-bill"]');
+    await open(bill);
+    await attach(bill,{name:'Example invoice photo.jpg',mimeType:'image/jpeg',buffer:photo});
+    await review.getByText('Due date: 12 Nov 2026',{exact:true}).waitFor();
+    check(await review.getByText('Full invoice total: $1,200',{exact:true}).isVisible() &&
+      await review.getByText('Remaining after payments: $900',{exact:true}).isVisible(),
+      'the photo did not suggest the due date and full total');
+    await shot('03-property-photo-review');
+    await answerDialog(page,true);
+    await bill.getByText('$900 remaining',{exact:true}).waitFor();
+    check(await stored(page,`state.properties.find(p=>p.id==='scan-home').acquisitionCosts[0].amount === 1200 &&
+      state.properties.find(p=>p.id==='scan-home').purchaseBills[0].dueDate==='2026-11-12' &&
+      state.transactions.filter(t=>t.forCost==='scan-bill').map(t=>t.amount).join()==='300'`),
+      'the photo changed its payment or failed to update the linked cost and date');
+    const forecasts = await page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { forecastInputs } = await import('/src/calc/dailyforecast.js');
+      const { liquidityForecast } = await import('/src/calc/liquidity.js');
+      const account = state.accounts.find(row=>row.name==='Everyday Account');
+      const find = entries => entries.find(row=>row.kind==='purchase-bill' && row.what.includes('8 Example Lane'));
+      return [find(forecastInputs(state,account,'2026-11-03',30).events),
+        find(liquidityForecast({...state,months:[{year:2026,month:11,net:0}],today:'2026-11-03',startCash:50000}).months[0].payments)];
+    });
+    check(forecasts.every(row=>row?.amount===-900) && forecasts[0].date==='2026-11-12',
+      'the account or monthly cash forecast did not use the revised balance');
+    await shot('04-property-confirmed-invoice',bill);
   },
   async portablezipbackup(page){
     await quiet(page);

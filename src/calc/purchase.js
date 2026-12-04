@@ -87,6 +87,13 @@ export function purchaseStampDuty(p){
 }
 
 // A cost's amount: an auto stamp duty follows the price until one is typed.
+export function setPurchaseCostAmount(cost, amount, { confirmed = false } = {}){
+  cost.amount = Number(amount) || 0;
+  if(!confirmed && !(cost.amount > 0) && (cost.auto || /stamp duty/i.test(cost.what || ""))) cost.auto = true;
+  else delete cost.auto;
+  if(confirmed || cost.amount > 0) cost.tbc = false;
+}
+
 export function costAmount(p, c){
   if(c && c.auto){ var d = purchaseStampDuty(p); if(d != null) return d; }
   return Math.max(0, num(c && c.amount));

@@ -28,6 +28,7 @@ import { firstRun, firstRunHtml } from "./firstrun.js";
 import { offerTour } from "./tourwiring.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
 import { receiptHolder } from "./receipts.js";
+import { reviewPurchaseInvoice } from "./purchaseinvoicewiring.js";
 import { txReview, txReviewHtml, reviewBannerHtml } from "./reviewqueue.js";
 import { rerenderTableFor, closeActiveModernRow, wireModernRowToggle, openNewRowModal, defineSavedValue } from "./rows.js";
 import { renderTaxYear } from "./taxyear.js";
@@ -794,6 +795,8 @@ export function wireReceipts(){
   receiptFor = null;
   document.addEventListener("click", function(e){
     if(!e.target.closest) return;
+    const readInvoice = e.target.closest("[data-purchase-invoice-read]");
+    if(readInvoice){ reviewPurchaseInvoice(readInvoice); return; }
     var add = e.target.closest("[data-rc-add]");
     if(add){ receiptFor = add.getAttribute("data-rc-add"); receiptInput.value = ""; receiptInput.click(); return; }
     var op = e.target.closest("[data-rc-open]");
@@ -820,9 +823,13 @@ export function wireReceipts(){
       attachReceipt(holder, ref);
       afterReceiptChange(owner);
       showToast((/^(purchase|property)-invoice:/.test(owner) ? "Invoice" : "Receipt") + " attached — " + ref.name);
-      if(owner.startsWith("property-invoice:")){
-        document.querySelector('[data-property-invoice-pdf="' + CSS.escape(ref.id) + '"][data-rc-owner="' +
-          CSS.escape(owner) + '"]')?.click();
+      if(/^(purchase|property)-invoice:/.test(owner)){
+        const reader = document.querySelector('[data-purchase-invoice-read="' + CSS.escape(ref.id) + '"][data-rc-owner="' +
+          CSS.escape(owner) + '"]');
+        if(reader?.getClientRects().length){
+          reader.focus({preventScroll:true});
+          reviewPurchaseInvoice(reader);
+        }
       }
     }, function(err){ showToast((err && err.reason) || "Couldn't keep that file on this device"); });
   });

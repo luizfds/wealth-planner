@@ -6256,4 +6256,6 @@ or saved records change. Keep the receipt, budget and shared split on the matche
 
 ## Scan property purchase invoices (December 2026)
 
-`[~]` Use the on-device document reader for attached invoices in Buying and Property → Money. Review the full total and supported due date before updating the cost and its forecast balance.
+`[x]` Read text PDFs, scans and photos on the device from Buying and Property → Money.
+Confirm the full total and supported due date before updating the cost and its forecast balance.
+Keep linked payments and show the remaining amount in the review.

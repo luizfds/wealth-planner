@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { deductionReceipts, receiptIsPdf } from "../calc/receipts.js";
+import { deductionReceipts, receiptAccepts, receiptIsPdf } from "../calc/receipts.js";
 import { taxYearRecord, personYear } from "../calc/taxyear.js";
 import { fyWindow } from "../calc/property.js";
 import { transactionDisplayName } from "../calc/ledger.js";
@@ -53,10 +53,10 @@ export function receiptHolder(key, create){
 }
 export function txOwnerKey(t, idx){ return t && t.id ? "tx:" + t.id : "txi:" + idx; }
 
-export function purchaseInvoiceFieldHtml(section, id, cost, readPdf = false){
+export function purchaseInvoiceFieldHtml(section, id, cost, readInvoice = false){
   const owner = section + "-invoice:" + JSON.stringify([id, cost.id]);
   return '<div class="purchase-invoice"><span class="field-label">Invoice</span>' +
-    receiptsFieldHtml(owner, cost.receipts, { label:"Attach invoice", noun:"invoice", readPdf }) + '</div>';
+    receiptsFieldHtml(owner, cost.receipts, { label:"Attach invoice", noun:"invoice", readInvoice }) + '</div>';
 }
 
 // The control: each receipt (open it, or remove it) and Attach.
@@ -67,10 +67,11 @@ export function receiptsFieldHtml(owner, refs, opts){
   return '<div class="rc-field">' + refs.map(function(r){
     const file = '<span class="rc-item"><button type="button" class="link-btn rc-open" data-rc-open="' + escapeAttr(r.id) + '" title="Open ' + escapeAttr(r.name) + '">' + CLIP + ' ' + escapeAttr(r.name) + ' <small>' + sizeText(r.size) + '</small></button>' +
       '<button type="button" class="btn btn-danger btn-sm rc-del" data-rc-del="' + escapeAttr(r.id) + '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="' + escapeAttr(removeLabel + r.name) + '">✕</button></span>';
-    if(!opts.readPdf || !receiptIsPdf(r)) return file;
-    return '<div class="rc-invoice-pdf">' + file +
-      '<button type="button" class="btn btn-sm btn-ghost" data-property-invoice-pdf="' + escapeAttr(r.id) +
-      '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="Read PDF details for ' + escapeAttr(r.name) + '">Read PDF details</button></div>';
+    if(!opts.readInvoice || (!receiptIsPdf(r) && !receiptAccepts(r).image)) return file;
+    return '<div class="rc-invoice-read">' + file +
+      '<button type="button" class="btn btn-sm btn-ghost" data-purchase-invoice-read="' + escapeAttr(r.id) +
+      '" data-rc-owner="' + escapeAttr(owner) + '" aria-label="Read details for ' + escapeAttr(r.name) + '">Read details</button>' +
+      '<p class="field-help rc-invoice-status" role="status"></p></div>';
   }).join("") +
   '<button type="button" class="btn btn-sm btn-ghost rc-add" data-rc-add="' + escapeAttr(owner) + '">' + CLIP + ' ' + (refs.length ? "Add another" : (opts.label || "Attach a receipt")) + '</button></div>';
 }

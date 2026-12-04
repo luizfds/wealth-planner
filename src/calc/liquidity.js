@@ -9,7 +9,7 @@
 // emergency money), and which months fall under the emergency reserve — and only says there's a shortfall when the
 // balance actually goes below nothing. What it assumes and what's missing are listed, never filled in as $0.
 import { eventItem, itemSpending, projectRemaining } from "./projects.js";
-import { paymentDate, purchaseFigures, scheduledPurchaseCosts, separatePurchaseBills } from "./purchase.js";
+import { paymentDate, purchaseDuePayments, purchaseFigures, scheduledPurchaseCosts, separateBuyingPayments, separatePurchaseBills } from "./purchase.js";
 import { calcRepaymentMonthly } from "./property.js";
 import { eventBudgetTransactions } from "./eventsplits.js";
 import { accountById, accountByName } from "./accountlinks.js";
@@ -109,13 +109,13 @@ export function settlementCommitments(st, today){
     const totals = purchaseFigures(purchaseFromTransactions(st, purchase, today).purchase, today, null);
     const date = paymentDate(purchase.settlementDate);
     const scheduled = scheduledPurchaseCosts(totals, date);
-    const { figures } = separatePurchaseBills(totals, scheduled);
+    const { figures } = separatePurchaseBills(totals, scheduled, true);
     const name = purchase.what || "The home being bought";
-    const payments = totals.costs.filter(cost => scheduled.has(cost.id)).map(cost => ({
-      date:cost.dueDate < today ? today : cost.dueDate, dueDate:cost.dueDate, amount:cost.remaining ? -cost.remaining : 0,
+    const payments = totals.costs.filter(cost => scheduled.has(cost.id)).flatMap(cost => separateBuyingPayments(cost, date).map(row => ({
+      date:row.dueDate < today ? today : row.dueDate, dueDate:row.dueDate, amount:row.remaining ? -row.remaining : 0,
       accountId:cost.accountId, purchaseId:purchase.id, costId:cost.id, pending:cost.tbc, kind:"purchase-bill",
       what:name + " · " + cost.what
-    }));
+    })));
     return { purchase, figures, date, payments,
       what: name + " settles — cash to bring", name, amount: -r2(figures.cashNeeded),
       accountId: purchase.settlementAccountId, purchaseId: purchase.id, kind: "settlement" };
@@ -124,11 +124,14 @@ export function settlementCommitments(st, today){
 
 export function purchaseBillCommitments(st, today){
   return (st.properties || []).flatMap(p => propertyPurchaseBills(p).flatMap(bill => {
-    const { remaining, pending, open } = purchaseBillBalance(st, p, bill, today);
-    if(!open) return [];
-    const due = paymentDate(bill.dueDate);
-    return [{ date:due && due < today ? today : due, amount:remaining ? -remaining : 0, pending, accountId:bill.accountId, propertyId:p.id,
-      kind:"purchase-bill", what:(p.what || "Property") + " · " + bill.what }];
+    const balance = purchaseBillBalance(st, p, bill, today);
+    if(!balance.open) return [];
+    return purchaseDuePayments({ ...balance, dueDate:paymentDate(bill.dueDate), tbc:balance.pending }).map(row => ({
+      date:row.dueDate && row.dueDate < today ? today : row.dueDate,
+      ...(row.instalmentId ? { dueDate:row.dueDate } : {}),
+      amount:row.remaining ? -row.remaining : 0, pending:balance.pending, accountId:bill.accountId, propertyId:p.id,
+      kind:"purchase-bill", what:(p.what || "Property") + " · " + bill.what
+    }));
   }));
 }
 

@@ -7986,6 +7986,95 @@ const JOURNEYS = {
     const bankPayment = oldLoan.locator('details').filter({has:page.getByText('Link a bank payment', {exact:true})});
     check(!await bankPayment.evaluate(el => el.open), 'linking the loan fee opened the unrelated bank payment form');
   },
+  async buyingcostinstalments(page){
+    await quiet(page);
+    const folder = process.env.BUYING_INSTALMENT_SHOTS;
+    const shot = async (name, target) => {
+      if(!folder) return;
+      await target.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name+'.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    await page.evaluate(async () => {
+      const {state,commit,genId} = await import('/src/state.js');
+      const {addPurchase} = await import('/src/calc/purchase.js');
+      const account = state.accounts.find(a=>a.name==='Everyday Account');
+      addPurchase(state,{id:'inst-home',what:'6 Example Lane',price:700000,deposit:50000,loanAmount:600000,settlementDate:'2026-11-21',
+        settlementAccountId:account.id,costs:[{id:'inst-legal',what:'Conveyancing',amount:2400,kind:'purchase',paidFrom:account.id}]},genId);
+      commit(['purchases','assets']);
+      (await import('/src/components/parts.js')).applyParts();
+      document.documentElement.dataset.theme = 'dark';
+    });
+    const open = async fold => { if(!await fold.evaluate(el=>el.open)) await fold.locator(':scope > summary').click(); };
+    await go(page,'properties');
+    const card = page.locator('[data-purchase="inst-home"]');
+    const bill = card.locator('[data-buy-cost="inst-legal"]');
+    const schedule = bill.locator('details[id$="-instalments"]');
+    await open(card.locator('details[id$="-costs"]'));
+    await open(bill);
+    await open(schedule);
+    const draft = schedule.locator('[data-instalment-fields=""]');
+    const add = async (date,amount) => {
+      await draft.getByLabel('Instalment due date').fill(date);
+      await draft.getByLabel('Instalment amount').fill(amount);
+      await draft.getByRole('button',{name:'+ Add instalment',exact:true}).click();
+    };
+    await add('2026-11-06','600');
+    await add('2026-12-10','1900');
+    await draft.getByText('Keep the instalments within the full invoice total.',{exact:true}).waitFor();
+    await add('2026-12-10','1800');
+    await schedule.getByText(/10 Dec.*1,800/).waitFor();
+    await page.setViewportSize({width:320,height:844});
+    check(await schedule.evaluate(el=>el.scrollWidth <= el.clientWidth+1),'the instalment editor overflowed at 320px');
+    await page.setViewportSize({width:390,height:844});
+    await shot('01-instalments-in-buying', schedule.locator(':scope > summary'));
+
+    await go(page,'dashboard','data-dashboard-sub','overview');
+    const notice = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Conveyancing'});
+    await notice.getByText(/\$600 remaining on this instalment/).waitFor();
+    await shot('02-today-instalment',notice);
+    await notice.click();
+    const quick = page.locator('#quickLogRoot');
+    check(await quick.locator('#quickLogAmount').inputValue()==='600','Today prefilled the invoice instead of the instalment');
+    await quick.getByText('Instalment due 6 Nov',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await quick.getByRole('dialog').waitFor({state:'detached'});
+
+    await go(page,'plan','data-plan-sub','scenarios');
+    await open(page.locator('#cashFlowForecastFold'));
+    const forecast = page.locator('#cashFlowForecastPanel .liq-table');
+    await open(forecast);
+    const lines = forecast.getByRole('button',{name:'6 Example Lane · Conveyancing',exact:true}).locator('..');
+    await lines.filter({hasText:/Due 6 Nov.*600/}).waitFor();
+    await lines.filter({hasText:/Due 10 Dec.*1,800/}).waitFor();
+    await shot('03-forecast-instalments',lines.first());
+
+    await go(page,'expenses','data-expenses-sub','spending');
+    await open(page.locator('#bankImportCard'));
+    const csv = 'Date,Description,Debit\n2026-11-03,CONVEYANCING EXAMPLE,600\n';
+    if(folder) fs.writeFileSync(path.join(folder,'instalment-example-statement.csv'),csv);
+    await page.setInputFiles('#bankImportFile',{name:'Everyday Account sample.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
+    const review = page.locator('#bankImportPanel');
+    const hint = review.locator('[data-bank-purchase-bill-hint]');
+    await hint.getByText('Suggested instalment',{exact:true}).waitFor();
+    await shot('04-bank-instalment-match',hint);
+    await hint.getByRole('button',{name:/Use match.*due 6 Nov/}).click();
+    await review.locator('#bankImportConfirmBtn').click();
+    await review.waitFor({state:'hidden'});
+    check(await stored(page,`state.transactions.some(t=>t.forCost==='inst-legal' &&
+      t.forInstalment===state.purchases.find(p=>p.id==='inst-home').costs[0].instalments[0].id)`),'the import lost the instalment link');
+
+    await go(page,'properties');
+    await open(card.locator('details[id$="-more"]'));
+    await card.locator('[data-buy-settled]').click();
+    await page.locator('#settleHost [data-settle-go]').click();
+    const property = page.locator('[data-property-id]').filter({has:page.getByText('6 Example Lane',{exact:true})});
+    await property.getByRole('tab',{name:'Money',exact:true}).click();
+    const carried = property.locator('[data-property-bill="inst-legal"]');
+    await open(carried);
+    await open(carried.locator('details[id$="-instalments"]'));
+    await carried.getByText(/Instalments.*\$1,800 due 10 Dec/).waitFor();
+    await shot('05-instalments-after-settlement',carried.locator('details[id$="-instalments"] > summary'));
+  },
   async buyingcostduedates(page){
     await quiet(page);
     const folder = process.env.BUYING_DUE_SHOTS;
@@ -8016,7 +8105,7 @@ const JOURNEYS = {
     const costs = card.locator('details[id$="-costs"]');
     await open(costs);
     await open(legal);
-    const due = legal.getByLabel('Due date');
+    const due = legal.getByLabel('Due date',{exact:true});
     await due.fill('2026-11-06');
     await due.press('Tab');
     await legal.getByText('Due 6 Nov',{exact:true}).waitFor();

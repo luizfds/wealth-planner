@@ -1,14 +1,14 @@
 // ---------------- Buying a home: its listeners (November 2026) — buying.js draws it ----------------
 import { state, commit, genId, setState } from "../state.js";
 import { syncDepositAsset, settlePurchase, scheduledPurchaseCosts, separatePurchaseBills, removePurchase,
-  setCostPaid, setPurchaseCostAmount, paymentDate, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
+  costAmount, setCostPaid, setPurchaseCostAmount, paymentDate, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
 import { localDateStr } from "../lib/format.js";
 import { showUndoToast } from "../lib/toast.js";
 import { buyUi, purchaseCardFigures } from "./buying.js";
 import { canLinkSettlementPayment, linkTransaction, purchaseFromTransactions, moveToProperty } from "../calc/propertymoney.js";
 import { currentScenario } from "../calc/engine.js";
 import { markTidyOk } from "../calc/tidy.js";
-import { settleUi, settlementSheetHtml, settlementDifferenceHtml, settlementPaymentOptionsHtml } from "./propertymoney.js";
+import { editPurchaseInstalments, settleUi, settlementSheetHtml, settlementDifferenceHtml, settlementPaymentOptionsHtml } from "./propertymoney.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { showPage } from "./nav.js";
 
@@ -259,6 +259,12 @@ export function wireBuying(){
     var card = e.target.closest("[data-purchase]");
     var p = card && findPurchase(card.getAttribute("data-purchase"));
     if(!p) return;
+    var instalment = e.target.closest("[data-instalment-save], [data-instalment-remove]");
+    if(instalment){
+      var cost = p.costs?.find(c => c.id === instalment.closest("[data-buy-cost]")?.dataset.buyCost);
+      if(cost && editPurchaseInstalments(instalment, cost, costAmount(p,cost), genId)) commit(["purchases"]);
+      return;
+    }
     // Edit / the settlement chip: open "The purchase" and put the cursor in that field.
     var editBtn = e.target.closest("[data-buy-edit]");
     if(editBtn){

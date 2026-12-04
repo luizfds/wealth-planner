@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { propertyTargets, propertyOf, isPropertyMoney, purchaseFromTransactions, linkTransaction, linkEffect, propertySuggestions, lineSuggestions,
   setLineProperty, moveToProperty, settlementCheck, settlementPaymentCandidates, costTransactions, propertyYear, spendingTransactions, propertyPaymentTarget, purchaseBillBalance } from "../src/calc/propertymoney.js";
-import { nextDepositPayment, purchaseFigures, separatePurchaseBills, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
+import { nextDepositPayment, purchaseFigures, purchaseInstalments, scheduledPurchaseCosts, separatePurchaseBills, settlePurchase, syncDepositAsset, syncLinkedPurchaseDeposits } from "../src/calc/purchase.js";
 import { liquidityForecast, purchaseBillCommitments, settlementCommitments } from "../src/calc/liquidity.js";
 import { forecastInputs } from "../src/calc/dailyforecast.js";
 import { confirmPurchaseBillInvoice, linkedBorrowingCosts, linkPurchaseBillCost, purchaseBillCostChoices, purchaseBillCostRecord } from "../src/calc/propertymoney.js";
@@ -203,6 +203,32 @@ test("dated Buying costs use their remaining balance and stay out of cash at set
   assert.deepEqual(run().months.map(m => m.net), [-250, 0, -40600]);
   p.settlementDate = "";
   assert.deepEqual(run().months.map(m => m.net), [-250, 0, -200]);
+});
+
+test("instalments keep their balance and transaction links through settlement", function(){
+  const st = household(), purchase = st.purchases[0], today = "2026-11-20";
+  purchase.loanAmount = 740000;
+  const instalments = [{id:"first",amount:600,dueDate:"2026-11-23"},{id:"last",amount:1800,dueDate:"2026-12-21"}];
+  purchase.costs = [{id:"legal",what:"Conveyancing",amount:2400,instalments,paidFrom:"everyday"}];
+  st.transactions = [{forProperty:purchase.id,forCost:"legal",amount:200,date:today}];
+  assert.deepEqual(settlementCommitments(st,today)[0].payments.map(row=>[row.date,row.amount]), [["2026-11-23",-400],["2026-12-21",-1800]]);
+  const bankPayment = {amount:1800,date:today};
+  const undo = linkTransaction(st,bankPayment,{type:"purchase",id:purchase.id,cost:"legal",instalmentId:"last"});
+  st.transactions.push(bankPayment);
+  assert.deepEqual(settlementCommitments(st,today)[0].payments.map(row=>[row.date,row.amount]), [["2026-11-23",-400]]);
+  const fed = purchaseFromTransactions(st,purchase,today).purchase;
+  const figures = purchaseFigures(fed,today,null);
+  const {bills} = separatePurchaseBills(figures,scheduledPurchaseCosts(figures,purchase.settlementDate));
+  const property = settlePurchase(st,fed,today,key=>key,bills);
+  moveToProperty(st,purchase.id,property.id,purchase);
+  assert.equal(bankPayment.forInstalment,"last");
+  assert.deepEqual(property.purchaseBills[0].instalments,instalments);
+  assert.deepEqual(purchaseBillCommitments(st,today).map(row=>[row.date,row.amount]), [["2026-11-23",-400]]);
+  undo();
+  assert.equal(bankPayment.forInstalment,undefined);
+  const adjusted = purchaseInstalments(instalments,1000,200);
+  assert.deepEqual(adjusted.entries.map(row=>row.remaining),[400,400],"a corrected invoice caps the schedule");
+  assert.equal(adjusted.unscheduled,0);
 });
 
 test("an unconfirmed invoice stays open and the forecast uses only a known estimate or final amount", function(){

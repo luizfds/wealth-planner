@@ -1703,6 +1703,9 @@ test("a home being bought: its card says the price, the settlement, what's paid 
   assert.match(buyingHtml([Object.assign({}, p, { grossLoan: 480000, lenderSource: "offer" })], 50000, "2026-11-20"), /Matches the lender's loan offer: \$480,000\./);
   assert.match(buyingHtml([Object.assign({}, p, { settlementDate: "" })], null, "2026-11-20"), /Add the settlement date/);
   assert.equal(buyingHtml([], 0, "2026-11-20"), "");
+  const split = buyingHtml([{ ...p, costs:[{...p.costs[1], instalments:[{id:"part",amount:300,dueDate:"2026-11-27"}]}] }], 50000, "2026-11-20");
+  assert.match(split, /Instalments · \$300 due 27 Nov/);
+  assert.match(split, /\$300 remaining outside these instalments/);
 });
 
 // November 2026: adding, one question at a time (components/addflow.js).

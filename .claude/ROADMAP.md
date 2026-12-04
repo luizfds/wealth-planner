@@ -6280,5 +6280,6 @@ Keep the date and linked payments when a separate bill carries over to Property 
 
 ## Schedule instalments for Buying invoices (December 2026)
 
-`[~]` Give one Buying invoice multiple due dates, show the unpaid instalments in the forecast and Today,
-suggest unique bank matches, and carry the schedule through settlement.
+`[x]` Give one Buying invoice multiple due dates and forecast each unpaid instalment. Today shows the
+next due amount, and bank review suggests a unique match for confirmation. Keep the invoice, amounts
+and linked payments with the same schedule after settlement.

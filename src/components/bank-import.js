@@ -321,6 +321,12 @@ export function setIncludePossibleDuplicates(include){
 }
 
 function importPropertyPayment(row){ return bankImport.propertyPayments.get(paymentRowKey(row)); }
+function instalmentCandidates(candidate, schedule){
+  if(!schedule) return [candidate];
+  return schedule.entries.filter(row=>row.remaining > 0).map(row=>({
+    ...candidate, instalmentId:row.id, date:row.dueDate, dateKind:"due", remaining:row.remaining
+  }));
+}
 function buyingPaymentCandidates(today){
   return (state.purchases || []).flatMap(purchase => {
     if(!purchase?.id) return [];
@@ -331,12 +337,12 @@ function buyingPaymentCandidates(today){
       const record = originalCosts.get(cost.id);
       const invoice = purchaseInvoiceMatchDetails(record, record.invoiceMatch?.receiptId, record.invoiceMatch);
       const added = (record.receipts || []).map(ref => ref.added).filter(Boolean).sort().pop();
-      return [{
+      return instalmentCandidates({
         id:purchase.id, cost:cost.id, name:cost.what, property:purchase.what || "Buying",
         buying:true, supplier:invoice?.supplier, receiptId:invoice?.receiptId, accountId:record.paidFrom, remaining:cost.remaining,
         date:invoice?.date || cost.dueDate || added || purchase.settlementDate,
         dateKind:invoice?.date ? "invoice" : cost.dueDate ? "due" : added ? "attached" : "settlement"
-      }];
+      }, cost.schedule);
     });
   });
 }
@@ -355,11 +361,12 @@ function bankPurchaseBillMatches(){
     if(!property?.id || property.soldDate) return [];
     return propertyPurchaseBills(property).flatMap(bill => {
       if(reserved.has(JSON.stringify([property.id, bill.id]))) return [];
-      const balance = purchaseBillBalance(state, property, bill);
-      return balance.remaining > 0 && !balance.pending ? [{
+      const balance = purchaseBillBalance(state, property, bill, bill.instalments?.length ? today : undefined);
+      const invoice = purchaseInvoiceMatchDetails(bill, bill.invoiceMatch?.receiptId, bill.invoiceMatch);
+      return balance.remaining > 0 && !balance.pending ? instalmentCandidates({
         id:property.id, cost:bill.id, name:bill.what, property:property.what || "Property",
-        date:bill.dueDate, accountId:bill.accountId, remaining:balance.remaining
-      }] : [];
+        date:bill.dueDate, accountId:bill.accountId, remaining:balance.remaining, supplier:invoice?.supplier, receiptId:invoice?.receiptId
+      }, balance.schedule) : [];
     });
   });
   const accountId = state.accounts.find(account => account.name === bankImport.account)?.id;
@@ -369,36 +376,37 @@ function bankPurchaseBillMatches(){
 
 function buyingMatchBasis(match, account){
   return JSON.stringify([match.property, match.name, match.remaining, match.date, match.dateKind, match.accountId, account,
-    match.supplier, match.receiptId]);
+    match.supplier, match.receiptId].concat(match.instalmentId || []));
 }
 function samePurchaseBill(selection, match){
   return !!match && selection.id === match.id && selection.cost === match.cost &&
-    (!selection.buyingBasis || (match.buying && selection.buyingBasis === buyingMatchBasis(match, bankImport.account)));
+    (match.buying || match.instalmentId ? selection.buyingBasis === buyingMatchBasis(match, bankImport.account) : !selection.buyingBasis);
 }
 
 function purchaseBillHintHtml(group, matches){
   return group.rows.map(row => {
     const selected = importPropertyPayment(row), match = matches.get(row.row);
     if(selected?.suggested && !samePurchaseBill(selected, match)){
-      return '<div class="bank-repayment-hint is-ambiguous"><div><strong>' + (selected.buyingBasis ? 'Buying cost' : 'Purchase bill') + ' match changed</strong>' +
+      return '<div class="bank-repayment-hint is-ambiguous"><div><strong>' + (selected.instalmentId ? 'Instalment' : selected.buyingBasis ? 'Buying cost' : 'Purchase bill') + ' match changed</strong>' +
         '<p class="ledger-note">Check the amount, date and paying account before importing this debit.</p></div></div>';
     }
     if(!match) return "";
     const label = match.name + " · " + match.property;
     const source = match.buying ? { invoice:"invoice dated ", due:"due ", attached:"invoice added ", settlement:"settles " }[match.dateKind] : "due ";
-    const buyingBasis = match.buying ? ' data-bank-buying-basis="' + escapeAttr(buyingMatchBasis(match, bankImport.account)) + '"' : "";
-    return '<div class="bank-repayment-hint" data-bank-purchase-bill-hint><div><strong>' + (match.buying ? 'Suggested Buying cost' : 'Suggested purchase bill') + '</strong><b>' +
+    const buyingBasis = match.buying || match.instalmentId ? ' data-bank-buying-basis="' + escapeAttr(buyingMatchBasis(match, bankImport.account)) + '"' : "";
+    const hint = match.instalmentId ? 'Suggested instalment' : match.buying ? 'Suggested Buying cost' : 'Suggested purchase bill';
+    return '<div class="bank-repayment-hint" data-bank-purchase-bill-hint><div><strong>' + hint + '</strong><b>' +
       escapeAttr(label) + '</b><p class="ledger-note">' + fmtCurrency2.format(match.remaining) + ' remaining · ' + source +
       escapeAttr(fmtDate(match.date, {year:true})) + '</p>' +
-      (match.buying && match.supplier ? '<p class="ledger-note">Supplier · ' + escapeAttr(match.supplier) + '</p>' : '') +
+      (match.supplier ? '<p class="ledger-note">Supplier · ' + escapeAttr(match.supplier) + '</p>' : '') +
       '<p class="ledger-note">Debit on ' + escapeAttr(fmtDate(row.date, {year:true})) +
       (group.rows.length > 1 ? ' · ' + escapeAttr(row.description) : '') + '</p>' +
-      (match.buying ? '<p class="ledger-note">Remaining after this payment · ' +
+      (match.buying || match.instalmentId ? '<p class="ledger-note">' + (match.instalmentId ? 'Instalment remaining' : 'Remaining') + ' after this payment · ' +
         fmtCurrency2.format(Math.max(0, match.remaining - row.amount)) + '</p>' : '') + '</div>' +
       (selected?.suggested ? '<span class="bank-repayment-selected">✓ Match selected</span>' :
         '<button type="button" class="btn btn-sm" data-bank-use-bill-match="' + row.row +
         '"' + buyingBasis + ' data-bank-bill-property="' + escapeAttr(match.id) + '" data-bank-bill-cost="' + escapeAttr(match.cost) +
-        '" aria-label="' + escapeAttr("Use match for " + label) + '">Use match</button>') + '</div>';
+        '" aria-label="' + escapeAttr("Use match for " + label + (match.instalmentId ? " due " + fmtDate(match.date, {year:true}) : "")) + '">Use match</button>') + '</div>';
   }).join("");
 }
 
@@ -851,7 +859,8 @@ export function useBankPurchaseBillMatch(button){
   const wrapper = groupNode.querySelector('[data-bank-property-row="' + row.row + '"]');
   if(!wrapper) return;
   wrapper.closest("details").open = true;
-  setPropertyPayment(group, row, {id, cost, suggested:true, ...(buyingBasis ? {buyingBasis} : {})}, wrapper, true);
+  setPropertyPayment(group, row, {id, cost, suggested:true, ...(buyingBasis ? {buyingBasis} : {}),
+    ...(match.instalmentId ? {instalmentId:match.instalmentId} : {})}, wrapper, true);
 }
 
 function setPropertyPayment(g, row, selection, wrapper, redrawFields){
@@ -1545,6 +1554,7 @@ export function commitBankImport(inboxSource){
   if(!bankImport || bankImport.saveFailed) return { saved: false, ids: [], learned: 0, lineIds: [], linesCreated: 0 };
   const propertyRows = [], staleBillMatches = [];
   let staleBuyingMatch = false;
+  let staleInstalment = false;
   const billMatches = bankPurchaseBillMatches();
   for(const g of bankImport.groups){
     for(const row of g.rows){
@@ -1553,10 +1563,12 @@ export function commitBankImport(inboxSource){
       if(choice.suggested && !samePurchaseBill(choice, billMatches.get(row.row))){
         staleBillMatches.push(paymentRowKey(row));
         staleBuyingMatch ||= !!choice.buyingBasis;
+        staleInstalment ||= !!choice.instalmentId;
         continue;
       }
       const target = propertyPaymentTarget(state, choice.id, choice.cost, true);
       if(!target) return { saved:false, problem:"Choose a valid purchase cost for each property payment, or clear its property." };
+      if(choice.instalmentId) target.instalmentId = choice.instalmentId;
       propertyRows.push({ row, target });
     }
   }
@@ -1564,7 +1576,8 @@ export function commitBankImport(inboxSource){
     for(const key of staleBillMatches) bankImport.propertyPayments.delete(key);
     refreshPlannedPaymentMatches();
     bankImport.coverage = coverageOfGroups(bankImport.groups);
-    return { saved:false, problem:(staleBuyingMatch ? "A Buying cost match changed." : "A purchase bill match changed.") + " Review the debit before importing." };
+    const changed = staleInstalment ? "An instalment match changed." : staleBuyingMatch ? "A Buying cost match changed." : "A purchase bill match changed.";
+    return { saved:false, problem:changed + " Review the debit before importing." };
   }
   const selectedReceipts = new Map(), usedReceipts = new Set();
   const receiptReview = bankReceiptReview();

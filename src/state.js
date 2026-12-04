@@ -4,7 +4,7 @@ import { showToast } from "./lib/toast.js";
 // v3.172.0: a cycle (scenariochanges reads `state`), safe because neither module uses the other while loading.
 import { migrateScenarios } from "./calc/scenariochanges.js";
 import { linkAllByName } from "./calc/accountlinks.js";
-import { paymentDate, syncLinkedPurchaseDeposits } from "./calc/purchase.js";
+import { normalisePurchaseInstalments, paymentDate, syncLinkedPurchaseDeposits } from "./calc/purchase.js";
 import { normalizeInvoiceReceipts } from "./calc/receipts.js";
 import { normalizeReceiptInbox } from "./calc/receiptinbox.js";
 import { purchaseInvoiceMatchDetails } from "./calc/purchaseinvoice.js";
@@ -1111,6 +1111,19 @@ export var MIGRATION_STEPS = [
       for(const cost of purchase.costs || []){
         if("dueDate" in cost && !paymentDate(cost.dueDate)) delete cost.dueDate;
       }
+    }
+  } },
+  { n: 53, name: "purchase cost instalments", run: function(s){
+    for(const costs of (s.purchases || []).map(p => p?.costs).concat((s.properties || []).map(p => p?.purchaseBills))){
+      for(const cost of costs || []){
+        if(!cost || !("instalments" in cost)) continue;
+        const rows = normalisePurchaseInstalments(cost.instalments);
+        if(rows.length) cost.instalments = rows;
+        else delete cost.instalments;
+      }
+    }
+    for(const tx of s.transactions || []){
+      if(tx && "forInstalment" in tx && (typeof tx.forInstalment !== "string" || !tx.forInstalment || !tx.forCost || !tx.forProperty)) delete tx.forInstalment;
     }
   } }
 ];

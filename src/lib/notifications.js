@@ -24,7 +24,7 @@ import { currentScenario } from "../calc/engine.js";
 import { shouldShowSetup } from "./setup.js";
 import { tripStatus, tripPending } from "../calc/trips.js";
 import { propertyPurchaseBills, purchaseBillBalance, purchaseFromTransactions } from "../calc/propertymoney.js";
-import { canCarryPurchaseBill, purchaseFigures } from "../calc/purchase.js";
+import { canCarryPurchaseBill, purchaseDuePayments, purchaseFigures } from "../calc/purchase.js";
 
 // ---------------- Notifications: a small, backend-shaped layer over locally-computed alerts ----------------
 // This app has no backend (see CLAUDE.md) — every notification here is derived live from
@@ -128,19 +128,21 @@ function dueBillNotifications(pairs){
 }
 export function purchaseBillReminders(st, today){
   function reminder(property, bill, balance, action){
-    const date = bill.dueDate;
+    const payment = balance.schedule ? purchaseDuePayments({ ...balance, dueDate:bill.dueDate, tbc:balance.pending })[0] : null;
+    const date = payment?.dueDate ?? bill.dueDate;
     const days = daysUntil(date, today);
     if(!balance.open || !Number.isFinite(days) || days > DUE_SOON_DAYS) return [];
     const when = days === 0 ? "Due today" : days === 1 ? "Due tomorrow" :
       (days < 0 ? "Overdue since " : "Due ") + fmtDate(date);
-    const amount = (Number.isInteger(balance.remaining) ? fmtCurrency0 : fmtCurrency2).format(balance.remaining);
+    const remaining = payment?.remaining ?? balance.remaining;
+    const amount = (Number.isInteger(remaining) ? fmtCurrency0 : fmtCurrency2).format(remaining);
     return [{
-      id: action + ":" + JSON.stringify([property.id, bill.id, date, balance.pending]),
+      id: action + ":" + JSON.stringify([property.id, bill.id, date, balance.pending].concat(payment?.instalmentId || [])),
       type: "purchasebill", severity: days < 0 ? "bad" : "warn",
       title: (bill.what || "Purchase bill") + " · " + (property.what || "Property"),
-      detail: when + " · " + (balance.pending ? "Invoice total pending" : amount + " remaining"),
+      detail: when + " · " + (balance.pending ? "Invoice total pending" : amount + " remaining" + (payment?.instalmentId ? " on this instalment" : "")),
       date, page: "properties", action, actionLabel: balance.pending ? "Confirm invoice" : "Log payment",
-      propertyId: property.id, billId: bill.id, invoicePending: balance.pending
+      propertyId: property.id, billId: bill.id, invoicePending: balance.pending, instalmentId:payment?.instalmentId
     }];
   }
   const existing = (st.properties || []).flatMap(property => {
@@ -150,8 +152,8 @@ export function purchaseBillReminders(st, today){
   const buying = (st.purchases || []).flatMap(purchase => {
     if(!purchase?.id) return [];
     const { costs } = purchaseFigures(purchaseFromTransactions(st, purchase, today).purchase, today, null);
-    return costs.filter(cost => cost.id && cost.dueDate && canCarryPurchaseBill(cost)).flatMap(cost =>
-      reminder(purchase, cost, { open:true, remaining:cost.remaining, pending:cost.tbc }, "buyingcost"));
+    return costs.filter(cost => cost.id && canCarryPurchaseBill(cost)).flatMap(cost =>
+      reminder(purchase, cost, { ...cost, open:true, pending:cost.tbc }, "buyingcost"));
   });
   return existing.concat(buying);
 }

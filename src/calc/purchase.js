@@ -146,7 +146,8 @@ export function purchaseFigures(p, today, cashOnHand){
     var remaining = withheld ? 0 : Math.max(0, Math.round(amount * 100) - Math.round(paidAmount * 100)) / 100;
     return { id: c.id, what: c.what || "Cost", amount: amount, paid: !!c.paid, paidAmount, remaining, byTx: c.byTx || 0, auto: !!c.auto,
       kind: kind, financed: financed, withheld: withheld, tbc: !!c.tbc, unclassified: costUnclassified(c),
-      dueDate: paymentDate(c.dueDate), accountId: c.paidFrom || "" };
+      dueDate: paymentDate(c.dueDate), accountId: c.paidFrom || "",
+      schedule: purchaseInstalments(c.instalments, amount, paidAmount, c.instalmentPayments) };
   });
   var sum = function(list){ return list.reduce(function(s, c){ return s + c.amount; }, 0); };
   // Added to the loan: borrowed at settlement, not paid in cash — so neither paid nor still to pay. Taken out of the
@@ -191,20 +192,80 @@ export function paymentDate(value){
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
 }
 
-export function scheduledPurchaseCosts(figures, settlementDate){
-  const settlement = paymentDate(settlementDate);
-  return new Map((figures.costs || [])
-    .filter(cost => cost.id && cost.dueDate && cost.dueDate !== settlement && canCarryPurchaseBill(cost))
-    .map(cost => [cost.id, { dueDate:cost.dueDate, accountId:cost.accountId }]));
+export function normalisePurchaseInstalments(rows){
+  const seen = new Set();
+  return (Array.isArray(rows) ? rows : []).flatMap(row => {
+    const id = row?.id, dueDate = paymentDate(row?.dueDate), cents = Math.round(Number(row?.amount) * 100);
+    if(typeof id !== "string" || !id || seen.has(id) || !dueDate || !Number.isSafeInteger(cents) || cents <= 0) return [];
+    seen.add(id);
+    return [{ id, dueDate, amount:cents / 100 }];
+  }).sort((a,b) => a.dueDate.localeCompare(b.dueDate));
 }
 
-export function separatePurchaseBills(figures, selections = new Map()){
+export function purchaseInstalments(rows, total, paid, payments = []){
+  const instalments = normalisePurchaseInstalments(rows);
+  if(!instalments.length) return null;
+  const paidById = new Map();
+  for(const tx of payments){
+    if(!tx.forInstalment) continue;
+    paidById.set(tx.forInstalment, (paidById.get(tx.forInstalment) || 0) + Math.round(num(tx.amount) * 100));
+  }
+  const invoice = Math.max(0, Math.round(num(total) * 100));
+  const applied = Math.min(invoice, Math.max(0, Math.round(num(paid) * 100)));
+  const plannedTotal = instalments.reduce((sum,row)=>sum + Math.round(row.amount * 100),0);
+  let available = invoice, unassigned = applied;
+  // Reserve explicitly matched payments before distributing ordinary payments by due date.
+  const allocations = instalments.map(row => {
+    const planned = Math.min(available, Math.round(row.amount * 100));
+    const assigned = Math.min(planned, unassigned, Math.max(0, paidById.get(row.id) || 0));
+    available -= planned;
+    unassigned -= assigned;
+    return { row, planned, assigned };
+  });
+  let scheduled = 0;
+  const entries = allocations.map(({row, planned, assigned}) => {
+    const ordinary = Math.min(unassigned, planned - assigned);
+    unassigned -= ordinary;
+    const remaining = planned - assigned - ordinary;
+    scheduled += remaining;
+    return { ...row, remaining:remaining / 100 };
+  });
+  return { entries, unscheduled:(invoice - applied - scheduled) / 100, excess:Math.max(0, plannedTotal - invoice) / 100 };
+}
+
+// A single due date covers any balance outside the instalment schedule.
+export function purchaseDuePayments(cost){
+  const entries = (cost.schedule?.entries || []).filter(row => row.remaining > 0)
+    .map(row => ({ instalmentId:row.id, dueDate:row.dueDate, remaining:row.remaining }));
+  const remaining = cost.schedule?.unscheduled ?? cost.remaining;
+  if(remaining > 0 || cost.tbc) entries.push({ instalmentId:"", dueDate:cost.dueDate || "", remaining });
+  return entries.sort((a,b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
+}
+
+export function separateBuyingPayments(cost, settlementDate){
+  if(!canCarryPurchaseBill(cost)) return [];
+  return purchaseDuePayments(cost).filter(row => row.dueDate && (row.instalmentId || row.dueDate !== settlementDate));
+}
+
+export function scheduledPurchaseCosts(figures, settlementDate){
+  const settlement = paymentDate(settlementDate);
+  const choices = new Map();
+  for(const cost of figures.costs || []){
+    if(!cost.id) continue;
+    const payments = separateBuyingPayments(cost, settlement);
+    if(payments.length) choices.set(cost.id, { dueDate:cost.dueDate, accountId:cost.accountId,
+      scheduledAmount:payments.reduce((sum, row) => sum + row.remaining, 0) });
+  }
+  return choices;
+}
+
+export function separatePurchaseBills(figures, selections = new Map(), forecastOnly = false){
   var separate = 0;
   var bills = [];
   for(const c of figures.costs || []){
     const choice = selections.get(c.id);
     if(!choice || !canCarryPurchaseBill(c)) continue;
-    separate += Math.round(c.remaining * 100);
+    separate += Math.round((forecastOnly ? choice.scheduledAmount ?? c.remaining : c.remaining) * 100);
     bills.push({ id:c.id, what:c.what, amount:c.tbc && !c.remaining ? null : c.amount,
       ...(c.tbc ? { invoicePending:true } : {}),
       dueDate:choice.dueDate || "", accountId:choice.accountId || "" });
@@ -230,10 +291,14 @@ export function settledProperty(p, today, genId, bills = []){
   var costs = (p.costs || []).map(function(c){
     var kind = costKind(c);
     const what = c.what || "Cost", amount = Math.round(costAmount(p, c) * 100) / 100;
+    const bill = carried.get(c.id);
+    if(bill && c.instalments?.length) bill.instalments = normalisePurchaseInstalments(c.instalments);
     if(c.id && c.receipts?.length){
       const receipts = c.receipts.map(ref => ({ ...ref }));
-      const bill = carried.get(c.id);
-      if(bill) bill.receipts = receipts;
+      if(bill){
+        bill.receipts = receipts;
+        if(bill.instalments?.length && c.invoiceMatch) bill.invoiceMatch = { ...c.invoiceMatch };
+      }
       else purchaseInvoices.push({ id:c.id, what, amount:c.tbc && !amount ? null : amount, receipts });
     }
     return { id:c.id, what, amount, kind, financed:kind === "loan" && !!c.financed };

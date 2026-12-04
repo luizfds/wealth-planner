@@ -132,9 +132,9 @@ function followItem(n, opener){
     if(!bill) return;
     if(action === "buyingcost"){
       if(bill.invoicePending) openBuyingCost(bill.propertyId, bill.billId);
-      else openBuyingPayment(bill.propertyId, bill.billId, returnFocus || opener);
+      else openBuyingPayment(bill.propertyId, bill.billId, returnFocus || opener, bill.instalmentId);
     }else if(bill.invoicePending) openPurchaseBillInvoice(bill.propertyId, bill.billId);
-    else openPurchaseBillPayment(bill.propertyId, bill.billId, returnFocus || opener);
+    else openPurchaseBillPayment(bill.propertyId, bill.billId, returnFocus || opener, bill.instalmentId);
     return;
   }
   // The cash-rate form is a dialog over whatever page is showing — no navigation, which would close it again.

@@ -6253,3 +6253,7 @@ the save fails.
 `[x]` Review the statement and logged purchase side by side, with its receipt. Choose whether
 to match or import each row, reopen saved choices, and recheck possible matches when the account
 or saved records change. Keep the receipt, budget and shared split on the matched transaction.
+
+## Scan property purchase invoices (December 2026)
+
+`[~]` Use the on-device document reader for attached invoices in Buying and Property → Money. Review the full total and supported due date before updating the cost and its forecast balance.

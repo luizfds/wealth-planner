@@ -806,7 +806,7 @@
 .buy-actions .btn{ min-height:44px; }
 
 /* #452: settlement, line by line — the price down to the cash to bring, then the lender's figure against it. */
-.buy-recon{ display:flex; flex-direction:column; gap:8px; }
+.buy-recon, .buy-cash-body{ display:flex; flex-direction:column; gap:8px; }
 .recon{ margin:0; padding:4px 14px; border-radius:14px; background: var(--paper-sunken); }
 .recon-row{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:8px 0; border-bottom:1px solid var(--border); }
 .recon-row:last-child{ border-bottom:0; }

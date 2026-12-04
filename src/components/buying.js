@@ -170,7 +170,7 @@ function cashCheckHtml(purchase, check){
     escapeAttr("event-budget-" + entry.id) + '">' + escapeAttr(entry.name) + '</button> has no payment date.</li>').join("");
   return '<details id="' + escapeAttr("buy-" + purchase.id + "-cash-check") + '" data-remember-fold data-buy-cash-check class="buy-fold">' +
     '<summary><span>Cash check<small>' + escapeAttr(summary) + '</small></span><span class="buy-fold-edit" aria-hidden="true">View</span></summary>' +
-    '<div class="buy-recon">' +
+    '<div class="buy-cash-body">' +
     (edit ? '<button type="button" class="btn btn-sm" data-buy-edit="' + edit[0] + '">' + edit[1] + '</button>' : '') +
     (settle.account && settle.status === "no-balance" ? '<button type="button" class="btn btn-sm" data-detail="account" data-detail-id="' +
       escapeAttr(settle.account.id) + '">Open settlement account</button>' : '') +

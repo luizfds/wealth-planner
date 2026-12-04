@@ -7547,7 +7547,8 @@ const JOURNEYS = {
     check(/Matches the lender's/.test(await page.locator(cardSel + ' .buy-recon').innerText()), 'the lender\'s loan was not checked against the purchase: ' + await page.locator(cardSel + ' .buy-recon').innerText());
     check(/= Cash you bring\s*\$60,000/.test(await page.locator(cardSel + ' .buy-recon').innerText()), 'settlement line by line does not end on the cash to bring');
     // November 2026: paid counts the deposit, as the bar and the tiles do — $60,000 and the $1,500 cost ticked paid.
-    check((await page.locator(cardSel + ' .buy-sub').innerText()).includes('$61,500 paid'), 'a cost ticked paid is not counted as paid: ' + await page.locator(cardSel + ' .buy-sub').innerText());
+    const costsSummary = card.locator('.buy-costs .buy-sub');
+    check((await costsSummary.innerText()).includes('$61,500 paid'), 'a cost ticked paid is not counted as paid: ' + await costsSummary.innerText());
     check((await page.locator(cardSel + ' .buy-tiles').innerText()).includes('$61,500'), 'paid so far is not the deposit and the cost paid');
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -8223,9 +8224,11 @@ const JOURNEYS = {
     const invoiceAmount = card.locator('[data-buy-cost="due-search"]').getByLabel('Amount',{exact:true});
     await invoiceAmount.waitFor();
     check(await invoiceAmount.evaluate(el=>el===document.activeElement),'Today did not reveal and focus the pending cost');
+    await waited(page, () => !document.documentElement.matches(':active-view-transition'), 'the Buying page transition to finish');
     await open(card.locator('details[id$="-more"]'));
     await card.locator('[data-buy-settled]').click();
     const sheet = page.locator('#settleHost');
+    await sheet.locator('.settle-panel').waitFor();
     check(await sheet.locator('[data-settle-pay-separately="due-legal"]').isChecked() &&
       await sheet.locator('[data-settle-bill-date="due-legal"]').inputValue() === '2026-11-06' &&
       await sheet.locator('[data-settle-bill-account="due-legal"]').inputValue() === account,'settlement lost the separately due cost, date or account');

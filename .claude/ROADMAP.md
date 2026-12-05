@@ -4872,7 +4872,7 @@ counted twice.
 Done when: a logged statement's fee shows as a transaction on the property and in the rental schedule; a
 short month's rent explains itself.
 
-## 276. `[~]` Wages and rent, predicted
+## 276. `[x]` Wages and rent, predicted
 Do: a payslip can be imported and a manager's statement can be logged, but nothing predicts what should
 have been paid. The plan already knows the expected take-home (the synthetic net income in calc/engine.js)
 and the property page already shows expected against actual rent. When a pay or rent is due, offer the

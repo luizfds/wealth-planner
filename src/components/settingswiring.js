@@ -12,6 +12,7 @@ import { recalcComputedItems } from "../calc/engine.js";
 import { mergeSimilarRules } from "../calc/import-rules.js";
 import { startActivityLog, setDevicePerson } from "../lib/activity.js";
 import { errorLog, clearErrorLog } from "../lib/errorlog.js";
+import { PIP_WEBLLM_KEY, pipWebLLMEnabled, setPipWebLLMEnabled } from "../lib/pipwebllm.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, genId, onSaved, commit } from "../state.js";
 import { readInput } from "../lib/validate.js";
@@ -63,7 +64,18 @@ function patchCategoryCharts(){
   renderBudgetGroupByToggle();
 }
 
-export function wireSettings(){  rulesBody = document.getElementById("rulesBody");
+export function wireSettings(){
+  var pipWebLLMToggle = document.getElementById("pipWebLLMToggle");
+  pipWebLLMToggle.checked = pipWebLLMEnabled();
+  pipWebLLMToggle.addEventListener("change",function(){
+    if(setPipWebLLMEnabled(pipWebLLMToggle.checked)) return;
+    pipWebLLMToggle.checked = pipWebLLMEnabled();
+    showToast("This browser couldn’t save the WebLLM preference.");
+  });
+  window.addEventListener("storage",function(event){
+    if(event.key === PIP_WEBLLM_KEY || event.key === null) pipWebLLMToggle.checked = pipWebLLMEnabled();
+  });
+  rulesBody = document.getElementById("rulesBody");
   rulesBody.addEventListener("change", function(e){
     if(e.target.hasAttribute("data-rl-sort")){ ruleView.sort = e.target.value; ruleView.shown = RULES_PAGE; renderRules(); return; }
     var t = e.target, i = t.getAttribute("data-rl-index");

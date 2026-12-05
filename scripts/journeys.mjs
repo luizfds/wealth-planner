@@ -10813,13 +10813,23 @@ const JOURNEYS = {
   async webllmspike(page){
     await quiet(page);
     check(await page.evaluate(()=>matchMedia("(pointer: coarse)").matches),'the browser did not emulate a touch pointer');
-    // ?webllm=1 (set by the runner) with no WebGPU here: the row says why, the button is
-    // disabled, and Pip still answers from the ledger without any model.
-    await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();
+    // The sample URL still provides the dining fixture, but cannot enable WebLLM.
+    const opener = page.getByRole("button",{name:"Ask Pip",exact:true});
     const dialog = page.getByRole("dialog",{name:"Ask Pip"});
+    await opener.tap();
+    check(!await dialog.getByText("Phone test details",{exact:true}).count(),"the sample URL enabled WebLLM without an opt-in");
+    await dialog.locator("[data-money-question-close]").tap();
+    await go(page,"settings","data-accounts-sub","preferences");
+    const toggle = page.getByRole("switch",{name:"Enable WebLLM on this device"});
+    check(!await toggle.isChecked(),"WebLLM was enabled by default");
+    await toggle.check();
+    await page.goto(base+"/index.html");
+    await ready(page,"app after enabling WebLLM");
+    await go(page,"settings","data-accounts-sub","preferences");
+    check(await toggle.isChecked(),"the WebLLM preference did not survive a reload");
+    await opener.tap();
     const row = dialog.locator(".money-questions-model");
     await row.waitFor();
-    check(await row.evaluate(el=>!el.hidden),'the WebLLM row stayed hidden with ?webllm=1');
     check(await row.locator("[data-pip-model]").evaluate(el=>el.disabled),'the WebLLM enable button was not disabled without WebGPU');
     check((await row.locator("[role=status]").textContent()).includes("WebGPU"),'the WebLLM row did not say why it is unavailable');
     await dialog.getByLabel("Your question").fill("How much did I spend this month?");
@@ -10900,6 +10910,24 @@ const JOURNEYS = {
     await dialog.getByRole("button",{name:"Disable WebLLM model"}).tap();
     check(await page.evaluate(()=>globalThis.testPipWorkers[1].stopped && localStorage.getItem("wealthPlanner.pipLocalModel") === "1"),
       "disabling WebLLM left a worker running or modified the built-in preference");
+    // A second tab can opt out while this tab is preparing the model.
+    await enable.tap();
+    await stop.waitFor();
+    const other = await page.context().newPage();
+    try{
+      await other.goto(base+"/index.html");
+      await ready(other,"app in the second tab");
+      await go(other,"settings","data-accounts-sub","preferences");
+      const otherToggle = other.getByRole("switch",{name:"Enable WebLLM on this device"});
+      check(await otherToggle.isChecked(),"the WebLLM preference was not shared by tabs on this device");
+      await otherToggle.uncheck();
+      await dialog.waitFor({state:"hidden"});
+      check(await page.evaluate(()=>globalThis.testPipWorkers[2].stopped),"turning off the preference left setup running");
+    }finally{
+      await other.close();
+    }
+    await opener.tap();
+    check(!await dialog.getByText("Phone test details",{exact:true}).count(),"Pip still offered WebLLM after opt-out");
     await dialog.locator("[data-money-question-close]").tap();
   },
   async pipbroaderquestions(page){

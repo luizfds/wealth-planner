@@ -1,5 +1,20 @@
 // Opt-in WebLLM provider for Ask Pip. The worker owns the model so it can stop a
 // download immediately and release GPU resources without blocking the chat.
+export const PIP_WEBLLM_KEY = "wealthPlanner.pipWebLLM";
+
+export function pipWebLLMEnabled(){
+  try{ return localStorage.getItem(PIP_WEBLLM_KEY) === "1"; }
+  catch{ return false; }
+}
+
+export function setPipWebLLMEnabled(enabled){
+  try{
+    if(enabled) localStorage.setItem(PIP_WEBLLM_KEY,"1");
+    else localStorage.removeItem(PIP_WEBLLM_KEY);
+    return true;
+  }catch{ return false; }
+}
+
 export const WEBLLM_DOWNLOAD_SIZE = "~300 MB";
 // Limits requested by the pinned WebLLM runtime and used by these model shaders.
 const REQUIRED_LIMITS = {

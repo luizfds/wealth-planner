@@ -7,6 +7,29 @@ import {
 } from "../src/calc/bank-import.js";
 import { parseCsv } from "../src/lib/backup.js";
 
+test("review matches a split purchase by the whole charge, preserving its allocations and receipt", function(){
+  const parts = [
+    {id:"pet-food",splitGroup:"pet-purchase",splitWhat:"Example Pets",date:"2026-11-02",amount:75,what:"Food",account:"Card A",linkedExpenseId:"food",
+      receipts:[{id:"example-invoice",name:"Example invoice.pdf"}]},
+    {id:"pet-toy",splitGroup:"pet-purchase",splitWhat:"Example Pets",date:"2026-11-02",amount:25,what:"Toys",account:"Card A",linkedExpenseId:"toy"}
+  ];
+  const statement = (amount, existing=parts, account="Card A") => parseBankCsv(
+    [["Date","Description","Debit"],["2026-11-03","EXAMPLE PETS",String(amount)]],{existing,account,reviewMatches:true}).rows[0];
+  const match = statement(100);
+  assert.equal(match.possibleDuplicate,true);
+  assert.equal(match.matched.kind,undefined);
+  assert.deepEqual(match.matched.partIds,["pet-food","pet-toy"]);
+  assert.deepEqual(match.matched.parts.map(p=>[p.line,p.amount]),[["food",75],["toy",25]]);
+  assert.equal(match.matched.receipts[0].id,"example-invoice");
+  assert.equal(statement(101).matched.kind,"split-review");
+  assert.equal(statement(100,parts,"Card B").possibleDuplicate,false);
+  assert.equal(statement(100,[parts[0],{...parts[1],date:"2026-11-01"}]).possibleDuplicate,false);
+  assert.equal(statement(100,[...parts,...parts.map(t=>({...t,id:t.id+"-again",splitGroup:"other"}))]).matched.candidates.length,2);
+  const posted = statement(100,parts.map(t=>({...t,date:"2026-11-03",bankWhat:"EXAMPLE PETS",matched:true})));
+  assert.equal(posted.duplicate,true);
+  assert.deepEqual(posted.duplicateSplitPartIds,["pet-food","pet-toy"]);
+});
+
 test("a purchase bill suggestion needs a distinctive description, exact balance, date and compatible account", function(){
   const bill = {id:"home", cost:"legal", name:"Conveyancing", date:"2026-11-04", accountId:"saver", remaining:950.25};
   const row = {row:1, direction:"debit", date:"2026-11-03", description:"Pay Anyone Example Solicitor ref 112", amount:950.25};

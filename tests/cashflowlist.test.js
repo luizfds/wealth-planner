@@ -61,8 +61,14 @@ test("transfers add and delete without touching spending", function(){
 
 test("a split becomes several ordinary transactions and merges back", function(){
   withState(function(){
+    state.transactions[0].receipts = [{id:"example",name:"Example receipt.pdf"}];
+    const original = state.transactions[0].id;
+    assert.equal(splitTransaction(0, [{amount:40},{amount:19}]),null);
     var made = splitTransaction(0, [{ linkedExpenseId: "g", amount: 40 }, { linkedExpenseId: "h", amount: 20 }]);
     assert.equal(made.length, 2);
+    assert.equal(made[0].id,original);
+    assert.equal(made[0].receipts[0].id,"example");
+    assert.equal(made[1].receipts,undefined);
     assert.equal(state.transactions.length, 3);
     assert.deepEqual(state.transactions.slice(0, 2).map(function(t){ return t.linkedExpenseId + "=" + t.amount; }), ["g=40", "h=20"]);
     assert.equal(state.transactions[0].splitGroup, state.transactions[1].splitGroup);
@@ -70,6 +76,7 @@ test("a split becomes several ordinary transactions and merges back", function()
     assert.equal(splitTransaction(2, [{ amount: 25 }]), null, "one part is not a split");
     var merged = unsplit(state.transactions[0].splitGroup);
     assert.equal(merged.amount, 60);
+    assert.equal(merged.receipts[0].id,"example");
     assert.equal(state.transactions.length, 2);
     assert.equal(state.transactions[0].splitGroup, undefined);
   });

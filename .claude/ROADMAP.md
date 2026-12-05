@@ -6292,4 +6292,5 @@ Show missing dates, missing balances and payments outside the forecast window.
 
 ## Match split purchases against bank statements (December 2026)
 
-`[~]` Show a whole purchase in Transactions with its allocations underneath, and match the full charge in bank review without losing the split or its receipt.
+`[x]` Show one purchase with a Split badge in Transactions and expand it to see the allocations.
+Match the full charge in bank review while preserving the allocations and receipt.

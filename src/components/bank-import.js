@@ -22,7 +22,7 @@ import { accountBalance, restoreImportedBalance, setAccountBalance, isOwedType, 
 import { splitLoanStatement, bankRepaymentOf, loanRowKind, looksLikeLoanStatement } from "../calc/loancharges.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
-import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories } from "./expenses.js";
+import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories, transactionAccount } from "./expenses.js";
 import { incomeTargets, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
@@ -92,7 +92,7 @@ export function startBankImport(text, fileName){
 }
 function parseStatement(rows, account, dateOrder){
   return parseBankCsv(rows, { existing:state.transactions, received:state.incomeLog, transfers:state.transfers,
-    dateOrder, account, reviewMatches:true });
+    dateOrder, account, accountOf:transactionAccount, reviewMatches:true });
 }
 // Re-parses with an explicit date order — what the "read as DD/MM · change" control calls. Kept
 // separate from startBankImport so the original file text has to be held onto, which it is: a
@@ -179,7 +179,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
   // Only transactions were checked, so the same repayment went in twice.
   var DAY = 86400000;
   suggested.forEach(function(r){
-    if(r.duplicate || (r.possibleDuplicate && !r.matched?.kind)) return;
+    if(r.duplicate || (r.possibleDuplicate && (!r.matched?.kind || r.matched.splitReview))) return;
     var amt = Math.abs(Number(r.amount) || 0), at = Date.parse(r.date);
     if(!(amt > 0) || isNaN(at)) return;
     var hit = (state.transfers || []).some(function(t){
@@ -301,7 +301,7 @@ function matchTargetKey(row){
 function existingMatchAction(row){ return row.matched?.id && !row.matched.kind ? "match" : "skip"; }
 function bankMatchAction(row){
   return bankImport.matchChoices.get(paymentRowKey(row))?.action ??
-    (row.matched?.hasReceipt ? null : existingMatchAction(row));
+    (row.matched?.hasReceipt || row.matched?.splitReview ? null : existingMatchAction(row));
 }
 export function setBankMatchChoice(rowNumber, action){
   if(!bankImport || bankImport.saveFailed) return false;
@@ -314,9 +314,11 @@ export function setBankMatchChoice(rowNumber, action){
 }
 export function setIncludePossibleDuplicates(include){
   if(!bankImport || bankImport.saveFailed) return;
-  const choices = new Map(bankImport.possibleDuplicates.map(row => [paymentRowKey(row), {
-    action:include && row.direction === "debit" ? "new" : existingMatchAction(row), target:matchTargetKey(row)
-  }]));
+  const choices = new Map(bankImport.matchChoices);
+  for(const row of bankImport.possibleDuplicates){
+    if(!include && row.matched?.kind === "split-review") continue;
+    choices.set(paymentRowKey(row), { action:include && row.direction === "debit" ? "new" : existingMatchAction(row), target:matchTargetKey(row) });
+  }
   return rebuildReview(bankImport.parsed, bankImport.account, choices);
 }
 
@@ -1286,28 +1288,36 @@ function bankLoggedMatchesHtml(receiptReview){
   const transactions = new Map(state.transactions.map(tx => [tx.id, tx]));
   const lines = loggableBudgetLineItems();
   const date = d => escapeAttr(fmtDate(d, { year:true }));
+  const allocationHtml = match => match.parts?.length ? '<ul class="bank-split-allocations">' + match.parts.map(part => {
+    const label = lines.find(line=>line.id===part.line)?.what || part.category || part.description || "One-off";
+    return '<li><span>' + escapeAttr(label) + '</span><b>' + fmtCurrency2.format(Number(part.amount) || 0) + '</b></li>';
+  }).join("") + '</ul>' : "";
   const cards = rows.map(row => {
     const action = bankMatchAction(row), target = existingMatchAction(row);
     const match = row.matched, tx = target === "match" ? transactions.get(match.id) : null;
-    const name = tx ? transactionDisplayName(tx, lines) : match.what || "Logged entry";
+    const name = match.splitGroup ? match.what || "Split purchase" : tx ? transactionDisplayName(tx, lines) : match.what || "Logged entry";
     const event = tx && eventBudget(state, tx.project || tx.trip);
-    const receipts = (tx?.receipts || []).map(ref => '<button type="button" class="link-btn" data-rc-open="' + escapeAttr(ref.id) +
+    const receipts = (match.receipts || tx?.receipts || []).map(ref => '<button type="button" class="link-btn" data-rc-open="' + escapeAttr(ref.id) +
       '" aria-label="' + escapeAttr("Open receipt " + ref.name) + '">' + escapeAttr(ref.name) + '</button>').join("");
     const id = "bank-logged-match-" + row.row;
     const choice = (value, label) => '<button type="button" class="btn btn-sm" data-bank-match-choice="' + value +
       '" aria-pressed="' + (action === value) + '">' + label + '</button>';
+    const existing = match.candidates ? '<b>Several purchases could match</b>' +
+      match.candidates.map(candidate=>'<p class="ledger-note">' + escapeAttr(candidate.what || "Logged purchase") +
+        ' · ' + date(candidate.date) + ' · ' + fmtCurrency2.format(candidate.amount) + '</p>' + allocationHtml(candidate)).join("") :
+      '<b>' + escapeAttr(name) + '</b><span>' + date(match.date) + ' · ' + fmtCurrency2.format(match.amount) + '</span>' +
+      allocationHtml(match) + (match.splitGroup && target === "skip" ? '<p class="ledger-note">The totals differ. Check the split amounts before matching.</p>' : '');
     return '<article class="bank-match-card" data-bank-match-row="' + row.row + '"><div class="bank-match-pair">' +
       '<div><span class="ledger-note">On statement</span><b id="' + id + '">' + escapeAttr(row.description || "Statement row") +
       '</b><span>' + date(row.date) + ' · ' + fmtCurrency2.format(row.amount) + '</span></div>' +
-      '<div><span class="ledger-note">Already logged</span><b>' + escapeAttr(name) + '</b><span>' + date(match.date) + ' · ' +
-      fmtCurrency2.format(match.amount) + '</span>' + (event ? '<span class="ledger-note">' + escapeAttr(event.name) + '</span>' : '') +
+      '<div><span class="ledger-note">Already logged</span>' + existing + (event ? '<span class="ledger-note">' + escapeAttr(event.name) + '</span>' : '') +
       (receipts ? '<div class="bank-match-receipts">' + receipts + '</div>' : '') + '</div></div>' +
       '<div class="bank-match-buttons" role="group" aria-labelledby="' + id + '">' +
-      choice(target, target === "match" ? "Match existing purchase" : "Keep existing") + choice("new", "Import as new") +
+      choice(target, target === "match" ? (match.splitGroup ? "Match split purchase" : "Match existing purchase") : "Keep existing") + choice("new", "Import as new") +
       '</div>' + (action === "match" && row.direction === "debit" ? receiptSlotHtml(row, receiptReview) : "") + '</article>';
   }).join("");
   return '<section class="bank-logged-matches" aria-labelledby="bankLoggedMatches"><h4 id="bankLoggedMatches">Possible matches · ' + rows.length +
-    '</h4><p class="ledger-note">Matching updates the logged purchase with the statement date and amount and keeps its receipt and links.</p>' +
+    '</h4><p class="ledger-note">Matching keeps the receipt and budget links. For a split purchase, the allocations keep their amounts.</p>' +
     cards + '<div class="bank-match-buttons"><button type="button" class="btn btn-sm" data-bank-maybes="0">Match all</button>' +
     '<button type="button" class="btn btn-sm" data-bank-maybes="1">Import all debits as new</button></div></section>';
 }
@@ -1403,9 +1413,14 @@ export function strayLogged(){
   var from = dates[0], to = dates[dates.length - 1];
   var seen = {};
   // Imported as new instead, a possible match stays a separate row — and then it is one of these.
-  rows.forEach(function(r){ if(r.duplicateOf) seen[r.duplicateOf] = true; });
+  rows.forEach(function(r){
+    if(r.duplicateOf) seen[r.duplicateOf] = true;
+    for(const id of r.duplicateSplitPartIds || []) seen[id] = true;
+  });
   for(const row of bankImport.possibleDuplicates){
-    if(row.matched?.id && bankMatchAction(row) !== "new") seen[row.matched.id] = true;
+    if(row.matched?.id && bankMatchAction(row) !== "new"){
+      for(const id of row.matched.partIds || [row.matched.id]) seen[id] = true;
+    }
   }
   return state.transactions.filter(function(t){
     return t.account === bankImport.account && t.date >= from && t.date <= to && (Number(t.amount) || 0) > 0 && !seen[t.id] && !t.bankWhat;
@@ -1432,8 +1447,11 @@ function bankImportActionsHtml(canImport){
     : txN ? "Import " + txN + " transaction" + (txN === 1 ? "" : "s") + " + " + loanN + " for the loan"
     : "Record " + loanN + " on the loan";
   const pending = bankImport.possibleDuplicates.filter(row => bankMatchAction(row) === null).length;
+  const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row)===null);
   return '<div class="bank-import-actions">' +
-    (pending ? '<p class="ledger-note bank-match-pending" role="status">Review ' + pending + (pending === 1 ? ' possible receipt match' : ' possible receipt matches') + ' before importing.</p>' : '') +
+    (pending ? '<p class="ledger-note bank-match-pending" role="status">Review ' + pending +
+      (splitPending ? (pending === 1 ? ' possible purchase match' : ' possible purchase matches') :
+        (pending === 1 ? ' possible receipt match' : ' possible receipt matches')) + ' before importing.</p>' : '') +
     (canImport && (n || pending || reviewedStatementAccount()) ? '<button type="button" class="btn btn-sm btn-primary" id="bankImportConfirmBtn"' +
       (pending ? ' disabled' : '') + '>' + (pending && !n ? "Import statement" : label) + '</button>' : "") +
     (canImport && bankImport.rawRows ? '<button type="button" class="btn btn-sm" data-bank-draft-save>Save review for later</button>' : '') +
@@ -1594,14 +1612,15 @@ export function commitBankImport(inboxSource){
     selectedReceipts.set(row, entry);
   }
   const parsed = parseStatement(bankImport.rawRows, bankImport.account, bankImport.parsed.dateOrder);
-  const matchSnapshot = review => JSON.stringify(review.rows.map(row => [row.duplicate, row.duplicateOf, matchTargetKey(row)]));
+  const matchSnapshot = review => JSON.stringify(review.rows.map(row => [row.duplicate, row.duplicateOf, row.duplicateSplitPartIds, matchTargetKey(row)]));
   if(receiptChanged || matchSnapshot(parsed) !== matchSnapshot(bankImport.parsed)){
     rebuildReview(parsed);
     return { saved:false, problem:receiptChanged ? "A receipt match changed. Review the debit before importing. Unfiled receipts are in Needs filing." :
       "A logged purchase match changed. Review the statement before importing." };
   }
   if(bankImport.possibleDuplicates.some(row => bankMatchAction(row) === null)){
-    return { saved:false, problem:"Review the possible receipt matches before importing." };
+    const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row) === null);
+    return { saved:false, problem:splitPending ? "Review the split purchases before importing." : "Review the possible receipt matches before importing." };
   }
   const debits = otherDebitGroups();
   const groups = debits.concat(bankImport.creditGroups);
@@ -1762,20 +1781,20 @@ export function commitBankImport(inboxSource){
   // and the person's own words stay. Remembered for undo.
   var reconciled = [];
   reconcilable().forEach(function(row){
-    var t = state.transactions.find(function(x){ return x.id === row.matched.id; });
-    if(!t) return;
-    reconciled.push({ id:t.id, date:t.date, amount:t.amount, what:t.what, account:t.account, accountId:t.accountId, bankWhat:t.bankWhat, matched:t.matched });
-    t.date = row.date;
-    t.amount = (Number(t.amount) || 0) < 0 ? -row.amount : row.amount;
-    if(row.description){
-      t.bankWhat = row.description;
-      // A row logged with no words of its own gets the bank's, as an imported row has.
-      if(!String(t.what || "").trim()) t.what = row.description;
+    const ids = row.matched.partIds || [row.matched.id];
+    const parts = ids.map(id=>state.transactions.find(tx=>tx.id===id));
+    for(const t of parts){
+      reconciled.push({ id:t.id, date:t.date, amount:t.amount, what:t.what, account:t.account, accountId:t.accountId, bankWhat:t.bankWhat, matched:t.matched });
+      t.date = row.date;
+      if(!row.matched.splitGroup) t.amount = (Number(t.amount) || 0) < 0 ? -row.amount : row.amount;
+      if(row.description){
+        t.bankWhat = row.description;
+        if(!String(t.what || "").trim()) t.what = row.description;
+      }
+      if(stAcct) setRowAccount(t, "account", stAcct);
+      t.matched = true;
     }
-    // The statement says which account it went through — the bank is the record.
-    if(stAcct) setRowAccount(t, "account", stAcct);
-    t.matched = true;
-    fileSelectedReceipt(row, t);
+    fileSelectedReceipt(row, parts[0]);
   });
   // The statement's closing balance onto its account (v3.64.0), remembering what it was for undo.
   var balanceSet = null;

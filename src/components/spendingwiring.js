@@ -9,7 +9,7 @@ import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransa
 import { setAccountBalance, accountBalance } from "../calc/accounts.js";
 import { linkTransaction, targetById, purchaseCostChoices, propertyPurchaseBills, propertyPaymentTarget } from "../calc/propertymoney.js";
 import { txForUi, recordPropertyPayment } from "./propertymoney.js";
-import { addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions } from "../calc/cashflowlist.js";
+import { addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions, retainSplitReceipts } from "../calc/cashflowlist.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { attachReceipt, detachReceipt } from "../calc/receipts.js";
 import { deleteIncomeReceived } from "../calc/received.js";
@@ -23,7 +23,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, commit, genId } from "../state.js";
 import { txFilters, txSelect, transferForm, splitEditing, resetTxFilters, setTxGrid, txFilterPanel, transferHint, txViewForm } from "./cashflow.js";
 import { afterReceivedChange } from "./cashflowwiring.js";
-import { renderTransactions, addTransaction, deleteTransaction, renderActualVsPlannedPanel, setTransactionsShowAll, setTransactionsRange, modernTransactionRowOpen, transactionSummaryText, visibleSpendingIndices, budgetLineItems } from "./expenses.js";
+import { renderTransactions, addTransaction, deleteTransaction, renderActualVsPlannedPanel, setTransactionsShowAll, setTransactionsRange, modernTransactionRowOpen, transactionSummaryText, visibleSpendingIndices, budgetLineItems, transactionAccount } from "./expenses.js";
 import { firstRun, firstRunHtml } from "./firstrun.js";
 import { offerTour } from "./tourwiring.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
@@ -229,19 +229,21 @@ function onCashflowListClick(e){
     if(!del.length) return;
     var removed = bulkDeleteTransactions(del);
     if(!removed.length){ showToast("Remove the shared links in Event budgets before deleting these transactions"); return; }
+    const undoReceipts = retainSplitReceipts(removed.map(row=>row.t),state.transactions);
     txSelect.picked = {};
     afterTransactionsChange();
-    showUndoToast("Deleted " + removed.length + " transaction" + (removed.length === 1 ? "" : "s") + (removed.length < del.length ? " · shared history kept" : ""), function(){ removed.forEach(function(x){ state.transactions.splice(x.index, 0, x.t); }); afterTransactionsChange(); });
+    showUndoToast("Deleted " + removed.length + " transaction" + (removed.length === 1 ? "" : "s") + (removed.length < del.length ? " · shared history kept" : ""), function(){ undoReceipts(); removed.forEach(function(x){ state.transactions.splice(x.index, 0, x.t); }); afterTransactionsChange(); });
     return;
   }
   if(b.hasAttribute("data-cf-split-add")){ splitEditing.parts.push({ linkedExpenseId: null, amount: "" }); renderTransactions(); return; }
   if(b.hasAttribute("data-cf-split-del")){ splitEditing.parts.splice(Number(b.getAttribute("data-cf-split-del")), 1); renderTransactions(); return; }
   if(b.hasAttribute("data-cf-split-cancel")){ splitEditing.idx = null; splitEditing.parts = []; renderTransactions(); return; }
   if(b.hasAttribute("data-cf-split-save")){
-    var made = splitTransaction(splitEditing.idx, splitEditing.parts);
+    const purchase = state.transactions[splitEditing.idx];
+    var made = splitTransaction(splitEditing.idx, splitEditing.parts, purchase && transactionAccount(purchase));
     splitEditing.idx = null; splitEditing.parts = [];
-    if(made){ afterTransactionsChange(); showToast("Split into " + made.length + " transactions"); }
-    else { renderTransactions(); showToast("A split needs at least two non-zero amounts and an unshared transaction"); }
+    if(made){ afterTransactionsChange(); showToast("Purchase split into " + made.length + " allocations"); }
+    else { renderTransactions(); showToast("Use at least two amounts that add up to the purchase total"); }
     return;
   }
 }

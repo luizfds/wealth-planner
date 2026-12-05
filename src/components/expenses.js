@@ -20,7 +20,8 @@ import { tripProtectedLineIds } from "./trips.js";
 import { spendingTrends, monthKeyLabel } from "../calc/trends.js";
 import { figureAttrs, escapeAttr, segLabel } from "../lib/html.js";
 import { renderAccountsPage } from "./accounts.js";
-import { cashflowEntries, filterEntries, entryTotals, periodSummary } from "../calc/cashflowlist.js";
+import { cashflowEntries, filterEntries, entryTotals, periodSummary, retainSplitReceipts } from "../calc/cashflowlist.js";
+import { splitPurchases } from "../calc/splitpurchases.js";
 import { propertyCache, isPropertyMoney, propertyTargets, targetById, propertyPaymentChoices, propertyPaymentTarget, linkTransaction } from "../calc/propertymoney.js";
 import { txForHtml, propertySubHtml, propertyNoteHtml, propertyAsideHtml, propertyPaymentFieldsHtml, recordPropertyPayment } from "./propertymoney.js";
 import { purchaseCardFigures } from "./buying.js";
@@ -1542,7 +1543,7 @@ function txClassSelectHtml(t, idx){
 var propCache = { at: null, cache: null };
 function propertyCacheFor(){ if(propCache.at !== state.transactions){ propCache.at = state.transactions; propCache.cache = propertyCache(state); } return propCache.cache; }
 export function resetPropertyCache(){ propCache.at = null; }
-function transactionRowHtml(t, idx){
+function transactionRowHtml(t, idx, allocationName = ""){
   var dateInput = '<input type="date" class="tx-date field-control" data-tx-index="' + idx + '" value="' + escapeAttr(t.date || "") + '" aria-label="Date">';
   var whatInput = '<input type="text" class="tx-what field-control" data-tx-index="' + idx + '" value="' + escapeAttr(t.what || "") + '" placeholder="' + escapeAttr(transactionDescriptionPlaceholder(t)) + '" aria-label="Description (optional)" title="Optional — only worth filling in when the budget line\'s own name doesn\'t say enough (e.g. what the Miscellaneous spend actually was)">';
   // No min="0": a refund is a real transaction with a negative amount, and every sum downstream
@@ -1565,13 +1566,13 @@ function transactionRowHtml(t, idx){
   var propSub = propertySubHtml(t, state, propertyCacheFor());
   var summary = modernRowSummaryHtml({
     leadHtml: propSub ? '<span class="pm-icon' + (/is-ip/.test(propSub) ? ' is-ip' : '') + '" aria-hidden="true">⌂</span>' : categoryIconHtml(transactionCategory(t)),
-    name: transactionDisplayName(t, state.shared),
+    name: allocationName || transactionDisplayName(t, state.shared),
     // v3.111.0: the bank's own text, when the name shown is a cleaned-up version of it.
     nameTitle: (t.what || "").trim() && transactionDisplayName(t, state.shared) !== t.what.trim() ? t.what.trim() : "",
     // November 2026: a property's money says which property and what for (calc/propertymoney.js).
     subLines: [propSub ? propSub + (transactionAccount(t) ? ' · ' + escapeAttr(transactionAccount(t)) : '') : transactionSummaryText(t), event ? '<span class="event-tag"><span class="visually-hidden">Event budget: </span>' + iconSvg("calendar",14) + ' ' + escapeAttr(event.name) + (plannedItem ? ' · ' + escapeAttr(plannedItem.name) : '') + '</span>' : ""],
     // November 2026: spending on no line says so beside its amount — it's kept out of the budget's figures.
-    amountHtml: fmtCurrency2.format(Number(t.amount) || 0) + (share ? '<small class="cf-tag">Your share ' +
+    amountHtml: fmtCurrency2.format(Number(t.amount) || 0) + (t.splitGroup && !allocationName ? '<small class="cf-tag">Split allocation</small>' : '') + (share ? '<small class="cf-tag">Your share ' +
       fmtCurrency2.format(householdShare(t.amount, share.shares) / 100) + '</small>' : '') + (t.linkedExpenseId || propSub || event ? '' : '<small class="cf-tag">one-off</small>')
   });
   // "Linked to" leads (not Description) and autoFocus (see openNewRowModal) lands there for a
@@ -1607,6 +1608,26 @@ function transactionRowHtml(t, idx){
     '<button type="button" class="btn btn-danger btn-sm row-del" data-tx-del="' + idx + '">Delete</button>';
   var edit = modernRowEditHtml(fieldsHtml, actionsHtml);
   return modernRowShellHtml("tx", idx, modernTransactionRowOpen, summary, edit, { extraClass: "tx-row" + (t.splitGroup ? " is-split" : "") });
+}
+
+function splitPurchaseRowHtml(purchase, selectedRefs, lines){
+  const open = purchase.parts.some(({index})=>modernTransactionRowOpen["tx:"+index]);
+  const rows = purchase.parts.map(({tx,index})=>{
+    const label = lines.find(line=>line.id===tx.linkedExpenseId)?.what || tx.category || (tx.forProperty || tx.project || tx.trip ? "" : "One-off");
+    const row = transactionRowHtml(tx,index,label);
+    return txSelect.on && selectedRefs.has(index) ? '<div class="cf-row-wrap">' + selectBoxHtml(index) + row + '</div>' : row;
+  }).join("");
+  const count = purchase.parts.length;
+  const receipts = purchase.receipts.map(ref=>'<button type="button" class="link-btn" data-rc-open="' + escapeAttr(ref.id) +
+    '" aria-label="' + escapeAttr("Open receipt " + ref.name) + '">' + escapeAttr(ref.name) + '</button>').join("");
+  return '<details class="tx-split-purchase" id="' + escapeAttr("split-purchase-" + purchase.id) + '" data-tx-split-purchase' + (open ? ' open' : '') + '>' +
+    '<summary><span class="tx-split-name"><b>' + escapeAttr(purchase.what || purchase.bankWhat || "Split purchase") + '</b>' +
+    '<small>' + escapeAttr([fmtDate(purchase.date), purchase.account].filter(Boolean).join(" · ")) + '</small></span>' +
+    '<span class="tx-split-fig"><b>' + fmtCurrency2.format(purchase.amount) + '</b><small class="tx-split-badge">Split · ' + count +
+    '<span class="visually-hidden"> allocations</span></small></span><span aria-hidden="true">⌄</span></summary>' +
+    '<div class="tx-split-allocations">' + (selectedRefs.size < count ?
+      '<p class="ledger-note">' + selectedRefs.size + ' of ' + count + ' allocations match the current filters.</p>' : '') +
+    (receipts ? '<div class="tx-split-receipts">' + receipts + '</div>' : '') + rows + '</div></details>';
 }
 // Which slice of history the Transactions list shows. Session-only, matching the Shares picker it
 // shares a definition with: a time window is a thing you look through, not a setting you configure,
@@ -1652,7 +1673,8 @@ function drawTransactions(){
   var lines = budgetLineItems();
   resetPropertyCache();
   var pc = propertyCacheFor();
-  var all = cashflowEntries({ lines: lines, accountOf: transactionAccount, categoryOf: transactionCategory,
+  const splits = splitPurchases(state.transactions, transactionAccount);
+  var all = cashflowEntries({ lines: lines, accountOf: transactionAccount, categoryOf: transactionCategory, splits,
     nameOf: function(t){ return transactionDisplayName(t, state.shared); }, isPropertyMoney: function(t){ return isPropertyMoney(t, state, pc); } });
   var ownDates = hasOwnDates(txFilters);
   var dateLabel = transactionDatesLabel(transactionsRange, ownDates ? currentTxFilter() : null);
@@ -1669,7 +1691,7 @@ function drawTransactions(){
   var quickIdx = quickEditorId ? state.transactions.findIndex(t => t.id === quickEditorId) : -1;
   function includeQuickEditor(entries){
     if(quickIdx < 0 || (!openingQuickEditor && !modernTransactionRowOpen["tx:" + quickIdx]) ||
-        entries.some(e => e.kind === "out" && e.ref === quickIdx)) return "";
+        entries.some(e => e.kind === "out" && (e.ref === quickIdx || splits.get(e.splitGroup)?.parts.some(part=>part.index===quickIdx)))) return "";
     return '<div class="quick-tx-editor">' + transactionRowHtml(state.transactions[quickIdx], quickIdx) + '</div>';
   }
   var totals = entryTotals(shown);
@@ -1691,13 +1713,25 @@ function drawTransactions(){
   }
   var onPhone = typeof window !== "undefined" && window.innerWidth <= 720;
   var recentCount = onPhone ? PHONE_TRANSACTIONS_RECENT_COUNT : TRANSACTIONS_RECENT_COUNT;
-  var hasMore = shown.length > recentCount;
-  var visible = (transactionsShowAll || !hasMore) ? shown : shown.slice(0, recentCount);
+  const matchedRefs = new Map();
+  const postings = shown.filter(entry=>{
+    if(!splits.has(entry.splitGroup)) return true;
+    const first = !matchedRefs.has(entry.splitGroup);
+    if(first) matchedRefs.set(entry.splitGroup,new Set());
+    matchedRefs.get(entry.splitGroup).add(entry.ref);
+    return first;
+  });
+  const splitRow = entry => {
+    const purchase = splits.get(entry.splitGroup);
+    return purchase ? splitPurchaseRowHtml(purchase,matchedRefs.get(entry.splitGroup),lines) : "";
+  };
+  var hasMore = postings.length > recentCount;
+  var visible = (transactionsShowAll || !hasMore) ? postings : postings.slice(0, recentCount);
   // v3.117.0: the table, on a wide screen when chosen.
   if(txGrid.on && (typeof window === "undefined" || window.innerWidth > 720)){
-    container.innerHTML = top + controlHtml + bulk + includeQuickEditor([]) + (filtered ? totalsLineHtml(totals, shown.length, shown) : '') +
-      txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on }) +
-      (hasMore ? '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-tx-show-all-toggle="' + (transactionsShowAll ? "0" : "1") + '">' + (transactionsShowAll ? "Show recent only" : "Show all " + shown.length) + '</button></div>' : '');
+    container.innerHTML = top + controlHtml + bulk + includeQuickEditor(visible.filter(e=>splits.has(e.splitGroup))) + (filtered ? totalsLineHtml(totals, postings.length, shown) : '') +
+      txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on, splitRow }) +
+      (hasMore ? '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-tx-show-all-toggle="' + (transactionsShowAll ? "0" : "1") + '">' + (transactionsShowAll ? "Show recent only" : "Show all " + postings.length) + '</button></div>' : '');
     return;
   }
   var lastDay = null, today = localDateStr();
@@ -1709,6 +1743,7 @@ function drawTransactions(){
   function entryRowHtml(e){
     if(e.kind === "in") return inRowHtml(e);
     if(e.kind === "transfer") return transferRowHtml(e);
+    if(splits.has(e.splitGroup)) return splitRow(e);
     var t = state.transactions[e.ref];
     var row = transactionRowHtml(t, e.ref);
     if(txSelect.on) row = '<div class="cf-row-wrap">' + selectBoxHtml(e.ref) + row + '</div>';
@@ -1717,11 +1752,11 @@ function drawTransactions(){
   }
   var toggleHtml = hasMore
     ? '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-tx-show-all-toggle="' + (transactionsShowAll ? "0" : "1") + '">' +
-        (transactionsShowAll ? "Show recent only" : "Show all " + shown.length) +
+        (transactionsShowAll ? "Show recent only" : "Show all " + postings.length) +
       '</button></div>'
     : "";
   var propNote = txFilters.direction === "property" ? propertyNoteHtml(shown.filter(function(e){ return e.kind === "out"; }).map(function(e){ return state.transactions[e.ref]; }), state) : '';
-  container.innerHTML = top + controlHtml + bulk + includeQuickEditor(visible) + propNote + (filtered && !propNote ? totalsLineHtml(totals, shown.length, shown) : '') + '<div class="m-rows">' + rows + '</div>' + toggleHtml;
+  container.innerHTML = top + controlHtml + bulk + includeQuickEditor(visible) + propNote + (filtered && !propNote ? totalsLineHtml(totals, postings.length, shown) : '') + '<div class="m-rows">' + rows + '</div>' + toggleHtml;
 }
 // The entries currently on screen that are spending rows — what "Select all shown" picks.
 export function visibleSpendingIndices(){
@@ -1744,10 +1779,12 @@ export function deleteTransaction(idx){
   if(!removed) return;
   if(sharedEventForTransaction(state, removed)){ showToast("Remove the shared link in Event budgets before deleting this transaction"); return; }
   state.transactions.splice(idx, 1);
+  const undoReceipts = retainSplitReceipts([removed],state.transactions);
   renderTransactions();
   renderActualVsPlannedPanel();
   commit(["transactions"]);
   showUndoToast("Deleted transaction", function(){
+    undoReceipts();
     state.transactions.splice(Math.min(idx, state.transactions.length), 0, removed);
     renderTransactions();
     renderActualVsPlannedPanel();

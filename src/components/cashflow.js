@@ -430,6 +430,8 @@ export function txGridHtml(entries, opts){
     '<td><select class="txg-new-account field-control field-compact" aria-label="New transaction account">' + opts.accountOptions("") + '</select></td>' +
     '<td class="num"><input type="number" step="0.01" class="txg-new-amount field-control field-compact" placeholder="0.00" aria-label="New transaction amount" title="Enter to add"></td></tr>';
   var rows = entries.map(function(e){
+    const split = opts.splitRow?.(e);
+    if(split) return '<tr><td colspan="' + (opts.picking ? 6 : 5) + '">' + split + '</td></tr>';
     if(e.kind !== "out"){
       var sign = e.repayment ? (e.repaymentOut ? "−" : "+") : e.kind === "in" ? "+" : "";
       return '<tr class="txg-ro txg-' + e.kind + '">' + (opts.picking ? '<td></td>' : '') + '<td>' + esc(fmtDate(e.date)) + '</td><td>' + esc(e.label) + '</td><td class="muted">' + (e.repayment ? esc(eventBudget(state, e.project)?.name || "Event") + " · repayment" : e.kind === "in" ? "money in" : "transfer") + '</td>' +

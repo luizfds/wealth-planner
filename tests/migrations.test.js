@@ -587,3 +587,11 @@ test("step 53: validate instalment schedules and their transaction links", funct
   assert.deepEqual(s.transactions,[{forProperty:"home",forCost:"legal",forInstalment:"first"},{}]);
   assert.deepEqual(run(53,clone(s)),s);
 });
+
+test("step 54: validate split descriptions without rewriting older allocations", function(){
+  const rows = [{splitGroup:"old",what:"Example food",amount:75},{splitGroup:"old",what:"Example toys",amount:25},
+    {splitGroup:"new",splitWhat:"Example Pets"},{splitGroup:"invalid",splitWhat:42},{splitWhat:"Unsplit"}];
+  step(54).run({transactions:rows});
+  assert.deepEqual(rows,[{splitGroup:"old",what:"Example food",amount:75},{splitGroup:"old",what:"Example toys",amount:25},
+    {splitGroup:"new",splitWhat:"Example Pets"},{splitGroup:"invalid"},{}]);
+});

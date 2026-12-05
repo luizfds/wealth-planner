@@ -6311,4 +6311,5 @@ it is evaluated on representative, privately held data.
 
 ## Give the Money assistant a name (December 2026)
 
-`[~]` Name the Money assistant Pip, with a small avatar in chat and beside budget suggestions.
+`[x]` Name the Money assistant Pip. Use its teal avatar on the chat entry points and replies,
+and beside Money → Budget’s Pip suggests group. Keep the existing reasons and review actions.

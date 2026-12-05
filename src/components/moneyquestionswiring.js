@@ -37,8 +37,8 @@ function openMoneyQuestions(opener){
   const dialog = document.createElement("dialog");
   dialog.className = "app-dialog money-questions";
   dialog.setAttribute("aria-labelledby","moneyQuestionsTitle");
-  dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle">Ask your data</h2>' +
-    '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask your data">✕</button></div>' +
+  dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle"><span class="pip-avatar" aria-hidden="true"></span>Ask Pip</h2>' +
+    '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask Pip">✕</button></div>' +
     '<p class="money-questions-private">Questions and answers stay on this device.</p>' +
     '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0"></div>' +
     '<div class="money-questions-starters" role="group" aria-label="Example questions"></div>' +
@@ -66,6 +66,9 @@ function openMoneyQuestions(opener){
     append(bubble,"span","You: ","visually-hidden");
     bubble.append(document.createTextNode(question));
     const card = append(exchange,"div",null,"money-question-answer");
+    const speaker = append(card,"div",null,"money-question-speaker");
+    append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
+    append(speaker,"span","Pip");
     append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows.length){

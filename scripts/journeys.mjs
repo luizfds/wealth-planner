@@ -10440,6 +10440,7 @@ const JOURNEYS = {
       const {state,commit} = await import('/src/state.js');
       state.shared = [{id:'question-groceries',what:'Groceries',category:'Groceries',amount:300,freq:'Monthly',classification:'Needs'},
         {id:'question-cafe',what:'Coffee and cafés',category:'Eating out',amount:100,freq:'Monthly',classification:'Wants'},
+        {id:'question-streaming',what:'Streaming membership',category:'Subscriptions',amount:0,freq:'Monthly',classification:'Needs'},
         {id:'question-bill',what:'Internet',amount:55,freq:'Monthly',billKind:'bill',dueDay:6}];
       state.transactions = [{id:'question-food-now',what:'Example Market',amount:80,date:'2026-11-02',linkedExpenseId:'question-groceries'},
         {id:'question-coffee-now',what:'Example Café',amount:30,date:'2026-11-03',linkedExpenseId:'question-cafe'},
@@ -10450,14 +10451,32 @@ const JOURNEYS = {
       document.documentElement.dataset.theme='dark';
     });
     await go(page,'expenses','data-expenses-sub','budget');
+    const folder = process.env.PIP_SHOTS;
+    await page.locator('#moneyReviewInbox').click();
+    const suggestions = page.locator('[data-review-section="suggestions"]');
+    await suggestions.getByRole('heading',{name:/Pip suggests/}).waitFor();
+    const suggestion = suggestions.locator('[data-review-row="hint:essential-lifestyle|question-streaming"]');
+    await suggestion.locator('summary').click();
+    await suggestion.getByRole('button',{name:'Make it Lifestyle'}).waitFor();
+    check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Needs',
+      'Pip applied the suggestion before confirmation');
+    if(folder){
+      await suggestions.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,'pip-suggests-mobile.png'),style:'#toastWrap{visibility:hidden}'});
+    }
+    await suggestion.getByRole('button',{name:'Make it Lifestyle'}).click();
+    check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Wants','confirming Pip’s suggestion did not update the budget');
+    await page.getByRole('button',{name:'Undo',exact:true}).last().click();
+    check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Needs','undo did not restore the prior budget class');
     const requests = [];
     page.on('request',request=>{if(['xhr','fetch'].includes(request.resourceType())) requests.push(request.url());});
     const before = await st(page,'JSON.stringify(state.transactions)');
-    const opener = page.locator('#expensesSub-budget').getByRole('button',{name:'Ask your data',exact:true});
+    const opener = page.locator('#expensesSub-budget').getByRole('button',{name:'Ask Pip',exact:true});
     await opener.click();
-    const dialog = page.getByRole('dialog',{name:'Ask your data'});
+    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
     await dialog.getByRole('button',{name:'Compare Lifestyle spending',exact:true}).click();
     await dialog.getByText('$15.00 more spent · Lifestyle',{exact:true}).waitFor();
+    await dialog.locator('.money-question-speaker').getByText('Pip',{exact:true}).waitFor();
     const input = dialog.getByLabel('Your question');
     const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
     await ask('How much did I spend on groceries this month?');
@@ -10472,8 +10491,7 @@ const JOURNEYS = {
     await page.setViewportSize({width:320,height:700});
     check(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'chat overflowed on a narrow phone');
     await page.setViewportSize({width:390,height:844});
-    const folder = process.env.MONEY_CHAT_SHOTS;
-    if(folder) await page.screenshot({path:path.join(folder,'ask-your-data-mobile.png'),style:'#toastWrap{visibility:hidden}'});
+    if(folder) await page.screenshot({path:path.join(folder,'ask-pip-mobile.png'),style:'#toastWrap{visibility:hidden}'});
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     check(await opener.evaluate(el=>document.activeElement===el),'closing chat did not return focus to its button');

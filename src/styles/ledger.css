@@ -1823,7 +1823,7 @@
   .bh-review-group{ padding-block:12px; }
   .bh-review-group + .bh-review-group, .bh-review-footer{ border-top:1px solid var(--border); }
   .bh-review-group h3{ display:flex; align-items:center; gap:8px; margin:2px 0 7px; font-size:var(--fs-md); font-weight:600; }
-  .bh-review-group h3 span{ display:inline-grid; place-items:center; min-width:24px; min-height:22px; padding-inline:6px; border-radius:999px;
+  .bh-review-group h3 span:last-child{ display:inline-grid; place-items:center; min-width:24px; min-height:22px; padding-inline:6px; border-radius:999px;
     background:var(--paper-sunken); color:var(--ink-soft); font-family:var(--font-num); font-size:var(--fs-xs); }
   .bh-review-item > summary{ display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; min-height:48px;
     padding:8px 4px 8px 0; list-style:none; cursor:pointer; }
@@ -2559,14 +2559,24 @@
 
 .app-dialog.money-questions{ width:min(560px,calc(100% - 24px)); }
 .money-questions-entry{ display:flex; justify-content:flex-end; margin-bottom:6px; }
+.pip-avatar{ --pip-size:22px; position:relative; display:inline-block; flex:none; width:var(--pip-size); height:var(--pip-size); border-radius:50%;
+  color:var(--tab-money-ink); background:var(--tab-money-wash); }
+.pip-avatar::before{ content:""; position:absolute; inset:22% 20% 26%; border:1.5px solid currentColor; border-radius:4px;
+  background:radial-gradient(circle at 33% 50%,currentColor 0.8px,transparent 1px),radial-gradient(circle at 67% 50%,currentColor 0.8px,transparent 1px); }
+.pip-avatar::after{ content:""; position:absolute; inset-inline-start:34%; inset-block-end:19%; width:17%; height:17%; background:var(--tab-money-wash);
+  border-inline-start:1.5px solid currentColor; border-block-end:1.5px solid currentColor; transform:skewY(-26deg); }
+[data-money-questions]{ display:inline-flex; align-items:center; gap:6px; }
 .money-questions-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.money-questions-head h2{ margin:0; }
+.money-questions-head h2{ display:flex; align-items:center; gap:8px; margin:0; }
+.money-questions-head .pip-avatar{ --pip-size:34px; }
 .money-questions .money-questions-private{ font-size:var(--fs-sm); color:var(--ink-soft); margin:0 0 8px; }
 .money-questions-log{ display:grid; gap:12px; max-height:min(44dvh,28rem); overflow:auto; overscroll-behavior:contain; }
 .money-questions-log:empty{ display:none; }
 .money-questions-exchange{ display:grid; gap:8px; min-width:0; }
 .money-questions .money-question-text{ justify-self:end; max-width:90%; padding:8px 12px; margin:0; border-radius:var(--inner-radius); background:var(--tab-money-wash); color:var(--tab-money-ink); }
 .money-question-answer{ border:1px solid var(--border); border-radius:var(--inner-radius); padding:10px 12px; overflow-wrap:anywhere; }
+.money-question-speaker{ display:flex; align-items:center; gap:6px; margin-bottom:4px; color:var(--ink-soft); font-size:var(--fs-xs); font-weight:600; }
+.money-question-speaker .pip-avatar{ --pip-size:20px; }
 .money-question-answer p{ margin:4px 0 0; font-size:var(--fs-sm); color:var(--ink-soft); }
 .money-question-answer dl{ display:grid; gap:4px; margin:8px 0 0; }
 .money-question-answer dl div{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; }

@@ -4843,7 +4843,7 @@ Done when: the import graph has no cycle; expenses.js is split into its sections
 
 ### From Luiz, 5 December 2026
 
-## 273. `[ ]` The addflow wizard for the forms that still use the plain form
+## 273. `[~]` The addflow wizard for the forms that still use the plain form
 Do: adding something one question at a time already exists (calc/addflow.js, components/addflow.js) for a
 person, a budget line, an account, a holding and a property — one question a screen, Skip on what can wait,
 a check screen at the end. The forms still added through the plain floating-label form are the income line,

@@ -643,6 +643,10 @@ export function wireAddButtons(){
     if(sec && sec.def.add && sec.def.add(parsed.group)) return;
     // November 2026: a budget line asks one question at a time — what it's for, how much and how often, the account.
     if(parsed.section === "shared"){ addExpenseByFlow(parsed.section, parsed.group, ""); return; }
+    // December 2026: an income line asks one question at a time too — whose, pay or something else, what it's
+    // called, how much and how often, super and sacrifice on pay. The person after the colon is whose it is
+    // ("" on the household's own button); the flow can change it.
+    if(parsed.section === "income"){ addIncomeByFlow(parsed.section, parsed.group); return; }
     addRow(parsed.section, parsed.group, "");
   });
   document.getElementById("incomeExportCsvBtn").addEventListener("click", exportIncomeCsv);
@@ -675,5 +679,9 @@ function addRow(section, groupValue, addCategory, fields){
 
 export function addExpenseByFlow(section, group, category){
   openAddFlow("expense", { category: category, onAdd: function(fields){ addRow(section, group, category, fields); } });
+}
+
+export function addIncomeByFlow(section, group){
+  openAddFlow("income", { person: group || "", onAdd: function(fields){ addRow(section, group, "", fields); } });
 }
 export { addRow, closeActiveModernRow, findProperty, openNewRowModal, refreshAfterLedgerChange, rerenderTableFor, wireModernRowToggle };

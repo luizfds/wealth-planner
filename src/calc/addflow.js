@@ -13,6 +13,7 @@
 import { calcRepaymentMonthly } from "./property.js";
 import { addPurchase, purchaseFromPlan } from "./purchase.js";
 import { setAccountBalance } from "./accounts.js";
+import { periodsOf } from "./ledger.js";
 
 /** @param {any} v */
 function num(v){ var n = Number(String(v == null ? "" : v).replace(/[\s,$]/g, "")); return isFinite(n) ? n : 0; }
@@ -32,6 +33,18 @@ export function flowSteps(flow, a){
     s.push("balance");
     return s;
   }
+  if(flow === "income"){
+    // An income line: whose, pay or something else, what it's called, how much and how often. Super and
+    // sacrifice only mean anything on pay, so they only ask on a Gross row — and the sacrifice's figure
+    // only asks when a sacrifice was chosen at all.
+    var inc = ["person", "type", "name", "amountFreq"];
+    if(a.incomeType === "Gross"){
+      inc.push("super", "sacrifice");
+      if(a.sacrificeMode === "percent" || a.sacrificeMode === "amount") inc.push("sacrificeValue");
+    }
+    inc.push("account", "check");
+    return inc;
+  }
   if(a.kind === "buying") return ["kind", "name", "use", "priceDeposit", "settlement", "buyLoan", "check"];
   var steps = ["kind", "name", "bought", "value", "hasLoan"];
   if(a.hasLoan === true) steps.push("loanBalance", "loanRate", "loanRepay");
@@ -44,6 +57,21 @@ export function stepNeeds(flow, step, a){
   if(step === "kind") return has(a.kind) ? "" : "Choose one to go on.";
   if(step === "name" && flow === "person") return !has(a.name) ? "Their name, as you'd say it." : (a.taken || []).indexOf(String(a.name).trim()) !== -1 ? "There's already someone called that." : "";
   if(step === "name" && flow === "expense") return has(a.name) ? "" : "Name it — what it's for.";
+  if(step === "name" && flow === "income") return has(a.name) ? "" : "Give it a name — \"Sam's pay\", \"Rent\", whatever you'd call it.";
+  if(step === "person") return a.person !== undefined ? "" : "Choose whose it is — or the household.";
+  if(step === "type"){
+    if(a.incomeType !== "Gross" && a.incomeType !== "Net") return "Choose one to go on.";
+    // A Gross row with nobody on it is dead money — the tax chain only ever taxes a person's pay —
+    // so the wizard never makes one; the type screen itself won't offer it for the household.
+    if(a.incomeType === "Gross" && !has(a.person)) return "Pay belongs to a person — go back and pick one.";
+    return "";
+  }
+  if(step === "sacrificeValue"){
+    var sv = num(a.sacrificeValue);
+    if(!(sv > 0)) return "How much — more than none.";
+    if(a.sacrificeMode === "percent" && sv > 100) return "A percentage can't be more than 100.";
+    return "";
+  }
   if(step === "symbol") return /^[A-Za-z0-9.]{1,12}$/.test(String(a.symbol || "").trim()) ? "" : "The code it trades under — up to 12 letters or numbers.";
   if(step === "units") return Number(String(a.units || "").replace(/[\s,]/g, "")) > 0 ? "" : "How many units — more than none.";
   if(step === "name") return has(a.name) ? "" : (flow === "account" ? "Give it a name — the bank and the account." : "Give it a name — a street, a suburb, or \"Home\".");
@@ -89,6 +117,11 @@ export function liveLine(step, a, fmt){
     var price = num(a.price), dep = num(a.deposit);
     if(!(price > 0)) return "";
     return dep > 0 ? pct(dep / price) + " down — a loan of about " + fmt(suggestedLoan(a)) + "." : "";
+  }
+  if(step === "amountFreq"){
+    var amt = num(a.amount);
+    if(amt > 0 && a.freq && a.freq !== "Monthly") return "That's about " + fmt(periodsOf(amt, a.freq).monthly) + " a month.";
+    return "";
   }
   if(step === "buyLoan"){
     var lp = num(a.price), la = num(a.loanAmount);
@@ -158,6 +191,21 @@ export function addPersonFromAnswers(st, a, genId){
     st.tax.settings[name] = Object.assign({}, st.tax.settings[name], { dateOfBirth: String(a.dob) });
   }
   return row;
+}
+// An income line: what the wizard's answers make (rows.js addRow makes the row, filed under the
+// person it was added from — these fields land on top of its defaults, including the person).
+// A Gross row is pay — it needs a person, and super and sacrifice only mean anything on pay —
+// so a household row is Net, super not applicable, no sacrifice, whatever the answers said.
+export function incomeFieldsFromAnswers(a){
+  a = a || {};
+  var gross = a.incomeType === "Gross" && has(a.person);
+  return { what: String(a.name || "").trim(), person: String(a.person || ""),
+    incomeType: gross ? "Gross" : "Net", amount: num(a.amount),
+    freq: a.freq || (gross ? "Yearly" : "Monthly"),
+    superMode: gross ? (a.superMode || "On top") : "N/A",
+    sacrificeMode: gross ? (a.sacrificeMode || "none") : "none",
+    sacrificeValue: gross ? num(a.sacrificeValue) : 0,
+    account: String(a.account || "") };
 }
 // A budget line's own fields (rows.js addRow makes the row, filed under the group it was added from).
 export function expenseFieldsFromAnswers(a){

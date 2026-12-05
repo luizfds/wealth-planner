@@ -5410,7 +5410,11 @@ const JOURNEYS = {
     check((await panel.locator('[data-as-net]').textContent()).includes('900.00'), 'statement net preview changed');
     await panel.locator('[data-as-log]').click();
     const statement = (await saved('agentStatements')).at(-1);
-    check(statement.net === 900 && statement.txIds.length === 2, 'statement did not record its net and bills');
+    // Item 275: the fee is a transaction too, so the statement records three — the two bills
+    // and the fee — not two.
+    check(statement.net === 900 && statement.txIds.length === 3, 'statement did not record its net, bills and fee');
+    const feeTx = await stored(page, 'state.transactions.find(x => x.id === ' + JSON.stringify(statement.feeTxId) + ')');
+    check(feeTx && feeTx.amount === 100 && feeTx.what === 'Management fees' && feeTx.linkedExpenseId, 'statement fee was not logged as a transaction on the fee line');
     check(await stored(page, 'state.incomeLog.find(x => x.id === ' + JSON.stringify(statement.incomeId) + ').account') === accountName, 'statement receipt account changed');
     await tab('activity');
     const line = page.locator('[data-pa-line="' + statement.txIds[0] + '"]');

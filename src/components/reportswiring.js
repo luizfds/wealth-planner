@@ -7,6 +7,7 @@ import { shiftMonth as mdShiftMonth } from "../calc/monthdetail.js";
 import { shareTableCsv, exportTableCsv } from "../lib/backup.js";
 import { localDateStr } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
+import { showFormDialog } from "../lib/formfocus.js";
 import { state, persist, commit } from "../state.js";
 import { monthDetailUi, shownMonth as mdShownMonth } from "./monthdetail.js";
 import { renderMonthReview } from "./monthreview.js";
@@ -74,7 +75,8 @@ export function openReportChooser(){
     var rect = dialog.getBoundingClientRect();
     if(e.target === dialog && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) close();
   });
-  draw(); dialog.showModal(); search.focus();
+  draw();
+  showFormDialog(dialog, search, dialog.querySelector("[data-report-chooser-close]"));
 }
 
 // After a redraw that removed the control used, focus goes where the next step is.

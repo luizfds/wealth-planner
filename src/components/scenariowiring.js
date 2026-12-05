@@ -14,6 +14,7 @@ import { newChange } from "../calc/scenariolegs.js";
 import { buildScenario } from "../calc/scenariotemplates.js";
 import { localDateStr } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { commit, genId, state, onPendingWork, defaultHomeBlock, defaultPurchaseConfig, defaultInvestConfig } from "../state.js";
 import { calcFor, calcQ, calcOutHtml } from "./calculators.js";
 import { mrQ, makeRealSheetHtml } from "./makereal.js";
@@ -83,7 +84,7 @@ export function wireScenarioEditor(){
       changeOpen[c.id] = true;
       afterScenarioChange();
       var first = document.querySelector('[data-scf-id="' + c.id + '"]');
-      if(first) first.focus();
+      focusOnOpen(first, document.querySelector('[data-sc-toggle="' + c.id + '"]'));
       return;
     }
     var tg = e.target.closest("[data-sc-toggle]");
@@ -115,8 +116,11 @@ export function wireScenarioEditor(){
   var startSheetRoot = document.getElementById("startSheetRoot");
   function renderStartSheet(){
     startSheetRoot.innerHTML = startQ.open ? startSheetHtml() : "";
-    var f = startQ.open && startSheetRoot.querySelector(startQ.key ? "[data-sq]" : "[data-sq-pick]:not([disabled])");
-    if(f) f.focus();
+    if(!startQ.open) return;
+    var close = startSheetRoot.querySelector("[data-sq-close]");
+    var first = startSheetRoot.querySelector(startQ.key ? "[data-sq]" : "[data-sq-pick]:not([disabled])");
+    if(startQ.key) focusOnOpen(first, close);
+    else (first || close)?.focus();
   }
   function openStartSheet(){ startQ.open = true; startQ.key = null; renderStartSheet(); pushActiveOverlay(function(){ startQ.open = false; startQ.key = null; renderStartSheet(); }); }
   function makeScenarioFrom(built){

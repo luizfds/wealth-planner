@@ -4,6 +4,7 @@
 // refresh, the period selector and keyboard shortcuts.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
+import { focusOnOpen } from "../lib/formfocus.js";
 import { setLineProperty } from "../calc/propertymoney.js";
 import { fireSettings } from "../calc/fire.js";
 import { setPlanningAge } from "../calc/people.js";
@@ -133,7 +134,8 @@ function openPayCard(){
   renderTransactions();
   transferForm.preset = null;
   var f = document.querySelector('#transactionsTable [data-tf="amount"]');
-  if(f){ f.scrollIntoView({ block: "center" }); f.focus(); }
+  if(f) f.scrollIntoView({ block: "center" });
+  focusOnOpen(f, document.querySelector("#transactionsTable [data-tf-cancel]"), { preventScroll:true });
   if(!card) showToast("No credit card yet — add one under Accounts → Bank accounts");
 }
 // Income and Assets name their add buttons after the group they belong to (a person, an asset

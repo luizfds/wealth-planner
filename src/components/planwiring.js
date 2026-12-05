@@ -4,6 +4,7 @@
 // Retirement.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
+import { focusOnOpen } from "../lib/formfocus.js";
 import { recalcComputedItems, currentScenario } from "../calc/engine.js";
 import { whatIfMoved, keepWhatIf } from "../calc/whatif.js";
 import { exportProjectionCsv } from "../lib/backup.js";
@@ -193,7 +194,10 @@ export function wireProjections(){
   leBody.addEventListener("click", function(e){
     var add = e.target.closest("[data-le-add]");
     if(add){ var ev = addLifeEvent(add.getAttribute("data-le-add")); persist(); renderLifeEvents(); renderProjectionOutputs();
-      var f = leBody.querySelector('[data-le-id="' + ev.id + '"] [data-le-field="what"]'); if(f){ f.focus(); f.select(); } return; }
+      var row = leBody.querySelector('[data-le-id="' + ev.id + '"]');
+      focusOnOpen(row?.querySelector('[data-le-field="what"]'), row?.querySelector("summary"), { select:true });
+      return;
+    }
     var rm = e.target.closest("[data-le-remove]");
     if(rm){ removeLifeEvent(rm.getAttribute("data-le-remove")); persist(); renderLifeEvents(); renderProjectionOutputs(); }
   });

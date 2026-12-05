@@ -14,6 +14,7 @@ import { recordRentReview } from "../calc/propertylife.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { pdfLines } from "../lib/pdftext.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, genId, commit, onStateReplaced, onSaved } from "../state.js";
 import { renderAssetsSummary, patchOffsetsRow } from "./assets.js";
 import { renderCards, renderDetail } from "./dashboard.js";
@@ -150,7 +151,7 @@ export async function openPurchaseBillInvoice(propertyId, billId){
   card.querySelector('[data-prop-tab][data-tab="money"]')?.click();
   bill.open = true;
   const invoice = bill.querySelector("[data-property-bill-invoice]");
-  invoice.focus({preventScroll:true});
+  focusOnOpen(invoice, bill.querySelector("summary"), { preventScroll:true });
   invoice.scrollIntoView({block:"center"});
 }
 
@@ -759,7 +760,7 @@ export function wireProperties(){
       var card = edit.closest(".property-card");
       card.classList.add("is-editing");
       var first = card.querySelector('.prop-edit input');
-      if(first) first.focus();
+      focusOnOpen(first, card.querySelector("[data-prop-edit-done]"));
     } else renderProperties();
   });  // A property's tabs (v3.61.0): every panel is already rendered, so switching is a visibility
   // toggle — no re-render, nothing typed in another tab is lost.

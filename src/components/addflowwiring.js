@@ -10,6 +10,7 @@ import { getTaxPeople } from "../calc/tax.js";
 import { purchasePlans } from "../calc/purchase.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
 import { confirmDialog } from "../lib/dialogs.js";
+import { focusOnOpen, showFormDialog } from "../lib/formfocus.js";
 import { addFlowUi, addFlowHtml } from "./addflow.js";
 import { propertyEditing } from "./properties.js";
 
@@ -40,12 +41,14 @@ function readAnswers(){
 }
 function steps(){ return flowSteps(addFlowUi.flow, addFlowUi.answers); }
 
-function draw(focusWhat){
+function draw(focusWhat, opening = false){
   var d = dialog();
   d.innerHTML = addFlowHtml(addFlowUi);
-  // The answer, ready to type — or the error's field, or the chosen option; a question with none, its heading.
+  var heading = d.querySelector("#addFlowQ");
   var target = focusWhat === "heading" ? null : d.querySelector('.af-choices input:checked, .af-big, .af-form .fbox-control, .af-choices input:not([disabled])');
-  (target || d.querySelector("#addFlowQ")).focus({ preventScroll: true });
+  if(opening) showFormDialog(d, target, heading);
+  else if(addFlowUi.error && target) target.focus({ preventScroll: true });
+  else focusOnOpen(target, heading, { preventScroll: true });
 }
 
 // November 2026: also a person, a budget line (`ctx`: { section, group, category, onAdd(fields) } — rows.js makes the row)
@@ -82,8 +85,7 @@ export function openAddFlow(flow, ctx){
   if(flow === "income" && flowCtx.person) addFlowUi.answers.person = flowCtx.person;
   var d = dialog();
   d.returnValue = "";
-  d.showModal();
-  draw();
+  draw(null, true);
 }
 
 function go(to){

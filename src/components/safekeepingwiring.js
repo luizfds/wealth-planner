@@ -1,3 +1,4 @@
+import { focusOnOpen } from "../lib/formfocus.js";
 import { textDialog, confirmDialog, choiceDialog, whenDialogsClosed } from "../lib/dialogs.js";
 // ---------------- Safekeeping and sync, wired (v3.206.1, item 237) ----------------
 //
@@ -33,7 +34,10 @@ function showLock(){
   document.documentElement.classList.add("is-locked");
   lockScreen.hidden = false;
   document.getElementById("lockError").hidden = true;
-  var inp = document.getElementById("lockInput"); inp.value = ""; setTimeout(function(){ inp.focus(); }, 30);
+  var inp = document.getElementById("lockInput"); inp.value = "";
+  setTimeout(function(){
+    if(!lockScreen.hidden) focusOnOpen(inp, lockScreen.querySelector("button[type=submit]"));
+  }, 30);
 }
 function unlock(){
   try{ sessionStorage.setItem("wealthPlanner.unlocked", "1"); }catch(e){}

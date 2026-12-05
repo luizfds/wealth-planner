@@ -1,4 +1,5 @@
 // ---------------- Buying a home: its listeners (November 2026) — buying.js draws it ----------------
+import { focusOnOpen } from "../lib/formfocus.js";
 import { state, commit, genId, setState } from "../state.js";
 import { syncDepositAsset, settlePurchase, scheduledPurchaseCosts, separatePurchaseBills, removePurchase,
   costAmount, setCostPaid, setPurchaseCostAmount, paymentDate, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
@@ -192,7 +193,7 @@ function focusBuyingCost(card, costId){
   row.open = true;
   const field = row.querySelector('[data-cost-field="amount"]');
   field?.scrollIntoView({ block:"center" });
-  field?.focus({ preventScroll:true });
+  focusOnOpen(field, row.querySelector("summary"), { preventScroll:true });
 }
 
 // A change, saved and redrawn, with Undo back to how it was (Settled and Remove change two lists at once).
@@ -278,7 +279,7 @@ export function wireBuying(){
         const fold = target.closest("details");
         if(fold) fold.open = true;
         target.scrollIntoView({ behavior: "smooth", block:"center" });
-        target.focus({ preventScroll:true });
+        focusOnOpen(target, fold?.querySelector("summary") || editBtn, { preventScroll:true });
       }
       return;
     }
@@ -293,7 +294,10 @@ export function wireBuying(){
       buyUi.open[c.id] = true;
       commit(["purchases"]);
       var input = document.getElementById("buy-" + p.id + "-" + c.id + (preset ? "-amount" : "-what"));
-      if(input){ input.scrollIntoView({ behavior: "smooth", block: "center" }); input.focus({ preventScroll: true }); }
+      if(input){
+        input.scrollIntoView({ behavior:"smooth", block:"center" });
+        focusOnOpen(input, input.closest("[data-buy-cost]")?.querySelector("summary"), { preventScroll:true });
+      }
       return;
     }
     var del = e.target.closest("[data-buy-cost-del]");

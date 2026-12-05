@@ -31,6 +31,7 @@ import { receiptsFieldHtml, txOwnerKey } from "./receipts.js";
 import { txGrid, txGridHtml, budgetPlanHtml, billsCalendarHtml, txFilters, txSelect, transferForm, splitEditing, currentTxFilter, filterBarHtml, dayHeaderHtml, totalsLineHtml, inRowHtml, transferRowHtml, selectBoxHtml, bulkBarHtml, transferFormHtml, splitEditorHtml, kindChipsHtml, txFiltersActive } from "./cashflow.js";
 import { modernPlainRowHtml, modernRowSummaryHtml, modernRowEditHtml, modernRowShellHtml, optionsHtml, hasEnded } from "../lib/ledger-table.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { parseCsv, exportYearTransactionsCsv } from "../lib/backup.js";
 import { categoryLook, renameCategoryLook, CATEGORY_COLORS, CATEGORY_ICONS } from "../calc/categorylook.js";
 import { FLEX_KINDS, FLEX_LABELS, flexKindOf, flexMonth, flexTotals } from "../calc/flexbudget.js";
@@ -915,7 +916,7 @@ export function openQuickLog(projectId, itemId, payment, receipt){
     if(input && amount > 0){
       input.value = String(amount / 100);
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.select();
+      focusOnOpen(input, null, { select:true });
     }
   }
 }
@@ -1294,12 +1295,7 @@ export function renderQuickLogSheet(){
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>' +
         (quickLog.receipt ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field — account, link, description →') + '</button>' +
     '</div></div>';
-  var amountInput = document.getElementById("quickLogAmount");
-  // Focus lands on the amount every time the sheet re-renders (a chip page change, expanding the
-  // date row) — the amount is always the next thing to type, and re-rendering would otherwise
-  // silently drop focus to the body. Preserved across those re-renders by the caller reading the
-  // old value back in (see app.js's quick-log click handler).
-  if(amountInput) amountInput.focus();
+  focusOnOpen(root.querySelector("#quickLogAmount"), root.querySelector("[data-qlog-close]"), { preventScroll:true });
 }
 
 // ---------------- Transactions: real dated spend, separate from the planned budget ----------------

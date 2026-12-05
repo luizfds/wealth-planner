@@ -13,6 +13,7 @@ import { exportIncomeCsv, exportExpensesCsv, exportAssetsCsv, exportPropertyLoan
 import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { materializeRowEdit, editRowEditSource } from "../lib/ledger-table.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { readNumberField, markField } from "../lib/validate.js";
 import { sectionOf, parseAdd, runRowAction } from "../lib/sections.js";
 import { redraw } from "../lib/views.js";
@@ -523,11 +524,8 @@ function openModernRow(row, openState, key, autoFocus, freshItem){
   if(!autoFocus) return;
   var firstField = row.querySelector(".m-row-edit input, .m-row-edit select");
   if(firstField){
-    firstField.focus();
-    // A freshly-added item's "What" field still holds its generic default ("New item", "New
-    // loan", "New asset"...) — select it so typing immediately replaces it, rather than
-    // requiring a select-all first.
-    if(firstField.tagName === "INPUT" && /^New /.test(firstField.value)) firstField.select();
+    // Desktop can type over the default name immediately. The row dialog already owns focus on touch.
+    focusOnOpen(firstField, null, { select:firstField.tagName === "INPUT" && /^New /.test(firstField.value) });
   }
 }
 function wireModernRowToggle(containerId, openState){

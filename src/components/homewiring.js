@@ -3,6 +3,7 @@
 // Home: the scenario cards' and figures' links, Review, Benchmarks, arranging Home and the summary's to-dos.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
+import { focusOnOpen } from "../lib/formfocus.js";
 import { renderNotifBadge, followNotification } from "./notifpanel.js";
 import { markNotificationRead } from "../lib/notifications.js";
 import { canReviewBankBalance, markReviewed, setBankStatement, setStatementAmount, monthLabel, monthBounds } from "../calc/monthreview.js";
@@ -80,7 +81,7 @@ function renderBenchmarksOther(){
   var sel = benchmarksBody.querySelector("[data-bm-symbol]");
   if(!sel || benchmarksBody.querySelector("[data-bm-other]")) return;
   sel.closest("label").insertAdjacentHTML("afterend", '<label>ASX code <input class="field-control" type="text" data-bm-other maxlength="8" style="width:80px;text-transform:uppercase" placeholder="A200"></label>');
-  benchmarksBody.querySelector("[data-bm-other]").focus();
+  focusOnOpen(benchmarksBody.querySelector("[data-bm-other]"), sel);
 }
 function renderHomeArrange(focusSel){
   homeArrangeRoot.innerHTML = homeArrangeOpen ? homeArrangeHtml() : "";
@@ -276,7 +277,7 @@ export function wireBenchmarks(){  // v3.35.0: Dashboard → Benchmarks controls
       if(addGoal(kind, cat) === false){ showToast("Add a category first (Settings → Categories)"); return; }
       renderBenchmarks();
       var inputs = benchmarksBody.querySelectorAll("[data-goal-target]");
-      if(inputs.length){ inputs[inputs.length - 1].focus(); inputs[inputs.length - 1].select(); }
+      focusOnOpen(inputs[inputs.length - 1], benchmarksBody.querySelector("[data-goal-add]"), { select:true });
       return;
     }
     var goalDel = e.target.closest("[data-goal-del]");

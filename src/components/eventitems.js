@@ -1,3 +1,4 @@
+import { focusOnOpen } from "../lib/formfocus.js";
 import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { tripSpend } from "../calc/trips.js";
 import { state, commit, genId } from "../state.js";
@@ -87,7 +88,8 @@ export function wireEventItems(body){
     form.dataset.itemId = item ? item.id : "";
     form.hidden = cancel;
     add.hidden = !cancel;
-    (cancel ? add : form.elements.name).focus();
+    if(cancel) add.focus();
+    else focusOnOpen(form.elements.name, form.querySelector("[data-cancel-event-item]"), { preventScroll:true });
   });
   body.addEventListener("input", function(e){
     if(e.target.matches('[data-event-item-form] [name="name"]')) e.target.setCustomValidity("");

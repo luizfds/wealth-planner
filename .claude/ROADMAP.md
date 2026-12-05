@@ -6488,3 +6488,8 @@ and let source follow-ups reopen the records behind the last answer.
 
 `[x]` Put Pip’s avatar beside Search in the shared header and move the chat entry points there.
 Keep the local chat over the current page and budget suggestions in Money.
+
+## Keep the mobile keyboard closed when forms open (December 2026)
+
+`[x]` Give newly opened forms a non-editable focus target on touch devices. Keep focus on the
+field when the user is typing, navigating with the keyboard or fixing a validation error.

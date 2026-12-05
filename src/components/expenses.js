@@ -704,9 +704,11 @@ export var expenseReview = null;
 // v3.113.0: Catch up is the bills that have fallen due and not been logged (calc/bills.js
 // billsToConfirm), each with its expected date and amount, confirmed together — not every line
 // overdue against its own frequency one card at a time, which put the weekly groceries in the same
-// queue as the electricity bill and asked for an amount and a date each time. A bill on a card or
-// paid by the property manager comes in with its statement, so it isn't offered. When a statement
-// later brings the same payment in, the import flags the hand-logged one (item 113).
+// queue as the electricity bill and asked for an amount and a date each time. A bill on a card is
+// offered too (item 274): confirming it logs the transaction on the card, so the card's balance
+// and the month's repayment forecast include it. A bill the property manager pays comes in with
+// their statement, so it isn't offered. When a statement later brings the same payment in, the
+// import flags the hand-logged one (item 113).
 function billsDue(){
   return billsToConfirm(loggableBudgetLineItems(currentScenario()), state.transactions, localDateStr(), state);
 }
@@ -753,6 +755,11 @@ export function confirmReviewBills(values){
     if(!b || !item || !v.checked) return;
     var amount = Number(v.amount);
     var t = logExpenseTransaction(item, amount > 0 ? amount : b.amount, v.date || b.due);
+    // A bill on a card is logged on the card — the line's own account may be an everyday account
+    // it was paid from before it moved to the card, and the card's balance and repayment forecast
+    // only see a transaction on the card. An explicit account (the single-bill sheet's "Paid from")
+    // still wins.
+    if(b.card && v.account == null) t.account = b.card;
     if(v.account != null) t.account = v.account;
     n++;
   });
@@ -765,13 +772,14 @@ export function expenseReviewRowsHtml(bills, items){
   return bills.map(function(b){
     var item = items.find(function(i){ return i.id === b.id; }) || {};
     var name = b.what || "Unnamed bill", due = fmtDate(b.due, { year: true });
-    var context = [item.category, item.account].filter(Boolean).join(" · ");
+    var context = [item.category, b.card ? "On " + b.card : item.account].filter(Boolean).join(" · ");
     var generic = !b.what || /^(spending|bill|expense)$/i.test(b.what.trim());
     var identity = name + " due " + due;
     return '<div class="bc-confirm-row" data-confirm-key="' + escapeAttr(b.key) + '">' +
       '<label class="bc-confirm-toggle"><input type="checkbox" class="bc-confirm-check"' + (b.checked ? ' checked' : '') + ' aria-label="Confirm ' + escapeAttr(identity) + '">' +
         '<span class="bc-confirm-name">' + escapeAttr(name) + '<small>Due ' + escapeAttr(due) + (b.estimated ? ' · expected' : '') + '</small>' +
         (context ? '<small>' + escapeAttr(context) + '</small>' : '') +
+        (b.card && b.payOn ? '<small>Goes out with the ' + escapeAttr(fmtDate(b.payOn, { year: true })) + ' repayment</small>' : '') +
         (generic ? '<small>This is the name saved in Budget. Rename that line to identify the bill.</small>' : '') + '</span></label>' +
       '<label class="bc-confirm-date-field"><span>Date paid</span><input type="date" class="bc-confirm-date field-control" value="' + escapeAttr(b.paidOn || b.due) + '" aria-label="Date paid for ' + escapeAttr(identity) + '"></label>' +
       '<label class="bc-confirm-amount-field"><span>Amount paid</span><span class="bc-confirm-amt"><span aria-hidden="true">$</span><input type="number" step="0.01" min="0" class="bc-confirm-amount field-control" value="' + b.amount + '" aria-label="Amount paid for ' + escapeAttr(identity) + '"></span></label>' +
@@ -803,6 +811,7 @@ export function renderExpenseReviewPanel(){
   root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel review-panel-wide" role="dialog" aria-label="Bills to confirm">' +
     head(bills.length + " bill payment" + (bills.length === 1 ? "" : "s") + " to confirm") +
     '<p class="review-hint" style="margin:0 0 10px">Fallen due and not logged yet, at the amount planned. Change an amount or date if it was different; untick any that wasn\'t paid.</p>' +
+    (bills.some(function(b){ return b.card; }) ? '<p class="review-hint">Bills on a card are logged on the card, and go out with its repayment.</p>' : '') +
     (repeated ? '<p class="review-hint">Some bills have more than one unpaid due date. Each row confirms one payment.</p>' : '') +
     '<div class="bc-confirm-list">' + rows + '</div>' +
     '<div class="review-actions"><button type="button" class="btn btn-primary" data-review-confirm>Confirm ' + bills.filter(function(b){ return b.checked; }).length + '</button></div>' +

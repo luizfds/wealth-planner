@@ -290,10 +290,13 @@ export function billLineStatus(item, transactions, today){
 }
 
 // v3.113.0: the bills that have fallen due and not been logged — what "Catch up" offers to
-// confirm in one go. Bills paid from an account only: a bill on a card arrives with the card's
-// statement, and one the property manager pays with theirs. From up to `back` days ago (default 62)
-// to today; a missed monthly bill appears once per month it was missed. Each: { id, what, due, amount,
-// estimated }, oldest first.
+// confirm in one go. Bills paid from an account, and bills on a card too (item 274): a card bill
+// arrives with the card's statement, but waiting for that leaves the card's balance and the
+// month's repayment forecast short until then, so Catch up offers it — confirming one logs the
+// transaction on the card, and it goes out with the card's repayment (`payOn`). A bill the
+// property manager pays with theirs is still not offered. From up to `back` days ago (default 62)
+// to today; a missed monthly bill appears once per month it was missed. Each: { id, what, due,
+// amount, estimated, card, payOn }, oldest first.
 export function billsToConfirm(items, transactions, today, opts){
   opts = opts || {};
   var from = addDays(today, -(opts.back || 62));
@@ -309,9 +312,9 @@ export function billsToConfirm(items, transactions, today, opts){
     Object.keys(r.days).forEach(function(d){
       if(d < from || d > today) return;
       r.days[d].forEach(function(b){
-        if(b.paid || b.card || b.agent || !(b.amount > 0)) return;
+        if(b.paid || b.agent || !(b.amount > 0)) return;
         if(first[b.id] && d < first[b.id]) return;
-        out.push({ id: b.id, what: b.what, due: d, amount: b.amount, estimated: !!b.estimated });
+        out.push({ id: b.id, what: b.what, due: d, amount: b.amount, estimated: !!b.estimated, card: b.card || "", payOn: b.payOn || "" });
       });
     });
   });

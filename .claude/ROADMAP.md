@@ -4854,7 +4854,7 @@ standalone loan and a property cost. Open question, not a commitment: a chat-lik
 to choose — try it on one flow and judge whether it reads well.
 Done when: adding an income line, a standalone loan and a property cost each asks one question at a time like adding a budget line does.
 
-## 274. `[ ]` Catch up asks about card bills too
+## 274. `[~]` Catch up asks about card bills too
 Do: Catch up only offers bills paid from an account — a bill on a card is excluded by design (calc/bills.js,
 `billsToConfirm`), on the grounds it arrives with the card's statement. Offer card bills in Catch up as
 well: confirming one logs a transaction on the card, linked to the budget line, so the card balance and the

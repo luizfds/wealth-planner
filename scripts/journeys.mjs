@@ -9392,11 +9392,15 @@ const JOURNEYS = {
   },
   async bills(page){
     // Leave an older occurrence for the bulk review. Current bills have their own Paid action.
+    // Item 274: one of them is on the card — last paid on the card, so Catch up offers it too.
     await page.evaluate(async () => {
       const { state, commit } = await import('/src/state.js');
       const account = state.accounts.find(a => a.type === "everyday").name;
+      const card = state.accounts.find(a => a.type === "credit").name;
       state.shared.push({ id:"bulk-power", what:"Example power bill", amount:115, freq:"Monthly", billKind:"bill", account });
       state.transactions.push({ id:"previous-power", date:"2026-09-20", amount:115, linkedExpenseId:"bulk-power", account });
+      state.shared.push({ id:"bulk-streaming", what:"Example streaming bill", amount:29, freq:"Monthly", billKind:"bill", account: card });
+      state.transactions.push({ id:"previous-streaming", date:"2026-09-06", amount:29, linkedExpenseId:"bulk-streaming", account: card });
       commit(["shared", "transactions"]);
     });
     await go(page, "expenses", "data-expenses-sub", "spending");
@@ -9404,11 +9408,23 @@ const JOURNEYS = {
     check(await page.locator('#reviewExpensesBtn').count() === 0, "Cash flow's header still carries a bills-to-confirm button");
     await openBillsToConfirm(page); await until(page, () => !!document.querySelector(".bc-confirm-row .bc-confirm-check:checked"));
     check(await page.locator("#expenseReviewRoot .bc-confirm-name").filter({hasText:"Example power bill"}).count() === 1, "the bulk review leaves out an older payment");
+    const cardRow = page.locator("#expenseReviewRoot .bc-confirm-row").filter({ hasText: "Example streaming bill" });
+    check(await cardRow.count() === 1, "the bulk review leaves out a card bill");
+    check((await cardRow.innerText()).includes("On Credit Card"), "a card bill isn't marked as on the card");
+    check((await cardRow.innerText()).includes("5 Nov 2026"), "a card bill doesn't say which repayment it goes out with");
     const n = await page.evaluate(() => document.querySelectorAll(".bc-confirm-row .bc-confirm-check:checked").length);
     check(n > 0, "the sheet lists no bills");
+    // The setup's previous payment is linked to the same line, so only the transactions the
+    // confirm adds count — the card check below would otherwise see two.
+    const cardBefore = await st(page, 'state.transactions.filter(function(t){ return t.linkedExpenseId === "bulk-streaming"; }).map(function(t){ return t.id; })');
     await click(page, "[data-review-confirm]"); await eventually(async () => await st(page, "state.transactions.length") > before);
     const after = await st(page, "state.transactions.length");
     check(after === before + n, "confirming " + n + " bills logged " + (after - before));
+    const cardLogged = await page.evaluate(async (beforeIds) => {
+      const { state } = await import('/src/state.js');
+      return state.transactions.filter(function(t){ return t.linkedExpenseId === "bulk-streaming" && beforeIds.indexOf(t.id) === -1; }).map(function(t){ return t.account; });
+    }, cardBefore);
+    check(cardLogged.length === 1 && cardLogged[0] === "Credit Card", "a confirmed card bill wasn't logged on the card: " + JSON.stringify(cardLogged));
     check(await page.evaluate(() => /Logged/.test(document.querySelector(".review-panel").innerText)), "no \"Logged\" note after confirming");
   },
   async transfer(page){

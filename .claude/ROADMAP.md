@@ -6483,3 +6483,8 @@ interpretation through the same planner calculations and source views as the bui
 
 `[x]` Open with a greeting and a chat composer. Offer searchable slash commands from the composer
 and let source follow-ups reopen the records behind the last answer.
+
+## Open Pip from any page (December 2026)
+
+`[~]` Put Pip’s avatar beside Search in the shared header and move the chat entry points there.
+Keep the local chat over the current page and budget suggestions in Money.

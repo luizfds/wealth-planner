@@ -876,9 +876,10 @@ function lastLoggedByExpense(){
   });
   return lastByExpense;
 }
-export function quickLogChipOrder(){
+export function quickLogChipOrder(date = localDateStr(), selected = null){
   var lastByExpense = lastLoggedByExpense();
   return loggableBudgetLineItems()
+    .filter(item=>item.id === selected || !isTidyArchive(item) || item.endDate >= date)
     .map(function(item, i){ return { item: item, i: i, last: lastByExpense[item.id] || "" }; })
     .sort(function(a, b){
       if(a.last !== b.last) return a.last > b.last ? -1 : 1;
@@ -1134,14 +1135,15 @@ function quickLogCategoryHtml(item){
 // the chip area so filtering can rewrite the chips without touching the input (see
 // setQuickLogChipFilter).
 function quickLogSearchHtml(){
-  if(!(state.projects || []).length && !(state.trips || []).length && quickLogChipOrder().length <= QUICK_LOG_CHIP_COUNT) return "";
+  // Backdating can bring archived lines back into the picker, so include them when deciding whether this sheet needs search.
+  if(!(state.projects || []).length && !(state.trips || []).length && loggableBudgetLineItems().length <= QUICK_LOG_CHIP_COUNT) return "";
   return '<input type="search" id="quickLogSearch" class="qlog-search" value="' + escapeAttr(quickLog.chipFilter || "") + '"' +
     ' placeholder="Search budget lines or events…" aria-label="Search budget lines or events" autocomplete="off">';
 }
 function quickLogChipHtml(item){
   var selected = quickLog.linkedId === item.id;
   return '<button type="button" class="qlog-chip' + (selected ? " is-selected" : "") + '" data-qlog-chip="' + escapeAttr(item.id) + '"' +
-    ' aria-pressed="' + (selected ? "true" : "false") + '">' + escapeAttr(item.what) + '</button>';
+    ' aria-pressed="' + (selected ? "true" : "false") + '">' + escapeAttr(budgetLineChoiceLabel(item)) + '</button>';
 }
 // The sign toggle sits under the amount rather than beside it: at 390px the amount field is the
 // full width of the sheet, and two pills squeezed in next to it would shrink the one thing this
@@ -1163,11 +1165,11 @@ function quickLogAmountRowHtml(){
     '</div>');
 }
 function quickLogChipsHtml(){
-  var ordered = quickLogChipOrder();
+  var today = quickLog.date || localDateStr();
+  var ordered = quickLogChipOrder(today,quickLog.linkedId);
   var filter = (quickLog.chipFilter || "").trim();
   var hasMore = ordered.length > QUICK_LOG_CHIP_COUNT;
   var events = availableEventBudgets(state, quickLog.projectId);
-  var today = quickLog.date || localDateStr();
   var recent = new Map();
   (state.transactions || []).forEach(function(t){
     var id = t.project || t.trip;
@@ -1409,7 +1411,7 @@ export function budgetLineOptgroupsHtml(selectedId){
     // a select with two selected options is a different kind of bug in every engine.
     var sel = !seenSelected && item.id === selectedId;
     if(sel) seenSelected = true;
-    return '<option value="' + escapeAttr(item.id) + '"' + (sel ? " selected" : "") + '>' + escapeAttr(item.what) + '</option>';
+    return '<option value="' + escapeAttr(item.id) + '"' + (sel ? " selected" : "") + '>' + escapeAttr(budgetLineChoiceLabel(item)) + '</option>';
   }
   var html = "";
   // Below the chip cap the whole list fits on one screen, and a "Recently used" group repeating
@@ -1426,6 +1428,10 @@ export function budgetLineOptgroupsHtml(selectedId){
     if(selected) html += '<optgroup label="Current selection">' + optionHtml(selected) + '</optgroup>';
   }
   return html;
+}
+function isTidyArchive(item){ return !!item.endDate && typeof item.budgetReplacement === "string"; }
+function budgetLineChoiceLabel(item){
+  return isTidyArchive(item) ? (item.what || "") + " · ended " + fmtDate(item.endDate,{year:true}) : item.what;
 }
 // The categories offered when *picking* one, alphabetical — state.categories is insertion order,
 // which carries no meaning for a reader and drifts further from useful with every category added

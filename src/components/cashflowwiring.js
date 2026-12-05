@@ -637,6 +637,7 @@ export function wireCashflowSheets(){
     }
     if(e.target.id === "quickLogDate"){
       quickLog.date = e.target.value;
+      setQuickLogChipFilter(quickLog.chipFilter);
       patchQuickLogTrip();
       var context = document.querySelector(".qlog-context");
       if(context) context.textContent = quickLogContextText(budgetLineItems().find(function(l){ return l.id === quickLog.linkedId; }));

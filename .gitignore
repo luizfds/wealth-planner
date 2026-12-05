@@ -2,3 +2,5 @@ wealth-planner-backup-*.json
 .claude/settings.local.json
 .DS_Store
 node_modules/
+
+/vendor/pip-webllm/

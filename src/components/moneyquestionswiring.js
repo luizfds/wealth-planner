@@ -1,16 +1,20 @@
 import { state } from "../state.js";
 import { answerMoneyQuestion, MONEY_QUESTIONS } from "../calc/moneyquestions.js";
 import { currentScenario } from "../calc/engine.js";
-import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, yearStartOf } from "../calc/ledger.js";
+import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
+import { incomeTargets } from "../calc/received.js";
 import { localDateStr } from "../lib/format.js";
+import { createPipModel, interpretPipQuestion, pipModelAvailability } from "../lib/pipmodel.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses.js";
-import { showExpensesSubpage } from "./nav.js";
+import { showExpensesSubpage, showPage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
 
 const STARTERS = ["Spending this month", "Compare Lifestyle spending", "Lifestyle budget left", "Bills due soon"];
-const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income" };
+const MORE_STARTERS = ["Biggest purchases", "Spending by category", "Income received", "Account balances"];
+const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts" };
+const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 
 function append(parent, tag, text, className){
   const node = document.createElement(tag);
@@ -22,8 +26,10 @@ function append(parent, tag, text, className){
 
 function openSource(source){
   if(source.kind === "transactions"){
-    return openFilteredTransactions({ direction:"out", from:source.from, to:source.to, line:source.line, category:source.category });
+    return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
+      line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "" });
   }
+  if(source.kind === "accounts") return showPage("accounts");
   if(source.month) applyPeriod(yearStartOf(householdYearBasis(),source.month),source.month);
   else if(source.kind === "bills") applyPeriod(null,"");
   showExpensesSubpage(source.kind);
@@ -42,24 +48,80 @@ function openMoneyQuestions(opener){
     '<p class="money-questions-private">Questions and answers stay on this device.</p>' +
     '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0"></div>' +
     '<div class="money-questions-starters" role="group" aria-label="Example questions"></div>' +
+    '<details class="money-questions-more"><summary>More questions</summary><div class="money-questions-starters" role="group" aria-label="More example questions"></div></details>' +
+    '<div class="money-questions-model" hidden><button class="link-btn" type="button" data-pip-model>Enable local model</button><small role="status"></small></div>' +
     '<form class="money-questions-form"><label for="moneyQuestionInput" class="visually-hidden">Your question</label>' +
-    '<input id="moneyQuestionInput" class="field-control" placeholder="Ask about spending, budget or bills" maxlength="240" required autocomplete="off">' +
+    '<input id="moneyQuestionInput" class="field-control" placeholder="Ask about your money" maxlength="240" required autocomplete="off">' +
     '<button type="submit" class="btn btn-primary">Ask</button></form>';
   const log = dialog.querySelector("[role=log]");
   const form = dialog.querySelector("form");
   const input = form.querySelector("input");
-  const examples = dialog.querySelector(".money-questions-starters");
+  const modelRow = dialog.querySelector(".money-questions-model");
+  const modelButton = modelRow.querySelector("button");
+  const modelStatus = modelRow.querySelector("[role=status]");
+  const modelApi = globalThis.LanguageModel;
+  const alive = new AbortController();
+  let model = null, busy = false;
   let nextSource = null, context = null, household = state;
   const close = ()=>requestCloseActiveOverlay();
 
-  function ask(value){
+  async function enableModel(){
+    modelButton.disabled = true;
+    modelStatus.textContent = "Preparing your browser’s local model…";
+    try{
+      const ready = await createPipModel(modelApi,alive.signal,percent=>{
+        modelStatus.textContent = "Downloading the local model · "+percent+"%";
+      });
+      if(alive.signal.aborted){ ready.destroy(); return; }
+      model = ready;
+      try { localStorage.setItem(PIP_MODEL_KEY,"1"); } catch {}
+      modelButton.textContent = "Disable local model";
+      modelStatus.textContent = "Local model ready";
+    }catch{
+      modelStatus.textContent = "Local model unavailable. Pip can still answer the example questions.";
+    }finally{ modelButton.disabled = false; }
+  }
+
+  pipModelAvailability(modelApi).then(status=>{
+    if(alive.signal.aborted || !["available","downloadable","downloading"].includes(status)) return;
+    modelRow.hidden = false;
+    let preferred = false;
+    try { preferred = localStorage.getItem(PIP_MODEL_KEY) === "1"; } catch {}
+    if(status === "available" && preferred) enableModel();
+    else modelStatus.textContent = status === "available" ? "Runs on this device" : "Your browser may need to download the model";
+  });
+  modelButton.addEventListener("click",()=>{
+    if(busy) return;
+    if(!model){ enableModel(); return; }
+    model.destroy(); model = null;
+    try { localStorage.removeItem(PIP_MODEL_KEY); } catch {}
+    modelButton.textContent = "Enable local model";
+    modelStatus.textContent = "Local model disabled";
+  });
+
+  async function ask(value){
     const question = value.trim();
-    if(!question) return;
+    if(!question || busy) return;
     if(household !== state){ log.replaceChildren(); context = null; household = state; }
     const scenario = currentScenario();
     const today = localDateStr();
-    const answer = answerMoneyQuestion(question,{ household:state, lines:budgetLineItems(scenario), categories:state.categories || [],
-      today, baseMonth:selectedMonth(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly },context);
+    const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
+      today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
+    let answer = answerMoneyQuestion(question,opts,context), interpreted = "";
+    if(answer.canInterpret && model){
+      busy = true;
+      input.readOnly = true;
+      modelStatus.textContent = "Pip is working out your question…";
+      const understood = await interpretPipQuestion(model,question,alive.signal);
+      busy = false;
+      input.readOnly = false;
+      if(alive.signal.aborted || household !== state) return;
+      modelStatus.textContent = "Local model ready";
+      if(understood){
+        const candidate = answerMoneyQuestion(understood,opts,context);
+        if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = understood; }
+      }
+    }
     context = answer.context || context;
     const exchange = append(log,"div",null,"money-questions-exchange");
     const bubble = append(exchange,"p",null,"money-question-text");
@@ -69,6 +131,7 @@ function openMoneyQuestions(opener){
     const speaker = append(card,"div",null,"money-question-speaker");
     append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
     append(speaker,"span","Pip");
+    if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
     append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows.length){
@@ -90,8 +153,9 @@ function openMoneyQuestions(opener){
     log.scrollTop = log.scrollHeight;
   }
 
-  STARTERS.forEach((label,index)=>{
-    const button = append(examples,"button",label,"chip");
+  const exampleGroups = dialog.querySelectorAll(".money-questions-starters");
+  STARTERS.concat(MORE_STARTERS).forEach((label,index)=>{
+    const button = append(exampleGroups[index<STARTERS.length ? 0 : 1],"button",label,"chip");
     button.type = "button";
     button.addEventListener("click",()=>ask(MONEY_QUESTIONS[index]));
   });
@@ -104,6 +168,8 @@ function openMoneyQuestions(opener){
   dialog.querySelector("[data-money-question-close]").addEventListener("click",close);
   document.body.append(dialog);
   pushActiveOverlay(()=>{
+    alive.abort();
+    model?.destroy();
     dialog.close();
     dialog.remove();
     if(nextSource) openSource(nextSource);

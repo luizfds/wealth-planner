@@ -53,9 +53,55 @@ test("bills use the calendar, including linked automatic payments and the next s
 test("asks for clarification or offers supported questions instead of guessing a value",()=>{
   assert.equal(ask("What should I invest in?").source,null);
   assert.equal(ask("Delete shopping transactions").source,null);
-  assert.equal(ask("How much did I spend today?").source,null);
-  assert.equal(ask("Why is my account balance down?").source,null);
-  assert.equal(ask("How much did I spend at Glimmerway?").source,null);
+  assert.match(ask("Why is my account balance down?").title,/current account balance/);
+  assert.match(ask("How much did I spend at Glimmerway?").title,/No spending logged/);
   assert.equal(ask("How much did I spend on Groceries and Eating out?").source,null);
   assert.equal(ask("How much did I spend in 2026-99?").source,null);
+});
+
+test("understands short follow-ups, merchants, weeks, rolling dates and explicit dates",()=>{
+  const household = {...options.household, transactions:options.household.transactions.concat({date:"2026-11-04",what:"Example Café",amount:20,linkedExpenseId:"cafes"})};
+  const opts = {...options,household};
+  const merchant = ask("How much at Example Cafe this week?",null,opts);
+  assert.match(merchant.title,/^\$20\.00 spent/);
+  assert.equal(merchant.source.text,"example cafe");
+  assert.equal(merchant.source.from,"2026-11-02");
+  assert.equal(merchant.source.to,"2026-11-05");
+  assert.equal(ask("Groceries last month?").title,"$50.00 spent · Groceries");
+  assert.equal(ask("How much did I spend today?").source.from,"2026-11-05");
+  assert.equal(ask("Spent from 2026-11-02 to 2026-11-04?",null,opts).title,"$190.00 spent");
+  assert.equal(ask("How much have I spent in the past 2 days?",null,opts).title,"$20.00 spent");
+  assert.equal(ask("How much did I spend on 2026-02-30?").source,null);
+  assert.equal(ask("What about last week?",merchant.context,opts).source.text,"example cafe");
+});
+
+test("ranks complete split purchases once and groups recorded spending by category",()=>{
+  const purchase = {date:"2026-11-02",what:"Example Household",splitWhat:"Example Household",splitGroup:"sample-charge",account:"Example Card"};
+  const household = {...options.household, transactions:options.household.transactions.concat(
+    {...purchase,amount:80,linkedExpenseId:"food"},{...purchase,amount:40,linkedExpenseId:"cafes"})};
+  const opts = {...options,household};
+  const top = ask("Biggest purchases this month",null,opts);
+  assert.equal(top.rows[0].value,"$120.00");
+  assert.equal(top.rows.filter(row=>row.label.startsWith("Example Household")).length,1);
+  const breakdown = ask("Where did my money go this month?",null,opts);
+  assert.equal(breakdown.rows[0].label,"Groceries");
+  assert.equal(breakdown.rows[0].value,"$160.00");
+});
+
+test("shows recorded income and the rolled account balance, including the source",()=>{
+  const household = {...options.household,
+    accounts:[{id:"debit",name:"Example Debit",type:"everyday",link:"asset:sample"},{id:"missing",name:"Example Card",type:"credit"}],
+    assets:[{id:"sample",category:"Cash",amount:400,history:[{date:"2026-11-01",value:400}]}],
+    transactions:[{date:"2026-11-02",amount:50,account:"Example Debit"}],
+    incomeLog:[{date:"2026-11-03",target:"income:sample",amount:200,account:"Example Debit"},{date:"2026-10-28",target:"income:sample",amount:150,account:"Example Debit"}]};
+  const opts = {...options,household,incomeLabels:()=>[{key:"income:sample",label:"Example pay"}]};
+  const moneyIn = ask("How much income did I receive in Example Debit last month?",null,opts);
+  assert.equal(moneyIn.title,"$150.00 received");
+  assert.equal(moneyIn.source.direction,"in");
+  assert.equal(moneyIn.source.account,"Example Debit");
+  const cash = ask("What is the balance in Example Debit?",null,opts);
+  assert.equal(cash.source.kind,"accounts");
+  assert.equal(cash.rows[0].value,"$550.00");
+  assert.match(cash.rows[0].label,/recorded 1 Nov 2026/);
+  assert.match(ask("Show my credit card balance",null,opts).rows[0].value,/No current balance/);
 });

@@ -2582,6 +2582,11 @@
 .money-question-answer dl div{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; }
 .money-question-answer dd{ margin:0; font-family:var(--font-num); font-weight:600; }
 .money-questions-starters{ display:flex; flex-wrap:wrap; gap:6px; margin-block:10px; }
+.money-questions-more{ margin-block:0 8px; }
+.money-questions-more summary{ cursor:pointer; font-size:var(--fs-sm); color:var(--tab-money-ink); padding:6px 0; }
+.money-questions-more .money-questions-starters{ margin-block:4px 8px; }
+.money-questions-model{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-bottom:8px; color:var(--ink-soft); }
+.money-questions-model[hidden]{ display:none; }
 .money-questions-form{ display:flex; gap:8px; align-items:center; }
 .money-questions-form input{ flex:1; min-width:0; }
 @media(max-width:600px){ .app-dialog.money-questions{ width:100%; } }

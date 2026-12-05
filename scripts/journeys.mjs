@@ -10577,6 +10577,76 @@ const JOURNEYS = {
     check(await table.getByText('$55.00',{exact:true}).count()===1 && !await table.getByText('Example Café',{exact:true}).count(),
       'the answer did not open its exact date and category filter');
   },
+  async pipbroaderquestions(page){
+    await quiet(page);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      const account = {id:'pip-debit',name:'Example Debit',type:'everyday',link:'asset:pip-cash'};
+      state.accounts = [account];
+      state.assets = [{id:'pip-cash',what:'Sample cash',category:'Cash',amount:500,history:[{date:'2026-11-01',value:500}]}];
+      state.shared = [{id:'pip-cafe',what:'Coffee and cafés',category:'Eating out',amount:100,freq:'Monthly',classification:'Wants'}];
+      state.transactions = [{id:'pip-coffee',what:'Glimmer Café',date:'2026-11-02',amount:35,linkedExpenseId:'pip-cafe',account:account.name}];
+      state.incomeLog = [{id:'pip-pay',date:'2026-11-03',what:'Sample pay',amount:200,account:account.name}];
+      commit(['shared','transactions','incomeLog','accounts','assets']);
+      document.documentElement.dataset.theme='dark';
+      Object.defineProperty(globalThis,'LanguageModel',{ value:undefined, configurable:true });
+    });
+    await go(page,'expenses','data-expenses-sub','budget');
+    const opener = page.locator('#expensesSub-budget').getByRole('button',{name:'Ask Pip',exact:true});
+    await opener.click();
+    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const input = dialog.getByLabel('Your question');
+    const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
+    await dialog.getByText('More questions',{exact:true}).click();
+    await dialog.getByRole('button',{name:'Biggest purchases',exact:true}).click();
+    await dialog.getByText('Glimmer Café · 2 Nov 2026',{exact:true}).waitFor();
+    await ask('How much did I spend at Glimmer Cafe yesterday?');
+    await dialog.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
+    await ask('What is the balance in Example Debit?');
+    await dialog.getByText('$665.00',{exact:true}).waitFor();
+    await ask('How much income did I receive this week?');
+    await dialog.getByText('$200.00 received',{exact:true}).waitFor();
+    check(!await dialog.getByRole('button',{name:'Enable local model'}).isVisible(),'an unsupported browser offered model setup');
+    const folder = process.env.PIP_PLUS_SHOTS;
+    if(folder) await page.screenshot({path:path.join(folder,'pip-more-questions.png'),style:'#toastWrap{visibility:hidden}'});
+    await dialog.getByRole('button',{name:'See transactions',exact:true}).last().click();
+    await page.locator('#expensesSub-spending').waitFor();
+    await page.locator('#transactionsTable .cf-in').getByText('+$200.00',{exact:true}).waitFor();
+    check(!await page.locator('#transactionsTable').getByText('Glimmer Café',{exact:true}).count(),'Pip’s income link did not scope Money in');
+
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.evaluate(()=>{
+      globalThis.pipBrowserTest = {created:0,prompted:0,closed:0};
+      Object.defineProperty(globalThis,'LanguageModel',{ configurable:true,value:{
+        async availability(){ return 'downloadable'; },
+        async create(){
+          globalThis.pipBrowserTest.created++;
+          return {
+            async prompt(text,opts){
+              if(!opts.responseConstraint || !text.includes('Glimmer Café')) throw new Error('Unexpected model prompt');
+              globalThis.pipBrowserTest.prompted++;
+              return JSON.stringify({intent:'merchant',subject:'Glimmer Café',period:'this month',amount:999999});
+            },
+            destroy(){ globalThis.pipBrowserTest.closed++; }
+          };
+        }
+      }});
+    });
+    await opener.click();
+    const enable = dialog.getByRole('button',{name:'Enable local model',exact:true});
+    await enable.waitFor();
+    check(await page.evaluate(()=>globalThis.pipBrowserTest.created===0),'Pip started a model download before activation');
+    await enable.click();
+    await dialog.getByText('Local model ready',{exact:true}).waitFor();
+    await ask('What did I shell out over at Glimmer Café?');
+    await dialog.getByText(/I read this as/).waitFor();
+    await dialog.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
+    check(await page.evaluate(()=>globalThis.pipBrowserTest.prompted===1),'the browser model did not interpret the question');
+    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    check(await page.evaluate(()=>globalThis.pipBrowserTest.closed===1),'closing Pip did not destroy the local session');
+  },
   async simplifybudget(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});

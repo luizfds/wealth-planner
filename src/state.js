@@ -1125,6 +1125,11 @@ export var MIGRATION_STEPS = [
     for(const tx of s.transactions || []){
       if(tx && "forInstalment" in tx && (typeof tx.forInstalment !== "string" || !tx.forInstalment || !tx.forCost || !tx.forProperty)) delete tx.forInstalment;
     }
+  } },
+  { n: 54, name: "split purchase descriptions", run: function(s){
+    for(const tx of s.transactions || []){
+      if(tx && "splitWhat" in tx && (!tx.splitGroup || typeof tx.splitWhat !== "string")) delete tx.splitWhat;
+    }
   } }
 ];
 

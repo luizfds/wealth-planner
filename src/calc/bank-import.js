@@ -9,6 +9,7 @@
 // all agree on — DD/MM/YYYY — is the one thing a naive parser gets backwards. What follows is
 // written against the real shapes, not an idealised one.
 import { localDateStr } from "../lib/format.js";
+import { splitPurchases } from "./splitpurchases.js";
 
 // ---------------- Dates ----------------
 // Australian bank exports are DD/MM/YYYY. This is not a preference to be inferred politely: read
@@ -279,12 +280,23 @@ export function parseBankCsv(rows, opts){
   // by default and shown with what they matched so the person decides.
   // v3.150.0: a row matched to a statement before keeps the bank's words as `bankWhat` (its own
   // `what` is what the person typed) — those are what a re-import of the same statement compares.
-  var pool = (opts.existing || []).map(function(t){
+  const splits = splitPurchases(opts.existing, opts.accountOf);
+  const grouped = new Set([...splits.values()].flatMap(split=>split.parts.map(part=>part.tx)));
+  function candidate(t){
     var amt = Number(t.amount) || 0, said = t.bankWhat || t.what || "";
     return { id: t.id || null, described: !!normaliseDescription(said), key: transactionKey(t.date, t.amount, said), ukey: transactionKey(t.date, t.amount, ""),
       date: t.date || "", cents: Math.round(Math.abs(amt) * 100), spend: amt >= 0, account: t.account || "", what: t.what || "", kind: "tx", used: false, transaction:t,
       reviewExact:!!(t.id && t.receipts?.length && !t.bankWhat && !t.matched && t.reviewed == null) };
-  });
+  }
+  var pool = (opts.existing || []).filter(t=>!grouped.has(t)).map(candidate);
+  const splitCandidates = [];
+  for(const split of splits.values()){
+    const entry = candidate({ ...split, id:split.parts[0].tx.id });
+    entry.split = split;
+    entry.reviewExact = !split.bankWhat && !split.parts.every(part=>part.tx.matched);
+    pool.push(entry);
+    splitCandidates.push(entry);
+  }
   // v3.209.1: money received (opts.received — pay, rent, a property manager's statement's payment) and transfers
   // (opts.transfers) are already in the app too, and a bank statement shows them as well: received as money in,
   // a transfer as money out of one account and into the other. Only ever possible duplicates — matched on the
@@ -307,12 +319,26 @@ export function parseBankCsv(rows, opts){
     });
   });
   // What a row matched, for the preview; `kind` says when it was money received or a transfer.
-  function matchOf(e){
+  function matchOf(e, amount){
+    if(e.ambiguous){
+      const candidates = e.ambiguous.map(entry=>matchOf(entry, amount));
+      return { kind:"split-review", splitReview:true, candidates, key:JSON.stringify(candidates.map(row=>row.key || row.id)) };
+    }
     const m = { id:e.id, date:e.date, what:e.what, amount:e.cents / 100 };
     if(e.kind !== "tx") m.kind = e.kind;
     else if(opts.reviewMatches){
       m.key = bankPurchaseMatchKey(e.transaction);
       m.hasReceipt = !!e.transaction.receipts?.length;
+    }
+    if(e.split){
+      const split = e.split;
+      m.splitGroup = split.id;
+      m.splitReview = true;
+      m.partIds = split.parts.map(({tx})=>tx.id);
+      m.parts = split.parts.map(({tx})=>({ description:tx.what, line:tx.linkedExpenseId, category:tx.category, amount:tx.amount }));
+      m.receipts = split.receipts;
+      m.key = JSON.stringify([split.id, split.what, split.parts.map(({tx})=>bankPurchaseMatchKey(tx))]);
+      if(e.cents !== Math.round(amount*100)) m.kind = "split-review";
     }
     return m;
   }
@@ -322,6 +348,13 @@ export function parseBankCsv(rows, opts){
     var hit = pool.find(function(e){ return !e.used && test(e); });
     if(hit) hit.used = true;
     return hit || null;
+  }
+  function takePossible(test){
+    if(!splitCandidates.some(entry=>!entry.used && test(entry))) return take(test);
+    const hits = pool.filter(entry=>!entry.used && test(entry));
+    if(hits.length > 1) return { ambiguous:hits };
+    hits[0].used = true;
+    return hits[0];
   }
   var NEAR_DAYS = 4;
   function daysApart(a, b){ return Math.abs(Math.round((Date.parse(a) - Date.parse(b)) / 86400000)); }
@@ -345,8 +378,8 @@ export function parseBankCsv(rows, opts){
     var possibleDuplicate = false, matched = null;
     if(!duplicate){
       var ukey = transactionKey(dateStr, signed, "");
-      matched = take(function(e){ return e.reviewExact && e.key === key && sameWay(e, signed < 0); }) ||
-        take(function(e){ return !e.described && e.ukey === ukey && sameWay(e, signed < 0); });
+      matched = takePossible(function(e){ return e.reviewExact && e.key === key && sameWay(e, signed < 0); }) ||
+        takePossible(function(e){ return !e.described && e.ukey === ukey && sameWay(e, signed < 0); });
       possibleDuplicate = !!matched;
     }
     out.push({
@@ -361,8 +394,9 @@ export function parseBankCsv(rows, opts){
       duplicate: duplicate,
       // v3.150.0: which logged row it is, so what's logged and not on the statement can be named.
       duplicateOf: dupOf ? dupOf.id : null,
+      ...(dupOf?.split ? { duplicateSplitPartIds:dupOf.split.parts.map(({tx})=>tx.id) } : {}),
       possibleDuplicate: possibleDuplicate,
-      matched: matched ? matchOf(matched) : null
+      matched: matched ? matchOf(matched, Math.abs(signed)) : null
     });
   });
   // The near pass runs after every exact match has had its pick, so a near match never takes the
@@ -371,11 +405,11 @@ export function parseBankCsv(rows, opts){
   out.forEach(function(r){
     if(r.duplicate || r.possibleDuplicate) return;
     var cents = Math.round(r.amount * 100), spend = r.direction === "debit";
-    var m = take(function(e){
+    var m = takePossible(function(e){
       return e.cents === cents && e.spend === spend && e.date && daysApart(e.date, r.date) <= NEAR_DAYS &&
         !(opts.account && e.account && e.account !== opts.account);
     });
-    if(m){ r.possibleDuplicate = true; r.matched = matchOf(m); }
+    if(m){ r.possibleDuplicate = true; r.matched = matchOf(m,r.amount); }
   });
   // v3.149.1: then a near amount on the same day or the next, when something says it's the same
   // purchase — a word the two share ("Rideshare to the station" / "RIDESHARE *TRIP"), or a foreign fee on the
@@ -387,13 +421,15 @@ export function parseBankCsv(rows, opts){
     if(r.duplicate || r.possibleDuplicate) return;
     var cents = Math.round(r.amount * 100), spend = r.direction === "debit";
     var desc = words(r.description), foreign = /foreign (fee|transaction)|\b[a-z]{3}\s*\+\s*foreign/i.test(r.description || "");
-    var m = take(function(e){
+    var m = takePossible(function(e){
       if(e.kind !== "tx") return false;
-      if(!(e.spend === spend && e.date && daysApart(e.date, r.date) <= 1 && Math.abs(e.cents - cents) <= Math.max(5, cents * 0.035))) return false;
-      if(opts.account && e.account && e.account !== opts.account) return false;
+      if(!sameWay(e,spend) || !e.date || daysApart(e.date,r.date)>1) return false;
+      const name = normaliseDescription(e.transaction.bankWhat || e.what);
+      if(e.split && name && name === normaliseDescription(r.description)) return true;
+      if(Math.abs(e.cents-cents)>Math.max(5,cents*0.035)) return false;
       return (foreign && e.cents < cents) || words(e.what).some(function(w){ return desc.indexOf(w) !== -1; });
     });
-    if(m){ r.possibleDuplicate = true; r.matched = matchOf(m); }
+    if(m){ r.possibleDuplicate = true; r.matched = matchOf(m,r.amount); }
   });
   return { rows: out, errors: errors, columns: columns, dateOrder: dateOrder, headerOk: true };
 }

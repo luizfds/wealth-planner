@@ -2,6 +2,8 @@ import { state, genId } from "../state.js";
 import { incomeTargets } from "./received.js";
 import { cleanMerchantName } from "./merchantbook.js";
 import { fileProject, sharedEventForTransaction } from "./projects.js";
+import { splitPurchases } from "./splitpurchases.js";
+import { attachReceipt, detachReceipt } from "./receipts.js";
 
 // ---------------- One list of money in, out and between accounts (v3.59.0) ----------------
 //
@@ -25,13 +27,15 @@ export function cashflowEntries(opts){
   // November 2026: a property's money (calc/propertymoney.js isPropertyMoney) — a purchase's, an investment's.
   var capitalOf = opts.isPropertyMoney || function(){ return false; };
   var out = [];
+  const splits = opts.splits || splitPurchases(state.transactions, accountOf);
   (state.transactions || []).forEach(function(t, i){
     if(!t || !t.date) return;
     var line = t.linkedExpenseId ? lineById[t.linkedExpenseId] : null;
     var amt = Number(t.amount) || 0;
     out.push({ kind: "out", project: t.project || t.trip || "", key: "t:" + (t.id || i), date: t.date, amount: amt, label: nameOf(t), account: accountOf(t),
       category: categoryOf(t), lineId: t.linkedExpenseId || "", person: line ? (line.person || line.deductiblePerson || "") : "",
-      splitGroup: t.splitGroup || "", ref: i, refund: amt < 0, property: !!capitalOf(t) });
+      splitGroup: t.splitGroup || "", purchaseAmount:splits.get(t.splitGroup)?.amount, purchaseName:splits.get(t.splitGroup)?.what,
+      ref: i, refund: amt < 0, property: !!capitalOf(t) });
   });
   var targets = {};
   incomeTargets().forEach(function(t){ targets[t.key] = t; });
@@ -67,8 +71,8 @@ export function filterEntries(entries, f){
     if(f.trip && e.project !== f.trip) return false;
     if(f.from && e.date < f.from) return false;
     if(f.to && e.date > f.to) return false;
-    if(min != null && !isNaN(min) && Math.abs(e.amount) < min) return false;
-    if(max != null && !isNaN(max) && Math.abs(e.amount) > max) return false;
+    if(min != null && !isNaN(min) && Math.abs(e.purchaseAmount ?? e.amount) < min) return false;
+    if(max != null && !isNaN(max) && Math.abs(e.purchaseAmount ?? e.amount) > max) return false;
     // November 2026: "oneoff" is spending on no budget line — a home's purchase costs, a one-time repair.
     if(f.direction === "oneoff"){ if(e.kind !== "out" || e.lineId || e.property) return false; }
     else if(f.direction === "budget"){ if(e.kind !== "out" || !e.lineId || e.property) return false; }
@@ -79,7 +83,7 @@ export function filterEntries(entries, f){
     if(f.category && e.category !== f.category) return false;
     if(f.line && e.lineId !== f.line) return false;
     if(f.person && e.person !== f.person) return false;
-    if(text && String(e.label).toLowerCase().indexOf(text) === -1 && String(e.account).toLowerCase().indexOf(text) === -1) return false;
+    if(text && ![e.label,e.account,e.purchaseName].some(value=>String(value || "").toLowerCase().includes(text))) return false;
     return true;
   });
 }
@@ -112,15 +116,25 @@ export function entryTotals(entries){
 // movedCount, in, property (a property's money — never spending), counts: { all, out, budget, oneoff, property, in, transfer } } — counts for the kind chips over the list.
 export function periodSummary(entries){
   var r = { budget: 0, oneoff: 0, oneoffCount: 0, property: 0, moved: 0, movedCount: 0, in: 0, counts: { all: 0, out: 0, budget: 0, oneoff: 0, property: 0, in: 0, transfer: 0 } };
+  const counted = new Set();
+  function count(e, kind){
+    if(e.purchaseAmount != null){
+      const key = JSON.stringify([e.splitGroup,kind]);
+      if(counted.has(key)) return;
+      counted.add(key);
+    }
+    r.counts[kind]++;
+  }
   (entries || []).forEach(function(e){
-    r.counts.all++;
-    if(e.kind === "out" && e.property){ r.property += e.amount; r.counts.property++; }
+    count(e,"all");
+    if(e.kind === "out" && e.property){ r.property += e.amount; count(e,"property"); }
     else if(e.kind === "out"){
-      r.counts.out++;
-      if(e.lineId){ r.budget += e.amount; r.counts.budget++; } else { r.oneoff += e.amount; r.oneoffCount++; r.counts.oneoff++; }
+      count(e,"out");
+      if(e.lineId){ r.budget += e.amount; count(e,"budget"); } else { r.oneoff += e.amount; count(e,"oneoff"); }
     } else if(e.kind === "in"){ r.in += e.amount; r.counts.in++; }
     else if(e.kind === "transfer"){ if(!e.repayment){ r.moved += e.amount; r.movedCount++; } r.counts.transfer++; }
   });
+  r.oneoffCount = r.counts.oneoff;
   ["budget", "oneoff", "property", "moved", "in"].forEach(function(k){ r[k] = Math.round(r[k] * 100) / 100; });
   return r;
 }
@@ -139,20 +153,31 @@ export function deleteTransfer(id){
 }
 
 // ---------------- Splits ----------------
-// One bank line that paid for several things (a supermarket shop that was half groceries, half a
-// gift) becomes that many transactions sharing a splitGroup — each a normal transaction on its own
-// budget line, so every total, chart and comparison already counts it correctly. parts:
+// Allocations carry the purchase's identity. Only one holds the original
+// receipt, and only the allocation amounts contribute to the budget. parts:
 // [{ linkedExpenseId, amount, what? }]. Returns the new transactions, or null if the parts are empty.
-export function splitTransaction(idx, parts){
+export function splitTransaction(idx, parts, payingAccount){
   if(state.transactions[idx] && sharedEventForTransaction(state, state.transactions[idx])) return null;
   var t = state.transactions[idx];
   if(!t) return null;
   var clean = (parts || []).filter(function(p){ return Number(p.amount); });
-  if(clean.length < 2) return null;
+  const original = Math.round(Number(t.amount)*100);
+  const amounts = clean.map(p=>Math.round(Number(p.amount)*100));
+  if(clean.length < 2 || !Number.isSafeInteger(original) ||
+    amounts.some(value=>!Number.isSafeInteger(value) || Math.sign(value)!==Math.sign(original)) ||
+    amounts.reduce((sum,value)=>sum+value,0)!==original) return null;
   var group = t.splitGroup || t.id || genId("sg");
-  var made = clean.map(function(p){
-    return Object.assign({}, t, { id: genId("t"), amount: Math.round(Number(p.amount) * 100) / 100, linkedExpenseId: p.linkedExpenseId || null,
-      what: p.what != null ? p.what : t.what, splitGroup: group, category: p.linkedExpenseId ? "" : (t.category || "") });
+  const account = payingAccount && (state.accounts || []).find(row=>row.name===payingAccount);
+  var made = clean.map(function(p, i){
+    const row = { ...t, id:i===0 && t.id ? t.id : genId("t"), amount:amounts[i]/100, linkedExpenseId:p.linkedExpenseId || null,
+      what:p.what ?? t.what, splitGroup:group, splitWhat:t.splitWhat ?? t.what ?? "", category:p.linkedExpenseId ? "" : (t.category || "") };
+    if(payingAccount){
+      row.account = payingAccount;
+      if(account) row.accountId = account.id;
+      else delete row.accountId;
+    }
+    if(i>0) delete row.receipts;
+    return row;
   });
   state.transactions.splice.apply(state.transactions, [idx, 1].concat(made));
   return made;
@@ -165,11 +190,31 @@ export function unsplit(group){
   var parts = idxs.map(function(i){ return state.transactions[i]; });
   if(parts.some(t => sharedEventForTransaction(state, t))) return null;
   var total = parts.reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0);
-  var merged = Object.assign({}, parts[0], { amount: Math.round(total * 100) / 100, linkedExpenseId: null });
+  const receipts = new Map(parts.flatMap(t=>(t.receipts || []).map(ref=>[ref.id,ref])));
+  var merged = Object.assign({}, parts[0], { what:parts.find(t=>t.splitWhat)?.splitWhat || parts[0].what,
+    amount: Math.round(total * 100) / 100, linkedExpenseId: null });
+  if(receipts.size) merged.receipts = [...receipts.values()];
   delete merged.splitGroup;
+  delete merged.splitWhat;
   for(var k = idxs.length - 1; k >= 0; k--) state.transactions.splice(idxs[k], 1);
   state.transactions.splice(idxs[0], 0, merged);
   return merged;
+}
+
+// Removing one allocation leaves the purchase's files with its remaining rows.
+export function retainSplitReceipts(removed, transactions){
+  const added = [];
+  for(const tx of removed){
+    if(!tx.splitGroup || !tx.receipts?.length) continue;
+    const holder = transactions.find(row=>row.splitGroup===tx.splitGroup);
+    if(!holder) continue;
+    for(const ref of tx.receipts){
+      if(holder.receipts?.some(other=>other.id===ref.id)) continue;
+      attachReceipt(holder,ref);
+      added.push({holder,id:ref.id});
+    }
+  }
+  return () => added.forEach(({holder,id})=>detachReceipt(holder,id));
 }
 
 // ---------------- Bulk edit ----------------

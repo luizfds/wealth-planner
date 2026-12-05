@@ -10433,6 +10433,97 @@ const JOURNEYS = {
     if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
     check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
   },
+  async splitstatementpurchase(page){
+    await quiet(page);
+    await page.setViewportSize({width:390,height:844});
+    const folder = process.env.SPLIT_PURCHASE_SHOTS;
+    const shot = async (name,target) => {
+      if(!folder) return;
+      await target.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,name+'.png'),style:'#toastWrap { visibility:hidden; }'});
+    };
+    const receipt = statementPdf([['Sample receipt'],['Example Pets'],['Pet food $75'],['Pet toys $25'],['Total $100']]);
+    await page.evaluate(async encoded => {
+      const {state,commit} = await import('/src/state.js');
+      const {putReceiptFile} = await import('/src/lib/receipts.js');
+      const account = state.accounts.find(row=>row.name==='Credit Card');
+      const ref = {id:'split-example-receipt',name:'Example Pets receipt.pdf',type:'application/pdf',added:'2026-11-02'};
+      await putReceiptFile(ref,new Blob([Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0))],{type:ref.type}));
+      state.shared.push({id:'example-pet-food',what:'Pet food',amount:100,freq:'Monthly',classification:'Needs',account:account.name},
+        {id:'example-pet-toys',what:'Pet toys',amount:45,freq:'Monthly',classification:'Wants'});
+      state.transactions.push({id:'split-example-full',date:'2026-11-02',what:'Example Pets',amount:100,linkedExpenseId:'example-pet-food',receipts:[ref]},
+        {id:'split-example-old-a',date:'2026-11-03',what:'Sample Supplies',amount:80,account:account.name,splitGroup:'split-example-old',linkedExpenseId:'example-pet-food'},
+        {id:'split-example-old-b',date:'2026-11-03',what:'Sample Supplies',amount:20,account:account.name,splitGroup:'split-example-old',linkedExpenseId:'example-pet-toys'});
+      commit(['shared','transactions']);
+      document.documentElement.dataset.theme = 'dark';
+    },receipt.toString('base64'));
+    await go(page,'expenses','data-expenses-sub','spending');
+    const table = page.locator('#transactionsTable');
+    const original = table.locator('.tx-row .m-row-summary').filter({hasText:'Example Pets'});
+    await original.click();
+    await table.getByRole('button',{name:'Split',exact:true}).click();
+    const editor = table.locator('.cf-split');
+    await editor.getByLabel('Part 1 amount').fill('75');
+    await editor.getByLabel('Part 2 amount').fill('25');
+    await editor.getByLabel('Part 2 budget line').selectOption('example-pet-toys');
+    await editor.getByRole('button',{name:'Save split'}).click();
+    const group = table.locator('#split-purchase-split-example-full');
+    const summary = group.locator(':scope > summary');
+    await summary.getByText('$100.00',{exact:true}).waitFor();
+    check(await summary.getByText(/Split · 2/).isVisible(),'the whole charge lost its split label');
+    await shot('01-split-purchase-in-transactions',summary);
+    await summary.click();
+    const allocations = group.locator('.tx-split-allocations .m-row-summary');
+    check(await allocations.count()===2 && await allocations.filter({hasText:'Pet food'}).getByText('$75.00',{exact:true}).isVisible() &&
+      await allocations.filter({hasText:'Pet toys'}).getByText('$25.00',{exact:true}).isVisible(),'the expanded charge lost a budget allocation');
+    await group.getByRole('button',{name:'Open receipt Example Pets receipt.pdf',exact:true}).waitFor();
+    await page.setViewportSize({width:320,height:844});
+    check(await group.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'the split purchase overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    await shot('02-expanded-allocations',summary);
+    await page.setViewportSize({width:1280,height:900});
+    const grid = on => page.evaluate(async enabled => {
+      (await import('/src/components/cashflow.js')).setTxGrid(enabled);
+      (await import('/src/components/expenses.js')).renderTransactions();
+    },on);
+    await grid(true);
+    await table.locator('.tx-grid #split-purchase-split-example-full > summary').getByText('$100.00',{exact:true}).waitFor();
+    await grid(false);
+    await page.setViewportSize({width:390,height:844});
+
+    const bank = page.locator('#bankImportCard');
+    if(!await bank.evaluate(el=>el.open)) await bank.locator(':scope > summary').click();
+    const csv = 'Date,Description,Debit\n2026-11-03,EXAMPLE PETS,100\n2026-11-03,SAMPLE SUPPLIES,100\n';
+    if(folder){
+      fs.writeFileSync(path.join(folder,'split-example-statement.csv'),csv);
+      fs.writeFileSync(path.join(folder,'split-example-receipt.pdf'),receipt);
+    }
+    const load = text => page.setInputFiles('#bankImportFile',{name:'Credit Card sample.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
+    await load(csv);
+    const panel = page.locator('#bankImportPanel');
+    const matches = panel.locator('[data-bank-match-row]');
+    const match = matches.filter({hasText:'EXAMPLE PETS'});
+    await match.getByRole('button',{name:'Match split purchase',exact:true}).waitFor();
+    check(await matches.count()===2 && await match.getByText('Pet toys',{exact:true}).isVisible() &&
+      await panel.locator('#bankImportConfirmBtn').isDisabled(),'bank review did not compare the allocations or require confirmation');
+    await shot('03-bank-review-split',match);
+    for(const row of await matches.all()) await row.getByRole('button',{name:'Match split purchase',exact:true}).click();
+    await panel.getByRole('button',{name:'Save review for later',exact:true}).click();
+    await page.getByRole('button',{name:'Resume review',exact:true}).click();
+    await panel.locator('#bankImportConfirmBtn').click();
+    await panel.waitFor({state:'hidden'});
+    check(await stored(page,`state.transactions.filter(t=>t.splitGroup==='split-example-full').map(t=>[t.amount,t.linkedExpenseId,t.account,t.date,t.receipts?.length||0].join('|')).join(',')===
+      '75|example-pet-food|Credit Card|2026-11-03|1,25|example-pet-toys|Credit Card|2026-11-03|0' &&
+      !state.transactions.some(t=>!t.splitGroup && t.what==='EXAMPLE PETS' && t.amount===100) &&
+      state.transactions.filter(t=>t.splitGroup==='split-example-old').every(t=>t.matched)`),'matching changed the split, duplicated it or lost its receipt');
+    await load(csv);
+    await panel.getByText(/2.*already logged/).first().waitFor();
+    check(!await matches.count(),'re-import offered the same splits again');
+    await panel.locator('#bankImportCancelBtn').click();
+    await load('Date,Description,Debit\n2026-11-03,EXAMPLE PETS,101\n');
+    await panel.getByText('The totals differ. Check the split amounts before matching.',{exact:true}).waitFor();
+    check(!await panel.getByRole('button',{name:'Match split purchase',exact:true}).count(),'a different amount could overwrite the split');
+  },
   async bankbuyingcostmatches(page){
     await quiet(page);
     const invoice = statementPdf([['Tax invoice'],['Supplier: Example Partners Pty Ltd'],

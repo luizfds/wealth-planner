@@ -6301,3 +6301,10 @@ Match the full charge in bank review while preserving the allocations and receip
 Start changes in the current month, preserve earlier budget history, and route learned bank rules
 to the line in effect on the statement date. Use the regular Transactions row layout for split
 purchases and keep their allocations expandable.
+
+## Ask your data and evaluate merchant learning (December 2026)
+
+`[x]` Answer common Money questions on this device, preserve the topic for follow-ups, and link
+to the underlying transactions, Budget or Bills. Run `npm run evaluate:merchant` for a chronological
+synthetic replay against the existing import rules. The classifier stays outside bank review until
+it is evaluated on representative, privately held data.

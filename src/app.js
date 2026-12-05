@@ -44,6 +44,7 @@ import { wireCards, wireMonthReview, wireBenchmarks, wireHomeArrange, wireHomeSu
 import { wireData, wireFirstRun, buildDemoState, hasRealUserData } from "./components/datawiring.js";
 import { wireNavigation, wireSubpages, wirePullToRefresh, wirePeriod, wireShortcuts, wireMoneyFields } from "./components/chromewiring.js";
 import { wireAdvice, wireBudgetHistory, wireTidy, wireBudgetSplit, wireAdjust } from "./components/budgettoolswiring.js";
+import { wireMoneyQuestions } from "./components/moneyquestionswiring.js";
 import { wireSafekeeping, keepNetWorthHistory } from "./components/safekeepingwiring.js";
 import { wireReports } from "./components/reportswiring.js";
 import { wireNotifications } from "./components/notifpanel.js";
@@ -218,6 +219,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireBudgetHistory();
   wireTidy();
   wireBudgetSplit();
+  wireMoneyQuestions();
   wireReceiptInbox();
   wireAdjust();
   wireTrades();

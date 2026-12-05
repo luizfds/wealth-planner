@@ -7487,6 +7487,31 @@ const JOURNEYS = {
     await page.waitForFunction(() => !document.querySelector('#addFlowDialog[open]'));
     const held = await page.evaluate(async () => { const r = (await import('/src/state.js')).state.assets.slice(-1)[0]; return [r.symbol, r.category, r.quantity, r.avgCost]; });
     check(JSON.stringify(held) === JSON.stringify(['VAS', 'Shares', 25, 90.5]), 'the holding is not what was answered: ' + JSON.stringify(held));
+    // An income line: whose, pay or something else, what it's called, how much and how often, super and
+    // sacrifice on pay — made with them, not opened blank.
+    await go(page, 'expenses', 'data-expenses-sub', 'income');
+    const incomeBefore = await st(page, 'state.income.length');
+    await page.locator('[data-add="income:Sam"]:visible').first().click();
+    await d.waitFor();
+    check(/Whose is it/.test(await d.locator('#addFlowQ').innerText()), 'Add income did not ask whose it is');
+    check(await d.locator('.af-choice:has(input[value="Sam"]:checked)').count(), 'Sam was not the one picked');
+    await d.locator('.af-next').click();
+    await d.locator('.af-choice:has(input[value="Gross"])').click(); await d.locator('.af-next').click();
+    await d.locator('.af-big').fill("Sam's pay"); await d.locator('.af-next').click();
+    await d.locator('.af-big').fill('120000');
+    check(/That's about \$10,000 a month/.test(await d.locator('#addFlowLive').innerText()), 'the yearly pay did not say what it means a month: ' + await d.locator('#addFlowLive').innerText());
+    await d.locator('.af-next').click();
+    check(/What about super/.test(await d.locator('#addFlowQ').innerText()), 'pay did not ask about super');
+    await d.locator('.af-next').click();
+    check(/Any salary sacrifice/.test(await d.locator('#addFlowQ').innerText()), 'pay did not ask about sacrifice');
+    await d.locator('.af-next').click();
+    await d.locator('.af-skip').click();
+    check(await step() === 'check', 'skipping the account did not reach the check screen');
+    check(/Sam's pay/.test(await d.innerText()) && /\$120,000/.test(await d.innerText()), 'the check screen did not show the pay');
+    await d.locator('.af-next').click();
+    await page.waitForFunction(() => !document.querySelector('#addFlowDialog[open]'));
+    const incomeLine = await page.evaluate(async () => { const r = (await import('/src/state.js')).state.income.slice(-1)[0]; return [r.what, r.person, r.incomeType, r.amount, r.freq, r.superMode, r.sacrificeMode]; });
+    check(await st(page, 'state.income.length') === incomeBefore + 1 && JSON.stringify(incomeLine) === JSON.stringify(["Sam's pay", 'Sam', 'Gross', 120000, 'Yearly', 'On top', 'none']), 'the income line is not what was answered: ' + JSON.stringify(incomeLine));
   },
   async buyinghome(page){
     await quiet(page);

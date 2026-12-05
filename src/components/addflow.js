@@ -95,6 +95,50 @@ function questionFor(flow, step, a, ui){
     return { title: a.kind === "credit" ? "What do you owe on it?" : "What's in it today?", sub: "Importing its statements later keeps it up to date.",
       body: bigHtml("balance", a.balance, { money: true, pre: "$", placeholder: "0" }) };
   }
+  if(flow === "income"){
+    if(step === "person"){
+      var who = (ui.incomePeople || []).map(function(n){ return { value: n, title: n }; });
+      who.push({ value: "", title: "Household", sub: "Shared — rent, dividends or interest nobody's pay covers" });
+      return { title: "Whose is it?", sub: "Pay belongs to a person; anything else can be the household's.",
+        body: choicesHtml("person", who, a.person) };
+    }
+    if(step === "type"){
+      // Pay with nobody on it is dead money — the tax chain only ever taxes a person's pay — so for the
+      // household it can't be chosen at all, and says why.
+      var noGross = !has(a.person) ? { Gross: "Pay belongs to a person — go back and pick one." } : null;
+      return { title: "Is it pay, or something else?", sub: "Pay is taxed as a salary; everything else is counted as it arrives.",
+        body: choicesHtml("incomeType", [
+          { value: "Gross", title: "Pay", sub: "Salary or wages, before tax — tax, the Medicare levy and super are worked out from it" },
+          { value: "Net", title: "Something else", sub: "Rent, dividends, interest — counted as it arrives" }
+        ], a.incomeType, noGross) };
+    }
+    if(step === "name"){
+      var nameChips = a.incomeType === "Gross" && has(a.person)
+        ? [{ key: "name", value: a.person + "'s pay", label: a.person + "'s pay" }]
+        : [{ key: "name", value: "Rent", label: "Rent" }, { key: "name", value: "Dividends", label: "Dividends" }, { key: "name", value: "Interest", label: "Interest" }];
+      return { title: "What do you call it?", sub: "Just for you — it names the row on Income.",
+        body: bigHtml("name", a.name, { placeholder: a.incomeType === "Gross" ? "e.g. " + (a.person || "Sam") + "'s pay" : "e.g. Rent" }) + chipsHtml(nameChips) };
+    }
+    if(step === "amountFreq") return { title: "How much, and how often?", sub: a.incomeType === "Gross" ? "Before tax — what the employer pays." : "What usually arrives.",
+      body: bigHtml("amount", a.amount, { money: true, pre: "$", placeholder: "0" }) + '<div class="af-gap">' + FREQ_PILLS("af-freq", a.freq || (a.incomeType === "Gross" ? "Yearly" : "Monthly"), ["Weekly", "Fortnightly", "Monthly", "Quarterly", "Half-yearly", "Yearly"]) + '</div>' };
+    if(step === "super") return { title: "What about super?", sub: "Whether the super guarantee is on top of this amount, already inside it, or doesn't apply.",
+      body: pillsHtml({ id: "af-superMode", label: "Super", name: "af-superMode", value: a.superMode || "On top", attrs: { "data-af": "superMode" },
+        options: [{ value: "On top", label: "On top" }, { value: "Included", label: "Included" }, { value: "N/A", label: "Doesn't apply" }] }) };
+    if(step === "sacrifice") return { title: "Any salary sacrifice?", sub: "Money that goes to super or elsewhere before tax, instead of cash in hand.",
+      body: pillsHtml({ id: "af-sacrificeMode", label: "Salary sacrifice", name: "af-sacrificeMode", value: a.sacrificeMode || "none", attrs: { "data-af": "sacrificeMode" },
+        options: [{ value: "none", label: "Cash out" }, { value: "percent", label: "A percentage" }, { value: "amount", label: "An amount" }] }) };
+    if(step === "sacrificeValue"){
+      var pct = a.sacrificeMode === "percent";
+      return { title: pct ? "What percentage?" : "How much each period?", sub: pct ? "Share of cash salary, excluding employer super." : "Using this row's frequency.",
+        body: bigHtml("sacrificeValue", a.sacrificeValue, pct ? { number: true, unit: "%", placeholder: "0" } : { money: true, pre: "$", placeholder: "0" }) };
+    }
+    if(step === "account"){
+      var accountOpts = [{ value: "", label: "Not said" }].concat((ui.accounts || []).map(function(n){ return { value: n, label: n }; }));
+      return { title: "Which account does it land in?", sub: "So a statement's payment matches it. Skip it if it varies.",
+        body: '<div class="fgrid">' + box("account", "Account", a.account || "", { type: "select", options: accountOpts, wide: true }) + '</div>' };
+    }
+    return { title: "Ready to add", sub: "Tap anything to change it.", body: incomeCheckHtml(a) };
+  }
   var buying = a.kind === "buying";
   if(step === "kind") return { title: "What kind of property?", sub: "It changes what the app works out for you — rent and tax only for an investment.", body: choicesHtml("kind", PROPERTY_KINDS, a.kind) };
   if(step === "name"){
@@ -128,6 +172,27 @@ function questionFor(flow, step, a, ui){
     body: '<div class="fgrid">' + box("loanAmount", "Loan", has(a.loanAmount) ? a.loanAmount : (suggestedLoan(a) || ""), { type: "money" }) +
       box("rate", "Rate", a.rate, { unit: "%", attrs: { "data-af": "rate", inputmode: "decimal" } }) + '</div>' };
   return { title: "Ready to add", sub: "Tap anything to change it.", body: checkHtml(a) };
+}
+
+// The last screen for an income line: every answer, each a way back to its question. Dates, the
+// pay day and any tax deduction aren't asked — they go on the row once it's added, in More options.
+function incomeCheckHtml(a){
+  var row = function(step, k, v){ return has(v) ? '<button type="button" class="af-sum-row" data-af-goto="' + step + '"><span>' + k + '</span><b>' + escapeAttr(v) + '</b></button>' : ''; };
+  var gross = a.incomeType === "Gross" && has(a.person);
+  var out = '<p class="af-sum-h">The income</p><div class="af-sum">' +
+    row("person", "Whose", has(a.person) ? a.person : "Household") +
+    row("type", "Type", gross ? "Pay (before tax)" : "Something else") +
+    row("name", "Name", a.name) +
+    row("amountFreq", "Amount", has(a.amount) ? money(a.amount) + " " + String(a.freq || (gross ? "Yearly" : "Monthly")).toLowerCase() : "") +
+    row("account", "Account", a.account || "") + '</div>';
+  if(gross){
+    var sac = a.sacrificeMode === "percent" ? "A percentage" : a.sacrificeMode === "amount" ? "An amount" : "Cash out";
+    if(a.sacrificeMode === "percent" && has(a.sacrificeValue)) sac += " · " + a.sacrificeValue + "%";
+    if(a.sacrificeMode === "amount" && has(a.sacrificeValue)) sac += " · " + money(a.sacrificeValue);
+    out += '<p class="af-sum-h">Super & sacrifice</p><div class="af-sum">' +
+      row("super", "Super", a.superMode || "On top") + row("sacrifice", "Sacrifice", sac) + '</div>';
+  }
+  return out + '<p class="af-note">Start and end dates, the pay day and any tax deduction go on the row once it\'s added.</p>';
 }
 
 // The last screen: every answer, grouped, each a way back to its question.
@@ -165,6 +230,13 @@ function soFarHtml(flow, step, a){
     if(step !== "pay" && step !== "amountFreq" && has(a.amount)) add(flow === "person" ? "Pay" : "Amount", money(a.amount) + " " + String(a.freq || "").toLowerCase());
     return lines.length ? '<div class="af-ans">' + lines.join("") + '</div>' : "";
   }
+  if(flow === "income"){
+    if(step !== "person") add("Whose", has(a.person) ? a.person : "Household");
+    if(step !== "type") add("Type", a.incomeType === "Gross" ? "Pay" : a.incomeType === "Net" ? "Something else" : "");
+    if(step !== "name") add("Name", a.name);
+    if(step !== "amountFreq" && has(a.amount)) add("Amount", money(a.amount) + " " + String(a.freq || "").toLowerCase());
+    return lines.length ? '<div class="af-ans">' + lines.join("") + '</div>' : "";
+  }
   if(flow === "account") add("Kind", (ACCOUNT_KINDS.find(function(k){ return k.value === a.kind; }) || {}).title);
   else add("Kind", (PROPERTY_KINDS.find(function(k){ return k.value === a.kind; }) || {}).title);
   if(step !== "name") add("Name", a.name);
@@ -184,13 +256,13 @@ export function addFlowHtml(ui){
   var isLoan = /^loan[A-Z]/.test(step), loanSteps = steps.filter(function(s){ return /^loan[A-Z]/.test(s); });
   var counted = steps.filter(function(s){ return s !== "check" && !/^loan[A-Z]/.test(s); }), n = counted.length, at = counted.indexOf(step);
   var last = i === steps.length - 1;
-  var newOf = { person: "New person", expense: "New budget line", holding: "New holding" }[ui.flow];
+  var newOf = { person: "New person", expense: "New budget line", holding: "New holding", income: "New income" }[ui.flow];
   var heading = newOf ? (ui.flow === "holding" ? (has(a.symbol) && step !== "symbol" ? String(a.symbol).toUpperCase() : newOf) : has(a.name) && step !== "name" ? a.name : newOf)
     : ui.flow === "account" ? (has(a.name) && step !== "name" ? a.name : "New account")
     : (has(a.name) && step !== "name" ? a.name : a.kind === "buying" ? "Buying a home" : "New property");
   var live = liveLine(step, a, function(x){ return fmtCurrency0.format(x); });
   var nextLabel = last ? (ui.flow === "account" ? "Add account" : ui.flow === "holding" ? "Add " + (String(a.symbol || "").toUpperCase() || "holding") :
-    ui.flow === "person" || ui.flow === "expense" ? "Add " + (a.name || (ui.flow === "person" ? "person" : "line")) :
+    ui.flow === "person" || ui.flow === "expense" || ui.flow === "income" ? "Add " + (a.name || (ui.flow === "person" ? "person" : ui.flow === "expense" ? "line" : "income")) :
     a.kind === "buying" ? "Add the purchase" : "Add " + (a.name || "property")) : ui.returnToCheck ? "Done" : "Next";
   return '<div class="af-top"><span class="af-what">' + escapeAttr(heading) + '</span><button type="button" class="af-x" data-af-close aria-label="Close">✕</button></div>' +
     '<div class="af-prog" aria-hidden="true">' + (isLoan ? loanSteps : counted).map(function(s, k){

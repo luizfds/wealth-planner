@@ -5,7 +5,7 @@
 // and commits it. Closing with something answered asks first. Enter is Next; Escape is Close.
 import { state, commit, genId } from "../state.js";
 import { recalcComputedItems } from "../calc/engine.js";
-import { flowSteps, stepNeeds, liveLine, addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers } from "../calc/addflow.js";
+import { flowSteps, stepNeeds, liveLine, addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers } from "../calc/addflow.js";
 import { getTaxPeople } from "../calc/tax.js";
 import { purchasePlans } from "../calc/purchase.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
@@ -63,10 +63,15 @@ export function openAddFlow(flow, ctx){
   });
   var people = [];
   try { people = getTaxPeople(); } catch(e){ people = []; }
-  Object.assign(addFlowUi, { flow: ["account", "person", "expense", "holding"].indexOf(flow) !== -1 ? flow : "property", step: 0, answers: {}, error: "", returnToCheck: false,
-    plans: flow === "property" || !flow ? purchasePlans(state) : [], loans: loans, anyLoan: anyLoan, people: people,
+  // An income line can belong to anyone with a row, not just someone with pay — the Income page's
+  // own order: people with pay first, then anyone else with income, household last (never a person).
+  var incomePeople = people.slice();
+  (state.income || []).forEach(function(r){ if(r && r.person && incomePeople.indexOf(r.person) === -1) incomePeople.push(r.person); });
+  Object.assign(addFlowUi, { flow: ["account", "person", "expense", "holding", "income"].indexOf(flow) !== -1 ? flow : "property", step: 0, answers: {}, error: "", returnToCheck: false,
+    plans: flow === "property" || !flow ? purchasePlans(state) : [], loans: loans, anyLoan: anyLoan, people: people, incomePeople: incomePeople,
     accounts: (state.accounts || []).filter(function(a){ return a && a.name && a.type !== "agent"; }).map(function(a){ return a.name; }), category: flowCtx.category || "" });
   if(flow === "holding" && flowCtx.person) addFlowUi.answers.person = flowCtx.person;
+  if(flow === "income" && flowCtx.person) addFlowUi.answers.person = flowCtx.person;
   var d = dialog();
   d.returnValue = "";
   d.showModal();
@@ -135,7 +140,7 @@ function close(){
   var d = dialog();
   readAnswers();
   if(!answeredAnything()){ d.close("cancel"); return; }
-  confirmDialog("Discard this " + ({ account: "new account", person: "new person", expense: "budget line", holding: "holding" }[addFlowUi.flow] || (addFlowUi.answers.kind === "buying" ? "purchase" : "new property")) + "? Nothing's been added yet.",
+  confirmDialog("Discard this " + ({ account: "new account", person: "new person", expense: "budget line", holding: "holding", income: "income line" }[addFlowUi.flow] || (addFlowUi.answers.kind === "buying" ? "purchase" : "new property")) + "? Nothing's been added yet.",
     { title: "Discard it?", accept: "Discard", cancel: "Keep going" }).then(function(yes){ if(yes) d.close("cancel"); else draw(); });
 }
 
@@ -151,6 +156,11 @@ function finish(){
   if(addFlowUi.flow === "expense"){
     d.close("ok");
     if(flowCtx.onAdd) flowCtx.onAdd(expenseFieldsFromAnswers(a));
+    return;
+  }
+  if(addFlowUi.flow === "income"){
+    d.close("ok");
+    if(flowCtx.onAdd) flowCtx.onAdd(incomeFieldsFromAnswers(a));
     return;
   }
   if(addFlowUi.flow === "holding"){

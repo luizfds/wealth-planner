@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { flowSteps, stepNeeds, stepSkippable, liveLine, repaymentEstimate, suggestedLoan, propertyFromAnswers,
-  addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers } from "../src/calc/addflow.js";
+  addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers } from "../src/calc/addflow.js";
+import { computePersonTax, scenarioIncomeMonthly } from "../src/calc/tax.js";
 
 var n = 0;
 var genId = function(p){ return p + "-" + (++n); };
@@ -120,4 +121,70 @@ test("a person, a budget line, a holding: their questions, what each needs, and 
   const h = addHoldingFromAnswers(st, { symbol: " vas ", units: "1,200", cost: "88.50", person: "Sam" });
   assert.deepEqual([h.what, h.symbol, h.category, h.quantity, h.avgCost, h.person, h.market], ["VAS", "VAS", "Shares", 1200, 88.5, "Sam", "ASX"]);
   assert.equal(addHoldingFromAnswers(st, { symbol: "IOZ", units: "10" }).avgCost, null, "skipped: not $0");
+});
+
+test("an income line's questions: pay asks about super and sacrifice, anything else doesn't", function(){
+  assert.deepEqual(flowSteps("income", {}), ["person", "type", "name", "amountFreq", "account", "check"]);
+  assert.deepEqual(flowSteps("income", { incomeType: "Net" }), ["person", "type", "name", "amountFreq", "account", "check"]);
+  assert.deepEqual(flowSteps("income", { incomeType: "Gross" }),
+    ["person", "type", "name", "amountFreq", "super", "sacrifice", "account", "check"]);
+  assert.deepEqual(flowSteps("income", { incomeType: "Gross", sacrificeMode: "percent" }),
+    ["person", "type", "name", "amountFreq", "super", "sacrifice", "sacrificeValue", "account", "check"]);
+  assert.deepEqual(flowSteps("income", { incomeType: "Gross", sacrificeMode: "amount" }),
+    ["person", "type", "name", "amountFreq", "super", "sacrifice", "sacrificeValue", "account", "check"]);
+  assert.match(stepNeeds("income", "person", {}), /Choose/);
+  assert.equal(stepNeeds("income", "person", { person: "Sam" }), "");
+  assert.equal(stepNeeds("income", "person", { person: "" }), "", "the household is a choice, not an omission");
+  assert.match(stepNeeds("income", "type", {}), /Choose/);
+  assert.equal(stepNeeds("income", "type", { incomeType: "Net" }), "");
+  assert.equal(stepNeeds("income", "type", { incomeType: "Gross", person: "Sam" }), "");
+  assert.match(stepNeeds("income", "type", { incomeType: "Gross", person: "" }), /belongs to a person/);
+  assert.match(stepNeeds("income", "name", { name: "  " }), /name/);
+  assert.equal(stepNeeds("income", "name", { name: "Rent" }), "");
+  assert.match(stepNeeds("income", "sacrificeValue", { sacrificeMode: "percent", sacrificeValue: "0" }), /more than none/);
+  assert.match(stepNeeds("income", "sacrificeValue", { sacrificeMode: "percent", sacrificeValue: "150" }), /100/);
+  assert.equal(stepNeeds("income", "sacrificeValue", { sacrificeMode: "percent", sacrificeValue: "10" }), "");
+  assert.equal(stepNeeds("income", "sacrificeValue", { sacrificeMode: "amount", sacrificeValue: "500" }), "");
+  assert.ok(stepSkippable("account") && !stepSkippable("person") && !stepSkippable("type") && !stepSkippable("name") && !stepSkippable("super") && !stepSkippable("sacrifice"));
+  assert.equal(liveLine("amountFreq", { amount: "120,000", freq: "Yearly" }, fmt), "That's about $10,000 a month.");
+  assert.equal(liveLine("amountFreq", { amount: 2000, freq: "Monthly" }, fmt), "");
+});
+
+test("an income line: what the answers make, and what they default to", function(){
+  assert.deepEqual(incomeFieldsFromAnswers({ person: "Sam", incomeType: "Gross", name: "Sam's pay", amount: "120,000", freq: "Yearly",
+    superMode: "Included", sacrificeMode: "percent", sacrificeValue: "10", account: "Bank One" }),
+    { what: "Sam's pay", person: "Sam", incomeType: "Gross", amount: 120000, freq: "Yearly", superMode: "Included", sacrificeMode: "percent", sacrificeValue: 10, account: "Bank One" });
+  assert.deepEqual(incomeFieldsFromAnswers({ person: "Sam", incomeType: "Gross", name: "Sam's pay", amount: "90,000" }),
+    { what: "Sam's pay", person: "Sam", incomeType: "Gross", amount: 90000, freq: "Yearly", superMode: "On top", sacrificeMode: "none", sacrificeValue: 0, account: "" });
+  assert.deepEqual(incomeFieldsFromAnswers({ person: "", incomeType: "Net", name: "Rent", amount: "2,000", freq: "Monthly" }),
+    { what: "Rent", person: "", incomeType: "Net", amount: 2000, freq: "Monthly", superMode: "N/A", sacrificeMode: "none", sacrificeValue: 0, account: "" });
+  // Pay with nobody on it is dead money — the tax chain only ever taxes a person's pay — so the
+  // wizard makes it Net rather than a Gross row nobody's tax ever sees.
+  assert.deepEqual(incomeFieldsFromAnswers({ person: "", incomeType: "Gross", name: "Pay", amount: "50,000", superMode: "On top", sacrificeMode: "percent", sacrificeValue: "5" }),
+    { what: "Pay", person: "", incomeType: "Net", amount: 50000, freq: "Monthly", superMode: "N/A", sacrificeMode: "none", sacrificeValue: 0, account: "" });
+});
+
+test("an income line from the wizard is taxed and counted like one from the plain form", function(){
+  var wizard = incomeFieldsFromAnswers({ person: "Sam", incomeType: "Gross", name: "Sam's pay", amount: "120,000", freq: "Yearly",
+    superMode: "On top", sacrificeMode: "none", account: "" });
+  var plain = { what: "Sam's pay", person: "Sam", incomeType: "Gross", amount: 120000, freq: "Yearly",
+    superMode: "On top", sacrificeMode: "none", sacrificeValue: 0, account: "" };
+  // The wizard's row is the plain form's row, field for field (an id is the form's own, not the flow's).
+  assert.deepEqual(wizard, plain);
+  var savedIncome = state.income, savedTax = state.tax, savedProps = state.properties;
+  try {
+    state.tax = { sgRate: 12, settings: {} }; state.properties = [];
+    state.income = [Object.assign({ id: "inc-1" }, wizard)];
+    var wTax = computePersonTax("Sam"), wMonthly = scenarioIncomeMonthly({});
+    state.income = [Object.assign({ id: "inc-1" }, plain)];
+    var pTax = computePersonTax("Sam"), pMonthly = scenarioIncomeMonthly({});
+    assert.deepEqual(wTax, pTax);
+    assert.equal(wMonthly, pMonthly);
+    assert.ok(wTax.netTakeHome > 0, "the wizard's pay row has a take-home");
+    // And a household Net row: counted as it arrives, no tax person invented for it.
+    var net = incomeFieldsFromAnswers({ person: "", incomeType: "Net", name: "Rent", amount: "2,000", freq: "Monthly" });
+    state.income = [Object.assign({ id: "inc-2" }, net)];
+    assert.equal(scenarioIncomeMonthly({}), 2000);
+    assert.equal(computePersonTax("Sam").taxable, 0, "rent nobody owns is nobody's taxable income");
+  } finally { state.income = savedIncome; state.tax = savedTax; state.properties = savedProps; }
 });

@@ -15,6 +15,9 @@
    keeps its look and catches taps in an invisible 44×44 box centred on it (::before; ::after is
    taken on some of these). Inline links in a sentence get the box too, as a vertical reach only. */
 @media (max-width: 880px){
+  /* Keep the header's four touch targets next to each other without overlapping. */
+  .app-topbar .actions :is(.icon-btn, .notif-bell-btn){ width:44px; }
+  .app-topbar .actions .avatar-wrap{ display:flex; justify-content:center; width:44px; }
   .btn, .btn-sm, .subnav-item, .period-chip, .seg-option, .chip, .filter-chip, .groupby-option, .home-todo-btn,
   .home-setactive-btn, .m-flip-btn, .add-scenario-row, .sgl-name, .pref-check, .m-row-summary, .proj-legend-item-toggle,
   .mobile-tab, .rp-month-link, .rp-view-chip, .md-cat > button, .cf-chip, .cf-view, .acct-card-toggle, summary,

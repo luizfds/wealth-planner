@@ -193,8 +193,6 @@ function openMoneyQuestions(opener){
 }
 
 export function wireMoneyQuestions(){
-  document.getElementById("page-expenses").addEventListener("click",event=>{
-    const opener = event.target.closest("[data-money-questions]");
-    if(opener) openMoneyQuestions(opener);
-  });
+  const opener = document.getElementById("askPipBtn");
+  opener.addEventListener("click",()=>openMoneyQuestions(opener));
 }

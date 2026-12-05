@@ -452,19 +452,21 @@ body:is([data-current-page="networth"], [data-current-page="accounts"], [data-cu
 .avatar-version{ font: var(--fs-xs) var(--font-num); color: var(--ink-soft); margin:2px 8px 4px; }
 
 /* ---------------- A phone's header (v3.140.0) ----------------
-   No brand bar: the page title is the header, with search, notifications and the avatar beside it.
+   The page title is the header, with Search, Pip, notifications and the profile beside it.
    It shrinks to a slim bar once the page scrolls. The net worth pill and the saved chip stay off a
    phone — Home says net worth, and the avatar's dot says when a save failed. */
+#askPipBtn .pip-avatar{ --pip-size:34px; }
 @media (max-width: 880px){
   .app-sidebar{ display:none; }
   .app-topbar{ padding: calc(12px + env(safe-area-inset-top)) 16px 10px; align-items:flex-start; flex-wrap:nowrap; gap:10px; transition: padding .15s ease; }
   .app-topbar-left{ flex:1 1 0; min-width:0; gap:4px 6px; }
   .app-topbar h1{ font-size:var(--fs-2xl); letter-spacing:-0.02em; transition: font-size .15s ease; }
   .app-topbar .period-wrap{ flex-basis:100%; }
-  .app-topbar .actions{ display:flex; flex:none; flex-wrap:nowrap; gap:4px; }
+  .app-topbar .actions{ display:flex; flex:none; flex-wrap:nowrap; gap:0; }
   .app-topbar #statusChip, .app-topbar .global-metrics{ display:none; }
   .app-topbar.is-compact{ padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom:8px; align-items:center; }
-  .app-topbar.is-compact h1{ font-size:var(--fs-lg); }
+  .app-topbar.is-compact .app-topbar-left{ flex-wrap:nowrap; }
+  .app-topbar.is-compact h1{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-lg); }
   .app-topbar.is-compact .period-wrap, .app-topbar.is-compact .page-help-btn, .app-topbar.is-compact .page-actions-slot{ display:none; }
 }
 @media (max-width: 880px){

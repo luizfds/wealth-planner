@@ -1,5 +1,6 @@
 import { state } from "../state.js";
-import { answerMoneyQuestion, MONEY_QUESTIONS } from "../calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipCommand } from "../calc/moneyquestions.js";
+import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
 import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
 import { incomeTargets } from "../calc/received.js";
@@ -10,9 +11,8 @@ import { budgetLineItems } from "./expenses.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
+import { wirePipCommandMenu } from "./pipcommandmenu.js";
 
-const STARTERS = ["Spending this month", "Compare Lifestyle spending", "Lifestyle budget left", "Bills due soon"];
-const MORE_STARTERS = ["Biggest purchases", "Spending by category", "Income received", "Account balances"];
 const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 
@@ -46,23 +46,28 @@ function openMoneyQuestions(opener){
   dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle"><span class="pip-avatar" aria-hidden="true"></span>Ask Pip</h2>' +
     '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask Pip">✕</button></div>' +
     '<p class="money-questions-private">Questions and answers stay on this device.</p>' +
-    '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0"></div>' +
-    '<div class="money-questions-starters" role="group" aria-label="Example questions"></div>' +
-    '<details class="money-questions-more"><summary>More questions</summary><div class="money-questions-starters" role="group" aria-label="More example questions"></div></details>' +
+    '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0">' +
+    '<p class="money-question-intro">Hi! What’s on your mind about your money?</p></div>' +
     '<div class="money-questions-model" hidden><button class="link-btn" type="button" data-pip-model>Enable local model</button><small role="status"></small></div>' +
-    '<form class="money-questions-form"><label for="moneyQuestionInput" class="visually-hidden">Your question</label>' +
-    '<input id="moneyQuestionInput" class="field-control" placeholder="Ask about your money" maxlength="240" required autocomplete="off">' +
-    '<button type="submit" class="btn btn-primary">Ask</button></form>';
+    '<section id="pipCommands" class="pip-commands" aria-label="Pip commands" hidden><h3>Commands</h3>' +
+    '<p class="visually-hidden" role="status"></p><ul></ul>' +
+    '<div data-pip-no-commands hidden><p>No matching commands.</p><button type="button" class="link-btn">Show all commands</button></div></section>' +
+    '<form class="money-questions-form"><button type="button" class="btn btn-ghost pip-command-toggle" data-pip-commands aria-label="Browse commands" ' +
+    'aria-expanded="false" aria-controls="pipCommands" title="Browse commands (/)">/</button>' +
+    '<label for="moneyQuestionInput" class="visually-hidden">Your question</label>' +
+    '<input id="moneyQuestionInput" class="field-control" placeholder="Message Pip" maxlength="240" required autocomplete="off">' +
+    '<button type="submit" class="btn btn-primary">Send</button></form>';
   const log = dialog.querySelector("[role=log]");
   const form = dialog.querySelector("form");
   const input = form.querySelector("input");
+  const menu = wirePipCommandMenu(dialog,input);
   const modelRow = dialog.querySelector(".money-questions-model");
   const modelButton = modelRow.querySelector("button");
   const modelStatus = modelRow.querySelector("[role=status]");
   const modelApi = globalThis.LanguageModel;
   const alive = new AbortController();
   let model = null, busy = false;
-  let nextSource = null, context = null, household = state;
+  let nextSource = null, lastSource = null, context = null, household = state;
   const close = ()=>requestCloseActiveOverlay();
 
   async function enableModel(){
@@ -78,7 +83,7 @@ function openMoneyQuestions(opener){
       modelButton.textContent = "Disable local model";
       modelStatus.textContent = "Local model ready";
     }catch{
-      modelStatus.textContent = "Local model unavailable. Pip can still answer the example questions.";
+      modelStatus.textContent = "Local model unavailable. You can still ask Pip or browse commands.";
     }finally{ modelButton.disabled = false; }
   }
 
@@ -102,13 +107,21 @@ function openMoneyQuestions(opener){
   async function ask(value){
     const question = value.trim();
     if(!question || busy) return;
-    if(household !== state){ log.replaceChildren(); context = null; household = state; }
+    const slash = readPipCommand(value);
+    if(slash && (slash.help || !slash.command)){
+      menu.show(slash.help ? "" : value);
+      return;
+    }
+    menu.close();
+    if(household !== state){ log.replaceChildren(); context = null; lastSource = null; household = state; }
     const scenario = currentScenario();
     const today = localDateStr();
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
-    let answer = answerMoneyQuestion(question,opts,context), interpreted = "";
-    if(answer.canInterpret && model){
+    const conversational = slash ? null : pipConversationReply(question,lastSource);
+    let answer = conversational || (slash ? answerPipCommand(slash.command,slash.args,opts,context) : answerMoneyQuestion(question,opts,context));
+    let interpreted = "";
+    if(!slash && answer.canInterpret && model){
       busy = true;
       input.readOnly = true;
       modelStatus.textContent = "Pip is working out your question…";
@@ -123,6 +136,7 @@ function openMoneyQuestions(opener){
       }
     }
     context = answer.context || context;
+    if(!conversational) lastSource = answer.source;
     const exchange = append(log,"div",null,"money-questions-exchange");
     const bubble = append(exchange,"p",null,"money-question-text");
     append(bubble,"span","You: ","visually-hidden");
@@ -132,9 +146,9 @@ function openMoneyQuestions(opener){
     append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
     append(speaker,"span","Pip");
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
-    append(card,"b",answer.title);
+    if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);
-    if(answer.rows.length){
+    if(answer.rows?.length){
       const list = append(card,"dl");
       for(const row of answer.rows){
         const item = append(list,"div");
@@ -147,18 +161,17 @@ function openMoneyQuestions(opener){
       button.type = "button";
       button.addEventListener("click",()=>{ nextSource = answer.source; close(); });
     }
+    if(answer.commands){
+      const button = append(card,"button","Browse commands","link-btn");
+      button.type = "button";
+      button.addEventListener("click",()=>{ menu.show(); input.focus({preventScroll:true}); });
+    }
     if(log.children.length > 12) log.firstElementChild.remove();
     input.value = "";
     input.focus({preventScroll:true});
     log.scrollTop = log.scrollHeight;
   }
 
-  const exampleGroups = dialog.querySelectorAll(".money-questions-starters");
-  STARTERS.concat(MORE_STARTERS).forEach((label,index)=>{
-    const button = append(exampleGroups[index<STARTERS.length ? 0 : 1],"button",label,"chip");
-    button.type = "button";
-    button.addEventListener("click",()=>ask(MONEY_QUESTIONS[index]));
-  });
   form.addEventListener("submit",event=>{ event.preventDefault(); ask(input.value); });
   dialog.addEventListener("keydown",event=>{
     event.stopPropagation();

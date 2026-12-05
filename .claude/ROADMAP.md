@@ -6481,5 +6481,5 @@ interpretation through the same planner calculations and source views as the bui
 
 ## Make Pip a conversation with optional commands (December 2026)
 
-`[~]` Open with a chat composer instead of suggested questions. Offer searchable slash commands
-and keep typed questions and follow-ups connected to the same planner calculations.
+`[x]` Open with a greeting and a chat composer. Offer searchable slash commands from the composer
+and let source follow-ups reopen the records behind the last answer.

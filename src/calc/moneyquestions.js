@@ -12,10 +12,6 @@ import { matchesCashflowText } from "./cashflowlist.js";
 import { addDays } from "./weekrecap.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 
-export const MONEY_QUESTIONS = ["How much did I spend this month?", "What changed in Lifestyle spending?",
-  "How much is left for Lifestyle?", "What bills are due in the next 7 days?", "What were my biggest purchases this month?",
-  "Where did my money go last week?", "How much income did I receive last month?", "Show my account balances"];
-
 const spendingWords = /\b(spend|spent|spending|pay|paid|bought|purchases?|transactions?|outgoings|expenses)\b/;
 const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down)\b/;
 const followWords = /^(and\b|what about\b|how about\b|only\b|just\b)/;
@@ -110,6 +106,16 @@ function findScope(text, lines, categories, month){
 }
 
 const reply = (title, detail, rows = [], source = null, context = null)=>({ title, detail, rows, source, context });
+
+export function answerPipCommand(entry, args, opts, prior){
+  const words = args.replace(/[?!.]+$/,"");
+  if(entry.name==="bills" && words && !/^(?:today|tomorrow|overdue|soon|before (?:my |the )?(?:pay ?day|next pay)|(?:in (?:the )?)?next \d{1,2} days?)$/i.test(words)){
+    return reply("Which bills would you like to see?", "Try /bills tomorrow, /bills overdue or /bills before payday.");
+  }
+  const {rest} = dateWords(words,opts.baseMonth,opts.today,opts.yearWindow);
+  const join = rest && !/^(at|on|for|in|with|from|using)\b/.test(rest) ? entry.join : "";
+  return answerMoneyQuestion([entry.question,join,words].filter(Boolean).join(" ")+"?",opts,prior);
+}
 
 function namedAccount(text, household){
   const phrase = " " + tidyText(text) + " ";
@@ -242,7 +248,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   if(win.start>end) return reply("Those dates haven’t started", "Choose a date up to today for logged spending or income.");
   const account = namedAccount(text,household) || (follow ? prior.account : null);
   if(intent === "income"){
-    if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected)\b/.test(text) || (!account && /\b(from|on|for)\b/.test(text))) return fallback();
+    if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected)\b/.test(text) ||
+      (!account && /\b(from|on|for|in) \S/.test(text.replace(/\bmoney in\b/,"")))) return fallback();
     const answer = answerIncome(household,win,incomeLabels,account);
     answer.context = {intent,month,window:dates.window || (follow && !explicitDates ? prior.window : null),scope:null,account};
     return answer;
@@ -250,7 +257,7 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const named = findScope(text,lines,categories,month);
   if(named === null) return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
   const accountLabel = account && tidyText(account.name);
-  let merchant = text.match(/\b(?:spent|spend|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across|using)\b|$)/)?.[1]?.trim();
+  let merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across|using)\b|$)/)?.[1]?.trim();
   if(merchant && accountLabel && merchant.endsWith(" "+accountLabel)){
     const beforeAccount = merchant.slice(0,-accountLabel.length).trim();
     if(/\b(?:on|in|with|from)(?: my)?$/.test(beforeAccount)) merchant = beforeAccount.replace(/\b(?:on|in|with|from)(?: my)?$/,"").trim();
@@ -262,7 +269,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const kind = intent === "largest" || intent === "breakdown" ? intent : action;
   if(!kind) return fallback();
   if(!scope && /\b(property|apartment|settlement|house purchase|home purchase)\b/.test(text)) return fallback();
-  if(!scope && !account && /\b(?:spent|spend|spending|left) (?:on|for|at|using|with|from)\b|\bon (?!the budget\b)/.test(text) && kind!=="breakdown"){
+  if(!scope && !account && (/\b(?:spent|spend|spending|left|by category) (?:on|for|at|using|with|from)\b|\b(?:spent|spend|spending) in (?!total\b)\S/.test(text) ||
+    (/\bon (?!the budget\b)/.test(text) && kind!=="breakdown"))){
     return reply("Which budget line or category?", "Use its name from Money → Budget, or ask for total spending.");
   }
   const context = { intent:kind, month, scope, account, previous:dates.months[1] ? previous : follow && !explicitDates ? prior.previous : null,

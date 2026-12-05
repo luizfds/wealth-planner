@@ -1,7 +1,8 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerMoneyQuestion } from "../src/calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipCommand } from "../src/calc/moneyquestions.js";
+import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
 
 const lines = [
   { id:"food", what:"Groceries", classification:"Needs", amount:300, freq:"Monthly", category:"Groceries" },
@@ -17,6 +18,38 @@ const options = {
   lines, categories:["Groceries","Eating out"], today:"2026-11-05", baseMonth:"2026-11", monthlyOf:line=>line.amount
 };
 const ask = (question,context = null,opts = options)=>answerMoneyQuestion(question,opts,context);
+
+test("slash commands browse by name and use the same saved records as typed questions",()=>{
+  const run = input=>{
+    const {command,args} = readPipCommand(input);
+    return answerPipCommand(command,args,options,null);
+  };
+  assert.equal(readPipCommand("How much at the shop?"),null);
+  assert.equal(readPipCommand("/help").help,true);
+  assert.deepEqual(pipCommandMatches("/ba").map(command=>command.name),["balance"]);
+  assert.equal(pipCommandMatches("/missing").length,0);
+  assert.equal(pipCommandMatches("/").length,PIP_COMMANDS.length);
+  assert.equal(run("/SPENDING groceries last month").title,"$50.00 spent · Groceries");
+  assert.equal(run("/budget groceries").title,"$220.00 left · Groceries");
+  assert.equal(run("/bills today?").title,"No bills found");
+  assert.match(run("/bills Example provider").title,/Which bills/);
+  assert.equal(run("/balance").source.kind,"accounts");
+  assert.equal(run("/income").source.direction,"in");
+  assert.equal(run("/largest").title,"Largest purchases");
+  assert.equal(run("/breakdown").rows[0].label,"Groceries");
+  assert.match(run("/compare Lifestyle").title,/Lifestyle/);
+  assert.equal(run("/breakdown made-up shopping line").source,null);
+  assert.equal(ask("How much did I spend in total?").title,"$170.00 spent");
+});
+
+test("Pip can greet, describe its commands and offer the source from the last answer",()=>{
+  const source = {kind:"transactions",from:"2026-11-01",to:"2026-11-05"};
+  assert.match(pipConversationReply("Hi, Pip!").detail,/mind/);
+  assert.equal(pipConversationReply("Thanks for that").detail,"Anytime.");
+  assert.equal(pipConversationReply("What can you help me with?").commands,true);
+  assert.deepEqual(pipConversationReply("Where did that come from?",source).source,source);
+  assert.equal(pipConversationReply("How much did I spend?",source),null);
+});
 
 test("reads spending and returns an exact transaction window for follow-ups",()=>{
   const first = ask("How much did I spend on groceries this month?");

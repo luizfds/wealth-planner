@@ -2581,13 +2581,20 @@
 .money-question-answer dl{ display:grid; gap:4px; margin:8px 0 0; }
 .money-question-answer dl div{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; }
 .money-question-answer dd{ margin:0; font-family:var(--font-num); font-weight:600; }
-.money-questions-starters{ display:flex; flex-wrap:wrap; gap:6px; margin-block:10px; }
-.money-questions-more{ margin-block:0 8px; }
-.money-questions-more summary{ cursor:pointer; font-size:var(--fs-sm); color:var(--tab-money-ink); padding:6px 0; }
-.money-questions-more .money-questions-starters{ margin-block:4px 8px; }
+.money-questions .money-question-intro{ margin:0; padding:12px 0; color:var(--ink-soft); }
+.pip-commands{ margin-top:8px; padding:8px; border:1px solid var(--border); border-radius:var(--inner-radius); background:var(--paper); }
+.pip-commands h3{ margin:0 4px 4px; font-size:var(--fs-sm); }
+.pip-commands ul{ max-height:min(37dvh,17rem); overflow:auto; overscroll-behavior:contain; margin:0; padding:0; list-style:none; }
+.pip-command{ display:grid; gap:2px; width:100%; min-height:44px; padding:6px 8px; text-align:left; font:inherit; color:var(--ink);
+  background:none; border:0; border-radius:var(--inner-radius); cursor:pointer; }
+.pip-command:hover, .pip-command:focus-visible{ background:var(--tab-money-wash); }
+.pip-command kbd{ font:600 var(--fs-sm) var(--font-num); color:var(--tab-money-ink); }
+.pip-command small{ color:var(--ink-soft); font-size:var(--fs-xs); }
+.pip-command-toggle{ font:600 var(--fs-md) var(--font-num); }
+.pip-command-toggle[aria-expanded="true"]{ background:var(--tab-money-wash); color:var(--tab-money-ink); }
 .money-questions-model{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-bottom:8px; color:var(--ink-soft); }
 .money-questions-model[hidden]{ display:none; }
-.money-questions-form{ display:flex; gap:8px; align-items:center; }
+.money-questions-form{ display:flex; gap:8px; align-items:center; margin-top:10px; }
 .money-questions-form input{ flex:1; min-width:0; }
 @media(max-width:600px){ .app-dialog.money-questions{ width:100%; } }
 

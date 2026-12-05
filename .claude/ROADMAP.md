@@ -6478,3 +6478,8 @@ and beside Money → Budget’s Pip suggests group. Keep the existing reasons an
 questions. Add shorter and explicit date windows and preserve the topic in follow-ups. Offer the
 browser’s on-device Prompt API on supported devices after opt-in. Route its constrained question
 interpretation through the same planner calculations and source views as the built-in answers.
+
+## Make Pip a conversation with optional commands (December 2026)
+
+`[~]` Open with a chat composer instead of suggested questions. Offer searchable slash commands
+and keep typed questions and follow-ups connected to the same planner calculations.

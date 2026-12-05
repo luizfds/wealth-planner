@@ -4,9 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { flowSteps, stepNeeds, stepSkippable, liveLine, repaymentEstimate, suggestedLoan, propertyFromAnswers,
-  addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers, loanFieldsFromAnswers } from "../src/calc/addflow.js";
+  addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers, loanFieldsFromAnswers, costFieldsFromAnswers } from "../src/calc/addflow.js";
 import { computePersonTax, scenarioIncomeMonthly } from "../src/calc/tax.js";
-import { loanBalance, loanInterestMonthly, loanBalanceAfterMonths } from "../src/calc/property.js";
+import { loanBalance, loanInterestMonthly, loanBalanceAfterMonths, ipExpensesMonthly } from "../src/calc/property.js";
+import { sumField } from "../src/calc/ledger.js";
 
 var n = 0;
 var genId = function(p){ return p + "-" + (++n); };
@@ -238,4 +239,42 @@ test("a loan from the wizard is the plain form's loan, down to its repayments", 
     viaProperty.repaymentMode, viaProperty.manualRepaymentAmount, viaProperty.manualRepaymentFreq, viaProperty.offsetBalance],
     [wizard.what, wizard.balance, wizard.rate, wizard.termYears, wizard.repaymentType,
       wizard.repaymentMode, wizard.manualRepaymentAmount, wizard.manualRepaymentFreq, wizard.offsetBalance]);
+});
+
+test("a property cost's questions: what it's for, how much and how often, the account", function(){
+  assert.deepEqual(flowSteps("cost", {}), ["name", "amountFreq", "account", "check"]);
+  assert.match(stepNeeds("cost", "name", { name: "  " }), /Name it/);
+  assert.equal(stepNeeds("cost", "name", { name: "Council rates" }), "");
+  assert.ok(stepSkippable("account") && !stepSkippable("name") && !stepSkippable("amountFreq"),
+    "only the account carries a Skip, as on a budget line");
+  assert.equal(liveLine("amountFreq", { amount: "2,400", freq: "Quarterly" }, fmt), "That's about $800 a month.");
+  assert.equal(liveLine("amountFreq", { amount: 200, freq: "Monthly" }, fmt), "");
+});
+
+test("a property cost: what the answers make, and what they default to", function(){
+  assert.deepEqual(costFieldsFromAnswers({ name: "Council rates", amount: "2,080", freq: "Quarterly", account: "Bank One" }),
+    { what: "Council rates", amount: 2080, freq: "Quarterly", account: "Bank One" });
+  assert.deepEqual(costFieldsFromAnswers({ name: "Maintenance", amount: "1,200" }),
+    { what: "Maintenance", amount: 1200, freq: "Monthly", account: "" });
+  assert.deepEqual(costFieldsFromAnswers({ name: "Water", amount: "", freq: "" }),
+    { what: "Water", amount: 0, freq: "Monthly", account: "" });
+});
+
+test("a property cost from the wizard is the plain form's cost, down to the property's figures", function(){
+  var wizard = costFieldsFromAnswers({ name: "Council rates", amount: "2,080", freq: "Quarterly", account: "Bank One" });
+  // The plain form's new cost, with the same figures typed into it (its id is the form's own, not the flow's).
+  // The generic defaults are rows.js addRow's: Needs, a blank category, no account, $0 monthly.
+  var plain = { what: "Council rates", classification: "Needs", category: "", account: "Bank One", amount: 2080, freq: "Quarterly" };
+  var generic = { what: "New item", classification: "Needs", category: "", account: "", amount: 0, freq: "Monthly" };
+  assert.deepEqual(Object.assign({}, generic, wizard), plain);
+  var savedProps = state.properties;
+  try {
+    state.properties = [{ id: "p1", kind: "IP", income: [], expenses: [Object.assign({ id: "pe-1" }, plain)] }];
+    var pMonthly = ipExpensesMonthly(), pYearly = sumField(state.properties[0].expenses, "yearly");
+    state.properties = [{ id: "p1", kind: "IP", income: [], expenses: [Object.assign({ id: "pe-1" }, generic, wizard)] }];
+    var wMonthly = ipExpensesMonthly(), wYearly = sumField(state.properties[0].expenses, "yearly");
+    assert.equal(wMonthly, pMonthly);
+    assert.equal(wYearly, pYearly);
+    assert.ok(Math.abs(wMonthly - 2080 / 3) < 0.01, "a quarterly cost counts monthly as a third of it: " + wMonthly);
+  } finally { state.properties = savedProps; }
 });

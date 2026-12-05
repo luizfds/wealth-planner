@@ -4843,7 +4843,7 @@ Done when: the import graph has no cycle; expenses.js is split into its sections
 
 ### From Luiz, 5 December 2026
 
-## 273. `[~]` The addflow wizard for the forms that still use the plain form
+## 273. `[x]` The addflow wizard for the forms that still use the plain form
 Do: adding something one question at a time already exists (calc/addflow.js, components/addflow.js) for a
 person, a budget line, an account, a holding and a property — one question a screen, Skip on what can wait,
 a check screen at the end. The forms still added through the plain floating-label form are the income line,
@@ -4852,7 +4852,7 @@ auto-payment, a subscription and a life event. Bring them into the wizard a flow
 the income line (person, type, amount, frequency, super, sacrifice — the fields people trip over), then a
 standalone loan and a property cost. Open question, not a commitment: a chat-like variant with set options
 to choose — try it on one flow and judge whether it reads well.
-Done when: adding an income line asks one question at a time like adding a budget line does.
+Done when: adding an income line, a standalone loan and a property cost each asks one question at a time like adding a budget line does.
 
 ## 274. `[ ]` Catch up asks about card bills too
 Do: Catch up only offers bills paid from an account — a bill on a card is excluded by design (calc/bills.js,

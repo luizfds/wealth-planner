@@ -647,6 +647,9 @@ export function wireAddButtons(){
     // called, how much and how often, super and sacrifice on pay. The person after the colon is whose it is
     // ("" on the household's own button); the flow can change it.
     if(parsed.section === "income"){ addIncomeByFlow(parsed.section, parsed.group); return; }
+    // December 2026: a property cost asks one question at a time too — what it's for, how much and how often,
+    // the account. The property after the colon is whose cost it is.
+    if(parsed.section.indexOf("propexp:") === 0){ addPropertyCostByFlow(parsed.section); return; }
     addRow(parsed.section, parsed.group, "");
   });
   document.getElementById("incomeExportCsvBtn").addEventListener("click", exportIncomeCsv);
@@ -683,5 +686,12 @@ export function addExpenseByFlow(section, group, category){
 
 export function addIncomeByFlow(section, group){
   openAddFlow("income", { person: group || "", onAdd: function(fields){ addRow(section, group, "", fields); } });
+}
+
+export function addPropertyCostByFlow(section){
+  var sec = sectionOf(section);
+  var p = sec ? findProperty(sec.arg) : null;
+  openAddFlow("cost", { propertyId: sec ? sec.arg : "", propertyName: p ? p.what : "Property", propertyKind: p ? p.kind : "",
+    onAdd: function(fields){ addRow(section, null, "", fields); } });
 }
 export { addRow, closeActiveModernRow, findProperty, openNewRowModal, refreshAfterLedgerChange, rerenderTableFor, wireModernRowToggle };

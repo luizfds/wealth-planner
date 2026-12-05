@@ -1792,6 +1792,22 @@ test("adding one question at a time: every question draws, typed answers escaped
   assert.match(loanCheck, /data-af-goto="loanRate"><span>Rate<\/span><b>6%<\/b>/);
   assert.match(loanCheck, /data-af-goto="loanRepay"><span>Repayments<\/span><b>Principal &amp; interest · ≈ \$2,398\/mo · paid monthly<\/b>/);
   assert.match(loanCheck, />Add Home loan<\/button>/);
+  // A property cost (December 2026): the budget line's questions, on a property, with a check screen.
+  const cost = { name: "Council rates", amount: "2080", freq: "Quarterly", account: "Bank One" };
+  flowSteps("cost", cost).forEach(function(step, i){
+    const html = addFlowHtml(ui("cost", cost, i, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" }, accounts: ["Bank One"] }));
+    assert.doesNotMatch(html, /NaN|undefined|\[object/, "cost " + step);
+    assert.match(html, /<h2 class="af-q" id="addFlowQ" tabindex="-1">/, "cost " + step);
+  });
+  assert.match(addFlowHtml(ui("cost", {}, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /<p class="af-step">1 of 3<\/p>/);
+  assert.match(addFlowHtml(ui("cost", {}, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /What's it for\?/);
+  assert.match(addFlowHtml(ui("cost", cost, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /data-af-chip="name" data-af-value="Council rates">Council rates<\/button>/);
+  assert.match(addFlowHtml(ui("cost", cost, 1, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /That's about \$693 a month\./);
+  const costCheck = addFlowHtml(ui("cost", cost, 3, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" }, accounts: ["Bank One"] }));
+  assert.match(costCheck, /<span>On<\/span><b>1 Example St<\/b>/);
+  assert.match(costCheck, /data-af-goto="name"><span>Name<\/span><b>Council rates<\/b>/);
+  assert.match(costCheck, /data-af-goto="amountFreq"><span>Amount<\/span><b>\$2,080 quarterly<\/b>/);
+  assert.match(costCheck, />Add Council rates<\/button>/);
   assert.match(addFlowHtml(ui("person", { name: "Sam" }, 1)), /What's Sam's pay, before tax\?[\s\S]*value="Yearly" checked data-af="freq"/);
   assert.match(addFlowHtml(ui("expense", {}, 0, { category: "Utilities" })), /It goes under Utilities\./);
   assert.match(addFlowHtml(ui("holding", { symbol: "vas" }, 2, { people: ["Alex", "Sam"] })), /name="af-person" value="Sam"[\s\S]*>Add VAS<\/button>/);

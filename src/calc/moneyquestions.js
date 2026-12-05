@@ -44,14 +44,14 @@ function dateWords(raw, base, today, yearWindow){
   };
   const rest = raw.replace(/\b(?:from|between) (\d{4}-\d{2}-\d{2}) (?:to|through|and) (\d{4}-\d{2}-\d{2})\b/gi,
     (_text,start,end)=>takeWindow(start,end))
-    .replace(/\b(?:on )?(\d{4}-\d{2}-\d{2})\b/g,(_text,date)=>takeWindow(date,date))
-    .replace(/\b(?:last|past) (\d{1,3}) (days?|months?)\b/gi,(_text,count,unit)=>{
+    .replace(/\b(?:(?:on|in) )?(\d{4}-\d{2}-\d{2})\b/g,(_text,date)=>takeWindow(date,date))
+    .replace(/\b(?:(?:in|over|during|for) )?(?:the )?(?:last|past) (\d{1,3}) (days?|months?)\b/gi,(_text,count,unit)=>{
       const n = Number(count), daily = unit.toLowerCase().startsWith("day");
       if(n<1 || n>(daily ? 366 : 12)){ invalid = true; return " "; }
       return takeWindow(daily ? addDays(today,1-n) : monthBounds(shiftMonth(today.slice(0,7),1-n)).start,today);
     })
-    .replace(/\b(today|yesterday|this week|last week|year to date|this year|last year)\b/gi,(text)=>{
-      switch(text.toLowerCase()){
+    .replace(/\b(?:(?:in|over|during) )?(today|yesterday|this week|last week|year to date|this year|last year)\b/gi,(_text,phrase)=>{
+      switch(phrase.toLowerCase()){
         case "today": return takeWindow(today,today);
         case "yesterday": { const date=addDays(today,-1); return takeWindow(date,date); }
         case "this week": return takeWindow(monday,today);
@@ -63,16 +63,16 @@ function dateWords(raw, base, today, yearWindow){
         default: return takeWindow(yearWindow?.start || today.slice(0,4)+"-01-01",yearWindow && yearWindow.end<today ? yearWindow.end : today);
       }
     })
-    .replace(/\b(\d{4})-(\d{2})\b|\b(this|last|previous|next) month\b/gi,
+    .replace(/\b(?:in )?(\d{4})-(\d{2})\b|\b(?:(?:in|over|during) )?(this|last|previous|next) month\b/gi,
     (text,year,month,relative)=>{
       if(year){
-        if(!monthKey.test(text) || Number(year)<1900) invalid = true;
+        if(!monthKey.test(year+"-"+month) || Number(year)<1900) invalid = true;
         else months.push(year+"-"+month);
       }else months.push(shiftMonth(base,relative.toLowerCase()==="next" ? 1 : relative.toLowerCase()==="this" ? 0 : -1));
       return " ";
-    }).replace(/\bin (january|february|march|april|may|june|july|august|september|october|november|december)(?: (\d{4}))?\b|\b(january|february|march|april|may|june|july|august|september|october|november|december) (\d{4})\b/gi,
-    (text,month,year,fullMonth,fullYear)=>{
-      const number = MONTH_NAMES.findIndex(name=>name.toLowerCase()===(month || fullMonth).toLowerCase())+1;
+    }).replace(/\bin (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?: (\d{4}))?\b|\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) (\d{4})\b/gi,
+    (_text,month,year,fullMonth,fullYear)=>{
+      const number = MONTH_NAMES.findIndex(name=>name.slice(0,3).toLowerCase()===(month || fullMonth).slice(0,3).toLowerCase())+1;
       let key = (year || fullYear || base.slice(0,4))+"-"+String(number).padStart(2,"0");
       if(!year && !fullYear && key > today.slice(0,7)) key = shiftMonth(key,-12);
       months.push(key);
@@ -249,7 +249,12 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   }
   const named = findScope(text,lines,categories,month);
   if(named === null) return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
-  const merchant = text.match(/\b(?:spent|spend|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across|using)\b|$)/)?.[1]?.trim();
+  const accountLabel = account && tidyText(account.name);
+  let merchant = text.match(/\b(?:spent|spend|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across|using)\b|$)/)?.[1]?.trim();
+  if(merchant && accountLabel && merchant.endsWith(" "+accountLabel)){
+    const beforeAccount = merchant.slice(0,-accountLabel.length).trim();
+    if(/\b(?:on|in|with|from)(?: my)?$/.test(beforeAccount)) merchant = beforeAccount.replace(/\b(?:on|in|with|from)(?: my)?$/,"").trim();
+  }
   const scope = (merchant && merchant !== "all shops" ? {kind:"merchant",label:merchant,value:merchant} : named) || (follow ? prior.scope : null);
   if(follow && !named && !merchant && !account && !explicitDates && followWords.test(text) && /^(?:and|what about|how about|only|just) .+/.test(text)) return fallback();
   const shortName = named && singular(tidyText(named.label))===singular(text);

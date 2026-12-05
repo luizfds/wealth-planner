@@ -71,6 +71,8 @@ test("understands short follow-ups, merchants, weeks, rolling dates and explicit
   assert.equal(ask("How much did I spend today?").source.from,"2026-11-05");
   assert.equal(ask("Spent from 2026-11-02 to 2026-11-04?",null,opts).title,"$190.00 spent");
   assert.equal(ask("How much have I spent in the past 2 days?",null,opts).title,"$20.00 spent");
+  assert.equal(ask("How much did I spend at Example Cafe in the last 30 days?",null,opts).title,"$20.00 spent · Example Café");
+  assert.equal(ask("How much did I spend at Example Cafe during this month?",null,opts).source.text,"example cafe");
   assert.equal(ask("How much did I spend on 2026-02-30?").source,null);
   assert.equal(ask("What about last week?",merchant.context,opts).source.text,"example cafe");
 });

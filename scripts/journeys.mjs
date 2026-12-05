@@ -10830,7 +10830,7 @@ const JOURNEYS = {
     await opener.tap();
     const row = dialog.locator(".money-questions-model");
     await row.waitFor();
-    check(await row.locator("[data-pip-model]").evaluate(el=>el.disabled),'the WebLLM enable button was not disabled without WebGPU');
+    check(!await row.locator("[data-pip-model]").isVisible(),'Pip showed an Enable button without WebGPU');
     check((await row.locator("[role=status]").textContent()).includes("WebGPU"),'the WebLLM row did not say why it is unavailable');
     await dialog.getByLabel("Your question").fill("How much did I spend this month?");
     await dialog.getByRole("button",{name:"Send"}).tap();
@@ -10853,7 +10853,9 @@ const JOURNEYS = {
     await page.locator("#transactionsTable").getByText("Friday’s takeaway",{exact:true}).first().waitFor();
 
     // Exercise the consent and interpretation path with a controllable worker.
-    await page.route("**/vendor/pip-webllm/v1/ready.json", route=>route.fulfill({ json:{version:1} }));
+    let modelFilesHosted = false;
+    await page.route("**/vendor/pip-webllm/v1/ready.json", route=>modelFilesHosted ?
+      route.fulfill({ json:{version:1} }) : route.fulfill({ status:404 }));
     await page.evaluate(async ()=>{
       const { state,commit } = await import("/src/state.js");
       state.transactions = [{id:"webllm-shop",what:"Glimmer Café",date:"2026-12-04",amount:35}];
@@ -10878,7 +10880,12 @@ const JOURNEYS = {
         reply(type,content){ this.onmessage({ data:{ id:this.message.id,type,content } }); }
       };
     });
-    await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();
+    await opener.tap();
+    await row.getByText("WebLLM’s download is unavailable on this site. Pip still works without it.",{exact:true}).waitFor();
+    check(!await row.locator("[data-pip-model]").isVisible(),"Pip showed an Enable button without model files");
+    await dialog.locator("[data-money-question-close]").tap();
+    modelFilesHosted = true;
+    await opener.tap();
     const enable = dialog.getByRole("button",{name:"Enable WebLLM model · ~300 MB",exact:true});
     await enable.waitFor();
     check(await page.evaluate(()=>globalThis.testPipWorkers.length === 0),"WebLLM started without consent");

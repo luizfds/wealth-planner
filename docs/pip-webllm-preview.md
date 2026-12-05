@@ -7,6 +7,12 @@ WASM, and model files against SHA-256 hashes. The assets are served from the app
 origin. No model files are required for regular app use. Model previews require the
 staged files, including the `ready.json` marker, on the host.
 
+The **Publish Pages** workflow checks the hashes and packages those assets with the site.
+The repository needs **Settings → Pages → Source → GitHub Actions** for the deployment
+step to run. Preview the package in the pull request checks before switching the source.
+Once Actions is selected, run **Publish Pages** from `main` for the first deployment.
+Successful Release, Prices and Cash rate runs then rebuild the site.
+
 For hosts that support response headers, set
 `Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'`
 on `src/lib/pipwebllmworker.js` only. The app page’s policy needs no changes.

@@ -80,7 +80,7 @@ export function monthSplit(lines, transactions, ym, opts){
 
 // Which of this month's figures a purchase counts in — "essential", "lifestyle" or "other" — or null for a set-aside
 // line's, which comes out of its pot. The one rule monthSplit and lifestylePace share.
-function monthKindOfTx(t, linesById){
+export function monthKindOfTx(t, linesById){
   var line = t.linkedExpenseId ? linesById[t.linkedExpenseId] : null;
   if(line && isSetAside(line)) return null;
   return kindOfClass(line ? transactionClass(t, line) : (t.classification === "Needs" || t.classification === "Wants" ? t.classification : "N/A"));

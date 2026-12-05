@@ -424,7 +424,10 @@
         </div>
         <div class="ledgers">
           <!-- November 2026: one answer first — what's left for Lifestyle, the pace, what needs tidying, what's due, the pots. -->
-          <section class="bh-wrap" id="budgetSplitCard" tabindex="-1" aria-label="This month's budget"><div id="budgetSplitBody"></div></section>
+          <section class="bh-wrap" id="budgetSplitCard" tabindex="-1" aria-label="This month's budget">
+            <div class="money-questions-entry"><button type="button" class="btn btn-sm btn-ghost" data-money-questions aria-haspopup="dialog">Ask your data</button></div>
+            <div id="budgetSplitBody"></div>
+          </section>
           <details class="ledger" id="budgetLines" open>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Lines</h2></div>
@@ -565,6 +568,7 @@
               <div id="transactionsTable"></div>
               <div class="ledger-footer">
                 <button class="btn btn-sm btn-primary" id="quickLogBtn">+ Log spend</button>
+                <button type="button" class="btn btn-sm btn-ghost" data-money-questions aria-haspopup="dialog">Ask your data</button>
                 <button type="button" class="btn btn-sm btn-ghost" data-spending-report>Analyse spending →</button>
               </div>
             </div>

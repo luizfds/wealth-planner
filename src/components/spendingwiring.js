@@ -38,6 +38,17 @@ import { readInput, markField } from "../lib/validate.js";
 
 var txTable, cfSearchTimer, txGridWide, txGridTimer, firstRunRoot, txReviewRoot, receiptInput, receiptFor;
 
+export async function openFilteredTransactions(filters){
+  if(await showPage("expenses") === false) return;
+  resetTxFilters();
+  Object.assign(txFilters,filters);
+  txFilterPanel.open = false;
+  setTransactionsShowAll(false);
+  showExpensesSubpage("spending", { replace:true });
+  renderTransactions();
+  setTimeout(function(){ var t = document.getElementById("transactionsTable"); if(t) t.scrollIntoView({ behavior:"smooth", block:"start" }); },350);
+}
+
 export async function openFullTransaction(draft, propertyMode, propertyId, alreadySaved = false){
   if(await showPage("expenses") === false) return;
   showExpensesSubpage("spending", { replace:true });
@@ -399,14 +410,9 @@ export function wireSpending(){
     var b = e.target.closest && e.target.closest("[data-sv]");
     if(!b) return;
     e.preventDefault();
-    resetTxFilters();
-    FILTER_FIELDS.forEach(function(k){ var v = b.getAttribute("data-sv-" + k); if(v != null) txFilters[k] = v; });
-    txFilterPanel.open = false;
-    setTransactionsShowAll(false);
-    showPage("expenses");
-    showExpensesSubpage("spending", { replace: true });
-    renderTransactions();
-    setTimeout(function(){ var t = document.getElementById("transactionsTable"); if(t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350);
+    var filters = {};
+    FILTER_FIELDS.forEach(function(k){ var v = b.getAttribute("data-sv-" + k); if(v != null) filters[k] = v; });
+    openFilteredTransactions(filters);
   });  // Split / Merge live inside a transaction's edit area, which on a phone opens as a sheet — so these
   // are delegated from the document rather than the list.
   document.addEventListener("click", function(e){

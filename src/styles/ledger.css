@@ -2557,6 +2557,25 @@
 .bank-split-allocations{ margin:5px 0; padding:0; list-style:none; }
 .bank-split-allocations li{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 8px; }
 
+.app-dialog.money-questions{ width:min(560px,calc(100% - 24px)); }
+.money-questions-entry{ display:flex; justify-content:flex-end; margin-bottom:6px; }
+.money-questions-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.money-questions-head h2{ margin:0; }
+.money-questions .money-questions-private{ font-size:var(--fs-sm); color:var(--ink-soft); margin:0 0 8px; }
+.money-questions-log{ display:grid; gap:12px; max-height:min(44dvh,28rem); overflow:auto; overscroll-behavior:contain; }
+.money-questions-log:empty{ display:none; }
+.money-questions-exchange{ display:grid; gap:8px; min-width:0; }
+.money-questions .money-question-text{ justify-self:end; max-width:90%; padding:8px 12px; margin:0; border-radius:var(--inner-radius); background:var(--tab-money-wash); color:var(--tab-money-ink); }
+.money-question-answer{ border:1px solid var(--border); border-radius:var(--inner-radius); padding:10px 12px; overflow-wrap:anywhere; }
+.money-question-answer p{ margin:4px 0 0; font-size:var(--fs-sm); color:var(--ink-soft); }
+.money-question-answer dl{ display:grid; gap:4px; margin:8px 0 0; }
+.money-question-answer dl div{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; }
+.money-question-answer dd{ margin:0; font-family:var(--font-num); font-weight:600; }
+.money-questions-starters{ display:flex; flex-wrap:wrap; gap:6px; margin-block:10px; }
+.money-questions-form{ display:flex; gap:8px; align-items:center; }
+.money-questions-form input{ flex:1; min-width:0; }
+@media(max-width:600px){ .app-dialog.money-questions{ width:100%; } }
+
 .event-items{ border-block:1px solid var(--border); }
 .event-items summary{ padding:10px 0; font-weight:600; cursor:pointer; }
 .event-items summary small{ margin-inline-start:4px; color:var(--ink-soft); }

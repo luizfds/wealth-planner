@@ -10433,6 +10433,59 @@ const JOURNEYS = {
     if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
     check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
   },
+  async askyourdata(page){
+    await quiet(page);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      state.shared = [{id:'question-groceries',what:'Groceries',category:'Groceries',amount:300,freq:'Monthly',classification:'Needs'},
+        {id:'question-cafe',what:'Coffee and cafés',category:'Eating out',amount:100,freq:'Monthly',classification:'Wants'},
+        {id:'question-bill',what:'Internet',amount:55,freq:'Monthly',billKind:'bill',dueDay:6}];
+      state.transactions = [{id:'question-food-now',what:'Example Market',amount:80,date:'2026-11-02',linkedExpenseId:'question-groceries'},
+        {id:'question-coffee-now',what:'Example Café',amount:30,date:'2026-11-03',linkedExpenseId:'question-cafe'},
+        {id:'question-food-then',what:'Example Market',amount:55,date:'2026-10-02',linkedExpenseId:'question-groceries'},
+        {id:'question-coffee-then',what:'Example Café',amount:15,date:'2026-10-03',linkedExpenseId:'question-cafe'},
+        {id:'question-bill-then',what:'Example Internet',amount:55,date:'2026-10-06',linkedExpenseId:'question-bill'}];
+      commit(['shared','transactions']);
+      document.documentElement.dataset.theme='dark';
+    });
+    await go(page,'expenses','data-expenses-sub','budget');
+    const requests = [];
+    page.on('request',request=>{if(['xhr','fetch'].includes(request.resourceType())) requests.push(request.url());});
+    const before = await st(page,'JSON.stringify(state.transactions)');
+    const opener = page.locator('#expensesSub-budget').getByRole('button',{name:'Ask your data',exact:true});
+    await opener.click();
+    const dialog = page.getByRole('dialog',{name:'Ask your data'});
+    await dialog.getByRole('button',{name:'Compare Lifestyle spending',exact:true}).click();
+    await dialog.getByText('$15.00 more spent · Lifestyle',{exact:true}).waitFor();
+    const input = dialog.getByLabel('Your question');
+    const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
+    await ask('How much did I spend on groceries this month?');
+    await dialog.getByText('$80.00 spent · Groceries',{exact:true}).waitFor();
+    await ask('What about last month?');
+    await dialog.getByText('$55.00 spent · Groceries',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Bills due soon',exact:true}).click();
+    await dialog.getByText('Internet · 6 Nov 2026',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Lifestyle budget left',exact:true}).click();
+    await dialog.getByText('$70.00 left · Lifestyle',{exact:true}).waitFor();
+    check(await st(page,'JSON.stringify(state.transactions)')===before && !requests.length,'asking a question changed the ledger or made a network request');
+    await page.setViewportSize({width:320,height:700});
+    check(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'chat overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    const folder = process.env.MONEY_CHAT_SHOTS;
+    if(folder) await page.screenshot({path:path.join(folder,'ask-your-data-mobile.png'),style:'#toastWrap{visibility:hidden}'});
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    check(await opener.evaluate(el=>document.activeElement===el),'closing chat did not return focus to its button');
+    await opener.click();
+    await ask('How much did I spend on groceries last month?');
+    await dialog.getByRole('button',{name:'See transactions',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    const table = page.locator('#transactionsTable');
+    await table.getByText('Example Market',{exact:true}).waitFor();
+    check(await table.getByText('$55.00',{exact:true}).count()===1 && !await table.getByText('Example Café',{exact:true}).count(),
+      'the answer did not open its exact date and category filter');
+  },
   async simplifybudget(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});

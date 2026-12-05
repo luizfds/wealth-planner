@@ -6304,5 +6304,7 @@ purchases and keep their allocations expandable.
 
 ## Ask your data and evaluate merchant learning (December 2026)
 
-`[~]` Answer common Money questions on this device using the existing budget, spending and bills
-calculations. Evaluate a small merchant classifier against current rules on later synthetic rows.
+`[x]` Answer common Money questions on this device, preserve the topic for follow-ups, and link
+to the underlying transactions, Budget or Bills. Run `npm run evaluate:merchant` for a chronological
+synthetic replay against the existing import rules. The classifier stays outside bank review until
+it is evaluated on representative, privately held data.

@@ -6289,3 +6289,7 @@ and linked payments with the same schedule after settlement.
 `[x]` Show dated Buying costs and linked event payments before, on and after settlement. Use
 the daily account forecast to explain how much to put into an account by the payment date.
 Show missing dates, missing balances and payments outside the forecast window.
+
+## Match split purchases against bank statements (December 2026)
+
+`[~]` Show a whole purchase in Transactions with its allocations underneath, and match the full charge in bank review without losing the split or its receipt.

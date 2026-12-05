@@ -9433,6 +9433,46 @@ const JOURNEYS = {
     check(cardLogged.length === 1 && cardLogged[0] === "Credit Card", "a confirmed card bill wasn't logged on the card: " + JSON.stringify(cardLogged));
     check(await page.evaluate(() => /Logged/.test(document.querySelector(".review-panel").innerText)), "no \"Logged\" note after confirming");
   },
+  async predictedreceived(page){
+    // Item 276: logging a pay offers the expected take-home, and a short rent month names
+    // the reason. The sample household's pays are monthly, and its rent arrives net of the
+    // manager's fee — the plan's figures are the offer.
+    const plan = await page.evaluate(async () => {
+      const r = await import('/src/calc/received.js');
+      var t = r.incomeTargets();
+      return { pay: t.find(function(x){ return x.key === "net:Alex"; }).monthly,
+        rent: t.find(function(x){ return x.key.indexOf("rent:") === 0; }) };
+    });
+    await go(page, "expenses", "data-expenses-sub", "income");
+    const row = page.locator('#receivedBody [data-rcv-key="net:Alex"]');
+    await row.locator('[data-rcv-toggle]').click();
+    await row.locator('[data-rcv-log="net:Alex"]').click();
+    const amt = page.locator('#rcvAmount');
+    await amt.waitFor();
+    check(await amt.inputValue() === plan.pay.toFixed(2), "the pay sheet did not offer the expected take-home: " + await amt.inputValue());
+    check((await page.locator('.qlog-panel').innerText()).includes("Expected"), "the pay sheet did not say what the figure is");
+    const before = await st(page, "state.incomeLog.length");
+    await click(page, "[data-rcv-submit]");
+    await eventually(async () => await st(page, "state.incomeLog.length") > before);
+    const logged = await st(page, 'state.incomeLog[state.incomeLog.length - 1]');
+    check(logged.target === "net:Alex" && Math.abs(logged.amount - plan.pay) < 0.01, "confirming the offered pay logged something else: " + JSON.stringify(logged));
+    // The rent panel, before anything else is logged: the month is short, and the reason is
+    // the manager's fee the plan counts on.
+    const rentKey = plan.rent.key, propId = rentKey.slice(5);
+    await go(page, "properties");
+    await page.locator('[data-prop-edit="' + propId + '"]').click();
+    await page.locator('[data-prop-tab="' + propId + '"][data-tab="income"]').click();
+    const panel = page.locator('[data-rent-panel="' + propId + '"]');
+    check((await panel.innerText()).includes("Manager's fee"), "a short rent month did not name the manager's fee");
+    // And the rent sheet offers the expected net rent.
+    await go(page, "expenses", "data-expenses-sub", "income");
+    const rentRow = page.locator('#receivedBody [data-rcv-key="' + rentKey + '"]');
+    await rentRow.locator('[data-rcv-toggle]').click();
+    await rentRow.locator('[data-rcv-log="' + rentKey + '"]').click();
+    await page.locator('#rcvAmount').waitFor();
+    check(await page.locator('#rcvAmount').inputValue() === plan.rent.monthly.toFixed(2), "the rent sheet did not offer the expected net rent");
+    check((await page.locator('.qlog-panel').innerText()).includes("rent less the manager's fee"), "the rent sheet did not say what the figure is");
+  },
   async transfer(page){
     await go(page, "expenses", "data-expenses-sub", "spending");
     // The form draws after the click: reading it after a fixed 300ms is the "missing selector" Transfer failure (#267).
@@ -10645,6 +10685,23 @@ const JOURNEYS = {
     await fits("[data-qlog-submit]",36,426);
     await log.tap();
     await quick.waitFor({state:"hidden"});
+    await keyboard(0,0);
+
+    await go(page,'expenses','data-expenses-sub','income');
+    const pay = page.locator('#receivedBody [data-rcv-key="net:Alex"]');
+    await pay.locator('[data-rcv-toggle]').tap();
+    await pay.locator('[data-rcv-log]').tap();
+    const received = page.locator('#receivedRoot .qlog-panel');
+    const receivedAmount = received.locator('#rcvAmount');
+    await receivedAmount.waitFor();
+    check(await receivedAmount.evaluate(el=>el!==document.activeElement && Number(el.value)>0),
+      'opening a prefilled pay focused the amount');
+    await receivedAmount.tap();
+    await keyboard(24,390);
+    await fits("#receivedRoot .qlog-panel",24,414);
+    await fits("#rcvAmount",24,414);
+    await received.locator('[data-rcv-close]').tap();
+    await received.waitFor({state:"hidden"});
     await keyboard(0,0);
 
     await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();

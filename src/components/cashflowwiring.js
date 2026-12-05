@@ -17,7 +17,7 @@ import { renderNotifBadge } from "./notifpanel.js";
 import { defineSection, defineRowAction } from "../lib/sections.js";
 import { answerAutoPay, dueAutoPays, makeAutoPay } from "../calc/autopay.js";
 import { transactionDisplayName } from "../calc/ledger.js";
-import { logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
+import { logIncomeReceived, deleteIncomeReceived, expectedReceived } from "../calc/received.js";
 import { setTakeHomeAdjust } from "../calc/takehome.js";
 import { takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/format.js";
@@ -699,9 +699,13 @@ export function wireCashflowSheets(){
     if(chip){
       var amountEl = document.getElementById("rcvAmount"), noteEl = document.getElementById("rcvNote"), dateEl = document.getElementById("rcvDate");
       var keep = [amountEl ? amountEl.value : "", noteEl ? noteEl.value : "", dateEl ? dateEl.value : ""];
+      // Item 276: a typed amount survives the switch, but an untouched prediction is the
+      // old target's — let the new sheet offer the new target's instead.
+      var oldExp = expectedReceived(receivedSheet.target);
+      var wasPred = keep[0] !== "" && oldExp && Math.abs(Number(keep[0]) - oldExp.amount) < 0.005;
       setReceivedTarget(chip.getAttribute("data-rcv-chip"));
       renderReceivedSheet();
-      document.getElementById("rcvAmount").value = keep[0];
+      if(!wasPred) document.getElementById("rcvAmount").value = keep[0];
       document.getElementById("rcvNote").value = keep[1];
       if(keep[2]) document.getElementById("rcvDate").value = keep[2];
       return;

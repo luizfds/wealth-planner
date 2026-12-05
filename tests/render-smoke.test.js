@@ -3285,9 +3285,9 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   ];
   const inbox = m.inbox.concat(Object.assign({}, card, { id: "c3" }), Object.assign({}, card, { id: "c4", kind: "drift" }));
   const withNotices = budgetSplitHtml(Object.assign({}, m, { inbox, notices }));
-  assert.match(withNotices, /7 to look at<\/b><small>Tidy up · Suggestions · Checks/);
+  assert.match(withNotices, /7 to look at<\/b><small>Tidy up · Pip suggests · Checks/);
   assert.match(withNotices, /Tidy up <span>3<\/span>/);
-  assert.match(withNotices, /Suggestions <span>2<\/span>/);
+  assert.match(withNotices, /<h3 id="budgetReview-suggestions"><span class="pip-avatar" aria-hidden="true"><\/span>Pip suggests <span>2<\/span>/);
   assert.match(withNotices, /Checks <span>2<\/span>/);
   assert.equal((withNotices.match(/data-review-row=/g) || []).length, 7);
   assert.match(withNotices, /Show 1 more tidy item<\/span>/);

@@ -147,7 +147,7 @@ var REVIEW_GROUPS = [
   { key: "receipts", title: "Needs filing", icon: "receipt", rowName: "receipt" },
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },
   { key: "tidy", title: "Tidy up", icon: "txreview", rowName: "tidy item" },
-  { key: "suggestions", title: "Suggestions", icon: "budgetsuggest", rowName: "suggestion" },
+  { key: "suggestions", title: "Pip suggests", icon: "budgetsuggest", rowName: "suggestion" },
   { key: "checks", title: "Checks", icon: "data", rowName: "check" }
 ];
 var NOTICE_DESTINATIONS = new Map([
@@ -196,8 +196,9 @@ function reviewGroupHtml(group, items){
     (budgetSplitUi.reviewGroups.has(group.key) ? ' open' : '') + '><summary><span class="bh-review-show">Show ' + extra +
     ' more ' + group.rowName + (extra === 1 ? '' : 's') + '</span><span class="bh-review-hide">Show fewer ' + group.rowName + 's</span></summary>' +
     items.slice(REVIEW_ROWS_SHOWN).map(row).join("") + '</details>' : '';
+  var avatar = group.key === "suggestions" ? '<span class="pip-avatar" aria-hidden="true"></span>' : "";
   return '<section class="bh-review-group" data-review-section="' + group.key + '" aria-labelledby="budgetReview-' + group.key + '"><h3 id="budgetReview-' + group.key + '">' +
-    group.title + ' <span>' + items.length + '</span></h3>' + items.slice(0, REVIEW_ROWS_SHOWN).map(row).join("") + more + '</section>';
+    avatar + group.title + ' <span>' + items.length + '</span></h3>' + items.slice(0, REVIEW_ROWS_SHOWN).map(row).join("") + more + '</section>';
 }
 
 function budgetReviewHtml(cards, notices, imports, receipts){

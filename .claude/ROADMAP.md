@@ -6308,3 +6308,7 @@ purchases and keep their allocations expandable.
 to the underlying transactions, Budget or Bills. Run `npm run evaluate:merchant` for a chronological
 synthetic replay against the existing import rules. The classifier stays outside bank review until
 it is evaluated on representative, privately held data.
+
+## Give the Money assistant a name (December 2026)
+
+`[~]` Name the Money assistant Pip, with a small avatar in chat and beside budget suggestions.

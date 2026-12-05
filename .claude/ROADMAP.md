@@ -4722,6 +4722,164 @@ offset's interest; "Other changes" takes any remainder so the lines always add u
 `expensesMonthly`. `costKind` reads fixed / partly fixed / budgeted from the name. The scenario page shows it under its
 figures (`scenarioMonthlyChangeHtml`); its card says the net and opens the page at it.
 
+## Code review and owner's notes — December 2026
+
+From Muse's December 2026 code review of the repo, and from Luiz's notes of 5 December 2026. Two fixes
+from that review already shipped and are not listed here: the Low Income Tax Offset (v3.390.0) and pay
+stopping at retirement instead of all income (v3.391.0).
+
+### From the code review
+
+## 258. `[ ]` Retirement modelling counts the wrong money
+Do: `cashLastsOdds` (calc/outcomes.js) treats the whole investments balance as spendable cash, but the
+portfolio also holds super (calc/engine.js) — split the cash bucket so super only counts from preservation
+age. The retirement drawdown (calc/agepension.js) treats investment-property equity as cash it can draw on
+and ignores rent — components/retirement.js passes `otherIncome: 0`. Feed net rent into the drawdown and
+only count property equity when the property is sold.
+Done when: a household whose wealth is mostly super and property shows lower odds than the same amount in
+cash; the drawdown's income includes rent.
+
+## 259. `[ ]` HELP repayment income on the same basis in both modes
+Do: in model mode the repayment income is gross plus any positive property share (calc/tax.js), leaving out
+dividends, interest and capital gains that the year mode includes from the statements. Build it the same way
+in both modes.
+Done when: the same household repays the same HELP amount in model mode and in year mode.
+
+## 260. `[ ]` The projection agrees with the purchase calculator on LMI
+Do: the purchase calculator capitalises LMI into the loan when asked (calc/property.js), but the projection
+(calc/engine.js) never reads `lmiCapitalized` — so a capitalised LMI shows a smaller loan and more upfront
+cash than the purchase page. Carry it into the projection's loan balance and upfront cash.
+Done when: a capitalised-LMI purchase shows the same loan balance in the projection as on the purchase page.
+
+## 261. `[ ]` The rate tables stay honest
+Do: the SG rate falls back to 11.5% when none is recorded (state.js, calc/tax.js), though it has been 12%
+since 1 July 2025 — read it from the year's table with no stale fallback. Land-tax tables carry a year
+(constants.js, `LAND_TAX_YEAR = 2025`) but nothing warns when it goes stale — say on the page when the tables
+were last checked. Pin the rate tables with tests that fail when a value moves.
+Done when: a household with no SG rate recorded uses 12%; the land-tax page says when its tables were last
+checked; changing a rate breaks a test.
+
+## 262. `[ ]` The remaining small tax corrections
+Do: the 12-month CGT discount is a day off across a leap-year 29 February (`CGT_DISCOUNT_MIN_DAYS = 366`,
+calc/tax.js) — check the calendar months, not a day count. The Medicare levy uses singles thresholds only,
+though the household can already say it uses family thresholds. Excess concessional contributions are
+reported but never added back to taxable income.
+Done when: each has a pinned-value test against the ATO rule.
+
+## 263. `[ ]` Automatic folder backups are encrypted, or the app says they aren't
+Do: the folder backup writes the whole household as plain JSON/ZIP (lib/safekeeping.js calls
+`makeBackupFile` with no passphrase), and the folder is the one the app recommends syncing to a cloud drive.
+Item 163 already encrypts the sync file the same way; the weekly folder backup is the one still plain, and
+it only stops when sync is on. Encrypt folder backups with the backup passphrase, or say plainly at setup
+that they are readable by anyone with the folder.
+Done when: a folder backup can't be read without the passphrase, or the setup screen says it can.
+
+## 264. `[ ]` Small hardening fixes
+Do: Dropbox tokens sit in plain localStorage (lib/dropbox.js; item 163 shipped it that way — per device,
+revoked on Turn off) — decide whether they move to encrypted storage. The device passcode is one round of
+SHA-256 with a four-character minimum and a plain `===` compare (lib/safekeeping.js) — use a slow KDF and a
+constant-time compare. The share-target cache never expires a shared file (sw.js). `escapeAttr` (lib/html.js)
+misses `>` and `'`, and welcome.html has no content-security policy while index.html does.
+Done when: each is fixed, or the trade-off is stated where the user sets it; covered by a test where one fits.
+
+## 265. `[ ]` The local store, encrypted at rest — or the trade-off stated
+Do: the household lives in plain localStorage; the device passcode only gates the screen, and its own dialog
+already says it does not encrypt browser storage. Encrypted sync exists (item 163), but the store on this
+device is still plain. Decide whether the store is encrypted with the passcode, and if the trade-off stays,
+say so in Safekeeping rather than leaving it to be discovered.
+Done when: the decision is recorded here, and if encryption ships, a locked device's storage reads as
+ciphertext.
+
+## 266. `[ ]` A corrupt or full store gets a recovery path
+Do: a corrupt saved copy today becomes an empty household with no warning (state.js catches the load and
+calls `defaultState()`); a migration step throwing loses the same way, with no per-step safety net; a full
+store only sets a "Not saved" status line. Quarantine the bad copy and offer a restore from a backup or
+Dropbox; give each migration step its own safety net; give a full store an export-and-trim path.
+Done when: journeys for a corrupt load and a full save exist and pass.
+
+## 267. `[ ]` The keystroke path and the state writes
+Do: typing in a ledger row still goes through `onLedgerInput` (components/rows.js) with a bare `persist()`
+and a manual redraw list, bypassing `commit()` — route it through `commit()` and debounce it. The ratchet
+(eslint-rules/ratchet.json) still counts direct state writes outside state.js; keep driving it down.
+`keepThisTabsCopy()` still lets one tab silently overwrite the other's save — replace it with the merge, or
+keep it behind an explicit warning and a backup.
+Done when: the ratchet counts fall; typing in a large household stays responsive; no tab can silently
+overwrite another's save.
+
+## 268. `[ ]` One shared number/date parser for every import
+Do: every import parses numbers and dates its own way, and each has a quiet failure: a decimal-comma amount
+reads 100× wrong in bank imports, "12.3.4" truncates to 12.3, row imports flip an accounting negative
+`(45.20)` to +45.20, broker trades always read DD/MM so a US file swaps month and day, an unclosed quote
+swallows the rest of a CSV, PDF statements drop whole-dollar amounts and payslips need cents. Build one
+parser and use it everywhere. CSV exports need the same care: a cell starting with `=` or `+` opens as a
+formula in a spreadsheet.
+Done when: the same file parses identically in every import; a round-tripped export reads back; a
+`=SUM(...)` cell opens as text.
+
+## 269. `[ ]` The remaining import rough edges
+Do: semicolon CSVs fail without saying the delimiter is the problem; there is no encoding detection; a
+near-duplicate import is not suppressed; a PDF statement's year is guessed; Excel serial dates read as raw
+numbers (lib/xlsx.js has no node test).
+Done when: each is fixed, or the import says plainly what it can't read.
+
+## 270. `[ ]` Accessibility follow-ups
+Do: index.html has no `<main>` landmark; the row modal is a `<div role="dialog">`, not a native dialog; some
+statuses are colour-only; the checks badge and the swipe-only row actions have no visible control; heading
+order depends on JavaScript.
+Done when: the accessibility job passes and a keyboard-only walkthrough of the row modal works.
+
+## 271. `[ ]` Tests that would catch a wrong table
+Do: the stamp-duty test asserts the calculator against the function it wraps (`calcStampDuty`,
+tests/calculators.test.js), so a wrong table passes. Six calc modules have no test file at all (aisummary,
+fire, nwhistory, projects, splitpurchases, taxpack); crypto, Dropbox and receipt tests are thin; no test
+feeds real PDF or XLSX bytes.
+Done when: changing a rate table breaks a test; the six modules have one.
+
+## 272. `[ ]` Untangle the calc layer's coupling
+Do: state.js and calc/scenariochanges.js import each other (the comment calls it safe because neither uses
+the other while loading); thirty calc modules read `state` directly; components/expenses.js is 2,415 lines.
+Break the cycle first by passing state in, then split the biggest components along their sections.
+Done when: the import graph has no cycle; expenses.js is split into its sections.
+
+### From Luiz, 5 December 2026
+
+## 273. `[ ]` The addflow wizard for the forms that still use the plain form
+Do: adding something one question at a time already exists (calc/addflow.js, components/addflow.js) for a
+person, a budget line, an account, a holding and a property — one question a screen, Skip on what can wait,
+a check screen at the end. The forms still added through the plain floating-label form are the income line,
+a standalone loan, a property cost, a tax-year record, a scenario change, a goal, a transfer, an
+auto-payment, a subscription and a life event. Bring them into the wizard a flow at a time, starting with
+the income line (person, type, amount, frequency, super, sacrifice — the fields people trip over), then a
+standalone loan and a property cost. Open question, not a commitment: a chat-like variant with set options
+to choose — try it on one flow and judge whether it reads well.
+Done when: adding an income line asks one question at a time like adding a budget line does.
+
+## 274. `[ ]` Catch up asks about card bills too
+Do: Catch up only offers bills paid from an account — a bill on a card is excluded by design (calc/bills.js,
+`billsToConfirm`), on the grounds it arrives with the card's statement. Offer card bills in Catch up as
+well: confirming one logs a transaction on the card, linked to the budget line, so the card balance and the
+month's repayment forecast include it. The bank import already flags a hand-logged payment when the
+statement brings the same one in.
+Done when: a card bill confirmed in Catch up shows on the card and in the month's repayment.
+
+## 275. `[ ]` The manager's fee is a transaction, not just a computed line
+Do: logging a property manager's statement writes the bills paid from rent as transactions on the
+property's cost lines (calc/agentstatement.js), but the manager's fee is only a computed line — it shrinks
+the net rent paid to you and never appears as a transaction, nor in the tax-year rental schedule's
+agent-fees line (calc/taxyear.js matches deductions from budget lines by name). Log the fee as a transaction
+against the property's cost line when a statement is logged, and reconcile the rent entry so the fee isn't
+counted twice.
+Done when: a logged statement's fee shows as a transaction on the property and in the rental schedule; a
+short month's rent explains itself.
+
+## 276. `[ ]` Wages and rent, predicted
+Do: a payslip can be imported and a manager's statement can be logged, but nothing predicts what should
+have been paid. The plan already knows the expected take-home (the synthetic net income in calc/engine.js)
+and the property page already shows expected against actual rent. When a pay or rent is due, offer the
+expected amount in the received form and flag it when the actual differs.
+Done when: logging a pay offers the expected take-home; a short rent month names the reason from the
+statement.
+
 ## Conventions for whoever picks this up
 
 Read `CLAUDE.md` and `.claude/PROJECT_KNOWLEDGE.md` first — in particular the version-and-tag rule

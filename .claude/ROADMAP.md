@@ -6294,3 +6294,10 @@ Show missing dates, missing balances and payments outside the forecast window.
 
 `[x]` Show one purchase with a Split badge in Transactions and expand it to see the allocations.
 Match the full charge in bank review while preserving the allocations and receipt.
+
+## Simplify budget lines (December 2026)
+
+`[x]` Preview the normal-month impact of combining or retiring everyday budget lines in Tidy up.
+Start changes in the current month, preserve earlier budget history, and route learned bank rules
+to the line in effect on the statement date. Use the regular Transactions row layout for split
+purchases and keep their allocations expandable.

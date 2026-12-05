@@ -219,19 +219,21 @@ export function optionsHtml(list, value){
 // yourself before passing them in, same as everywhere else in this codebase.
 export function modernRowSummaryHtml(opts){
   opts = opts || {};
+  var tag = opts.disclosure ? "summary" : "div";
+  var text = opts.disclosure ? "span" : "div";
   var dot = (!opts.computed && opts.colorIdx != null) ? '<span class="m-row-dot series-color-' + opts.colorIdx + '" aria-hidden="true"></span>' : "";
   // v3.157.0: or a leading badge (a category's icon) in its place.
   if(opts.leadHtml) dot = opts.leadHtml;
-  var subs = (opts.subLines || []).filter(Boolean).map(function(s){ return '<div class="m-row-sub">' + s + '</div>'; }).join("");
-  return '<div class="m-row-summary"' + (opts.computed ? ' style="cursor:default"' : ' role="button" tabindex="0" data-row-toggle') + '>' +
+  var subs = (opts.subLines || []).filter(Boolean).map(function(s){ return '<' + text + ' class="m-row-sub">' + s + '</' + text + '>'; }).join("");
+  return '<' + tag + ' class="m-row-summary"' + (opts.disclosure ? '' : opts.computed ? ' style="cursor:default"' : ' role="button" tabindex="0" data-row-toggle') + '>' +
     dot +
-    '<div style="flex:1 1 auto; min-width:0">' +
-      '<div class="m-row-name"' + (opts.nameTitle ? ' title="' + escapeAttr(opts.nameTitle) + '"' : '') + '>' + escapeAttr(opts.name || "") + '</div>' +
+    '<' + text + ' style="flex:1 1 auto; min-width:0">' +
+      '<' + text + ' class="m-row-name"' + (opts.nameTitle ? ' title="' + escapeAttr(opts.nameTitle) + '"' : '') + '>' + escapeAttr(opts.name || "") + '</' + text + '>' +
       subs +
-    '</div>' +
+    '</' + text + '>' +
     '<span class="m-row-amt' + (opts.ended ? " row-amt-ended" : "") + '" data-computed="amt">' + (opts.amountHtml || "") + '</span>' +
-    (opts.computed ? "" : '<span class="m-row-chev" aria-hidden="true">✕</span>') +
-  '</div>';
+    (opts.computed || opts.disclosure ? "" : '<span class="m-row-chev" aria-hidden="true">✕</span>') +
+  '</' + tag + '>';
 }
 // The expand panel: caller-built .m-edit-field HTML dropped into the standard field grid, an
 // optional collapsed "more options" block below it (own HTML, own <details> — not wrapped in the

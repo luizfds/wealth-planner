@@ -876,9 +876,10 @@ function lastLoggedByExpense(){
   });
   return lastByExpense;
 }
-export function quickLogChipOrder(){
+export function quickLogChipOrder(date = localDateStr(), selected = null){
   var lastByExpense = lastLoggedByExpense();
   return loggableBudgetLineItems()
+    .filter(item=>item.id === selected || !isTidyArchive(item) || item.endDate >= date)
     .map(function(item, i){ return { item: item, i: i, last: lastByExpense[item.id] || "" }; })
     .sort(function(a, b){
       if(a.last !== b.last) return a.last > b.last ? -1 : 1;
@@ -1134,14 +1135,15 @@ function quickLogCategoryHtml(item){
 // the chip area so filtering can rewrite the chips without touching the input (see
 // setQuickLogChipFilter).
 function quickLogSearchHtml(){
-  if(!(state.projects || []).length && !(state.trips || []).length && quickLogChipOrder().length <= QUICK_LOG_CHIP_COUNT) return "";
+  // Backdating can bring archived lines back into the picker, so include them when deciding whether this sheet needs search.
+  if(!(state.projects || []).length && !(state.trips || []).length && loggableBudgetLineItems().length <= QUICK_LOG_CHIP_COUNT) return "";
   return '<input type="search" id="quickLogSearch" class="qlog-search" value="' + escapeAttr(quickLog.chipFilter || "") + '"' +
     ' placeholder="Search budget lines or events…" aria-label="Search budget lines or events" autocomplete="off">';
 }
 function quickLogChipHtml(item){
   var selected = quickLog.linkedId === item.id;
   return '<button type="button" class="qlog-chip' + (selected ? " is-selected" : "") + '" data-qlog-chip="' + escapeAttr(item.id) + '"' +
-    ' aria-pressed="' + (selected ? "true" : "false") + '">' + escapeAttr(item.what) + '</button>';
+    ' aria-pressed="' + (selected ? "true" : "false") + '">' + escapeAttr(budgetLineChoiceLabel(item)) + '</button>';
 }
 // The sign toggle sits under the amount rather than beside it: at 390px the amount field is the
 // full width of the sheet, and two pills squeezed in next to it would shrink the one thing this
@@ -1163,11 +1165,11 @@ function quickLogAmountRowHtml(){
     '</div>');
 }
 function quickLogChipsHtml(){
-  var ordered = quickLogChipOrder();
+  var today = quickLog.date || localDateStr();
+  var ordered = quickLogChipOrder(today,quickLog.linkedId);
   var filter = (quickLog.chipFilter || "").trim();
   var hasMore = ordered.length > QUICK_LOG_CHIP_COUNT;
   var events = availableEventBudgets(state, quickLog.projectId);
-  var today = quickLog.date || localDateStr();
   var recent = new Map();
   (state.transactions || []).forEach(function(t){
     var id = t.project || t.trip;
@@ -1409,7 +1411,7 @@ export function budgetLineOptgroupsHtml(selectedId){
     // a select with two selected options is a different kind of bug in every engine.
     var sel = !seenSelected && item.id === selectedId;
     if(sel) seenSelected = true;
-    return '<option value="' + escapeAttr(item.id) + '"' + (sel ? " selected" : "") + '>' + escapeAttr(item.what) + '</option>';
+    return '<option value="' + escapeAttr(item.id) + '"' + (sel ? " selected" : "") + '>' + escapeAttr(budgetLineChoiceLabel(item)) + '</option>';
   }
   var html = "";
   // Below the chip cap the whole list fits on one screen, and a "Recently used" group repeating
@@ -1418,9 +1420,18 @@ export function budgetLineOptgroupsHtml(selectedId){
     var recent = base.recent;
     if(recent.length > 1) html += '<optgroup label="Recently used">' + recent.map(optionHtml).join("") + '</optgroup>';
   }
-  return html + groups.map(function(g){
+  html += groups.map(function(g){
     return '<optgroup label="' + escapeAttr(g.key) + '">' + g.items.map(optionHtml).join("") + '</optgroup>';
   }).join("");
+  if(selectedId && !seenSelected){
+    const selected = loggableBudgetLineItems().find(item=>item.id===selectedId);
+    if(selected) html += '<optgroup label="Current selection">' + optionHtml(selected) + '</optgroup>';
+  }
+  return html;
+}
+function isTidyArchive(item){ return !!item.endDate && typeof item.budgetReplacement === "string"; }
+function budgetLineChoiceLabel(item){
+  return isTidyArchive(item) ? (item.what || "") + " · ended " + fmtDate(item.endDate,{year:true}) : item.what;
 }
 // The categories offered when *picking* one, alphabetical — state.categories is insertion order,
 // which carries no meaning for a reader and drifts further from useful with every category added
@@ -1610,7 +1621,7 @@ function transactionRowHtml(t, idx, allocationName = ""){
   return modernRowShellHtml("tx", idx, modernTransactionRowOpen, summary, edit, { extraClass: "tx-row" + (t.splitGroup ? " is-split" : "") });
 }
 
-function splitPurchaseRowHtml(purchase, selectedRefs, lines){
+function splitPurchaseRowHtml(purchase, selectedRefs, lines, inTable){
   const open = purchase.parts.some(({index})=>modernTransactionRowOpen["tx:"+index]);
   const rows = purchase.parts.map(({tx,index})=>{
     const label = lines.find(line=>line.id===tx.linkedExpenseId)?.what || tx.category || (tx.forProperty || tx.project || tx.trip ? "" : "One-off");
@@ -1620,11 +1631,14 @@ function splitPurchaseRowHtml(purchase, selectedRefs, lines){
   const count = purchase.parts.length;
   const receipts = purchase.receipts.map(ref=>'<button type="button" class="link-btn" data-rc-open="' + escapeAttr(ref.id) +
     '" aria-label="' + escapeAttr("Open receipt " + ref.name) + '">' + escapeAttr(ref.name) + '</button>').join("");
-  return '<details class="tx-split-purchase" id="' + escapeAttr("split-purchase-" + purchase.id) + '" data-tx-split-purchase' + (open ? ' open' : '') + '>' +
-    '<summary><span class="tx-split-name"><b>' + escapeAttr(purchase.what || purchase.bankWhat || "Split purchase") + '</b>' +
-    '<small>' + escapeAttr([fmtDate(purchase.date), purchase.account].filter(Boolean).join(" · ")) + '</small></span>' +
-    '<span class="tx-split-fig"><b>' + fmtCurrency2.format(purchase.amount) + '</b><small class="tx-split-badge">Split · ' + count +
-    '<span class="visually-hidden"> allocations</span></small></span><span aria-hidden="true">⌄</span></summary>' +
+  const categories = new Set(purchase.parts.map(({tx})=>transactionCategory(tx)));
+  const category = categories.size === 1 ? categories.values().next().value : "";
+  const context = [inTable ? fmtDate(purchase.date) : "", purchase.account].filter(Boolean).map(escapeAttr);
+  context.push('<span class="tx-split-badge">Split · ' + count + '<span class="visually-hidden"> allocations</span><span class="tx-split-caret" aria-hidden="true"></span></span>');
+  const summary = modernRowSummaryHtml({ disclosure:true, name:purchase.what || purchase.bankWhat || "Split purchase",
+    leadHtml:category ? categoryIconHtml(category) : categoryIconHtml("", { icon:"receipt" }), subLines:[context.join(" · ")],
+    amountHtml:fmtCurrency2.format(purchase.amount) });
+  return '<details class="m-row tx-split-purchase" id="' + escapeAttr("split-purchase-" + purchase.id) + '" data-tx-split-purchase' + (open ? ' open' : '') + '>' + summary +
     '<div class="tx-split-allocations">' + (selectedRefs.size < count ?
       '<p class="ledger-note">' + selectedRefs.size + ' of ' + count + ' allocations match the current filters.</p>' : '') +
     (receipts ? '<div class="tx-split-receipts">' + receipts + '</div>' : '') + rows + '</div></details>';
@@ -1721,16 +1735,16 @@ function drawTransactions(){
     matchedRefs.get(entry.splitGroup).add(entry.ref);
     return first;
   });
-  const splitRow = entry => {
+  const splitRow = (entry, inTable = false) => {
     const purchase = splits.get(entry.splitGroup);
-    return purchase ? splitPurchaseRowHtml(purchase,matchedRefs.get(entry.splitGroup),lines) : "";
+    return purchase ? splitPurchaseRowHtml(purchase,matchedRefs.get(entry.splitGroup),lines,inTable) : "";
   };
   var hasMore = postings.length > recentCount;
   var visible = (transactionsShowAll || !hasMore) ? postings : postings.slice(0, recentCount);
   // v3.117.0: the table, on a wide screen when chosen.
   if(txGrid.on && (typeof window === "undefined" || window.innerWidth > 720)){
     container.innerHTML = top + controlHtml + bulk + includeQuickEditor(visible.filter(e=>splits.has(e.splitGroup))) + (filtered ? totalsLineHtml(totals, postings.length, shown) : '') +
-      txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on, splitRow }) +
+      txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on, splitRow:entry=>splitRow(entry,true) }) +
       (hasMore ? '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-tx-show-all-toggle="' + (transactionsShowAll ? "0" : "1") + '">' + (transactionsShowAll ? "Show recent only" : "Show all " + postings.length) + '</button></div>' : '');
     return;
   }

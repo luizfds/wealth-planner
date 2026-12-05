@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { categoryIconHtml, categoryColorClass } from "../src/lib/caticons.js";
 import { modernPlainRowHtml, modernRowShellHtml, optionsHtml, historyTrendHtml } from "../src/lib/ledger-table.js";
-import { categoryChartHtml, categoryLookPickerHtml, transactionAccountOptionsHtml, budgetLineOptgroupsHtml, lineMatchesFilter, sortedCategories } from "../src/components/expenses.js";
+import { categoryChartHtml, categoryLookPickerHtml, transactionAccountOptionsHtml, budgetLineOptgroupsHtml, lineMatchesFilter, quickLogChipOrder, sortedCategories } from "../src/components/expenses.js";
 import { todaysMixHtml } from "../src/components/assets.js";
 import { sparklineHtml, sparklinePlaceholderHtml, dateAxisFormat } from "../src/lib/charts.js";
 import { parseAmountInput } from "../src/lib/format.js";
@@ -3174,6 +3174,30 @@ test("Trim: lines spent above the budget beside those budgeted above it, a name 
   assert.match(html, /data-trim-set="b" data-trim-to="900"/);
   assert.match(html, /Set all 2 to what you spend/);
   assert.equal(trimHtml(Object.assign({}, r, { under: [] }), "", "2026-11-20").includes("Spent above"), false);
+});
+
+test("Simplify budget: preview changes and escape line names", async () => {
+  const { budgetSimplification } = await import("../src/calc/simplifybudget.js");
+  const { simplifyBudgetHtml } = await import("../src/components/simplifybudget.js");
+  const base = { amount:60, freq:"Monthly", classification:"Wants" };
+  const sample = { shared:[{ ...base,id:"one",what:"Books <b>" },{ ...base,id:"two",what:"Games & ideas" }], transactions:[] };
+  const draft = { mode:"combine",ids:["one","two"],name:"Books & games",amount:100 };
+  const html = simplifyBudgetHtml(budgetSimplification(sample,draft,"2026-11-03"),draft,500);
+  assert.match(html,/Books &lt;b/);
+  assert.match(html,/Books &amp; games/);
+  assert.match(html,/\$500\.00\/mo → \$520\.00\/mo/);
+  assert.match(html,/Apply combination/);
+});
+
+test("budget pickers distinguish an old line from its same-name replacement",()=>{
+  const previous = state.shared;
+  try {
+    state.shared = [{id:"oldbooks",what:"Books",classification:"Wants",endDate:"2026-10-31",budgetReplacement:"newbooks"},
+      {id:"newbooks",what:"Books",classification:"Wants",startDate:"2026-11-01"}];
+    assert.match(budgetLineOptgroupsHtml("oldbooks"),/value="oldbooks" selected>Books · ended 31 Oct 2026/);
+    assert.ok(!quickLogChipOrder("2026-11-02").some(l=>l.id==="oldbooks"));
+    assert.ok(quickLogChipOrder("2026-10-30").some(l=>l.id==="oldbooks"));
+  } finally { state.shared = previous; }
 });
 
 test("Tidy up: a misfiled purchase with Move / It's right, a line's shops, an open shop's move and Needs/Wants, names escaped", async () => {

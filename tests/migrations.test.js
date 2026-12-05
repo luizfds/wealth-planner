@@ -595,3 +595,11 @@ test("step 54: validate split descriptions without rewriting older allocations",
   assert.deepEqual(rows,[{splitGroup:"old",what:"Example food",amount:75},{splitGroup:"old",what:"Example toys",amount:25},
     {splitGroup:"new",splitWhat:"Example Pets"},{splitGroup:"invalid"},{}]);
 });
+
+test("step 55: keep dated budget replacements and retire self-links", function(){
+  const shared = [{id:"legacy",endDate:"2026-10-31"}, {id:"old",endDate:"2026-10-31",budgetReplacement:"merged"},
+    {id:"self",endDate:"2026-10-31",budgetReplacement:"self"}, {id:"active",budgetReplacement:"merged"},
+    {id:"invalid",endDate:"2026-10-31",budgetReplacement:1}];
+  step(55).run({shared});
+  assert.deepEqual(shared.map(l=>l.budgetReplacement),[undefined,"merged","",undefined,undefined]);
+});

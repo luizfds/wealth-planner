@@ -1130,6 +1130,13 @@ export var MIGRATION_STEPS = [
     for(const tx of s.transactions || []){
       if(tx && "splitWhat" in tx && (!tx.splitGroup || typeof tx.splitWhat !== "string")) delete tx.splitWhat;
     }
+  } },
+  { n: 55, name: "archived budget line routing", run: function(s){
+    for(const line of s.shared || []){
+      if(!line || typeof line !== "object" || !("budgetReplacement" in line)) continue;
+      if(!line.endDate || typeof line.budgetReplacement !== "string") delete line.budgetReplacement;
+      else if(line.budgetReplacement === line.id) line.budgetReplacement = "";
+    }
   } }
 ];
 

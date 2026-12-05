@@ -10433,6 +10433,83 @@ const JOURNEYS = {
     if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
     check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
   },
+  async simplifybudget(page){
+    await quiet(page);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      const line = {freq:'Monthly',classification:'Wants',account:'Credit Card'};
+      state.shared.push({...line,id:'example-books',what:'Books',amount:80,category:'Books'},
+        {...line,id:'example-games',what:'Tabletop games',amount:60,category:'Hobbies'},
+        {...line,id:'example-videos',what:'Video rentals',amount:30,category:'Entertainment'});
+      for(const month of ['08','09','10']){
+        state.transactions.push({date:`2026-${month}-10`,amount:40,linkedExpenseId:'example-books'},
+          {date:`2026-${month}-10`,amount:20,linkedExpenseId:'example-games'});
+      }
+      state.transactions.push({id:'example-books-current',date:'2026-11-01',amount:60,linkedExpenseId:'example-books'});
+      state.importRules.push({id:'example-books-rule',match:'example paper shop',linkedExpenseId:'example-books'});
+      commit(['shared','transactions','importRules']);
+      document.documentElement.dataset.theme='dark';
+    });
+    await go(page,'expenses','data-expenses-sub','budget');
+    for(const id of ['allSuggestions','tidyCard','simplifyBudget']){
+      const details = page.locator('#'+id);
+      if(!await details.evaluate(el=>el.open)) await details.locator(':scope > summary').click();
+    }
+    const body = page.locator('#simplifyBudgetBody');
+    const add = async id=>{
+      await body.getByLabel('Budget line',{exact:true}).selectOption(id);
+      await body.getByRole('button',{name:'+ Add line',exact:true}).click();
+    };
+    await add('example-books');
+    await add('example-games');
+    await body.getByLabel('Combined name').fill('Books and games');
+    await body.getByRole('button',{name:/Use typical spending/}).click();
+    const preview = body.getByRole('region',{name:'Preview budget changes'});
+    await preview.getByText('$140.00/mo → $60.00/mo',{exact:true}).waitFor();
+    check(await st(page, `!state.shared.some(l=>l.what==='Books and games')`),'preview changed the budget');
+    await page.setViewportSize({width:320,height:844});
+    check(await body.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'budget review overflowed on a narrow phone');
+    await page.setViewportSize({width:390,height:844});
+    const folder = process.env.SIMPLIFY_BUDGET_SHOTS;
+    if(folder){
+      await page.locator('#simplifyBudget > summary').evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,'00-budget-select-lines.png'),style:'#toastWrap { visibility:hidden; }'});
+      await preview.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,'01-budget-combine-preview.png'),style:'#toastWrap { visibility:hidden; }'});
+    }
+    await body.getByRole('button',{name:'Apply combination'}).click();
+    await page.getByText('Budget lines combined',{exact:true}).waitFor();
+    const combinedId = await st(page,`state.shared.find(l=>l.what==='Books and games')?.id`);
+    check(combinedId && await st(page,`state.shared.find(l=>l.id==='example-books').endDate==='2026-10-31' &&
+      state.transactions.find(t=>t.id==='example-books-current').linkedExpenseId===${JSON.stringify(combinedId)} &&
+      state.transactions.some(t=>t.date==='2026-10-10' && t.linkedExpenseId==='example-books')`),'combine changed historical spending or failed to move current spending');
+    await go(page,'expenses','data-expenses-sub','spending');
+    const bank = page.locator('#bankImportCard');
+    if(!await bank.evaluate(el=>el.open)) await bank.locator(':scope > summary').click();
+    await page.setInputFiles('#bankImportFile',{name:'Credit Card sample.csv',mimeType:'text/csv',buffer:Buffer.from(
+      'Date,Description,Debit\n2026-10-22,EXAMPLE PAPER SHOP,33\n2026-11-03,EXAMPLE PAPER SHOP,29\n')});
+    const panel = page.locator('#bankImportPanel');
+    const groups = panel.locator('.bank-import-group').filter({hasText:'EXAMPLE PAPER SHOP'});
+    await groups.last().waitFor();
+    const choices = await groups.locator('.bank-group-line').evaluateAll(els=>els.map(el=>el.value).sort());
+    check(JSON.stringify(choices)===JSON.stringify(['example-books',combinedId].sort()),'the statement did not use the budget in effect on each date: '+JSON.stringify(choices));
+    await panel.locator('#bankImportConfirmBtn').click();
+    await panel.waitFor({state:'hidden'});
+    check(await st(page,`state.importRules.find(rule=>rule.id==='example-books-rule')?.linkedExpenseId==='example-books'`),'an import discarded the date-aware budget routing');
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.locator('#simplifyBudget > summary').click();
+    await body.getByRole('button',{name:'Retire lines'}).click();
+    await add('example-videos');
+    if(folder){
+      await preview.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await page.screenshot({path:path.join(folder,'02-budget-retire-preview.png'),style:'#toastWrap { visibility:hidden; }'});
+    }
+    await body.getByRole('button',{name:'Retire 1 line'}).click();
+    const toast = page.locator('#toastWrap .toast').filter({hasText:'Budget lines retired'});
+    await toast.getByRole('button',{name:'Undo'}).click();
+    check(await st(page,`state.shared.some(l=>l.id==='example-videos' && !l.endDate)`),'undo did not restore the retired line');
+  },
   async splitstatementpurchase(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});
@@ -10471,6 +10548,11 @@ const JOURNEYS = {
     const summary = group.locator(':scope > summary');
     await summary.getByText('$100.00',{exact:true}).waitFor();
     check(await summary.getByText(/Split · 2/).isVisible(),'the whole charge lost its split label');
+    check(await summary.evaluate(el=>{
+      const regular = el.closest('#transactionsTable').querySelector('.tx-row:not(.is-split) > .m-row-summary');
+      return !!el.querySelector('.cat-icon') && !!regular && Math.abs(el.querySelector('.m-row-amt').getBoundingClientRect().right -
+        regular.querySelector('.m-row-amt').getBoundingClientRect().right)<1;
+    }),'the split charge amount is not aligned with ordinary rows');
     await shot('01-split-purchase-in-transactions',summary);
     await summary.click();
     const allocations = group.locator('.tx-split-allocations .m-row-summary');

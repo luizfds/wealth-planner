@@ -12,6 +12,7 @@ import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format
 import { escapeAttr } from "../lib/html.js";
 import { classWord } from "../constants.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { renderSimplifyBudget } from "./simplifybudget.js";
 
 // What's open, ticked and typed — this device's session only.
 // picked: { txId: false } for a purchase un-ticked (everything starts ticked).
@@ -60,6 +61,7 @@ export function renderTidy(){
   var today = localDateStr();
   var list = currentStrays(today);
   el.innerHTML = tidyHtml(list, today);
+  renderSimplifyBudget();
   var cnt = document.getElementById("tidyCount");
   if(cnt) cnt.textContent = list.length ? list.reduce(function(s, x){ return s + x.count; }, 0) + " to check" : "";
 }

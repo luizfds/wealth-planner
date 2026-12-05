@@ -67,10 +67,19 @@ function questionFor(flow, step, a, ui){
     return { title: "When were they born?", sub: "For super's preservation age, the pension age and tax offsets. Skip it if you'd rather not say.",
       body: '<div class="fgrid">' + box("dob", "Date of birth", a.dob, { type: "date", wide: true }) + '</div>' };
   }
-  if(flow === "expense"){
-    if(step === "name") return { title: "What's it for?", sub: ui.category ? "It goes under " + ui.category + "." : "A bill, a subscription, the groceries.", body: bigHtml("name", a.name, { placeholder: "e.g. Electricity" }) };
-    if(step === "amountFreq") return { title: "How much, and how often?", sub: "What a bill usually comes to — the budget spreads it across the month.",
+  if(flow === "expense" || flow === "cost"){
+    if(step === "name"){
+      if(flow === "cost"){
+        // The costs a property usually has, as the sample household names them — a tap instead of typing.
+        var costChips = ["Council rates", "Insurance", "Water", "Maintenance"];
+        return { title: "What's it for?", sub: "A cost on " + (ui.costProperty ? ui.costProperty.what : "the property") + " — rates, insurance, maintenance.",
+          body: bigHtml("name", a.name, { placeholder: "e.g. Council rates" }) + chipsHtml(costChips.map(function(c){ return { key: "name", value: c, label: c }; })) };
+      }
+      return { title: "What's it for?", sub: ui.category ? "It goes under " + ui.category + "." : "A bill, a subscription, the groceries.", body: bigHtml("name", a.name, { placeholder: "e.g. Electricity" }) };
+    }
+    if(step === "amountFreq") return { title: "How much, and how often?", sub: flow === "cost" ? "What it usually comes to." : "What a bill usually comes to — the budget spreads it across the month.",
       body: bigHtml("amount", a.amount, { money: true, pre: "$", placeholder: "0" }) + '<div class="af-gap">' + FREQ_PILLS("af-freq", a.freq || "Monthly", ["Weekly", "Fortnightly", "Monthly", "Quarterly", "Yearly"]) + '</div>' };
+    if(step === "check") return { title: "Ready to add", sub: "Tap anything to change it.", body: costCheckHtml(a, ui) };
     var opts = [{ value: "", label: "Not said" }].concat((ui.accounts || []).map(function(n){ return { value: n, label: n }; }));
     return { title: "Which account does it come out of?", sub: "So a statement's payment matches it. Skip it if it varies.",
       body: '<div class="fgrid">' + box("account", "Account", a.account || "", { type: "select", options: opts, wide: true }) + '</div>' };
@@ -184,6 +193,18 @@ function questionFor(flow, step, a, ui){
   return { title: "Ready to add", sub: "Tap anything to change it.", body: checkHtml(a) };
 }
 
+// The last screen for a cost on its own: every answer, each a way back to its question. Its
+// category, dates and when it's due aren't asked — they go on the cost once it's added.
+function costCheckHtml(a, ui){
+  var row = function(step, k, v){ return has(v) ? '<button type="button" class="af-sum-row" data-af-goto="' + step + '"><span>' + k + '</span><b>' + escapeAttr(v) + '</b></button>' : ''; };
+  var prop = ui.costProperty ? '<div class="af-sum-row"><span>On</span><b>' + escapeAttr(ui.costProperty.what) + '</b></div>' : "";
+  return '<p class="af-sum-h">The cost</p><div class="af-sum">' + prop +
+    row("name", "Name", a.name) +
+    row("amountFreq", "Amount", has(a.amount) ? money(a.amount) + " " + String(a.freq || "Monthly").toLowerCase() : "") +
+    row("account", "Account", a.account || "") + '</div>' +
+    '<p class="af-note">Its category, dates and when it\'s due go on the cost once it\'s added.</p>';
+}
+
 // The last screen for a loan on its own: every answer, each a way back to its question. An offset,
 // a fixed term and its tax details aren't asked — they go on the loan once it's added.
 function loanCheckHtml(a, ui){
@@ -262,6 +283,11 @@ function soFarHtml(flow, step, a){
     if(step !== "amountFreq" && has(a.amount)) add("Amount", money(a.amount) + " " + String(a.freq || "").toLowerCase());
     return lines.length ? '<div class="af-ans">' + lines.join("") + '</div>' : "";
   }
+  if(flow === "cost"){
+    if(step !== "name") add("Name", a.name);
+    if(step !== "amountFreq" && has(a.amount)) add("Amount", money(a.amount) + " " + String(a.freq || "").toLowerCase());
+    return lines.length ? '<div class="af-ans">' + lines.join("") + '</div>' : "";
+  }
   if(flow === "account") add("Kind", (ACCOUNT_KINDS.find(function(k){ return k.value === a.kind; }) || {}).title);
   else add("Kind", (PROPERTY_KINDS.find(function(k){ return k.value === a.kind; }) || {}).title);
   if(step !== "name") add("Name", a.name);
@@ -283,13 +309,13 @@ export function addFlowHtml(ui){
   var isLoan = !loanFlow && /^loan[A-Z]/.test(step), loanSteps = loanFlow ? [] : steps.filter(function(s){ return /^loan[A-Z]/.test(s); });
   var counted = steps.filter(function(s){ return s !== "check" && (loanFlow || !/^loan[A-Z]/.test(s)); }), n = counted.length, at = counted.indexOf(step);
   var last = i === steps.length - 1;
-  var newOf = { person: "New person", expense: "New budget line", holding: "New holding", income: "New income", loan: "New loan" }[ui.flow];
+  var newOf = { person: "New person", expense: "New budget line", holding: "New holding", income: "New income", loan: "New loan", cost: "New cost" }[ui.flow];
   var heading = newOf ? (ui.flow === "holding" ? (has(a.symbol) && step !== "symbol" ? String(a.symbol).toUpperCase() : newOf) : has(a.name) && step !== "name" ? a.name : newOf)
     : ui.flow === "account" ? (has(a.name) && step !== "name" ? a.name : "New account")
     : (has(a.name) && step !== "name" ? a.name : a.kind === "buying" ? "Buying a home" : "New property");
   var live = liveLine(step, a, function(x){ return fmtCurrency0.format(x); });
   var nextLabel = last ? (ui.flow === "account" ? "Add account" : ui.flow === "holding" ? "Add " + (String(a.symbol || "").toUpperCase() || "holding") :
-    ui.flow === "person" || ui.flow === "expense" || ui.flow === "income" || ui.flow === "loan" ? "Add " + (a.name || (ui.flow === "person" ? "person" : ui.flow === "expense" ? "line" : ui.flow === "income" ? "income" : "loan")) :
+    ui.flow === "person" || ui.flow === "expense" || ui.flow === "income" || ui.flow === "loan" || ui.flow === "cost" ? "Add " + (a.name || (ui.flow === "person" ? "person" : ui.flow === "expense" ? "line" : ui.flow === "income" ? "income" : ui.flow === "loan" ? "loan" : "cost")) :
     a.kind === "buying" ? "Add the purchase" : "Add " + (a.name || "property")) : ui.returnToCheck ? "Done" : "Next";
   return '<div class="af-top"><span class="af-what">' + escapeAttr(heading) + '</span><button type="button" class="af-x" data-af-close aria-label="Close">✕</button></div>' +
     '<div class="af-prog" aria-hidden="true">' + (isLoan ? loanSteps : counted).map(function(s, k){

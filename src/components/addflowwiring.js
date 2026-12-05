@@ -5,7 +5,7 @@
 // and commits it. Closing with something answered asks first. Enter is Next; Escape is Close.
 import { state, commit, genId } from "../state.js";
 import { recalcComputedItems } from "../calc/engine.js";
-import { flowSteps, stepNeeds, liveLine, addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers, loanFieldsFromAnswers } from "../calc/addflow.js";
+import { flowSteps, stepNeeds, liveLine, addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers, loanFieldsFromAnswers, costFieldsFromAnswers } from "../calc/addflow.js";
 import { getTaxPeople } from "../calc/tax.js";
 import { purchasePlans } from "../calc/purchase.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
@@ -71,8 +71,12 @@ export function openAddFlow(flow, ctx){
   // which one (its name for the questions, its kind for the name it suggests).
   var loanProperty = flow === "loan" && flowCtx.propertyId
     ? { id: flowCtx.propertyId, what: flowCtx.propertyName || "Property", kind: flowCtx.propertyKind || "" } : null;
-  Object.assign(addFlowUi, { flow: ["account", "person", "expense", "holding", "income", "loan"].indexOf(flow) !== -1 ? flow : "property", step: 0, answers: {}, error: "", returnToCheck: false,
-    plans: flow === "property" || !flow ? purchasePlans(state) : [], loans: loans, anyLoan: anyLoan, people: people, incomePeople: incomePeople, loanProperty: loanProperty,
+  // A cost on its own belongs to a property too — the card it was added from — so the flow carries
+  // which one (its name for the questions and the check screen).
+  var costProperty = flow === "cost" && flowCtx.propertyId
+    ? { id: flowCtx.propertyId, what: flowCtx.propertyName || "Property", kind: flowCtx.propertyKind || "" } : null;
+  Object.assign(addFlowUi, { flow: ["account", "person", "expense", "holding", "income", "loan", "cost"].indexOf(flow) !== -1 ? flow : "property", step: 0, answers: {}, error: "", returnToCheck: false,
+    plans: flow === "property" || !flow ? purchasePlans(state) : [], loans: loans, anyLoan: anyLoan, people: people, incomePeople: incomePeople, loanProperty: loanProperty, costProperty: costProperty,
     accounts: (state.accounts || []).filter(function(a){ return a && a.name && a.type !== "agent"; }).map(function(a){ return a.name; }), category: flowCtx.category || "" });
   if(flow === "holding" && flowCtx.person) addFlowUi.answers.person = flowCtx.person;
   if(flow === "income" && flowCtx.person) addFlowUi.answers.person = flowCtx.person;
@@ -144,7 +148,7 @@ function close(){
   var d = dialog();
   readAnswers();
   if(!answeredAnything()){ d.close("cancel"); return; }
-  confirmDialog("Discard this " + ({ account: "new account", person: "new person", expense: "budget line", holding: "holding", income: "income line", loan: "loan" }[addFlowUi.flow] || (addFlowUi.answers.kind === "buying" ? "purchase" : "new property")) + "? Nothing's been added yet.",
+  confirmDialog("Discard this " + ({ account: "new account", person: "new person", expense: "budget line", holding: "holding", income: "income line", loan: "loan", cost: "cost" }[addFlowUi.flow] || (addFlowUi.answers.kind === "buying" ? "purchase" : "new property")) + "? Nothing's been added yet.",
     { title: "Discard it?", accept: "Discard", cancel: "Keep going" }).then(function(yes){ if(yes) d.close("cancel"); else draw(); });
 }
 
@@ -170,6 +174,11 @@ function finish(){
   if(addFlowUi.flow === "loan"){
     d.close("ok");
     if(flowCtx.onAdd) flowCtx.onAdd(loanFieldsFromAnswers(a));
+    return;
+  }
+  if(addFlowUi.flow === "cost"){
+    d.close("ok");
+    if(flowCtx.onAdd) flowCtx.onAdd(costFieldsFromAnswers(a));
     return;
   }
   if(addFlowUi.flow === "holding"){

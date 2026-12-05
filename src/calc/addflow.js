@@ -49,6 +49,10 @@ export function flowSteps(flow, a){
   // how much is owing, the rate, how it's paid off. The loan questions are the same ones the
   // property flow asks when a property is added with a loan, so the two never drift apart.
   if(flow === "loan") return ["name", "loanBalance", "loanRate", "loanRepay", "check"];
+  // A cost on a property of its own: what it's for, how much and how often, the account — the
+  // budget line's questions, with a check screen at the end (the budget line finishes on the
+  // account question; a cost says where it goes on the check screen, so its property is named).
+  if(flow === "cost") return ["name", "amountFreq", "account", "check"];
   if(a.kind === "buying") return ["kind", "name", "use", "priceDeposit", "settlement", "buyLoan", "check"];
   var steps = ["kind", "name", "bought", "value", "hasLoan"];
   if(a.hasLoan === true) steps.push("loanBalance", "loanRate", "loanRepay");
@@ -61,6 +65,7 @@ export function stepNeeds(flow, step, a){
   if(step === "kind") return has(a.kind) ? "" : "Choose one to go on.";
   if(step === "name" && flow === "person") return !has(a.name) ? "Their name, as you'd say it." : (a.taken || []).indexOf(String(a.name).trim()) !== -1 ? "There's already someone called that." : "";
   if(step === "name" && flow === "expense") return has(a.name) ? "" : "Name it — what it's for.";
+  if(step === "name" && flow === "cost") return has(a.name) ? "" : "Name it — what it's for.";
   if(step === "name" && flow === "income") return has(a.name) ? "" : "Give it a name — \"Sam's pay\", \"Rent\", whatever you'd call it.";
   if(step === "name" && flow === "loan") return has(a.name) ? "" : "Give it a name — \"Home loan\", \"Investment loan\", whatever you'd call it.";
   if(step === "person") return a.person !== undefined ? "" : "Choose whose it is — or the household.";
@@ -221,6 +226,14 @@ export function incomeFieldsFromAnswers(a){
     sacrificeMode: gross ? (a.sacrificeMode || "none") : "none",
     sacrificeValue: gross ? num(a.sacrificeValue) : 0,
     account: String(a.account || "") };
+}
+// A property cost's own fields (rows.js addRow makes the row, filed under the property —
+// these fields land on top of its generic defaults, which is where Needs and the blank
+// category come from, the same as a cost the plain form adds).
+export function costFieldsFromAnswers(a){
+  a = a || {};
+  return { what: String(a.name || "").trim(), amount: num(a.amount),
+    freq: a.freq || "Monthly", account: String(a.account || "") };
 }
 // A budget line's own fields (rows.js addRow makes the row, filed under the group it was added from).
 export function expenseFieldsFromAnswers(a){

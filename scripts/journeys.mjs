@@ -7536,6 +7536,30 @@ const JOURNEYS = {
     const newLoan = await page.evaluate(async id => { const p = (await import('/src/state.js')).state.properties.find(p => p.id === id); const l = p.loans.slice(-1)[0]; return [p.loans.length, l.what, l.balance, l.rate, l.termYears, l.repaymentType, l.repaymentMode, l.manualRepaymentFreq]; }, loanPropId);
     check(JSON.stringify(newLoan) === JSON.stringify([loansBefore + 1, 'Second loan', 250000, 5.5, 30, 'PI', 'auto', 'Monthly']), 'the loan is not what was answered: ' + JSON.stringify(newLoan));
     check(await page.evaluate(() => { const el = document.activeElement; return !!el && el.classList.contains('loan-what'); }), 'the new loan did not open in its editor');
+    // A property cost: what it's for, how much and how often, the account — made with
+    // them, and not opened in its editor afterwards, as a budget line isn't.
+    await go(page, 'properties');
+    const costCard = page.locator('.property-card').first();
+    const costPropId = await costCard.getAttribute('data-property-id');
+    const costsBefore = await page.evaluate(async id => { const p = (await import('/src/state.js')).state.properties.find(p => p.id === id); return p.expenses.length; }, costPropId);
+    await costCard.locator('[data-prop-tab][data-tab="income"]').click();
+    await page.evaluate(() => { document.querySelectorAll('[data-prop-section-toggle="expenses"][aria-expanded="false"]').forEach(e => e.click()); });
+    await costCard.locator('[data-add="propexp:' + costPropId + '"]').click();
+    await d.waitFor();
+    check(/What's it for/.test(await d.locator('#addFlowQ').innerText()), 'Add expense did not ask what it is for');
+    await d.locator('.af-chip:has-text("Council rates")').click();
+    await d.locator('.af-next').click();
+    await d.locator('.af-big').fill('2080');
+    await d.locator('.pill:has(input[value="Quarterly"])').click();
+    check(/That's about \$693 a month/.test(await d.locator('#addFlowLive').innerText()), 'the quarterly cost did not say what it means a month: ' + await d.locator('#addFlowLive').innerText());
+    await d.locator('.af-next').click();
+    await d.locator('.af-skip').click();
+    check(await step() === 'check', 'skipping the account did not reach the check screen');
+    check(/Council rates/.test(await d.innerText()) && /\$2,080/.test(await d.innerText()), 'the check screen did not show the cost');
+    await d.locator('.af-next').click();
+    await page.waitForFunction(() => !document.querySelector('#addFlowDialog[open]'));
+    const newCost = await page.evaluate(async id => { const p = (await import('/src/state.js')).state.properties.find(p => p.id === id); const c = p.expenses.slice(-1)[0]; return [p.expenses.length, c.what, c.amount, c.freq, c.classification, c.account]; }, costPropId);
+    check(JSON.stringify(newCost) === JSON.stringify([costsBefore + 1, 'Council rates', 2080, 'Quarterly', 'Needs', '']), 'the cost is not what was answered: ' + JSON.stringify(newCost));
   },
   async buyinghome(page){
     await quiet(page);

@@ -6301,3 +6301,8 @@ Match the full charge in bank review while preserving the allocations and receip
 Start changes in the current month, preserve earlier budget history, and route learned bank rules
 to the line in effect on the statement date. Use the regular Transactions row layout for split
 purchases and keep their allocations expandable.
+
+## Ask your data and evaluate merchant learning (December 2026)
+
+`[~]` Answer common Money questions on this device using the existing budget, spending and bills
+calculations. Evaluate a small merchant classifier against current rules on later synthetic rows.

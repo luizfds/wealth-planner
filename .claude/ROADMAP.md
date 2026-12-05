@@ -6493,3 +6493,8 @@ Keep the local chat over the current page and budget suggestions in Money.
 
 `[x]` Give newly opened forms a non-editable focus target on touch devices. Keep focus on the
 field when the user is typing, navigating with the keyboard or fixing a validation error.
+
+## Keep sheets above the mobile keyboard (December 2026)
+
+`[~]` Fit the open sheet and its focused field into the visible viewport when the keyboard is up.
+Keep the rest of the form scrollable and restore the sheet’s usual position when the keyboard closes.

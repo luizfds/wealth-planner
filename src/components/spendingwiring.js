@@ -38,12 +38,12 @@ import { readInput, markField } from "../lib/validate.js";
 
 var txTable, cfSearchTimer, txGridWide, txGridTimer, firstRunRoot, txReviewRoot, receiptInput, receiptFor;
 
-export async function openFilteredTransactions(filters){
-  if(await showPage("expenses") === false) return;
+export function openFilteredTransactions(filters){
   resetTxFilters();
   Object.assign(txFilters,filters);
   txFilterPanel.open = false;
   setTransactionsShowAll(false);
+  if(showPage("expenses") === false) return;
   showExpensesSubpage("spending", { replace:true });
   renderTransactions();
   setTimeout(function(){ var t = document.getElementById("transactionsTable"); if(t) t.scrollIntoView({ behavior:"smooth", block:"start" }); },350);

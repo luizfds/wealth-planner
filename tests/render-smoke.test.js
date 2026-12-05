@@ -3176,6 +3176,19 @@ test("Trim: lines spent above the budget beside those budgeted above it, a name 
   assert.equal(trimHtml(Object.assign({}, r, { under: [] }), "", "2026-11-20").includes("Spent above"), false);
 });
 
+test("Simplify budget: preview changes and escape line names", async () => {
+  const { budgetSimplification } = await import("../src/calc/simplifybudget.js");
+  const { simplifyBudgetHtml } = await import("../src/components/simplifybudget.js");
+  const base = { amount:60, freq:"Monthly", classification:"Wants" };
+  const sample = { shared:[{ ...base,id:"one",what:"Books <b>" },{ ...base,id:"two",what:"Games & ideas" }], transactions:[] };
+  const draft = { mode:"combine",ids:["one","two"],name:"Books & games",amount:100 };
+  const html = simplifyBudgetHtml(budgetSimplification(sample,draft,"2026-11-03"),draft,500);
+  assert.match(html,/Books &lt;b/);
+  assert.match(html,/Books &amp; games/);
+  assert.match(html,/\$500\.00\/mo → \$520\.00\/mo/);
+  assert.match(html,/Apply combination/);
+});
+
 test("Tidy up: a misfiled purchase with Move / It's right, a line's shops, an open shop's move and Needs/Wants, names escaped", async () => {
   const { tidyHtml, tidyUi, tidyMarkerHtml } = await import("../src/components/tidy.js");
   const wasShared = state.shared, wasTx = state.transactions;

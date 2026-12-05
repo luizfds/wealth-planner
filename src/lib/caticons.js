@@ -46,7 +46,7 @@ export function iconSvg(icon, size){
 export function categoryIconHtml(name, opts){
   opts = opts || {};
   var look = categoryLook(name, state.categoryLooks);
-  return '<span class="cat-icon cat-c-' + look.color + (opts.small ? " cat-icon-sm" : "") + '" aria-hidden="true"' + (name ? ' title="' + escapeAttr(name) + '"' : '') + '>' + iconSvg(look.icon, opts.small ? 14 : 18) + '</span>';
+  return '<span class="cat-icon cat-c-' + look.color + (opts.small ? " cat-icon-sm" : "") + '" aria-hidden="true"' + (name ? ' title="' + escapeAttr(name) + '"' : '') + '>' + iconSvg(opts.icon || look.icon, opts.small ? 14 : 18) + '</span>';
 }
 // The colour alone, for a chart segment or a legend swatch: a class that sets --cat.
 export function categoryColorClass(name){

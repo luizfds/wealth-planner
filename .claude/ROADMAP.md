@@ -6297,5 +6297,7 @@ Match the full charge in bank review while preserving the allocations and receip
 
 ## Simplify budget lines (December 2026)
 
-`[~]` Preview a simpler budget in Tidy up, then combine or retire selected lines. Bring split
-purchases into the regular Transactions row layout while keeping their allocations expandable.
+`[x]` Preview the normal-month impact of combining or retiring everyday budget lines in Tidy up.
+Start changes in the current month, preserve earlier budget history, and route learned bank rules
+to the line in effect on the statement date. Use the regular Transactions row layout for split
+purchases and keep their allocations expandable.

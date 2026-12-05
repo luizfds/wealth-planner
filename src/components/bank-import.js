@@ -56,6 +56,7 @@ function groupRows(rows){
   rows.forEach(function(row){
     var prefix = row.direction === "credit" ? "credit:" : row.tripId ? "trip:" + row.tripId + ":" : "";
     var key = prefix + (merchantKey(row.description) || "(no description)");
+    if(row.suggestion.budgetRouting && !row.tripId) key += "|budget:" + row.suggestion.budgetRouting;
     if(!byKey[key]){
       byKey[key] = {
         key: key,
@@ -1185,6 +1186,8 @@ function groupRowHtml(g, billMatches, receiptReview){
   else if(g.isCredit && g.source === "rule") badge = '<span class="bank-import-badge is-rule" title="Matched to an income line by a rule you taught this app on an earlier import">learned · money in</span>';
   else if(g.isCredit) badge = '<span class="bank-import-badge is-credit" title="Money in. Assign it to an income line to log it as received, or to a budget line to import it as a refund against that line.">money in</span>';
   var countLabel = g.rows.length === 1 ? "1 transaction" : g.rows.length + " transactions";
+  const dates = g.rows[0].suggestion.budgetRouting ? g.rows.map(row=>row.date).sort() : [];
+  const dateLabel = dates.length ? ' · ' + escapeAttr(fmtDate(dates[0]) + (dates.at(-1) === dates[0] ? "" : " – " + fmtDate(dates.at(-1)))) : "";
   var placed = groupIsPlaced(g);
   return '<div class="m-row bank-import-group' + (placed ? "" : " is-unplaced") + '" data-bank-group="' + escapeAttr(g.key) + '">' +
     '<div class="m-row-summary" style="cursor:default">' +
@@ -1192,7 +1195,7 @@ function groupRowHtml(g, billMatches, receiptReview){
         // v3.111.0: the merchant, with the bank's own text underneath.
         '<div class="m-row-name">' + escapeAttr(cleanMerchantName(g.label)) + badge + '</div>' +
         (cleanMerchantName(g.label) !== g.label ? '<div class="m-row-sub bank-import-raw">' + escapeAttr(g.label) + '</div>' : '') +
-        '<div class="m-row-sub">' + countLabel + ' · ' + (g.isCredit ? "+" : "") + fmtCurrency2.format(g.total) + '</div>' +
+        '<div class="m-row-sub">' + countLabel + dateLabel + ' · ' + (g.isCredit ? "+" : "") + fmtCurrency2.format(g.total) + '</div>' +
       '</div>' +
     '</div>' +
     '<div class="bank-import-assign">' + repaymentHintContent + paymentHintHtml(g) +
@@ -1756,7 +1759,8 @@ export function commitBankImport(inboxSource){
         what: row.description || "",
         linkedExpenseId: g.choice.linkedExpenseId || null,
         account: g.choice.account || bankImport.account || "",
-        category: g.choice.linkedExpenseId ? "" : (g.choice.category || ""),
+        category: g.choice.linkedExpenseId && !(row.suggestion.budgetRouting && row.suggestion.linkedExpenseId === g.choice.linkedExpenseId)
+          ? "" : (g.choice.category || ""),
         // v3.163.0 (item 193): waits in the review queue until kept or refiled (calc/reviewqueue.js).
         reviewed: false
       };
@@ -1773,7 +1777,10 @@ export function commitBankImport(inboxSource){
     // number climb with use rather than staying wherever the line names happened to land it.
     var before = state.importRules.length;
     // A trip's rows say where the trip went, not where this merchant belongs — nothing to learn.
-    if(!g.tripId && !g.choice.project) learnRule(state.importRules, g.label, g.choice, function(){ return genId("rule"); });
+    const suggestion = g.rows[0].suggestion;
+    const followsBudgetRule = suggestion.budgetRouting && suggestion.ruleId &&
+      g.choice.linkedExpenseId === suggestion.linkedExpenseId && g.choice.category === suggestion.category;
+    if(!g.tripId && !g.choice.project && !followsBudgetRule) learnRule(state.importRules, g.label, g.choice, function(){ return genId("rule"); });
     if(state.importRules.length > before) learned++;
   });
   // v3.150.0: what was logged by hand, matched to its statement row, takes the bank's amount, date

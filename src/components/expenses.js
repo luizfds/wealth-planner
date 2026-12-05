@@ -1418,9 +1418,14 @@ export function budgetLineOptgroupsHtml(selectedId){
     var recent = base.recent;
     if(recent.length > 1) html += '<optgroup label="Recently used">' + recent.map(optionHtml).join("") + '</optgroup>';
   }
-  return html + groups.map(function(g){
+  html += groups.map(function(g){
     return '<optgroup label="' + escapeAttr(g.key) + '">' + g.items.map(optionHtml).join("") + '</optgroup>';
   }).join("");
+  if(selectedId && !seenSelected){
+    const selected = loggableBudgetLineItems().find(item=>item.id===selectedId);
+    if(selected) html += '<optgroup label="Current selection">' + optionHtml(selected) + '</optgroup>';
+  }
+  return html;
 }
 // The categories offered when *picking* one, alphabetical — state.categories is insertion order,
 // which carries no meaning for a reader and drifts further from useful with every category added
@@ -1610,7 +1615,7 @@ function transactionRowHtml(t, idx, allocationName = ""){
   return modernRowShellHtml("tx", idx, modernTransactionRowOpen, summary, edit, { extraClass: "tx-row" + (t.splitGroup ? " is-split" : "") });
 }
 
-function splitPurchaseRowHtml(purchase, selectedRefs, lines){
+function splitPurchaseRowHtml(purchase, selectedRefs, lines, inTable){
   const open = purchase.parts.some(({index})=>modernTransactionRowOpen["tx:"+index]);
   const rows = purchase.parts.map(({tx,index})=>{
     const label = lines.find(line=>line.id===tx.linkedExpenseId)?.what || tx.category || (tx.forProperty || tx.project || tx.trip ? "" : "One-off");
@@ -1620,11 +1625,14 @@ function splitPurchaseRowHtml(purchase, selectedRefs, lines){
   const count = purchase.parts.length;
   const receipts = purchase.receipts.map(ref=>'<button type="button" class="link-btn" data-rc-open="' + escapeAttr(ref.id) +
     '" aria-label="' + escapeAttr("Open receipt " + ref.name) + '">' + escapeAttr(ref.name) + '</button>').join("");
-  return '<details class="tx-split-purchase" id="' + escapeAttr("split-purchase-" + purchase.id) + '" data-tx-split-purchase' + (open ? ' open' : '') + '>' +
-    '<summary><span class="tx-split-name"><b>' + escapeAttr(purchase.what || purchase.bankWhat || "Split purchase") + '</b>' +
-    '<small>' + escapeAttr([fmtDate(purchase.date), purchase.account].filter(Boolean).join(" · ")) + '</small></span>' +
-    '<span class="tx-split-fig"><b>' + fmtCurrency2.format(purchase.amount) + '</b><small class="tx-split-badge">Split · ' + count +
-    '<span class="visually-hidden"> allocations</span></small></span><span aria-hidden="true">⌄</span></summary>' +
+  const categories = new Set(purchase.parts.map(({tx})=>transactionCategory(tx)));
+  const category = categories.size === 1 ? categories.values().next().value : "";
+  const context = [inTable ? fmtDate(purchase.date) : "", purchase.account].filter(Boolean).map(escapeAttr);
+  context.push('<span class="tx-split-badge">Split · ' + count + '<span class="visually-hidden"> allocations</span><span class="tx-split-caret" aria-hidden="true"></span></span>');
+  const summary = modernRowSummaryHtml({ disclosure:true, name:purchase.what || purchase.bankWhat || "Split purchase",
+    leadHtml:category ? categoryIconHtml(category) : categoryIconHtml("", { icon:"receipt" }), subLines:[context.join(" · ")],
+    amountHtml:fmtCurrency2.format(purchase.amount) });
+  return '<details class="m-row tx-split-purchase" id="' + escapeAttr("split-purchase-" + purchase.id) + '" data-tx-split-purchase' + (open ? ' open' : '') + '>' + summary +
     '<div class="tx-split-allocations">' + (selectedRefs.size < count ?
       '<p class="ledger-note">' + selectedRefs.size + ' of ' + count + ' allocations match the current filters.</p>' : '') +
     (receipts ? '<div class="tx-split-receipts">' + receipts + '</div>' : '') + rows + '</div></details>';
@@ -1721,16 +1729,16 @@ function drawTransactions(){
     matchedRefs.get(entry.splitGroup).add(entry.ref);
     return first;
   });
-  const splitRow = entry => {
+  const splitRow = (entry, inTable = false) => {
     const purchase = splits.get(entry.splitGroup);
-    return purchase ? splitPurchaseRowHtml(purchase,matchedRefs.get(entry.splitGroup),lines) : "";
+    return purchase ? splitPurchaseRowHtml(purchase,matchedRefs.get(entry.splitGroup),lines,inTable) : "";
   };
   var hasMore = postings.length > recentCount;
   var visible = (transactionsShowAll || !hasMore) ? postings : postings.slice(0, recentCount);
   // v3.117.0: the table, on a wide screen when chosen.
   if(txGrid.on && (typeof window === "undefined" || window.innerWidth > 720)){
     container.innerHTML = top + controlHtml + bulk + includeQuickEditor(visible.filter(e=>splits.has(e.splitGroup))) + (filtered ? totalsLineHtml(totals, postings.length, shown) : '') +
-      txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on, splitRow }) +
+      txGridHtml(visible, { transactions: state.transactions, lineOptions: transactionLinkOptionsHtml, propertySub: function(t){ return propertySubHtml(t, state, pc); }, accountOptions: transactionAccountOptionsHtml, today: localDateStr(), picking: txSelect.on, splitRow:entry=>splitRow(entry,true) }) +
       (hasMore ? '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-tx-show-all-toggle="' + (transactionsShowAll ? "0" : "1") + '">' + (transactionsShowAll ? "Show recent only" : "Show all " + postings.length) + '</button></div>' : '');
     return;
   }

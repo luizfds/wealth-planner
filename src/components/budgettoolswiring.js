@@ -38,6 +38,8 @@ import { applyInboxAction } from "../calc/tidyinbox.js";
 import { renderAdjust, adjustUi, adjustModel } from "./adjustplan.js";
 import { renderDetailPage } from "./detail.js";
 import { applyAdjust } from "../calc/adjustplan.js";
+import { applyBudgetSimplification } from "../calc/simplifybudget.js";
+import { renderSimplifyBudget, simplifyDraft, simplifyModel, simplifyResultHtml } from "./simplifybudget.js";
 import { classWord } from "../constants.js";
 import { lineMerchants, moveTransactions, setTransactionsClass, undoChanges, markTidyOk, tidyMove, TIDY_MONTHS } from "../calc/tidy.js";
 
@@ -431,6 +433,7 @@ function tidyKeepStray(id){
   showUndoToast("Kept where it is — it won't be asked again", function(){ undoOk(); commit(["tidyOk"]); });
 }
 export function wireTidy(){
+  wireSimplifyBudget();
   var body = document.getElementById("tidyBody");
   body.addEventListener("click", function(e){
     var b = e.target.closest("button");
@@ -534,6 +537,60 @@ export function wireTidy(){
       return;
     }
     go();
+  });
+}
+
+function wireSimplifyBudget(){
+  const details = document.getElementById("simplifyBudget");
+  const body = document.getElementById("simplifyBudgetBody");
+  const touched = ["shared", "transactions"];
+  const renderAndFocus = selector=>{
+    renderSimplifyBudget();
+    body.querySelector(selector)?.focus({ preventScroll:true });
+  };
+  details.addEventListener("toggle",()=>{ if(details.open) renderSimplifyBudget(); });
+  body.addEventListener("change",e=>{
+    if(e.target.matches("[data-simplify-line]")) body.querySelector("[data-simplify-add]").disabled = !e.target.value;
+  });
+  body.addEventListener("input",e=>{
+    if(e.target.matches("[data-simplify-name]")) simplifyDraft.name = e.target.value;
+    else if(e.target.matches("[data-simplify-amount]")) simplifyDraft.amount = e.target.value;
+    else return;
+    const { plan, left } = simplifyModel();
+    body.querySelector("[data-simplify-result]").innerHTML = simplifyResultHtml(plan,left);
+  });
+  body.addEventListener("click",e=>{
+    const button = e.target.closest("button");
+    if(!button || button.disabled) return;
+    const { simplifyMode, simplifyRemove } = button.dataset;
+    if(simplifyMode){
+      simplifyDraft.mode = simplifyMode;
+      renderAndFocus(simplifyMode === "combine" ? '[data-simplify-mode="combine"]' : '[data-simplify-mode="retire"]');
+    } else if(button.hasAttribute("data-simplify-add")){
+      const id = body.querySelector("[data-simplify-line]").value;
+      if(id && !simplifyDraft.ids.includes(id)) simplifyDraft.ids.push(id);
+      renderAndFocus("[data-simplify-line]");
+    } else if(simplifyRemove){
+      if(simplifyDraft.ids[0] === simplifyRemove) simplifyDraft.name = null;
+      simplifyDraft.ids = simplifyDraft.ids.filter(id=>id!==simplifyRemove);
+      renderAndFocus("[data-simplify-line]");
+    } else if(button.hasAttribute("data-simplify-typical")){
+      simplifyDraft.amount = simplifyModel().plan.typical;
+      renderAndFocus("[data-simplify-amount]");
+    } else if(button.hasAttribute("data-simplify-apply")){
+      const { plan } = simplifyModel();
+      const household = state;
+      const undo = applyBudgetSimplification(household,plan,plan.combine ? genId("exp") : null);
+      if(!undo){ renderAndFocus("[data-simplify-line]"); return; }
+      Object.assign(simplifyDraft,{ ids:[], name:null, amount:null });
+      commit(touched);
+      details.open = false;
+      details.querySelector("summary").focus({ preventScroll:true });
+      showUndoToast(plan.combine ? "Budget lines combined" : "Budget lines retired",function(){
+        if(household === state && undo()) commit(touched);
+        else showToast("The budget changed since this edit. Review the lines before undoing it.");
+      });
+    }
   });
 }
 

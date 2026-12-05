@@ -204,7 +204,7 @@ function defineViews(){
   defineView("attentionLine", ["expenses", "tax", "plan", "assets", "properties", "accounts", "networth"], function(){ renderAttentionLine(true); }, ["*"], { later: true });
   defineView("budgetSplit", ["expenses"], renderBudgetSplit, ["shared", "transactions", "home", "properties", "purchases", "accounts", "transfers", "autoPayments", "income", "incomeLog", "tidyOk", "scenarioChanges", "scenarios", "yearBasis", "noticesDismissed", "parts", "trips", "projects", "eventSharing", "receiptInbox"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("adjustPlan", ["expenses"], renderAdjust, ["shared", "transactions", "home", "properties", "scenarioChanges", "scenarios", "income", "tax"], { tabs: { expenses: ["expensesSub-budget"] } });
-  defineView("tidy", ["expenses"], renderTidy, ["transactions", "shared", "home", "properties", "tidyOk", "trips", "importRules"], { tabs: { expenses: ["expensesSub-budget"] } });
+  defineView("tidy", ["expenses"], renderTidy, ["transactions", "shared", "home", "properties", "tidyOk", "trips", "projects", "importRules", "income", "autoPayments", "scenarioChanges"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("trim", ["expenses"], renderTrim, ["shared", "transactions", "home", "scenarioChanges", "scenarios"]);
   defineView("recurring", ["expenses"], renderRecurring, ["transactions", "shared"]);
   defineView("budgetFromHistory", ["expenses"], renderBudgetFromHistory, ["transactions", "shared", "home", "properties", "purchases"]);

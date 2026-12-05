@@ -9,6 +9,8 @@
 // Pure: no DOM, no state writes. The caller owns state.importRules[] and passes it in.
 import { normaliseDescription } from "./bank-import.js";
 import { knownMerchant, knownWord } from "./merchantbook.js";
+import { isActiveOn } from "./ledger.js";
+import { routedBudgetLine } from "./simplifybudget.js";
 
 // The part of a bank's description that identifies *who you paid*, with the noise dropped.
 //
@@ -235,8 +237,24 @@ export function suggestFor(description, rules, budgetLines, direction, opts){
 // Annotates parsed rows in place-ish (returns new objects) with their suggestion, so the review
 // screen renders from one pass rather than re-matching per row per render.
 export function applySuggestions(rows, rules, budgetLines, opts){
+  const affected = new Set();
+  for(const line of budgetLines || []) if(typeof line.budgetReplacement === "string"){
+    affected.add(line.id);
+    affected.add(line.budgetReplacement);
+  }
   return (rows || []).map(function(row){
-    return Object.assign({}, row, { suggestion: suggestFor(row.description, rules, budgetLines, row.direction, opts) });
+    const available = affected.size && row.date ? budgetLines.filter(line=>!affected.has(line.id) || isActiveOn(line,row.date)) : budgetLines;
+    const suggestion = suggestFor(row.description, rules, available, row.direction, opts);
+    if(affected.has(suggestion.linkedExpenseId)){
+      const route = routedBudgetLine(suggestion.linkedExpenseId,budgetLines,row.date);
+      if(route){
+        suggestion.linkedExpenseId = route.line?.id || null;
+        suggestion.category = suggestion.category || route.source.category || "";
+      }
+      // Keep the same merchant's old and new budget lines in separate review groups.
+      suggestion.budgetRouting = JSON.stringify([suggestion.linkedExpenseId,suggestion.category]);
+    }
+    return { ...row, suggestion };
   });
 }
 

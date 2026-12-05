@@ -1985,6 +1985,22 @@
   .tidy-act .field-control{ flex:1 1 160px; min-width:0; max-width:260px; }
   .tidy-act-label{ font-size:var(--fs-xs); font-weight:600; text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); min-width:72px; }
   .tidy-teach{ display:flex; align-items:center; gap:6px; flex-basis:100%; min-height:32px; color: var(--ink-soft); }
+  .tidy-simplify{ margin-bottom:12px; border-bottom:1px solid var(--border); }
+  .tidy-simplify > summary{ min-height:44px; padding:10px 0; cursor:pointer; font-weight:600; }
+  #simplifyBudgetBody{ display:grid; justify-items:start; gap:8px; padding:0 0 12px; }
+  .simplify-fields{ display:flex; flex-wrap:wrap; align-items:end; gap:8px; width:100%; }
+  .simplify-fields label{ display:grid; gap:4px; flex:1 1 160px; min-width:0; font-weight:600; }
+  .simplify-fields .field-control{ min-width:0; width:100%; }
+  .simplify-lines{ width:100%; padding:0; margin:0; list-style:none; }
+  .simplify-lines li{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--border); }
+  .simplify-lines li div{ min-width:0; overflow-wrap:anywhere; }
+  .simplify-lines small{ display:block; color:var(--ink-soft); }
+  [data-simplify-result]{ width:100%; }
+  .simplify-result{ border-radius:var(--inner-radius); background:var(--paper-sunken); padding:12px; display:grid; gap:8px; justify-items:start; }
+  .simplify-result h3{ margin:0; font-size:var(--fs-md); overflow-wrap:anywhere; }
+  .simplify-result dl{ margin:0; width:100%; display:grid; gap:6px; }
+  .simplify-result dl div{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 8px; }
+  .simplify-result dd{ font-family:var(--font-num); font-weight:600; margin:0; }
   @media (max-width: 560px){
     .tidy-shop-head{ grid-template-columns: minmax(0,1fr) auto; }
     .tidy-shop-bar{ display:none; }
@@ -2527,16 +2543,15 @@
 .event-picker{ display:grid; gap:4px; font-weight:600; }
 .event-tag{ display:inline-block; max-width:100%; overflow-wrap:anywhere; padding:2px 8px; border-radius:99px; background:var(--tab-money-wash); color:var(--tab-money-ink); font-size:var(--fs-xs); }
 .event-tag svg, [data-event-chip] svg, [data-cf-chip-clear="trip"] svg{ vertical-align:-2px; }
-.tx-split-purchase{ min-width:0; border:1px solid var(--border); border-radius:var(--inner-radius); background:var(--paper-raised); }
-.tx-split-purchase > summary{ display:flex; align-items:center; gap:10px; padding:10px 12px; min-height:44px; cursor:pointer; list-style:none; }
+.tx-split-purchase{ min-width:0; }
+.tx-split-purchase > summary{ list-style:none; min-height:44px; }
 .tx-split-purchase > summary::-webkit-details-marker{ display:none; }
-.tx-split-purchase[open] > summary > span:last-child{ transform:rotate(180deg); }
-.tx-split-name{ flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
-.tx-split-name small{ display:block; font-size:var(--fs-xs); color:var(--ink-soft); }
-.tx-split-fig{ display:grid; justify-items:end; gap:3px; white-space:nowrap; }
-.tx-split-fig b{ font-family:var(--font-num); }
-.tx-split-badge{ padding:2px 8px; border-radius:99px; background:var(--tab-money-wash); color:var(--tab-money-ink); font-size:var(--fs-xs); }
-.tx-split-allocations{ display:grid; gap:5px; padding:2px 10px 10px; }
+.tx-split-purchase > summary:focus-visible{ box-shadow:inset 0 0 0 2px var(--brass); }
+.tx-split-purchase .m-row-name, .tx-split-purchase .m-row-sub{ display:block; overflow-wrap:anywhere; }
+.tx-split-badge{ color:var(--tab-money-ink); white-space:nowrap; }
+.tx-split-caret{ display:inline-block; width:5px; height:5px; margin-inline-start:6px; border:solid currentColor; border-width:0 1px 1px 0; vertical-align:3px; transform:rotate(45deg); }
+.tx-split-purchase[open] .tx-split-caret{ transform:rotate(225deg); vertical-align:0; }
+.tx-split-allocations{ display:grid; gap:5px; margin:0 16px 8px; padding-inline-start:8px; border-inline-start:1px solid var(--border); }
 .tx-split-receipts{ display:flex; flex-wrap:wrap; gap:8px; }
 .tx-split-receipts button{ text-align:left; overflow-wrap:anywhere; }
 .bank-split-allocations{ margin:5px 0; padding:0; list-style:none; }

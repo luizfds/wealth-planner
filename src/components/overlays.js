@@ -22,7 +22,56 @@ function closeAllOverflowMenus(except, restoreFocus){
   });
 }
 
-export function wirePhoneSheets(){  // v3.167.0 (item 197): an open section's header sticks under the page header on a phone, which
+// Some mobile browsers resize only the visual viewport for the keyboard. Their fixed sheets
+// still use layout-viewport coordinates, so expose the visible height and the covered edges.
+function wireSheetViewport(){
+  const viewport = window.visualViewport;
+  if(!viewport) return;
+  const phone = window.matchMedia("(max-width: 880px)");
+  const root = document.documentElement;
+  let pending = false, wasClipped = false, lastTop = viewport.offsetTop, lastHeight = viewport.height;
+  function fit(){
+    pending = false;
+    const height = viewport.height, top = viewport.offsetTop;
+    const atPageScale = Math.abs(viewport.scale - 1) < .01;
+    const clipped = phone.matches && atPageScale && root.clientHeight - height > 1;
+    if(clipped){
+      root.style.setProperty("--sheet-visible-height", height + "px");
+      root.style.setProperty("--sheet-covered-top", Math.max(0, top) + "px");
+      root.style.setProperty("--sheet-covered-bottom", Math.max(0, root.clientHeight - top - height) + "px");
+    } else if(wasClipped){
+      root.style.removeProperty("--sheet-visible-height");
+      root.style.removeProperty("--sheet-covered-top");
+      root.style.removeProperty("--sheet-covered-bottom");
+    }
+    const lessRoom = height < lastHeight || (clipped && top !== lastTop);
+    lastHeight = height; lastTop = top; wasClipped = clipped;
+    if(!lessRoom || !phone.matches || !atPageScale) return;
+    const field = document.activeElement;
+    const panel = field?.matches("input, textarea") &&
+      field.closest(".review-panel, .m-row.open, .app-dialog, .add-flow, .scen-override-panel, .lock-card");
+    if(!panel) return;
+    const box = panel.getBoundingClientRect(), rect = field.getBoundingClientRect();
+    const header = panel.matches(".m-row.open") ? panel.querySelector(".m-row-summary") : null;
+    const above = Math.max(box.top, top, header?.getBoundingClientRect().bottom || 0) + 4;
+    const below = Math.min(box.bottom, top + height) - 4;
+    if(rect.top < above) panel.scrollTop += rect.top - above;
+    else if(rect.bottom > below) panel.scrollTop += rect.bottom - below;
+  }
+  function schedule(){
+    if(pending) return;
+    pending = true;
+    requestAnimationFrame(fit);
+  }
+  viewport.addEventListener("resize", schedule, { passive:true });
+  viewport.addEventListener("scroll", schedule, { passive:true });
+  window.addEventListener("resize", schedule, { passive:true });
+  schedule();
+}
+
+export function wirePhoneSheets(){
+  wireSheetViewport();
+  // v3.167.0 (item 197): an open section's header sticks under the page header on a phone, which
   // changes height as it goes slim — so its height is kept as --topbar-h.
   (function(){
     var bar = document.querySelector(".app-topbar");

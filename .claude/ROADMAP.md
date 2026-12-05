@@ -6496,5 +6496,5 @@ field when the user is typing, navigating with the keyboard or fixing a validati
 
 ## Keep sheets above the mobile keyboard (December 2026)
 
-`[~]` Fit the open sheet and its focused field into the visible viewport when the keyboard is up.
+`[x]` Fit the open sheet and its focused field into the visible viewport when the keyboard is up.
 Keep the rest of the form scrollable and restore the sheet’s usual position when the keyboard closes.

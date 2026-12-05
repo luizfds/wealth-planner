@@ -46,16 +46,27 @@
    both base rules in the cascade, so these win on a phone and nothing changes above 880px. */
 @keyframes sheetUp{ from{ transform:translateY(100%); } to{ transform:translateY(0); } }
 @media (max-width: 880px){
-  .review-backdrop{ align-items:flex-end; padding:0; }
+  .review-backdrop{ align-items:flex-end; padding:0 0 var(--sheet-covered-bottom, 0px); }
   .review-backdrop > .review-panel{
-    position:relative; width:100%; max-width:none; max-height:calc(100dvh - 24px);
+    position:relative; width:100%; max-width:none; max-height:calc(var(--sheet-visible-height, 100dvh) - 24px);
     border-radius:16px 16px 0 0; border-bottom:0; padding-top:24px;
     padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px)); animation: sheetUp .22s ease;
   }
   .m-row.open{
-    top:auto; bottom:0; height:auto; max-height:calc(100dvh - 24px);
+    top:auto; bottom:var(--sheet-covered-bottom, 0px); height:auto; max-height:calc(var(--sheet-visible-height, 100dvh) - 24px);
     border-radius:16px 16px 0 0; border-top:1px solid var(--border); box-shadow: 0 -8px 32px rgba(0,0,0,0.25);
   }
+  :is(.app-dialog, .add-flow){
+    bottom:var(--sheet-covered-bottom, 0px);
+    max-height:calc(var(--sheet-visible-height, 100dvh) - 24px);
+  }
+  .add-flow{ max-height:calc(var(--sheet-visible-height, 100dvh) - 12px); }
+  .af-form{ min-height:min(560px, calc(var(--sheet-visible-height, 100dvh) - 100px)); }
+  .scen-override-backdrop, .lock-screen{
+    padding-block:calc(16px + var(--sheet-covered-top, 0px)) calc(16px + var(--sheet-covered-bottom, 0px));
+  }
+  .scen-override-panel{ max-height:calc(var(--sheet-visible-height, 100dvh) - 32px); }
+  .lock-card{ max-height:calc(var(--sheet-visible-height, 100dvh) - 32px); overflow:auto; }
   .m-row.open.is-entering{ animation: sheetUp .22s ease; }
   .m-row.open > .m-row-summary{ border-radius:16px 16px 0 0; padding-top:24px; padding-bottom:14px; }
   .m-row.open .m-row-edit-pad{ padding-bottom:calc(16px + env(safe-area-inset-bottom, 0px)); }

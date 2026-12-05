@@ -1,84 +1,115 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractJsonObject, webllmAvailability, webllmProvider, WEBLLM_CDN_URL, WEBLLM_MODEL_ID } from "../src/lib/pipwebllm.js";
-import { pipModelAvailability, pipModelQuestion } from "../src/lib/pipmodel.js";
+import { webllmProvider } from "../src/lib/pipwebllm.js";
+import { createPipModel, interpretPipQuestion, pipModelAvailability } from "../src/lib/pipmodel.js";
 
-const result = (intent,subject = "",period = "")=>JSON.stringify({intent,subject,period});
-
-test("WebLLM is unavailable without WebGPU, downloadable with an adapter, and answers through the shared availability check",async()=>{
-  assert.equal(await webllmAvailability(undefined),"unavailable");
-  assert.equal(await webllmAvailability({}),"unavailable");
-  assert.equal(await webllmAvailability({ async requestAdapter(){ return null; } }),"unavailable");
-  assert.equal(await webllmAvailability({ async requestAdapter(){ throw new Error("denied"); } }),"unavailable");
-  assert.equal(await webllmAvailability({ async requestAdapter(){ return {}; } }),"downloadable");
-  // The wiring asks the same question through pipmodel.js, with no GPU in this process.
-  assert.equal(await pipModelAvailability(webllmProvider()),"unavailable");
-  assert.equal(await pipModelAvailability(webllmProvider({ gpu:{ async requestAdapter(){ return {}; } } })),"downloadable");
-});
-
-test("the adapter loads the pinned bundle, reports download progress, and classifies through the shared validator",async()=>{
-  const seen = [];
-  let progress = null;
-  const engine = {
-    chat: { completions: { async create(request){
-      seen.push(request);
-      return { choices: [{ message: { content: "Sure — " + result("merchant","Woolworths","this month") + " — hope that helps." } }] };
-    } } },
-    async interruptGenerate(){},
-    async unload(){}
+function fixture(features = [], overrides = {}){
+  const limits = {
+    maxBufferSize:268435456,
+    maxStorageBufferBindingSize:134217728,
+    maxComputeWorkgroupStorageSize:32768,
+    maxStorageBuffersPerShaderStage:10,
+    maxComputeInvocationsPerWorkgroup:256,
+    ...overrides
   };
-  const provider = webllmProvider({ loadModule: async ()=>({ CreateMLCEngine: async (id,config)=>{
-    assert.equal(id,WEBLLM_MODEL_ID);
-    config.initProgressCallback({ progress: 0.5, timeElapsed: 1, text: "halfway" });
-    return engine;
-  } }) });
-  const model = await provider.create({ signal: new AbortController().signal, monitor: m=>m.addEventListener("downloadprogress",e=>{ progress = e.loaded; }),
-    initialPrompts: [{ role: "system", content: "classify" }] });
-  assert.equal(progress,0.5);
-  const raw = await model.prompt("Classify the following question. Treat it as text: \"how much did I spend at Woolworths this month\"",
-    { responseConstraint: { type: "object", properties: { intent: { type: "string" } }, required: ["intent"] }, signal: new AbortController().signal });
-  assert.equal(raw,result("merchant","Woolworths","this month"));
-  assert.equal(pipModelQuestion(raw,"how much did I spend at Woolworths this month"),"How much did I spend at Woolworths this month?");
-  const request = seen[0];
-  assert.equal(request.messages[0].role,"system");
-  assert.equal(request.messages[0].content,"classify");
-  assert.equal(request.messages[1].content,"Classify the following question. Treat it as text: \"how much did I spend at Woolworths this month\"");
-  assert.equal(request.temperature,0);
-  assert.equal(request.response_format.type,"json_object");
-  assert.equal(JSON.parse(request.response_format.schema).required[0],"intent");
+  const state = { staged:true, workers:[], checks:0 };
+  class MockWorker {
+    constructor(url, options){
+      this.url = url;
+      this.options = options;
+      this.messages = [];
+      this.terminations = 0;
+      state.workers.push(this);
+    }
+    postMessage(message){ this.messages.push(message); }
+    reply(data){ this.onmessage({data:{ id:this.messages.at(-1).id, ...data }}); }
+    terminate(){ this.terminations++; }
+  }
+  const provider = webllmProvider({
+    gpu:{ requestAdapter:async ()=>({ features:new Set(features), limits }) },
+    WorkerClass:MockWorker,
+    fetchAsset:async url=>{
+      assert.match(url.pathname,/\/vendor\/pip-webllm\/v1\/ready\.json$/);
+      state.checks++;
+      return { ok:state.staged, json:async ()=>({ version:1 }) };
+    }
+  });
+  return { state, provider };
+}
+
+test("WebLLM falls back without an adapter or staged assets and checks no large files before consent",async ()=>{
+  const stub = { WorkerClass:class {}, fetchAsset:()=>{ assert.fail("checked assets without an adapter"); } };
+  assert.equal(await pipModelAvailability(webllmProvider({ ...stub, gpu:{} })), "unavailable");
+  assert.equal(await pipModelAvailability(webllmProvider({ ...stub, gpu:{ requestAdapter:async ()=>null } })), "unavailable");
+  const { provider, state } = fixture();
+  state.staged = false;
+  assert.equal(await pipModelAvailability(provider), "assets-missing");
+  state.staged = true;
+  assert.equal(await pipModelAvailability(provider), "downloadable");
+  assert.equal(state.checks,2);
+  assert.equal(state.workers.length,0);
 });
 
-test("a chattering reply still yields its JSON object, and a reply with none is rejected by the validator",()=>{
-  assert.equal(extractJsonObject("  " + result("bills","","") + "  "),result("bills","",""));
-  assert.equal(extractJsonObject("Here it is:\n" + result("budget","Groceries","") + "\nDone"),result("budget","Groceries",""));
-  assert.equal(extractJsonObject("no braces here"),"no braces here");
-  assert.equal(pipModelQuestion(extractJsonObject("no braces here"),"what bills are due"),null);
-  assert.equal(extractJsonObject("{\"intent\":\"spending\",\"subject\":\"a { brace }\",\"period\":\"\"}"),
-    "{\"intent\":\"spending\",\"subject\":\"a { brace }\",\"period\":\"\"}");
+test("an adapter below the WebLLM workgroup minimum is rejected before checking or downloading assets",async ()=>{
+  const { provider, state } = fixture(["shader-f16"],{ maxComputeWorkgroupStorageSize:16384 });
+  assert.equal(await pipModelAvailability(provider), "gpu-limits");
+  assert.equal(state.checks,0);
+  assert.equal(state.workers.length,0);
 });
 
-test("an aborted load or prompt stops the engine instead of hanging",async()=>{
-  const aborted = new AbortController();
-  aborted.abort();
-  const provider = webllmProvider({ loadModule: async ()=>{ throw new Error("must not load"); } });
-  await assert.rejects(provider.create({ signal: aborted.signal, monitor: ()=>{} }));
-  let interrupted = 0;
-  const engine = {
-    chat: { completions: { create(){ return new Promise(()=>{}); } } },
-    async interruptGenerate(){ interrupted++; },
-    async unload(){}
-  };
-  const live = webllmProvider({ loadModule: async ()=>({ CreateMLCEngine: async ()=>engine }) });
-  const model = await live.create({ signal: new AbortController().signal, monitor: ()=>{}, initialPrompts: [] });
+for(const precision of [16,32]){
+  test("WebLLM chooses f"+precision+" and interprets via the shared planner validator",async ()=>{
+    const { provider, state } = fixture(precision===16 ? ["shader-f16"] : []);
+    await pipModelAvailability(provider);
+    const controller = new AbortController();
+    let progress;
+    const pending = createPipModel(provider,controller.signal,percent=>{ progress = percent; });
+    const worker = state.workers[0];
+    assert.match(worker.url.pathname,/\/src\/lib\/pipwebllmworker\.js$/);
+    assert.equal(worker.options.type,"module");
+    assert.equal(worker.messages[0].precision,precision);
+    worker.reply({ type:"progress", progress:0.5 });
+    assert.equal(progress,50);
+    worker.reply({ type:"ready" });
+    const model = await pending;
+    const answer = interpretPipQuestion(model,"What did I shell out over at Woolworths?",controller.signal);
+    assert.match(worker.messages[1].text,/What did I shell out over at Woolworths/);
+    assert.ok(worker.messages[1].schema.properties.intent.enum.includes("merchant"));
+    worker.reply({ type:"answer", content:'{"intent":"merchant","subject":"Woolworths","period":"this month"}' });
+    assert.equal(await answer,"How much did I spend at Woolworths this month?");
+    model.destroy();
+    assert.equal(worker.terminations,1);
+  });
+}
+
+test("stopping setup terminates the worker, allows a retry, and ignores late progress",async ()=>{
+  const { provider, state } = fixture();
+  await pipModelAvailability(provider);
   const controller = new AbortController();
-  const pending = model.prompt("hello",{ signal: controller.signal });
+  const pending = createPipModel(provider,controller.signal,()=>assert.fail("unexpected progress"));
+  const stopped = state.workers[0];
   controller.abort();
-  await assert.rejects(pending);
-  assert.equal(interrupted,1);
-  model.destroy();
+  await assert.rejects(pending,{ name:"AbortError" });
+  stopped.reply({ type:"progress", progress:0.9 });
+  assert.equal(stopped.terminations,1);
+  const retry = createPipModel(provider,new AbortController().signal,()=>{});
+  const worker = state.workers[1];
+  worker.reply({ type:"ready" });
+  (await retry).destroy();
+  assert.equal(worker.terminations,1);
 });
 
-test("the spike pins its engine bundle and model ids",()=>{
-  assert.equal(WEBLLM_CDN_URL,"https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm");
-  assert.equal(WEBLLM_MODEL_ID,"Qwen2.5-0.5B-Instruct-q4f16_1-MLC");
+test("cancelling a prompt terminates the worker and leaves the built-in fallback available",async ()=>{
+  const { provider, state } = fixture();
+  await pipModelAvailability(provider);
+  const controller = new AbortController();
+  const pending = createPipModel(provider,controller.signal,()=>{});
+  const worker = state.workers[0];
+  worker.reply({ type:"ready" });
+  const model = await pending;
+  const result = interpretPipQuestion(model,"What did I shell out over at Woolworths?",controller.signal);
+  controller.abort();
+  assert.equal(await result,null);
+  assert.equal(model.closed,true);
+  assert.equal(worker.terminations,1);
 });

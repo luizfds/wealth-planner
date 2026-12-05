@@ -21,6 +21,7 @@ self.addEventListener("activate", function(event){
 
 var SHELL_URL = new URL("index.html", self.registration.scope).href;
 var ABOUT_PATH = new URL("about", self.registration.scope).pathname;
+var PIP_MODEL_PATH = new URL("vendor/pip-webllm/", self.registration.scope).pathname;
 var BACKUP_LIBRARY_URL = new URL("vendor/zipjs/zip-native.min.mjs", self.registration.scope).href;
 
 function primeBackupLibrary(){
@@ -88,6 +89,9 @@ self.addEventListener("fetch", function(event){
 self.addEventListener("fetch", function(event){
   if(event.request.method !== "GET") return;
   var url = new URL(event.request.url);
+  // WebLLM keeps model files in its own IndexedDB cache. Avoid storing a second copy
+  // of the weight shards in the app shell cache.
+  if(url.origin === self.location.origin && url.pathname.startsWith(PIP_MODEL_PATH)) return;
   // v3.75.0: the price sheet is read live or not at all. A cached copy served offline would be
   // applied as today's prices, so Google Sheets requests go straight to the network, uncached.
   if(/^https:\/\/docs\.google\.com\//.test(event.request.url)) return;

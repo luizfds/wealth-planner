@@ -6,7 +6,7 @@ import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, sele
 import { incomeTargets } from "../calc/received.js";
 import { localDateStr } from "../lib/format.js";
 import { createPipModel, interpretPipQuestion, pipModelAvailability } from "../lib/pipmodel.js";
-import { webllmProvider } from "../lib/pipwebllm.js";
+import { WEBLLM_DOWNLOAD_SIZE, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
@@ -65,57 +65,70 @@ function openMoneyQuestions(opener){
   const modelRow = dialog.querySelector(".money-questions-model");
   const modelButton = modelRow.querySelector("button");
   const modelStatus = modelRow.querySelector("[role=status]");
-  // Spike (?webllm=1): WebLLM replaces the browser's built-in model as Pip's interpreter.
-  // Default behaviour is untouched — without the param this is exactly the built-in path.
-  const useWebLLM = /[?&]webllm=1\b/.test(location.search);
+  // The preview is an explicit per-dialog opt-in and never writes the built-in model preference.
+  const useWebLLM = new URLSearchParams(location.search).get("webllm") === "1";
   const modelApi = useWebLLM ? webllmProvider() : globalThis.LanguageModel;
-  if(useWebLLM) modelButton.textContent = "Enable WebLLM model";
+  const modelName = useWebLLM ? "WebLLM model" : "local model";
+  const enableLabel = "Enable " + modelName + (useWebLLM ? " · " + WEBLLM_DOWNLOAD_SIZE : "");
+  const readyLabel = useWebLLM ? "WebLLM ready · runs on this device" : "Local model ready";
+  modelButton.textContent = enableLabel;
   const alive = new AbortController();
-  let model = null, busy = false;
+  let model = null, download = null, busy = false;
   let nextSource = null, lastSource = null, context = null, household = state;
   const close = ()=>requestCloseActiveOverlay();
 
   async function enableModel(){
-    modelButton.disabled = true;
+    download = new AbortController();
+    const signal = AbortSignal.any([alive.signal,download.signal]);
+    modelButton.disabled = !useWebLLM;
+    if(useWebLLM) modelButton.textContent = "Stop setup";
     modelStatus.textContent = "Preparing your browser’s local model…";
     try{
-      const ready = await createPipModel(modelApi,alive.signal,percent=>{
-        modelStatus.textContent = "Downloading the local model · "+percent+"%";
+      const ready = await createPipModel(modelApi,signal,percent=>{
+        modelStatus.textContent = "Preparing the local model · "+percent+"%";
       });
-      if(alive.signal.aborted){ ready.destroy(); return; }
+      if(signal.aborted){ ready.destroy(); return; }
       model = ready;
-      try { localStorage.setItem(PIP_MODEL_KEY,"1"); } catch {}
-      modelButton.textContent = "Disable " + (useWebLLM ? "WebLLM model" : "local model");
-      modelStatus.textContent = useWebLLM ? "WebLLM model ready · Qwen2.5-0.5B" : "Local model ready";
+      if(!useWebLLM) try { localStorage.setItem(PIP_MODEL_KEY,"1"); } catch {}
+      modelButton.textContent = "Disable " + modelName;
+      modelStatus.textContent = readyLabel;
     }catch{
-      modelStatus.textContent = "Local model unavailable. You can still ask Pip or browse commands.";
-    }finally{ modelButton.disabled = false; }
+      modelStatus.textContent = signal.aborted ? "Model setup stopped." : "Local model unavailable. You can still ask Pip or browse commands.";
+    }finally{
+      download = null;
+      if(!model) modelButton.textContent = enableLabel;
+      modelButton.disabled = false;
+    }
   }
 
   pipModelAvailability(modelApi).then(status=>{
     if(alive.signal.aborted) return;
     if(!["available","downloadable","downloading"].includes(status)){
-      // Spike: with ?webllm=1 say why instead of hiding the row — no WebGPU, no WebLLM,
-      // and Pip still works without it. The built-in path keeps hiding the row as before.
       if(useWebLLM){
         modelRow.hidden = false;
         modelButton.disabled = true;
-        modelStatus.textContent = "WebLLM needs WebGPU, which this browser doesn’t offer. Pip still works without it.";
+        const reason = {
+          "assets-missing":"The model files aren’t hosted on this preview.",
+          "gpu-limits":"This device’s WebGPU limits are too low for the local model."
+        };
+        modelStatus.textContent = (reason[status] || "WebLLM needs a WebGPU device.") + " Pip still works without it.";
       }
       return;
     }
     modelRow.hidden = false;
     let preferred = false;
-    try { preferred = localStorage.getItem(PIP_MODEL_KEY) === "1"; } catch {}
+    if(!useWebLLM) try { preferred = localStorage.getItem(PIP_MODEL_KEY) === "1"; } catch {}
     if(status === "available" && preferred) enableModel();
+    else if(useWebLLM) modelStatus.textContent = "First-time download. Questions stay in your browser.";
     else modelStatus.textContent = status === "available" ? "Runs on this device" : "Your browser may need to download the model";
   });
   modelButton.addEventListener("click",()=>{
     if(busy) return;
+    if(download){ download.abort(); return; }
     if(!model){ enableModel(); return; }
     model.destroy(); model = null;
-    try { localStorage.removeItem(PIP_MODEL_KEY); } catch {}
-    modelButton.textContent = "Enable " + (useWebLLM ? "WebLLM model" : "local model");
+    if(!useWebLLM) try { localStorage.removeItem(PIP_MODEL_KEY); } catch {}
+    modelButton.textContent = enableLabel;
     modelStatus.textContent = "Local model disabled";
   });
 
@@ -140,11 +153,15 @@ function openMoneyQuestions(opener){
       busy = true;
       input.readOnly = true;
       modelStatus.textContent = "Pip is working out your question…";
-      const understood = await interpretPipQuestion(model,question,alive.signal);
+      const understood = await interpretPipQuestion(model,question,alive.signal,useWebLLM ? 30000 : undefined);
       busy = false;
       input.readOnly = false;
       if(alive.signal.aborted || household !== state) return;
-      modelStatus.textContent = "Local model ready";
+      if(model.closed){
+        model = null;
+        modelButton.textContent = enableLabel;
+        modelStatus.textContent = "WebLLM couldn’t finish. Enable it again to retry.";
+      }else modelStatus.textContent = readyLabel;
       if(understood){
         const candidate = answerMoneyQuestion(understood,opts,context);
         if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = understood; }

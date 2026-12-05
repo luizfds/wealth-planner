@@ -10826,6 +10826,58 @@ const JOURNEYS = {
     await dialog.getByRole("button",{name:"Send"}).tap();
     await waited(page,()=>document.querySelector(".money-question-answer"),'Pip did not answer without a model');
     await dialog.locator("[data-money-question-close]").tap();
+
+    // Exercise the consent and interpretation path with a controllable worker.
+    await page.route("**/vendor/pip-webllm/v1/ready.json", route=>route.fulfill({ json:{version:1} }));
+    await page.evaluate(async ()=>{
+      const { state,commit } = await import("/src/state.js");
+      state.transactions = [{id:"webllm-shop",what:"Glimmer Café",date:"2026-11-02",amount:35}];
+      commit();
+      localStorage.setItem("wealthPlanner.pipLocalModel","1");
+      Object.defineProperty(navigator,"gpu",{ configurable:true,value:{
+        async requestAdapter(){
+          return { features:new Set(), limits:{
+            maxBufferSize:268435456, maxStorageBufferBindingSize:134217728, maxComputeWorkgroupStorageSize:32768,
+            maxStorageBuffersPerShaderStage:10, maxComputeInvocationsPerWorkgroup:256
+          } };
+        }
+      }});
+      globalThis.testPipWorkers = [];
+      globalThis.Worker = class {
+        constructor(){ globalThis.testPipWorkers.push(this); }
+        postMessage(message){
+          this.message = message;
+          if(message.type === "prompt") queueMicrotask(()=>this.reply("answer",'{"intent":"merchant","subject":"Glimmer Café","period":"this month"}'));
+        }
+        terminate(){ this.stopped = true; }
+        reply(type,content){ this.onmessage({ data:{ id:this.message.id,type,content } }); }
+      };
+    });
+    await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();
+    const enable = dialog.getByRole("button",{name:"Enable WebLLM model · ~300 MB",exact:true});
+    await enable.waitFor();
+    check(await page.evaluate(()=>globalThis.testPipWorkers.length === 0),"WebLLM started without consent");
+    await enable.tap();
+    const stop = dialog.getByRole("button",{name:"Stop setup",exact:true});
+    await stop.tap();
+    await dialog.getByText("Model setup stopped.").waitFor();
+    check(await page.evaluate(()=>globalThis.testPipWorkers[0].stopped),"Stop setup left the worker alive");
+    await enable.tap();
+    check(await page.evaluate(()=>{
+      const worker = globalThis.testPipWorkers[1];
+      if(worker.message.precision !== 32) return false;
+      worker.reply("ready");
+      return true;
+    }),"The adapter without shader-f16 didn't select f32");
+    await dialog.getByText("WebLLM ready · runs on this device").waitFor();
+    await dialog.getByLabel("Your question").fill("What did I shell out over at Glimmer Café?");
+    await dialog.getByRole("button",{name:"Send"}).tap();
+    await dialog.getByText(/I read this as/).waitFor();
+    await dialog.getByText("$35.00 spent · Glimmer Café",{exact:true}).waitFor();
+    await dialog.getByRole("button",{name:"Disable WebLLM model"}).tap();
+    check(await page.evaluate(()=>globalThis.testPipWorkers[1].stopped && localStorage.getItem("wealthPlanner.pipLocalModel") === "1"),
+      "disabling WebLLM left a worker running or modified the built-in preference");
+    await dialog.locator("[data-money-question-close]").tap();
   },
   async pipbroaderquestions(page){
     await quiet(page);

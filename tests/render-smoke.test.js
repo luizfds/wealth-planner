@@ -2942,15 +2942,20 @@ test("long forms reserve a polite announcement before their first error", async 
 test("bill confirmation separates controls and identifies each due payment", async () => {
   const {expenseReviewRowsHtml}=await import('../src/components/expenses.js');
   const html=expenseReviewRowsHtml([{key:0,id:'bill-example',what:'Spending',due:'2026-09-01',amount:100,checked:true},
-    {key:1,id:'bill-example',what:'Spending',due:'2026-10-01',amount:100,checked:true}],
-    [{id:'bill-example',what:'Spending',category:'Utilities',account:'Bank One <example>'}]);
-  assert.equal((html.match(/class="bc-confirm-row"/g)||[]).length,2);
-  assert.equal((html.match(/<label/g)||[]).length,6);
+    {key:1,id:'bill-example',what:'Spending',due:'2026-10-01',amount:100,checked:true},
+    {key:2,id:'card-bill',what:'Streaming',due:'2026-10-06',amount:20,checked:true,card:'Credit Card',payOn:'2026-10-27'}],
+    [{id:'bill-example',what:'Spending',category:'Utilities',account:'Bank One <example>'},
+     {id:'card-bill',what:'Streaming',category:'Subscriptions',account:'Credit Card'}]);
+  assert.equal((html.match(/class="bc-confirm-row"/g)||[]).length,3);
+  assert.equal((html.match(/<label/g)||[]).length,9);
   assert.match(html,/Confirm Spending due 1 Sep 2026/);
   assert.match(html,/Confirm Spending due 1 Oct 2026/);
   assert.match(html,/Utilities · Bank One &lt;example/);
   assert.match(html,/name saved in Budget/);
   assert.doesNotMatch(html,/<label class="bc-confirm-row"/);
+  // A bill on a card says so, and which repayment it goes out with — not just its line's account.
+  assert.match(html,/Subscriptions · On Credit Card/);
+  assert.match(html,/Goes out with the 27 Oct 2026 repayment/);
 });
 
 

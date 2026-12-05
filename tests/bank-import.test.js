@@ -30,6 +30,19 @@ test("review matches a split purchase by the whole charge, preserving its alloca
   assert.deepEqual(posted.duplicateSplitPartIds,["pet-food","pet-toy"]);
 });
 
+test("a hand-logged payment on a card is flagged when the card's statement brings it in", function(){
+  // Item 274: a card bill confirmed in Catch up is a hand-logged transaction on the card (no
+  // description, like every logExpenseTransaction). The card's statement must still flag it, so
+  // it isn't counted twice — matched on the card it was logged on, not another card's.
+  const existing = [{ id: "hand-card", date: "2026-11-02", amount: 85, what: "", account: "Card A", linkedExpenseId: "internet" }];
+  const row = (account) => parseBankCsv(
+    [["Date", "Description", "Debit"], ["2026-11-02", "WAVELINK BROADBAND", "85"]], { existing, account }).rows[0];
+  assert.equal(row("Card A").possibleDuplicate, true);
+  assert.equal(row("Card B").possibleDuplicate, false);
+  assert.equal(parseBankCsv(
+    [["Date", "Description", "Debit"], ["2026-11-02", "WAVELINK BROADBAND", "85"]], { existing }).rows[0].possibleDuplicate, true);
+});
+
 test("a purchase bill suggestion needs a distinctive description, exact balance, date and compatible account", function(){
   const bill = {id:"home", cost:"legal", name:"Conveyancing", date:"2026-11-04", accountId:"saver", remaining:950.25};
   const row = {row:1, direction:"debit", date:"2026-11-03", description:"Pay Anyone Example Solicitor ref 112", amount:950.25};

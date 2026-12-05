@@ -216,8 +216,9 @@ test("a line behind but not yet due soon stays in the review group", function(){
     });
 });
 
-// v3.131.0: the review nudge agrees with the list it sends you to.
-test("a bill paid from a card isn't nagged for an entry — Review expenses doesn't list it either", function(){
+// v3.131.0: the review nudge agrees with the list it sends you to. Item 274: a bill paid from a
+// card IS nagged now — Catch up offers it, so the To do does too, opening the same confirm sheet.
+test("a bill paid from a card is nagged for an entry — Review expenses lists it too", function(){
   var prevAcc = state.accounts;
   state.accounts = [{ id: "c1", name: "Card One", type: "credit" }];
   try {
@@ -225,7 +226,11 @@ test("a bill paid from a card isn't nagged for an entry — Review expenses does
       [{ id: "exp1", what: "Streaming", amount: 20, freq: "Monthly", irregular: false, account: "Card One" }],
       [{ id: "t1", date: daysAgo(45), amount: 20, linkedExpenseId: "exp1", account: "Card One" }],
       function(){
-        assert.equal(findReviewNotification((changed(), getLocalNotifications())), undefined);
+        var review = findReviewNotification((changed(), getLocalNotifications()));
+        assert.ok(review, "the card bill is offered in Catch up");
+        assert.equal(review.action, "catchup");
+        assert.match(review.title, /Streaming/);
+        assert.equal(review.entries.length, 1);
       });
   } finally { state.accounts = prevAcc; }
 });

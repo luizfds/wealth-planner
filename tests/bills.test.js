@@ -247,22 +247,41 @@ test("upcoming bills leave out ended lines, spending budgets, bills on a card an
   assert.equal(billLineStatus(items[0], tx, "2026-10-20"), "bill");
 });
 
-test("bills to confirm: fallen due, not logged, paid from an account — oldest first, once per missed month", function(){
+test("bills to confirm: fallen due, not logged — oldest first, once per missed month, card bills too", function(){
   var items = [
     { id: "p", what: "Power", amount: 150, freq: "Monthly", account: "Everyday" },
     { id: "n", what: "Phone", amount: 50, freq: "Monthly", account: "Everyday" },
-    { id: "s", what: "Streaming", amount: 20, freq: "Monthly", account: "Card" }
+    { id: "s", what: "Streaming", amount: 20, freq: "Monthly", account: "Card" },
+    { id: "a", what: "Agent bill", amount: 60, freq: "Monthly", account: "Manager" }
   ];
   var tx = [
     { linkedExpenseId: "p", date: "2026-08-09", amount: 150, account: "Everyday" },
     { linkedExpenseId: "n", date: "2026-09-14", amount: 50, account: "Everyday" }, { linkedExpenseId: "n", date: "2026-10-14", amount: 50, account: "Everyday" },
-    { linkedExpenseId: "s", date: "2026-09-06", amount: 20, account: "Card" }
+    { linkedExpenseId: "s", date: "2026-09-06", amount: 20, account: "Card" },
+    { linkedExpenseId: "a", date: "2026-09-05", amount: 60, account: "Manager" }
   ];
-  var r = billsToConfirm(items, tx, "2026-10-20", { accounts: [{ name: "Everyday", type: "everyday" }, { name: "Card", type: "credit" }] });
-  assert.deepEqual(r.map(function(b){ return b.what + " " + b.due; }), ["Power 2026-09-09", "Power 2026-10-09"], "phone is paid; streaming comes with the card's statement");
+  var opts = { accounts: [{ name: "Everyday", type: "everyday" }, { name: "Card", type: "credit", statementStartDay: 12 }, { name: "Manager", type: "agent" }],
+    transfers: [{ to: "Card", date: "2026-09-27", amount: 540 }] };
+  var r = billsToConfirm(items, tx, "2026-10-20", opts);
+  assert.deepEqual(r.map(function(b){ return b.what + " " + b.due; }), ["Power 2026-09-09", "Streaming 2026-10-06", "Power 2026-10-09"], "phone is paid; the agent's bill comes with their statement");
   assert.equal(r[0].amount, 150);
+  assert.equal(r[1].card, "Card", "the card bill says which card it's on");
+  assert.equal(r[1].payOn, "2026-10-27", "and which repayment it goes out with");
   var early = tx.filter(function(t){ return t.date <= "2026-08-20"; });
   assert.deepEqual(billsToConfirm(items, early, "2026-08-20", { accounts: [] }).map(function(b){ return b.what; }), [], "paid this month, and nothing before the first payment counts as missed");
+});
+
+test("a card bill logged on the card shows in the month's repayment", function(){
+  var accounts = [{ name: "Everyday", type: "everyday" }, { name: "Card", type: "credit", statementStartDay: 12, payDay: 27 }];
+  var items = [{ id: "s", what: "Streaming", amount: 20, freq: "Monthly", account: "Card" }];
+  var tx = [{ linkedExpenseId: "s", date: "2026-09-06", amount: 20, account: "Card" },
+    { linkedExpenseId: "s", date: "2026-10-06", amount: 20, account: "Card" }];
+  var r = billsForMonth(items, tx, "2026-10", "2026-10-20", { accounts: accounts, transfers: [] });
+  assert.equal(r.cardPayments.length, 1);
+  assert.equal(r.cardPayments[0].date, "2026-10-27");
+  assert.equal(r.cardPayments[0].charges, 20, "the October charge on the card");
+  assert.equal(r.cardPayments[0].split.bills, 20, "counted as a bill, not other spending");
+  assert.equal(r.cardPayments[0].amount, 20);
 });
 
 test("a card paid in full by direct debit is paid on its day, until the real repayment is logged", () => {

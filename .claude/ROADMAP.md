@@ -6471,3 +6471,8 @@ it is evaluated on representative, privately held data.
 
 `[x]` Name the Money assistant Pip. Use its teal avatar on the chat entry points and replies,
 and beside Money → Budget’s Pip suggests group. Keep the existing reasons and review actions.
+
+## Broaden Pip and add local question interpretation (December 2026)
+
+`[~]` Answer more household questions with on-device data and reuse the planner’s source views.
+Allow a supported browser’s local model to interpret unclear questions, with a built-in fallback.

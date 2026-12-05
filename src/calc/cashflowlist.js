@@ -63,6 +63,16 @@ export function cashflowEntries(opts){
 // v3.168.0 min / max (the amount's size, so a refund of $40 is "from $30") and from / to (dates,
 // inclusive) — a trip arrives as from / to, see calc/txviews.js effectiveFilter }.
 // An account filter matches a transfer on either side — it moved money in or out of that account.
+const searchText = value=>String(value || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+const searchWords = value=>value.replace(/[^\p{L}\p{N}]+/gu," ").trim();
+export function matchesCashflowText(entry, text){
+  const query = searchText(text).trim(), words = searchWords(query);
+  return !query || [entry.label,entry.account,entry.purchaseName].some(value=>{
+    const normalized = searchText(value);
+    return normalized.includes(query) || (words && searchWords(normalized).includes(words));
+  });
+}
+
 export function filterEntries(entries, f){
   f = f || {};
   var text = String(f.text || "").trim().toLowerCase();
@@ -83,7 +93,7 @@ export function filterEntries(entries, f){
     if(f.category && e.category !== f.category) return false;
     if(f.line && e.lineId !== f.line) return false;
     if(f.person && e.person !== f.person) return false;
-    if(text && ![e.label,e.account,e.purchaseName].some(value=>String(value || "").toLowerCase().includes(text))) return false;
+    if(text && !matchesCashflowText(e,text)) return false;
     return true;
   });
 }

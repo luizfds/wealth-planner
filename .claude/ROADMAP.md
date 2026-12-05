@@ -6471,3 +6471,10 @@ it is evaluated on representative, privately held data.
 
 `[x]` Name the Money assistant Pip. Use its teal avatar on the chat entry points and replies,
 and beside Money → Budget’s Pip suggests group. Keep the existing reasons and review actions.
+
+## Broaden Pip and add local question interpretation (December 2026)
+
+`[x]` Answer merchant, spending breakdown, largest-purchase, recorded-income and account-balance
+questions. Add shorter and explicit date windows and preserve the topic in follow-ups. Offer the
+browser’s on-device Prompt API on supported devices after opt-in. Route its constrained question
+interpretation through the same planner calculations and source views as the built-in answers.

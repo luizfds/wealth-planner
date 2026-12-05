@@ -114,3 +114,30 @@ test("the property ledger: every logged piece once, with its return line, source
   assert.equal(l.find(function(e){ return e.key === "tx:t2"; }).ref.statementId, "s1");
   assert.deepEqual(ledgerCounts(l), { statements: 1, received: 1, payments: 2, charges: 1, records: 5 });
 });
+
+// Item 275: a statement's fee as a transaction counts once, on Agent fees — and a statement
+// logged before that still works its fee out, once.
+test("the rental schedule from what's logged: a fee transaction replaces the worked-out fee, an older statement keeps it", async function(){
+  const { propertyLedger, ledgerCounts } = await import("../src/calc/propertyactuals.js");
+  var p = { id: "ip1", what: "1 Example St", kind: "IP", income: [{ what: "Rent", amount: 520, freq: "Weekly" }],
+    expenses: [{ id: "pmFee6", what: "Property Manager Fee", amount: 0, freq: "Weekly", computed: true }, { id: "ins", what: "Landlord insurance", amount: 1200, freq: "Yearly" }],
+    loans: [],
+    agentStatements: [
+      { id: "s1", date: "2026-08-01", rent: 2000, water: 50, fees: 120, incomeId: "in1", txIds: ["tf1"], feeTxId: "tf1" },
+      { id: "s0", date: "2026-07-01", rent: 2000, water: 0, fees: 150, incomeId: "in0", txIds: [] }
+    ] };
+  var st = {
+    incomeLog: [{ id: "in1", date: "2026-08-01", amount: 1880, target: "rent:ip1" }, { id: "in0", date: "2026-07-01", amount: 1850, target: "rent:ip1" }],
+    transactions: [{ id: "tf1", date: "2026-08-01", amount: 120, what: "Management fees", linkedExpenseId: "pmFee6" }]
+  };
+  var l = propertyLedger(p, "2026-07-01", "2026-09-30", st, []);
+  assert.deepEqual(l.filter(function(e){ return e.line === "agentFees"; }).map(function(e){ return [e.key, e.amount]; }),
+    [["st:s0:fees", 150], ["tx:tf1", 120]], "the older fee worked out, the new fee as its transaction — each once");
+  var r = rentalLogged(p, 2026, "2026-09-30", st, []);
+  assert.equal(r.lines.agentFees, 270);
+  assert.equal(r.lines.rent, 4000, "the rent entry stays gross — the fee isn't taken off it as well");
+  assert.equal(r.byLine.agentFees, 2);
+  var a = propertyYearActual(p, 2026, "2026-09-30", st, []);
+  assert.equal(a.rows.find(function(x){ return x.key === "expenses"; }).actual, -270, "the year so far counts the fee once");
+  assert.deepEqual(ledgerCounts(l), { statements: 2, received: 0, payments: 1, charges: 0, records: 3 });
+});

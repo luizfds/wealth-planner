@@ -128,7 +128,9 @@ function refreshAfterDepreciationChange(){
 }
 
 function offerStatementUndo(prop, rec, household){
-  showUndoToast("Statement logged — " + fmtCurrency2.format(rec.net) + " to you" + (rec.txIds.length ? ", " + rec.txIds.length + " bill" + (rec.txIds.length === 1 ? "" : "s") + " paid from the rent" : ""), function(){
+  // Item 275: the fee is a transaction too, so it isn't one of the bills.
+  var bills = (rec.txIds || []).filter(function(id){ return id !== rec.feeTxId; }).length;
+  showUndoToast("Statement logged — " + fmtCurrency2.format(rec.net) + " to you" + (bills ? ", " + bills + " bill" + (bills === 1 ? "" : "s") + " paid from the rent" : "") + (rec.feeTxId ? ", fee logged on the property" : ""), function(){
     if(state !== household || findProperty(prop.id) !== prop){ showToast("The household or property changed; Undo kept the newer data."); return; }
     removeAgentStatement(state, prop, rec.id); commit(["properties", "incomeLog", "transactions"]);
   });

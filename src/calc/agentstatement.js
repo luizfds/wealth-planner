@@ -12,8 +12,11 @@ import { agentAccountFor } from "./accounts.js";
 //     logs), on the account it landed in;
 //   - each bill paid out of the rent, as a transaction on that property's cost line, with no
 //     account (the money never passed through one of yours);
+//   - the manager's fee, as a transaction on the property's fee line (item 275) — the same
+//     treatment as the bills, so it shows where transactions show and counts where they count;
 // and keeps the statement itself, so a year's statements add up to the agent's annual summary.
-// The manager's fee isn't logged as a transaction: it's a computed line, worked out from the rent.
+// The rent entry stays what reached you (net): the ledger reads the rent gross and the fee once,
+// from that transaction, so the fee isn't counted twice.
 
 function money(v){ return Math.round((Number(v) || 0) * 100) / 100; }
 
@@ -29,6 +32,14 @@ export function waterRatesLine(p){
   return (p.expenses || []).find(function(e){ return !e.computed && /water/i.test(e.what || ""); }) || null;
 }
 
+// The property's manager-fee line: the computed line the engine keeps on every investment
+// property (id "pmFee6"), or one named like it. The fee is logged against it.
+export function feeLine(p){
+  var lines = (p.expenses || []);
+  return lines.find(function(e){ return e && e.id === "pmFee6"; })
+    || lines.find(function(e){ return e && /agent|property manag|management fee/i.test(e.what || ""); }) || null;
+}
+
 // Writes a statement into st (the app state) for property p. Returns the stored record, or null
 // when there's nothing in it. `s`: { date, rent, water, fees, waterRates, others: [{ lineId, amount, what }], account }.
 export function logAgentStatement(st, p, s){
@@ -36,7 +47,7 @@ export function logAgentStatement(st, p, s){
   if(!(t.moneyIn > 0) && !(t.moneyOut > 0)) return null;
   var rec = { id: genId("ast"), date: s.date, rent: money(s.rent), water: money(s.water), fees: money(s.fees), waterRates: money(s.waterRates),
     others: (s.others || []).filter(function(o){ return money(o.amount) > 0; }).map(function(o){ return { lineId: o.lineId || "", amount: money(o.amount), what: String(o.what || "") }; }),
-    net: t.net, incomeId: null, txIds: [] };
+    net: t.net, incomeId: null, txIds: [], feeTxId: null };
   if(!Array.isArray(st.incomeLog)) st.incomeLog = [];
   if(!Array.isArray(st.transactions)) st.transactions = [];
   if(t.net > 0){
@@ -56,6 +67,18 @@ export function logAgentStatement(st, p, s){
     st.transactions.push(tx);
     rec.txIds.push(tx.id);
   });
+  // Item 275: the fee is a transaction too, on the property's fee line — the same treatment as
+  // the bills. Without a fee line it still logs, unlinked, like a bill without one; the ledger
+  // puts it on Agent fees by its words. The rent entry above stays what reached you (net), and
+  // the ledger drops its worked-out fee for this statement (calc/propertyactuals.js), so the fee
+  // counts once.
+  var fee = feeLine(p);
+  if(rec.fees > 0){
+    var ftx = { id: genId("t"), date: s.date, amount: rec.fees, what: "Management fees", linkedExpenseId: fee ? fee.id : null, account: agent ? agent.name : "", category: fee ? "" : "Investment property" };
+    st.transactions.push(ftx);
+    rec.txIds.push(ftx.id);
+    rec.feeTxId = ftx.id;
+  }
   if(!Array.isArray(p.agentStatements)) p.agentStatements = [];
   p.agentStatements.push(rec);
   p.agentStatements.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });

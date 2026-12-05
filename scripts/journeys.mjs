@@ -1471,6 +1471,8 @@ const JOURNEYS = {
     await panel().locator('[data-as="rent"]').fill('1000');await panel().locator('[data-as="fees"]').fill('100');
     const count=await st(page,'state.incomeLog.length');await panel().locator('[data-as-log]').click();
     check(await st(page,'state.incomeLog.length')===count+1&&await page.evaluate(()=>window.__bankInboxMarked)===1,'successful log did not record and complete inbox exactly once');
+    // Item 275: the fee is a transaction on the property's fee line, not just a computed line.
+    check(await st(page,'state.transactions.some(function(t){ return t.what === "Management fees" && t.amount === 100 && !!t.linkedExpenseId; })'),'logged statement\'s fee is not a transaction on the property\'s fee line');
     await page.locator('#toastWrap .toast-undo-btn').last().click();
     check(await st(page,'state.incomeLog.length')===count,'property statement Undo failed');
     // Storage errors latch saving off for this tab; keep the source pending and allow an unsaved rollback.
@@ -5408,7 +5410,11 @@ const JOURNEYS = {
     check((await panel.locator('[data-as-net]').textContent()).includes('900.00'), 'statement net preview changed');
     await panel.locator('[data-as-log]').click();
     const statement = (await saved('agentStatements')).at(-1);
-    check(statement.net === 900 && statement.txIds.length === 2, 'statement did not record its net and bills');
+    // Item 275: the fee is a transaction too, so the statement records three — the two bills
+    // and the fee — not two.
+    check(statement.net === 900 && statement.txIds.length === 3, 'statement did not record its net, bills and fee');
+    const feeTx = await stored(page, 'state.transactions.find(x => x.id === ' + JSON.stringify(statement.feeTxId) + ')');
+    check(feeTx && feeTx.amount === 100 && feeTx.what === 'Management fees' && feeTx.linkedExpenseId, 'statement fee was not logged as a transaction on the fee line');
     check(await stored(page, 'state.incomeLog.find(x => x.id === ' + JSON.stringify(statement.incomeId) + ').account') === accountName, 'statement receipt account changed');
     await tab('activity');
     const line = page.locator('[data-pa-line="' + statement.txIds[0] + '"]');

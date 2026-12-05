@@ -30,8 +30,9 @@ function deductibleShare(i){ return i.deductiblePct == null ? 1 : Math.max(0, Ma
 // Everything logged about a property in [start, end], one entry per piece of money, each with the return line it goes
 // on (calc/taxyear.js RENT_LINES) — the one list the year so far, the rental schedule's logged figures, the property's
 // Activity tab and its tax pack all read, so they can't disagree:
-//   a property manager statement   → its rent (Rental income), water recovered (Other rental-related income) and
-//                                    fees (Agent fees); the bills it paid are transactions, below;
+//   a property manager statement   → its rent (Rental income) and water recovered (Other rental-related income);
+//                                    its fee and the bills it paid are transactions, below — the fee worked out
+//                                    here only for a statement logged before it became one (item 275);
 //   rent received directly         → Rental income (money received on the property that no statement wrote);
 //   a payment against its own cost line → that line's return line (rentLineFor), in full;
 //   a payment against a household line claimed against it → that line's return line, at its deductible share;
@@ -52,7 +53,10 @@ export function propertyLedger(p, start, end, st, items){
     var ref = { kind: "statement", id: r.id };
     push({ key: "st:" + r.id + ":rent", date: r.date, gross: Number(r.rent) || 0, share: 1, side: "income", line: "rent", source: "statement", what: "Rent collected", ref: ref });
     push({ key: "st:" + r.id + ":water", date: r.date, gross: Number(r.water) || 0, share: 1, side: "income", line: "otherIncome", source: "statement", what: "Water recovered", ref: ref });
-    push({ key: "st:" + r.id + ":fees", date: r.date, gross: Number(r.fees) || 0, share: 1, side: "cost", line: "agentFees", source: "statement", what: "Management fees", ref: ref });
+    // Item 275: the fee is a transaction now, on the property's fee line — it reaches the ledger
+    // through the transactions below, on the same return line. A statement logged before that has
+    // no fee transaction on record, so its fee is still worked out here, once.
+    if(!r.feeTxId) push({ key: "st:" + r.id + ":fees", date: r.date, gross: Number(r.fees) || 0, share: 1, side: "cost", line: "agentFees", source: "statement", what: "Management fees", ref: ref });
   });
   (st.incomeLog || []).forEach(function(r){
     if(r.target !== "rent:" + p.id || stmtIncome[r.id] || !within(r.date, start, end)) return;

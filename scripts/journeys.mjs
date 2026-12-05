@@ -1471,6 +1471,8 @@ const JOURNEYS = {
     await panel().locator('[data-as="rent"]').fill('1000');await panel().locator('[data-as="fees"]').fill('100');
     const count=await st(page,'state.incomeLog.length');await panel().locator('[data-as-log]').click();
     check(await st(page,'state.incomeLog.length')===count+1&&await page.evaluate(()=>window.__bankInboxMarked)===1,'successful log did not record and complete inbox exactly once');
+    // Item 275: the fee is a transaction on the property's fee line, not just a computed line.
+    check(await st(page,'state.transactions.some(function(t){ return t.what === "Management fees" && t.amount === 100 && !!t.linkedExpenseId; })'),'logged statement\'s fee is not a transaction on the property\'s fee line');
     await page.locator('#toastWrap .toast-undo-btn').last().click();
     check(await st(page,'state.incomeLog.length')===count,'property statement Undo failed');
     // Storage errors latch saving off for this tab; keep the source pending and allow an unsaved rollback.

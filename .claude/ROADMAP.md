@@ -4862,7 +4862,7 @@ month's repayment forecast include it. The bank import already flags a hand-logg
 statement brings the same one in.
 Done when: a card bill confirmed in Catch up shows on the card and in the month's repayment.
 
-## 275. `[ ]` The manager's fee is a transaction, not just a computed line
+## 275. `[~]` The manager's fee is a transaction, not just a computed line
 Do: logging a property manager's statement writes the bills paid from rent as transactions on the
 property's cost lines (calc/agentstatement.js), but the manager's fee is only a computed line — it shrinks
 the net rent paid to you and never appears as a transaction, nor in the tax-year rental schedule's

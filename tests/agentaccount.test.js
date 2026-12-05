@@ -27,14 +27,16 @@ test("a property manager account is found for its property, or as the only one",
 test("statement bills are tagged with the agent account, and older blank ones are filled", function(){
   var st = fixture();
   var rec = logAgentStatement(st, st.properties[0], { date: "2026-04-01", rent: 1950, fees: 140, waterRates: 210, account: "Bank One" });
-  assert.deepEqual(st.transactions.map(function(t){ return t.account; }), ["Fern Realty"]);
+  // Item 275: the water bill and the fee, both on the agent's account.
+  assert.deepEqual(st.transactions.map(function(t){ return [t.what, t.account]; }), [["Water rates (paid by agent)", "Fern Realty"], ["Management fees", "Fern Realty"]]);
   assert.equal(st.incomeLog[0].account, "Bank One");
   st.transactions[0].account = "";
   st.transactions.push({ id: "hand", date: "2026-04-02", amount: 30, account: "" });
   assert.equal(fillAgentAccount(st), 1);
   assert.equal(st.transactions[0].account, "Fern Realty");
-  assert.equal(st.transactions[1].account, "", "only bills from statements are touched");
-  assert.ok(rec.txIds.length === 1);
+  assert.equal(st.transactions[1].account, "Fern Realty", "the fee keeps its tag");
+  assert.equal(st.transactions[2].account, "", "only bills from statements are touched");
+  assert.ok(rec.txIds.length === 2);
 });
 
 test("bills the agent pays are their own group, never overdue, never upcoming", function(){

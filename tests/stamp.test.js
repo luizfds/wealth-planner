@@ -5,6 +5,12 @@ import { appVersion, moduleFiles, stampedIndex, stampProblems, withScriptHashes 
 
 // The release stamps every module after a merge (scripts/release.mjs → npm run stamp); a pull request doesn't, so a
 // release never conflicts with the PRs still open. What a PR can't leave for the release is checked here.
+test("the viewport lets the layout shrink above the keyboard", function(){
+  var html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  var meta = /<meta name="viewport" content="([^"]+)">/.exec(html)[1];
+  assert.ok(meta.includes("interactive-widget=resizes-content"), "the keyboard must resize the layout, not cover it: " + meta);
+});
+
 test("index.html and styles.css load nothing stale, missing or blocked", function(){
   var html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
   var css = fs.readFileSync(new URL("../styles.css", import.meta.url), "utf8");

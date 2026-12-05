@@ -10768,6 +10768,21 @@ const JOURNEYS = {
     await page.waitForFunction(()=>!window.formEntrySearchField.isConnected);
     await noFieldFocus('the delayed search refresh refocused a field after leaving it');
 
+    // Scrolling the list past the search field dismisses the keyboard: the field
+    // keeps its text, but no longer has focus — a field scrolled out of view must
+    // not keep the keyboard over the list.
+    await page.locator('#transactionsTable [data-cf-panel]').tap();
+    await page.locator('#transactionsRange [data-tx-range="all"]').tap();
+    await txSearch.fill('a');
+    await page.waitForTimeout(500);
+    check(await txSearch.evaluate(el=>document.activeElement===el),'typing in the search field did not keep it focused');
+    await page.evaluate(()=>window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForFunction(()=>{ const el=document.querySelector('#transactionsTable [data-cf-filter="text"]'); return document.activeElement!==el && el.getBoundingClientRect().bottom<=0; });
+    check(await txSearch.evaluate(el=>el.value)==='a','scrolling away from the search field lost its text');
+    await txSearch.tap();
+    check(await txSearch.evaluate(el=>document.activeElement===el),'tapping the search field again did not focus it');
+    await page.evaluate(()=>{ window.formEntryFocus.length=0; });
+
     await page.locator('#searchBtn').tap();
     const search = page.getByRole('dialog',{name:'Search everything'});
     await search.waitFor();

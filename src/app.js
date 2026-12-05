@@ -34,6 +34,7 @@ import { wireBuying, wireSettlement } from "./components/buyingwiring.js";
 import { wireOverrides, wireCashflowSheets, wireBillsCalendar, wireForecast, wireAutoPay } from "./components/cashflowwiring.js";
 import { wireImportChooser } from "./components/importchooserwiring.js";
 import { wireSearch } from "./components/searchwiring.js";
+import { watchSearchBlurOnScroll } from "./lib/formfocus.js";
 import { wireSpending, wireReviewQueue, wireReceipts } from "./components/spendingwiring.js";
 import { wireTrips } from "./components/tripswiring.js";
 import { wireAccounts, wireGoals, renderGoalsTab } from "./components/accountswiring.js";
@@ -99,6 +100,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireOverrides();
   wireCashflowSheets();
   wireSearch();
+  watchSearchBlurOnScroll();
   wireImportChooser();
   wireSpending();
   wireAccounts();

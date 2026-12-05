@@ -95,6 +95,7 @@ export function personBreakdownHtml(person){
   });
   html += row("Taxable income", breakdownMoney(taxableCents) + "/yr");
   html += row("Income tax", "−" + fmtCurrency0.format(r.incomeTax) + "/yr", "neg");
+  if(r.litoApplied) html += row("Low income tax offset", "+" + fmtCurrency0.format(r.litoApplied) + "/yr", "");
   html += row("Medicare levy", "−" + fmtCurrency0.format(r.medicare) + "/yr", "neg");
   html += row("Net take-home", fmtCurrency0.format(r.netTakeHome) + "/yr", "rb-total");
   if(Math.abs(annualDifference) > 0.5) html += row("Payslip take-home", fmtCurrency2.format(pay.regularMonthly) + "/mo", "rb-secondary");
@@ -570,7 +571,10 @@ export function patchIncomeSuperNotes(){
 // most-read figure on the page, quietly wrong for five versions.
 //
 // taxWaterfallTotal() states what the segments add up to, and a unit test pins the identity. If you
-// add another deduction to computePersonTax, it belongs here too.
+// add another deduction to computePersonTax, it belongs here too. The income-tax segment is net of
+// the Low Income Tax Offset: the offset is a reduction of that tax, not a separate destination for
+// the money, so showing the gross figure would count the offset twice — once in the tax slice and
+// once in the take-home it already raises.
 // `label` is the full name, used for the bar's hover tooltip. `short` is what the legend prints:
 // at 390px the legend has ~282px to work with, so the two longest names are the difference between
 // a two-column legend and a five-row column of one item each. The short forms only ever sit
@@ -590,7 +594,7 @@ var TAX_WATERFALL_SEGMENTS = [
 export function taxWaterfallValues(r){
   return {
     nettakehome: Math.max(0, r.netTakeHome),
-    incometax: Math.max(0, r.incomeTax),
+    incometax: Math.max(0, r.incomeTax - (r.litoApplied || 0)),
     medicare: Math.max(0, r.medicare),
     surcharge: Math.max(0, r.medicareSurcharge || 0),
     help: Math.max(0, r.helpRepayment || 0),

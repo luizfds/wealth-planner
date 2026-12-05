@@ -30,11 +30,13 @@ function grossRow(person, amount){
   return { what: person + " salary", person: person, incomeType: "Gross", amount: amount, freq: "Yearly",
            superMode: "On top", sacrificeMode: "none" };
 }
-// Mirrors taxWaterfallValues()/taxWaterfallTotal() in components/income.js.
+// Mirrors taxWaterfallValues()/taxWaterfallTotal() in components/income.js — including the
+// income-tax segment going net of the Low Income Tax Offset, so the offset isn't counted
+// once in the tax slice and once in the take-home it raises.
 function segments(r){
   return {
     nettakehome: Math.max(0, r.netTakeHome),
-    incometax: Math.max(0, r.incomeTax),
+    incometax: Math.max(0, r.incomeTax - (r.litoApplied || 0)),
     medicare: Math.max(0, r.medicare),
     surcharge: Math.max(0, r.medicareSurcharge || 0),
     help: Math.max(0, r.helpRepayment || 0),
@@ -62,6 +64,19 @@ test("...with a HELP debt", function(){
   withPerson([grossRow("Sam", 200000)], { Sam: { superSacrificeAnnual: 0, concessionalCap: 30000, carryForward: 0, helpBalance: 60000 } }, function(){
     var r = computePersonTax("Sam");
     assert.ok(r.helpRepayment > 19000, "sanity: a real repayment");
+    assert.ok(Math.abs(segmentSum(r) - total(r)) < 0.01,
+      "unexplained " + (total(r) - segmentSum(r)));
+  });
+});
+
+test("...and with a low income, where LITO is doing real work", function(){
+  // $30,000 in FY25/26: income tax $1,888, Medicare levy $198.90, LITO $700. Without the
+  // income-tax segment going net of the offset, the segments would exceed the total by
+  // exactly the $700 — the offset counted once in the tax slice and once in the take-home
+  // it raises.
+  withPerson([grossRow("Sam", 30000)], {}, function(){
+    var r = computePersonTax("Sam", { fy: 2025 });
+    assert.equal(r.litoApplied, 700);
     assert.ok(Math.abs(segmentSum(r) - total(r)) < 0.01,
       "unexplained " + (total(r) - segmentSum(r)));
   });

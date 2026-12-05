@@ -228,7 +228,7 @@ export function taxReport(opts){
   opts = opts || {};
   var fy = opts.fy != null ? opts.fy : currentTaxFy();
   var people = getTaxPeople();
-  var lines = [["gross", "Income"], ["deductions", "Deductions"], ["taxable", "Taxable income"], ["incomeTax", "Income tax"], ["medicare", "Medicare levy"],
+  var lines = [["gross", "Income"], ["deductions", "Deductions"], ["taxable", "Taxable income"], ["incomeTax", "Income tax"], ["litoApplied", "Low income tax offset"], ["medicare", "Medicare levy"],
     ["medicareSurcharge", "Medicare levy surcharge"], ["helpRepayment", "HELP repayment"], ["totalTax", "Total tax"], ["refund", "Refund (or bill if negative)"]];
   var results = people.map(function(p){ return computePersonTax(p, { fy: fy }); });
   var rows = lines.map(function(l){

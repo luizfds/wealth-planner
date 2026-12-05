@@ -289,6 +289,13 @@ export function deductionName(code){
 // uses the latest rate, labelled as such where it's shown.
 export var WFH_FIXED_RATES = { 2022: 0.67, 2023: 0.67, 2024: 0.70, 2025: 0.70 };
 
+// Low Income Tax Offset (ATO, "Low income tax offset", ato.gov.au): $700 at taxable income
+// $37,500 or less, $700 less 5c per $1 over $37,500 to $45,000, then $325 less 1.5c per $1
+// over $45,000, nil at $66,667. Unchanged since 2020-21 — the same schedule in every year
+// below, so it's one object, not three copies to keep in step. A non-refundable offset: it
+// reduces income tax payable but not below zero, and never reduces the Medicare levy.
+export var LITO_SCHEDULE = { max: 700, first: 37500, firstRate: 0.05, second: 45000, secondAmount: 325, secondRate: 0.015 };
+
 // ---------------- Tax tables by financial year (v3.25.0) ----------------
 //
 // Keyed by the calendar year the financial year starts in (2025 = FY25/26). Every figure below was
@@ -306,10 +313,12 @@ export var WFH_FIXED_RATES = { 2022: 0.67, 2023: 0.67, 2024: 0.70, 2025: 0.70 };
 //     the part of the year each covers, `rates` the rebate % for base/tier 1/2/3 by the age of the
 //     oldest person on the policy — u65, a65 (65-69), a70 (70 and over).
 //   - medicare.lower/upper are the singles low-income shade-in thresholds (10c per $ between).
+//   - lito is the Low Income Tax Offset schedule (LITO_SCHEDULE above), the same in every year.
 export var TAX_YEARS = {
   2024: {
     brackets: AU_TAX_BRACKETS,
     medicare: { lower: 27222, upper: 34027 },
+    lito: LITO_SCHEDULE,
     help: { kind: "flat", rates: HELP_REPAYMENT_RATES },
     mls: { single: [97000, 113000, 151000] },
     phi: { periods: [{ share: 0.75, rates: { u65: [24.608, 16.405, 8.202, 0], a65: [28.710, 20.507, 12.303, 0], a70: [32.812, 24.608, 16.405, 0] } }, { share: 0.25, rates: { u65: [24.288, 16.192, 8.095, 0], a65: [28.337, 20.240, 12.143, 0], a70: [32.385, 24.288, 16.192, 0] } }] }
@@ -317,6 +326,7 @@ export var TAX_YEARS = {
   2025: {
     brackets: AU_TAX_BRACKETS,
     medicare: { lower: 28011, upper: 35013 },
+    lito: LITO_SCHEDULE,
     help: { kind: "marginal", bands: [{ over: 67000, base: 0, rate: 0.15 }, { over: 125000, base: 8700, rate: 0.17 }], wholeAbove: 179285, wholeRate: 0.10 },
     mls: { single: [101000, 118000, 158000] },
     phi: { periods: [{ share: 0.75, rates: { u65: [24.288, 16.192, 8.095, 0], a65: [28.337, 20.240, 12.143, 0], a70: [32.385, 24.288, 16.192, 0] } }, { share: 0.25, rates: { u65: [24.118, 16.079, 8.038, 0], a65: [28.139, 20.098, 12.058, 0], a70: [32.158, 24.118, 16.079, 0] } }] }
@@ -332,6 +342,7 @@ export var TAX_YEARS = {
     ],
     // FY26/27 low-income thresholds weren't on the ATO's M1 page yet; FY25/26's are carried.
     medicare: { lower: 28011, upper: 35013, assumed: true },
+    lito: LITO_SCHEDULE,
     help: { kind: "marginal", bands: [{ over: 69528, base: 0, rate: 0.15 }, { over: 129717, base: 9028, rate: 0.17 }], wholeAbove: 186050, wholeRate: 0.10 },
     mls: { single: [105000, 123000, 164000] },
     // Rates from 1 April 2027 aren't published until March 2027; the July rates are carried.

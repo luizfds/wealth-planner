@@ -690,10 +690,15 @@ export function rentPanelHtml(p, today){
     return '<li>' + escapeAttr(fmtDate(v.from)) + ' – ' + escapeAttr(v.to ? fmtDate(v.to) : "now") + ' <button type="button" class="btn btn-danger btn-sm" data-vac-del="' + i + '" aria-label="Remove this vacancy">✕</button></li>';
   }).join("");
   var row = (p.income || [])[0];
+  // Item 276: a short month names its reason, from the statement — the Difference line says
+  // what made it short, not just that it is short.
+  var shortWhy = r.gap < -1 && r.shortfall && r.shortfall.length
+    ? "less than expected — " + r.shortfall.map(function(x){ return escapeAttr(x.label) + " " + fmtCurrency0.format(x.amount); }).join(" · ")
+    : (r.gap < -1 ? "less than expected" : "on or above");
   return '<div class="rentp"><div class="property-section-title">Rent — ' + escapeAttr(win.label) + (today < win.end ? ' so far' : '') + '</div>' +
     '<div class="rentp-figs"><div><span>Expected</span><b>' + fmtCurrency0.format(r.expected) + '</b><small>' + (r.vacancyWeeks ? r.vacancyWeeks + ' weeks vacant' : 'no vacancy recorded') + '</small></div>' +
       '<div><span>Received</span><b>' + fmtCurrency0.format(r.received) + '</b><small>logged as money in</small></div>' +
-      (r.received ? '<div><span>Difference</span><b class="' + (r.gap >= -1 ? "up" : "down") + '">' + (r.gap < 0 ? "−" : "+") + fmtCurrency0.format(Math.abs(r.gap)) + '</b><small>' + (r.gap < -1 ? "less than expected" : "on or above") + '</small></div></div>'
+      (r.received ? '<div><span>Difference</span><b class="' + (r.gap >= -1 ? "up" : "down") + '">' + (r.gap < 0 ? "−" : "+") + fmtCurrency0.format(Math.abs(r.gap)) + '</b><small>' + shortWhy + '</small></div></div>'
         : '<div><span>Difference</span><b>—</b><small>log rent as it arrives (Money → Budget → Money in)</small></div></div>') +
     '<div class="rentp-grid">' +
       '<label class="cf-filter"><span>Next rent review</span><input type="date" class="field-control" data-rent-next value="' + escapeAttr(r.nextReview) + '"></label>' +

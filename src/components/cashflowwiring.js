@@ -17,12 +17,11 @@ import { renderNotifBadge } from "./notifpanel.js";
 import { defineSection, defineRowAction } from "../lib/sections.js";
 import { answerAutoPay, dueAutoPays, makeAutoPay } from "../calc/autopay.js";
 import { transactionDisplayName } from "../calc/ledger.js";
-import { logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
+import { logIncomeReceived, deleteIncomeReceived, expectedReceived } from "../calc/received.js";
 import { setTakeHomeAdjust } from "../calc/takehome.js";
 import { takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId, onPendingWork } from "../state.js";
 import { billsView } from "./cashflow.js";
 import { renderAssets } from "./assets.js";
@@ -345,7 +344,8 @@ function tripName(id){ var tr = (state.trips || []).find(function(x){ return x.i
 function renderReceivedSheet(){
   var root = document.getElementById("receivedRoot");
   if(root) root.innerHTML = receivedSheetHtml();
-  focusOnOpen(root?.querySelector("#rcvAmount"), root?.querySelector("[data-rcv-close]"), { preventScroll:true });
+  var amt = document.getElementById("rcvAmount");
+  if(amt) amt.focus();
 }
 function closeReceivedSheetDom(){
   closeReceivedSheet();
@@ -427,7 +427,7 @@ export function openAutoPayConfirmation(id, date, opener){
     if(!e.target.closest("[data-ap-other]")) return;
     dialog.innerHTML = autoPayConfirmationHtml(payment, true);
     var amount = dialog.querySelector(".ap-other-amount");
-    focusOnOpen(amount, dialog.querySelector("[data-ap-cancel]"), { select:true });
+    amount.focus(); amount.select();
   });
   dialog.addEventListener("submit", function(e){
     e.preventDefault();
@@ -569,14 +569,16 @@ export function wireCashflowSheets(){
     }
     var merchantChip = e.target.closest("[data-qlog-merchant]");
     if(merchantChip){
-      // Fill the note without submitting. On touch, leave the keyboard closed until a field is tapped.
+      // Fills the note rather than submitting: the chip answers "where", the amount is still to
+      // type, and a chip that logged a transaction on one tap would be a very easy way to record
+      // a $0 spend by accident. Focus goes back to the amount, which is always the next thing.
       var noteInput = document.getElementById("quickLogNote");
       if(noteInput){
         noteInput.value = merchantChip.getAttribute("data-qlog-merchant") || "";
         noteInput.dispatchEvent(new Event("input", { bubbles: true }));
       }
       var amountInput = document.getElementById("quickLogAmount");
-      focusOnOpen(amountInput, merchantChip, { preventScroll:true });
+      if(amountInput) amountInput.focus();
       return;
     }
     var refundChip = e.target.closest("[data-qlog-refund-of]");
@@ -699,9 +701,13 @@ export function wireCashflowSheets(){
     if(chip){
       var amountEl = document.getElementById("rcvAmount"), noteEl = document.getElementById("rcvNote"), dateEl = document.getElementById("rcvDate");
       var keep = [amountEl ? amountEl.value : "", noteEl ? noteEl.value : "", dateEl ? dateEl.value : ""];
+      // Item 276: a typed amount survives the switch, but an untouched prediction is the
+      // old target's — let the new sheet offer the new target's instead.
+      var oldExp = expectedReceived(receivedSheet.target);
+      var wasPred = keep[0] !== "" && oldExp && Math.abs(Number(keep[0]) - oldExp.amount) < 0.005;
       setReceivedTarget(chip.getAttribute("data-rcv-chip"));
       renderReceivedSheet();
-      document.getElementById("rcvAmount").value = keep[0];
+      if(!wasPred) document.getElementById("rcvAmount").value = keep[0];
       document.getElementById("rcvNote").value = keep[1];
       if(keep[2]) document.getElementById("rcvDate").value = keep[2];
       return;

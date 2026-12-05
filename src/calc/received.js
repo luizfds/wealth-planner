@@ -113,6 +113,47 @@ export function incomeActuals(monthStr){
   });
 }
 
+// ---------------- Predicting what should arrive (item 276) ----------------
+//
+// When a pay or rent is due, the received sheet offers the expected amount instead of a
+// blank field — the user confirms it rather than typing it in, the way Catch up offers a
+// bill at its planned amount. { amount, why } or null when no usual amount can be known.
+//
+//   net:<person>  one pay: what the last two pays were, when they agree and the latest is
+//                 recent — that is what actually lands, whatever the plan says. Otherwise
+//                 the plan's take-home for the month (the synthetic net row). A Gross
+//                 row's freq is the salary's period, not the pay cycle — $96,000 Yearly
+//                 says nothing about whether pay lands fortnightly — so the plan figure
+//                 is monthly, the unit the received panel already judges pay on.
+//   rent:<prop>   the month's rent less the manager's fee (the target's own monthly).
+//   income:<id>   the Net row's own amount — it already is one payment, at the row's freq.
+//   oneoff/refund/payout  irregular by nature: no prediction, and the sheet says so.
+function r2(n){ return Math.round(n * 100) / 100; }
+export function expectedReceived(key){
+  var t = incomeTargets().find(function(x){ return x.key === key; });
+  if(!t) return null;
+  if(t.kind === "net"){
+    var today = localDateStr();
+    var cutoff = new Date(Date.parse(today + "T00:00:00Z") - 62 * 86400000).toISOString().slice(0, 10);
+    var logs = (state.incomeLog || []).filter(function(r){ return r.target === key && r.date; })
+      .sort(function(a, b){ return a.date < b.date ? 1 : -1; });
+    if(logs.length >= 2 && logs[0].date >= cutoff && Number(logs[0].amount) > 0 && Number(logs[0].amount) === Number(logs[1].amount))
+      return { amount: r2(Number(logs[0].amount)), why: "what your last two pays were" };
+    if(t.monthly > 0) return { amount: r2(t.monthly), why: "the plan's take-home for the month" };
+    return null;
+  }
+  if(t.kind === "rent"){
+    if(t.monthly > 0) return { amount: r2(t.monthly), why: "rent less the manager's fee" };
+    return null;
+  }
+  if(t.kind === "income"){
+    var row = (state.income || []).find(function(i){ return i.id === key.slice(7); });
+    if(!row || row.irregular || row.oneOff || !(Number(row.amount) > 0)) return null;
+    return { amount: r2(Number(row.amount)), why: "the line's usual " + String(row.freq || "Monthly").toLowerCase() + " amount" };
+  }
+  return null;
+}
+
 // Records money received. Returns the record (or the payout) so the caller can undo it.
 export function logIncomeReceived(entry){
   var key = String(entry.target || "");

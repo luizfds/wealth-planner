@@ -4872,7 +4872,7 @@ counted twice.
 Done when: a logged statement's fee shows as a transaction on the property and in the rental schedule; a
 short month's rent explains itself.
 
-## 276. `[ ]` Wages and rent, predicted
+## 276. `[~]` Wages and rent, predicted
 Do: a payslip can be imported and a manager's statement can be logged, but nothing predicts what should
 have been paid. The plan already knows the expected take-home (the synthetic net income in calc/engine.js)
 and the property page already shows expected against actual rent. When a pay or rent is due, offer the
@@ -6488,8 +6488,3 @@ and let source follow-ups reopen the records behind the last answer.
 
 `[x]` Put Pip’s avatar beside Search in the shared header and move the chat entry points there.
 Keep the local chat over the current page and budget suggestions in Money.
-
-## Keep the mobile keyboard closed when forms open (December 2026)
-
-`[x]` Give newly opened forms a non-editable focus target on touch devices. Keep focus on the
-field when the user is typing, navigating with the keyboard or fixing a validation error.

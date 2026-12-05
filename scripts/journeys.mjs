@@ -10566,7 +10566,7 @@ const JOURNEYS = {
     const requests = [];
     page.on('request',request=>{if(['xhr','fetch'].includes(request.resourceType())) requests.push(request.url());});
     const before = await st(page,'JSON.stringify(state.transactions)');
-    const opener = page.locator('#expensesSub-budget').getByRole('button',{name:'Ask Pip',exact:true});
+    const opener = page.locator('.app-topbar').getByRole('button',{name:'Ask Pip',exact:true});
     await opener.click();
     const dialog = page.getByRole('dialog',{name:'Ask Pip'});
     const input = dialog.getByLabel('Your question');
@@ -10614,8 +10614,9 @@ const JOURNEYS = {
       document.documentElement.dataset.theme='dark';
       Object.defineProperty(globalThis,'LanguageModel',{ value:undefined, configurable:true });
     });
-    await go(page,'expenses','data-expenses-sub','budget');
-    const opener = page.locator('#expensesSub-budget').getByRole('button',{name:'Ask Pip',exact:true});
+    await go(page,'plan','data-plan-sub','scenarios');
+    const planUrl = page.url();
+    const opener = page.locator('.app-topbar').getByRole('button',{name:'Ask Pip',exact:true});
     await opener.click();
     const dialog = page.getByRole('dialog',{name:'Ask Pip'});
     const input = dialog.getByLabel('Your question');
@@ -10651,6 +10652,7 @@ const JOURNEYS = {
     await ask('Where did that come from?');
     const evidence = dialog.locator('.money-question-answer').last();
     await evidence.getByText('Here’s the view behind my last answer.',{exact:true}).waitFor();
+    check(page.url()===planUrl && await page.locator('#planSub-scenarios').isVisible(),'opening Pip navigated away from Plan');
     check(!await dialog.getByRole('button',{name:'Enable local model'}).isVisible(),'an unsupported browser offered model setup');
     if(folder) await page.screenshot({path:path.join(folder,'pip-conversation-mobile.png'),style:'#toastWrap{visibility:hidden}'});
     await evidence.getByRole('button',{name:'See transactions',exact:true}).click();

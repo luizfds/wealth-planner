@@ -728,7 +728,7 @@
         </div>
         <div class="accounts-subpage" id="accountsSub-preferences" hidden>
         <div class="page-intro-row">
-          <p class="page-intro help">Settings that apply to your whole household, not to one account or one budget line.</p>
+          <p class="page-intro help">Manage your household and device preferences.</p>
         </div>
         <div class="ledgers">
           <details class="ledger" open>
@@ -736,6 +736,17 @@
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Keeping your data safe</h2></div>
             </summary>
             <div class="ledger-body"><p class="ledger-note" id="dataPrivacyNote">Your data lives in this browser. It only leaves when you choose: sync carries it encrypted, price updates ask only for ticker names, and Ask Claude sends a minimised financial summary (not guaranteed anonymous). Clearing your browser data clears it too, so export a backup now and then.</p><div id="safekeepingBody"></div></div>
+          </details>
+          <details class="ledger" open>
+            <summary>
+              <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Ask Pip</h2></div>
+            </summary>
+            <div class="ledger-body">
+              <label class="switch-row" for="pipWebLLMToggle">
+                <span class="switch-text"><b id="pipWebLLMLabel">Enable WebLLM on this device</b><small id="pipWebLLMHelp">Ask Pip will ask before downloading the model (about 300 MB). Questions stay on this device.</small></span>
+                <input type="checkbox" role="switch" class="switch-input" id="pipWebLLMToggle" aria-labelledby="pipWebLLMLabel" aria-describedby="pipWebLLMHelp">
+              </label>
+            </div>
           </details>
           <details class="ledger">
             <summary>

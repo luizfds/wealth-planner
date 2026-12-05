@@ -6,7 +6,7 @@ import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, sele
 import { incomeTargets } from "../calc/received.js";
 import { localDateStr } from "../lib/format.js";
 import { createPipModel, interpretPipQuestion, pipModelAvailability } from "../lib/pipmodel.js";
-import { WEBLLM_DOWNLOAD_SIZE, webllmProvider } from "../lib/pipwebllm.js";
+import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
@@ -87,8 +87,8 @@ function openMoneyQuestions(opener){
   const modelRow = dialog.querySelector(".money-questions-model");
   const modelButton = modelRow.querySelector("button");
   const modelStatus = modelRow.querySelector("[role=status]");
-  // The preview is an explicit per-dialog opt-in and never writes the built-in model preference.
-  const useWebLLM = new URLSearchParams(location.search).get("webllm") === "1";
+  // The setting chooses the interpreter. The model download still needs a separate click.
+  const useWebLLM = pipWebLLMEnabled();
   const modelApi = useWebLLM ? webllmProvider() : globalThis.LanguageModel;
   const testDetail = useWebLLM ? phoneTestPanel(modelRow) : null;
   testDetail?.("Setup","Checking device support");
@@ -100,6 +100,9 @@ function openMoneyQuestions(opener){
   let model = null, download = null, busy = false;
   let nextSource = null, lastSource = null, context = null, budgetContext = null, household = state;
   const close = ()=>requestCloseActiveOverlay();
+  if(useWebLLM) window.addEventListener("storage",event=>{
+    if((event.key === PIP_WEBLLM_KEY || event.key === null) && !pipWebLLMEnabled()) close();
+  },{signal:alive.signal});
 
   async function enableModel(){
     download = new AbortController();
@@ -145,7 +148,7 @@ function openMoneyQuestions(opener){
         modelRow.hidden = false;
         modelButton.disabled = true;
         const reason = {
-          "assets-missing":"The model files aren’t hosted on this preview.",
+          "assets-missing":"This site doesn’t host the WebLLM model files.",
           "gpu-limits":"This device’s WebGPU limits are too low for the local model."
         };
         modelStatus.textContent = (reason[status] || "WebLLM needs a WebGPU device.") + " Pip still works without it.";

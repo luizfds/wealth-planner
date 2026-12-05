@@ -9414,10 +9414,16 @@ const JOURNEYS = {
     check((await cardRow.innerText()).includes("5 Nov 2026"), "a card bill doesn't say which repayment it goes out with");
     const n = await page.evaluate(() => document.querySelectorAll(".bc-confirm-row .bc-confirm-check:checked").length);
     check(n > 0, "the sheet lists no bills");
+    // The setup's previous payment is linked to the same line, so only the transactions the
+    // confirm adds count — the card check below would otherwise see two.
+    const cardBefore = await st(page, 'state.transactions.filter(function(t){ return t.linkedExpenseId === "bulk-streaming"; }).map(function(t){ return t.id; })');
     await click(page, "[data-review-confirm]"); await eventually(async () => await st(page, "state.transactions.length") > before);
     const after = await st(page, "state.transactions.length");
     check(after === before + n, "confirming " + n + " bills logged " + (after - before));
-    const cardLogged = await st(page, 'state.transactions.filter(function(t){ return t.linkedExpenseId === "bulk-streaming"; }).map(function(t){ return t.account; })');
+    const cardLogged = await page.evaluate(async (beforeIds) => {
+      const { state } = await import('/src/state.js');
+      return state.transactions.filter(function(t){ return t.linkedExpenseId === "bulk-streaming" && beforeIds.indexOf(t.id) === -1; }).map(function(t){ return t.account; });
+    }, cardBefore);
     check(cardLogged.length === 1 && cardLogged[0] === "Credit Card", "a confirmed card bill wasn't logged on the card: " + JSON.stringify(cardLogged));
     check(await page.evaluate(() => /Logged/.test(document.querySelector(".review-panel").innerText)), "no \"Logged\" note after confirming");
   },

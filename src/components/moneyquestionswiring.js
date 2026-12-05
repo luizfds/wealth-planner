@@ -146,9 +146,9 @@ function openMoneyQuestions(opener){
     if(!["available","downloadable","downloading"].includes(status)){
       if(useWebLLM){
         modelRow.hidden = false;
-        modelButton.disabled = true;
+        modelButton.hidden = true;
         const reason = {
-          "assets-missing":"This site doesn’t host the WebLLM model files.",
+          "assets-missing":"WebLLM’s download is unavailable on this site.",
           "gpu-limits":"This device’s WebGPU limits are too low for the local model."
         };
         modelStatus.textContent = (reason[status] || "WebLLM needs a WebGPU device.") + " Pip still works without it.";

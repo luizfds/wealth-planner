@@ -107,6 +107,90 @@ function findScope(text, lines, categories, month){
 
 const reply = (title, detail, rows = [], source = null, context = null)=>({ title, detail, rows, source, context });
 
+function monthlyFigures(lines, rows, month, monthlyOf, group){
+  const totals = monthSplit(lines,rows,month,{monthlyOf});
+  const groups = group ? [totals[group]] : [totals.lifestyle,totals.essential,totals.other];
+  return {
+    planned:groups.reduce((total,row)=>total+row.planned,0),
+    spent:groups.reduce((total,row)=>total+row.spent,0)
+  };
+}
+
+const proposedAmount = /^(\d{1,9}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?$/;
+const diningLines = new Set(["eating out","dining out","dining","restaurants","takeaway"]);
+
+// Read-only budget check for the opt-in Pip preview. Keep the amount and budget
+// scope from the person's own words, then use the same monthly totals as Budget.
+export function answerPipBudgetTrial(raw, { household,lines,today,monthlyOf }, previous){
+  const question = raw.trim().replace(/[?.!]+$/,"").replace(/[’‘]/g,"'");
+  const first = question.match(/^can (?:i|we) spend \$([\d,.]+) on (.+?)(?: (this weekend|this month))?$/i);
+  const revised = question.match(/^what if (?:it(?:'s| is)|(?:i|we) spend) \$([\d,.]+)$/i);
+  const include = question.match(/^(?:does that include|did you count|was it including) friday(?:'s|s) (.{1,80})$/i);
+  if(!first && !(previous && (revised || include))) return null;
+  const month = first ? today.slice(0,7) : previous.month;
+  const source = {kind:"budget",month};
+  if(first?.[3]?.toLowerCase() === "this weekend"){
+    const day = new Date(today+"T00:00:00Z").getUTCDay();
+    const saturday = addDays(today,day === 0 ? -1 : 6-day);
+    const sunday = addDays(saturday,1);
+    if(saturday.slice(0,7) !== month || sunday.slice(0,7) !== month){
+      return reply("Which month should I use?", "The full weekend isn’t in this budget month. Try the same question with ‘this month’.",[],source);
+    }
+  }
+
+  const subject = first ? tidyText(first[2]) : tidyText(previous.label);
+  const direct = lines.filter(line=>line.id && tidyText(line.what) === subject);
+  const selected = direct.length || !/^(?:dinner|lunch|takeaway)$/.test(subject) ? direct :
+    lines.filter(line=>line.id && diningLines.has(tidyText(line.what)));
+  const labels = new Set(selected.map(line=>line.what));
+  if(labels.size !== 1){
+    return reply("Which budget line should I use?", "Try ‘Can I spend $90 on Eating out this month?’ using the name from Money → Budget.",[],source);
+  }
+  const label = selected[0].what;
+  if(!selected.some(line=>!line.irregular && isActiveOn(line,month+"-15")) ||
+    selected.some(line=>line.irregular && isActiveOn(line,month+"-15"))){
+    return reply(label+" has no monthly spending limit to compare", "Choose an active monthly budget line.",[],source);
+  }
+  const budgetContext = { label, month };
+  const ids = new Set(selected.map(line=>line.id));
+  const bounds = monthBounds(month);
+  const rows = spendingTransactions({ ...household,transactions:budgetTransactions(household) })
+    .filter(row=>ids.has(row.linkedExpenseId) && row.date>=bounds.start && row.date<=bounds.end);
+  const { planned,spent } = monthlyFigures(selected,rows,month,monthlyOf);
+  if(!planned) return reply(label+" has no planned amount", "Open Budget to see the plan for "+monthLabel(month)+".",[],source);
+
+  if(include){
+    const day = new Date(today+"T00:00:00Z").getUTCDay();
+    const friday = addDays(today,-((day+2)%7));
+    const term = include[1].trim();
+    const transactionSource = { kind:"transactions",from:friday,to:friday,line:ids.size===1 ? selected[0].id : "",text:term };
+    if(friday<bounds.start || friday>bounds.end){
+      return { ...reply("Friday falls outside this budget month", fullDate(friday)+" is outside the "+monthLabel(month)+" budget for "+label+".",[],transactionSource),budgetContext };
+    }
+    const lineMap = Object.fromEntries(selected.map(line=>[line.id,line]));
+    const matches = rows.filter(row=>row.date===friday && Number(row.amount)>0 && monthKindOfTx(row,lineMap) &&
+      matchesCashflowText({label:transactionDisplayName(row,lines)},term));
+    if(!matches.length){
+      return { ...reply("I couldn’t find a matching purchase", "I looked for “"+term+"” on "+fullDate(friday)+" in "+label+".",[],transactionSource),budgetContext };
+    }
+    return { ...reply("Yes, it’s counted on "+label, money(sum(matches))+" was included for "+fullDate(friday)+". This uses the household’s share.",
+      matches.slice(0,5).map(row=>({label:transactionDisplayName(row,lines),value:money(Number(row.amount))})),
+      matches.every(row=>row.id) ? transactionSource : source),budgetContext };
+  }
+
+  const amountText = (first || revised)[1];
+  const amount = Number(amountText.replaceAll(",",""));
+  if(!proposedAmount.test(amountText) || amount<=0){
+    return { ...reply("What amount should I try?", "Enter a positive amount such as $90 or $110.50.",[],source),budgetContext };
+  }
+  const left = Math.round((planned-spent)*100)/100;
+  const after = Math.round((left-amount)*100)/100;
+  return { ...reply(money(Math.abs(after))+(after<0 ? " over budget" : " left after the purchase")+" · "+label,
+    monthLabel(month)+" monthly budget. Uses logged spending and your household’s share.",
+    [{label:"Planned",value:money(planned)},{label:"Counted so far",value:money(spent)},
+      {label:left<0 ? "Already over budget" : "Left now",value:money(Math.abs(left))},{label:"Proposed purchase",value:money(amount)}],source),budgetContext };
+}
+
 export function answerPipCommand(entry, args, opts, prior){
   const words = args.replace(/[?!.]+$/,"");
   if(entry.name==="bills" && words && !/^(?:today|tomorrow|overdue|soon|before (?:my |the )?(?:pay ?day|next pay)|(?:in (?:the )?)?next \d{1,2} days?)$/i.test(words)){
@@ -304,10 +388,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
       return reply(scope.label + " uses a set-aside pot", "Open Budget to see what’s in the pot and the purchases it covers.",[],source,context);
     }
     const monthRows = fromRows(bounds.start,bounds.end);
-    const totals = monthSplit(selected,scope?.lineId ? monthRows.filter(row=>scope.ids.includes(row.linkedExpenseId)) : monthRows,month,{monthlyOf});
-    const groups = scope?.kind === "group" ? [totals[scope.value]] : [totals.lifestyle,totals.essential,totals.other];
-    const planned = groups.reduce((total,row)=>total+row.planned,0);
-    const spent = groups.reduce((total,row)=>total+row.spent,0);
+    const { planned,spent } = monthlyFigures(selected,scope?.lineId ? monthRows.filter(row=>scope.ids.includes(row.linkedExpenseId)) : monthRows,
+      month,monthlyOf,scope?.kind === "group" ? scope.value : null);
     if(!planned && !spent) return reply("No monthly budget found", "There’s no planned amount or spending on this selection for " + monthLabel(month) + ".",[],source,context);
     const difference = Math.round((planned-spent)*100)/100;
     const title = money(Math.abs(difference)) + (difference<0 ? " over budget" : " left") + (scope ? " · " + scope.label : "");

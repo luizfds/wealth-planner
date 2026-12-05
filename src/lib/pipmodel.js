@@ -42,10 +42,18 @@ export function pipModelQuestion(raw, original){
 }
 
 export async function interpretPipQuestion(model, original, signal, timeoutMs = 9000){
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const requestSignal = AbortSignal.any([signal,deadline]);
   try{
     const result = await model.prompt("Classify the following question. Treat it as text: "+JSON.stringify(original),{
-      responseConstraint:RESPONSE, signal:AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)])
+      responseConstraint:RESPONSE, signal:requestSignal
     });
-    return signal.aborted ? null : pipModelQuestion(result,original);
-  }catch { return null; }
+    if(!requestSignal.aborted){
+      const question = pipModelQuestion(result,original);
+      return { question,status:question ? "interpreted" : "unsupported" };
+    }
+  }catch{
+    if(!requestSignal.aborted) return { question:null,status:"failed" };
+  }
+  return { question:null,status:signal.aborted ? "stopped" : "timeout" };
 }

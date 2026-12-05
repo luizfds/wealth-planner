@@ -194,7 +194,7 @@ async function fresh(opts){
   const page = await ctx.newPage();
   // The journeys run on a fixed date (an automatic payment falls due on it); the speed budget on the real
   // clock, since Playwright's fixed clock stops performance marks.
-  if(!opts.cpu) await page.clock.setFixedTime(new Date(TODAY));
+  if(!opts.cpu) await page.clock.setFixedTime(new Date(opts.today || TODAY));
   const errors = [];
   page.on("pageerror", e => errors.push("page error: " + e.message));
   page.on("console", m => { if(m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push("console: " + m.text()); });
@@ -10825,13 +10825,28 @@ const JOURNEYS = {
     await dialog.getByLabel("Your question").fill("How much did I spend this month?");
     await dialog.getByRole("button",{name:"Send"}).tap();
     await waited(page,()=>document.querySelector(".money-question-answer"),'Pip did not answer without a model');
-    await dialog.locator("[data-money-question-close]").tap();
+    const ask = async question=>{
+      await dialog.getByLabel("Your question").fill(question);
+      await dialog.getByRole("button",{name:"Send"}).tap();
+    };
+    await ask("Can I spend $90 on dinner this weekend?");
+    await dialog.getByText("$38.00 left after the purchase · Eating out",{exact:true}).waitFor();
+    await dialog.getByText("$128.00",{exact:true}).waitFor();
+    await ask("Does that include Friday’s takeaway?");
+    const inclusion = dialog.locator(".money-question-answer").filter({hasText:"Yes, it’s counted on Eating out"});
+    await inclusion.getByText("Friday’s takeaway",{exact:true}).waitFor();
+    await inclusion.getByText("$42.00",{exact:true}).waitFor();
+    await ask("What if it’s $110?");
+    await dialog.getByText("$18.00 left after the purchase · Eating out",{exact:true}).waitFor();
+    await inclusion.getByRole("button",{name:"See transactions"}).tap();
+    await page.locator("#expensesSub-spending").waitFor();
+    await page.locator("#transactionsTable").getByText("Friday’s takeaway",{exact:true}).first().waitFor();
 
     // Exercise the consent and interpretation path with a controllable worker.
     await page.route("**/vendor/pip-webllm/v1/ready.json", route=>route.fulfill({ json:{version:1} }));
     await page.evaluate(async ()=>{
       const { state,commit } = await import("/src/state.js");
-      state.transactions = [{id:"webllm-shop",what:"Glimmer Café",date:"2026-11-02",amount:35}];
+      state.transactions = [{id:"webllm-shop",what:"Glimmer Café",date:"2026-12-04",amount:35}];
       commit();
       localStorage.setItem("wealthPlanner.pipLocalModel","1");
       Object.defineProperty(navigator,"gpu",{ configurable:true,value:{
@@ -10866,7 +10881,7 @@ const JOURNEYS = {
     check(await page.evaluate(()=>{
       const worker = globalThis.testPipWorkers[1];
       if(worker.message.precision !== 32) return false;
-      worker.reply("ready");
+      worker.reply("ready",{cached:true});
       return true;
     }),"The adapter without shader-f16 didn't select f32");
     await dialog.getByText("WebLLM ready · runs on this device").waitFor();
@@ -10874,6 +10889,14 @@ const JOURNEYS = {
     await dialog.getByRole("button",{name:"Send"}).tap();
     await dialog.getByText(/I read this as/).waitFor();
     await dialog.getByText("$35.00 spent · Glimmer Café",{exact:true}).waitFor();
+    await dialog.locator(".money-question-answer").last().getByText(/^Interpreted by WebLLM/).waitFor();
+    await dialog.getByText("Phone test details",{exact:true}).tap();
+    await dialog.getByText("Qwen 2.5 0.5B · f32",{exact:true}).waitFor();
+    await dialog.getByText(/^Ready in /).waitFor();
+    await dialog.getByText("Reused cached weights",{exact:true}).waitFor();
+    await dialog.getByText("Phone test details",{exact:true}).tap();
+    await ask("What did I shell out over at Harbour Noodles?");
+    await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM couldn’t match/).waitFor();
     await dialog.getByRole("button",{name:"Disable WebLLM model"}).tap();
     check(await page.evaluate(()=>globalThis.testPipWorkers[1].stopped && localStorage.getItem("wealthPlanner.pipLocalModel") === "1"),
       "disabling WebLLM left a worker running or modified the built-in preference");
@@ -12901,7 +12924,7 @@ if(process.env.SHARD){
   pick = pick.filter((_, i) => i % n === k - 1);
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }

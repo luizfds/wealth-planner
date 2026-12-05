@@ -16,15 +16,23 @@ export function webllmProvider({
   WorkerClass = globalThis.Worker,
   fetchAsset = globalThis.fetch
 } = {}){
-  let precision;
+  let precision, failedLimit;
   return {
+    get variant(){ return precision ? "Qwen 2.5 0.5B · f"+precision : ""; },
+    get failedLimit(){ return failedLimit; },
     async availability(){
       if(!gpu || !WorkerClass) return "unavailable";
       precision = null;
+      failedLimit = null;
       try{
         const adapter = await gpu.requestAdapter();
         if(!adapter) return "unavailable";
-        if(Object.entries(REQUIRED_LIMITS).some(([name, minimum])=>!(adapter.limits[name] >= minimum))) return "gpu-limits";
+        const missing = Object.entries(REQUIRED_LIMITS).find(([name, minimum])=>!(adapter.limits[name] >= minimum));
+        if(missing){
+          const [name,required] = missing;
+          failedLimit = {name,required,available:adapter.limits[name]};
+          return "gpu-limits";
+        }
         precision = adapter.features.has("shader-f16") ? 16 : 32;
         const status = await fetchAsset(new URL("ready.json", ASSETS), { signal:AbortSignal.timeout(5000) });
         if(!status.ok || (await status.json()).version !== 1) return "assets-missing";
@@ -40,6 +48,7 @@ export function webllmProvider({
 
 async function createWebLLMModel(WorkerClass, precision, { signal, monitor, initialPrompts }){
   signal.throwIfAborted();
+  const started = performance.now();
   const worker = new WorkerClass(new URL("./pipwebllmworker.js", import.meta.url), { type:"module" });
   let pending = null, closed = false, sequence = 0;
   const progress = new EventTarget();
@@ -57,12 +66,12 @@ async function createWebLLMModel(WorkerClass, precision, { signal, monitor, init
       Object.assign(event, { loaded: data.progress });
       progress.dispatchEvent(event);
     }else if(data.type === "error"){
-      destroy(new Error(data.message));
+      destroy(Object.assign(new Error(data.message),{stage:data.stage}));
     }else{
       pending.resolve(data.content);
     }
   };
-  worker.onerror = ()=>destroy(new Error("Could not start the WebLLM worker"));
+  worker.onerror = ()=>destroy(Object.assign(new Error("WebLLM worker failed"),{stage:"worker"}));
   worker.onmessageerror = ()=>destroy(new Error("Could not read the WebLLM response"));
 
   async function request(message, requestSignal){
@@ -81,14 +90,16 @@ async function createWebLLMModel(WorkerClass, precision, { signal, monitor, init
     }
   }
 
+  let load;
   try{
-    await request({ type:"load", precision, system:initialPrompts[0].content }, signal);
+    load = await request({ type:"load", precision, system:initialPrompts[0].content }, signal);
   }catch(error){
     destroy(error);
     throw error;
   }
   return {
     get closed(){ return closed; },
+    load:{ milliseconds:performance.now()-started, cached:load?.cached ?? null },
     prompt(text, { responseConstraint, signal }){
       return request({ type:"prompt", text, schema:responseConstraint }, signal);
     },

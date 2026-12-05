@@ -64,7 +64,7 @@ var LINES = [
 // The property, its loan and its manager's costs.
 var IP_ID = "demo-ip", LOAN_ID = "demo-ip-loan";
 
-export function demoHousehold(today){
+export function demoHousehold(today,{pipTrial = false} = {}){
   var rand = rng(20260301);
   var start = monthStart(today, MONTHS_BACK);
   var months = [];
@@ -98,6 +98,16 @@ export function demoHousehold(today){
       });
     }
   });
+  // A stable budget example for the Pip phone trial, dated relative to today.
+  if(pipTrial){
+    var friday = addDays(today,-((parse(today).getDay()+2)%7));
+    var current = today.slice(0,7), includesFriday = friday.startsWith(current);
+    transactions = transactions.filter(t=>t.linkedExpenseId !== "demo-eating" || !t.date.startsWith(current));
+    transactions.push(
+      {id:"demo-pip-dining",date:today,what:"Fern Café",amount:includesFriday ? 230 : 272,account:"Credit Card",linkedExpenseId:"demo-eating"},
+      {id:"demo-pip-takeaway",date:friday,what:"Friday’s takeaway",amount:42,account:"Credit Card",linkedExpenseId:"demo-eating"}
+    );
+  }
   transactions.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 
   // Card repayments: each month the card's spending from the month before, from the everyday account.
@@ -210,7 +220,12 @@ export function demoHousehold(today){
       { id: "demo-trip-coast", name: "A week at the coast", from: addDays(today, 32), to: addDays(today, 39), lineId: "demo-travel", budget: 2400 },
       { id: "demo-trip-hills", name: "Long weekend in the hills", from: "", to: "", month: addDays(today, 150).slice(0, 7), lineId: "demo-travel", budget: 900 }
     ],
-    shared: LINES.map(function(l){ var o = Object.assign({}, l); delete o.merchants; delete o.day; delete o.month; delete o.fixed; return o; }),
+    shared: LINES.map(function(l){
+      var o = Object.assign({}, l);
+      if(pipTrial && o.id === "demo-eating"){ o.amount = 400; o.freq = "Monthly"; }
+      delete o.merchants; delete o.day; delete o.month; delete o.fixed;
+      return o;
+    }),
     home: { "Renting": homeLines("rent", 620, 0, 95, 0, 0), "Buy a house": buyHouse, "Buy an apartment": buyUnit },
     purchase: {
       "Renting": defaultPurchaseConfig(0, 20, 6, 30, "NSW", false),

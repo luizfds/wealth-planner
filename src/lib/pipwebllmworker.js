@@ -7,27 +7,29 @@ const REVISION = {
 const MAX_TOKENS = 128;
 let engine, system;
 
-async function load(precision, instructions, id){
-  const { CreateMLCEngine } = await import(new URL("webllm.mjs", ASSETS).href);
-  const modelId = "Qwen2.5-0.5B-Instruct-q4f"+precision+"_1-MLC";
-  system = instructions;
-  engine = await CreateMLCEngine(modelId, {
-    appConfig: { cacheBackend:"indexeddb", model_list:[{
-      model_id:modelId,
-      model:new URL("models/f"+precision+"/resolve/"+REVISION[precision]+"/", ASSETS).href,
-      model_lib:new URL("qwen-0.5b-f"+precision+".wasm", ASSETS).href,
-      required_features:precision === 16 ? ["shader-f16"] : [],
-      overrides:{ context_window_size:1024 }
-    }] },
-    initProgressCallback: report=>self.postMessage({ type:"progress", id, progress:report.progress || 0 })
-  });
-}
-
 self.addEventListener("message",async ({data})=>{
+  let stage = "inference";
   try{
     if(data.type === "load"){
-      await load(data.precision, data.system, data.id);
-      self.postMessage({ type:"ready", id:data.id });
+      stage = "runtime";
+      const { CreateMLCEngine,hasModelInCache } = await import(new URL("webllm.mjs", ASSETS).href);
+      const { precision, id } = data;
+      const modelId = "Qwen2.5-0.5B-Instruct-q4f"+precision+"_1-MLC";
+      const appConfig = { cacheBackend:"indexeddb", model_list:[{
+        model_id:modelId,
+        model:new URL("models/f"+precision+"/resolve/"+REVISION[precision]+"/", ASSETS).href,
+        model_lib:new URL("qwen-0.5b-f"+precision+".wasm", ASSETS).href,
+        required_features:precision === 16 ? ["shader-f16"] : [],
+        overrides:{ context_window_size:1024 }
+      }] };
+      const cached = await hasModelInCache(modelId,appConfig).catch(()=>null);
+      stage = "model";
+      system = data.system;
+      engine = await CreateMLCEngine(modelId, {
+        appConfig,
+        initProgressCallback: report=>self.postMessage({ type:"progress", id, progress:report.progress || 0 })
+      });
+      self.postMessage({ type:"ready", id, content:{cached} });
     }else if(data.type === "prompt"){
       const reply = await engine.chat.completions.create({
         messages:[{ role:"system", content:system },{ role:"user", content:data.text }],
@@ -39,6 +41,6 @@ self.addEventListener("message",async ({data})=>{
       self.postMessage({ type:"answer", id:data.id, content });
     }
   }catch(error){
-    self.postMessage({ type:"error", id:data.id, message:String(error?.message || error) });
+    self.postMessage({ type:"error", id:data.id, stage, message:String(error?.message || error) });
   }
 });

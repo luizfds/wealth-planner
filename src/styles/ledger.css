@@ -2592,6 +2592,11 @@
 .pip-command-toggle[aria-expanded="true"]{ background:var(--tab-money-wash); color:var(--tab-money-ink); }
 .money-questions-model{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-bottom:8px; color:var(--ink-soft); }
 .money-questions-model[hidden]{ display:none; }
+.money-questions-diagnostics{ flex:1 0 100%; font-size:var(--fs-sm); }
+.money-questions-diagnostics summary{ padding:4px 0; }
+.money-questions-diagnostics dl{ margin:4px 0 0; }
+.money-questions-diagnostics dl div{ display:grid; grid-template-columns:6rem minmax(0,1fr); gap:8px; }
+.money-questions-diagnostics dd{ margin:0; overflow-wrap:anywhere; }
 .money-questions-form{ display:flex; gap:8px; align-items:center; margin-top:10px; }
 .money-questions-form input{ flex:1; min-width:0; }
 @media(max-width:600px){ .app-dialog.money-questions{ width:100%; } }

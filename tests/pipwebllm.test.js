@@ -53,6 +53,7 @@ test("WebLLM falls back without an adapter or staged assets and checks no large 
 test("an adapter below the WebLLM workgroup minimum is rejected before checking or downloading assets",async ()=>{
   const { provider, state } = fixture(["shader-f16"],{ maxComputeWorkgroupStorageSize:16384 });
   assert.equal(await pipModelAvailability(provider), "gpu-limits");
+  assert.deepEqual(provider.failedLimit,{name:"maxComputeWorkgroupStorageSize",required:32768,available:16384});
   assert.equal(state.checks,0);
   assert.equal(state.workers.length,0);
 });
@@ -76,7 +77,7 @@ for(const precision of [16,32]){
     assert.match(worker.messages[1].text,/What did I shell out over at Woolworths/);
     assert.ok(worker.messages[1].schema.properties.intent.enum.includes("merchant"));
     worker.reply({ type:"answer", content:'{"intent":"merchant","subject":"Woolworths","period":"this month"}' });
-    assert.equal(await answer,"How much did I spend at Woolworths this month?");
+    assert.deepEqual(await answer,{ question:"How much did I spend at Woolworths this month?",status:"interpreted" });
     model.destroy();
     assert.equal(worker.terminations,1);
   });
@@ -109,7 +110,7 @@ test("cancelling a prompt terminates the worker and leaves the built-in fallback
   const model = await pending;
   const result = interpretPipQuestion(model,"What did I shell out over at Woolworths?",controller.signal);
   controller.abort();
-  assert.equal(await result,null);
+  assert.deepEqual(await result,{ question:null,status:"stopped" });
   assert.equal(model.closed,true);
   assert.equal(worker.terminations,1);
 });

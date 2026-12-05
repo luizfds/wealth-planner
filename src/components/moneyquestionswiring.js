@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { answerMoneyQuestion, answerPipCommand } from "../calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
 import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
@@ -24,6 +24,28 @@ function append(parent, tag, text, className){
   parent.append(node);
   return node;
 }
+
+function phoneTestPanel(modelRow){
+  const panel = append(modelRow,"details",null,"money-questions-diagnostics");
+  append(panel,"summary","Phone test details");
+  const list = append(panel,"dl");
+  const values = {};
+  for(const label of ["Variant","Setup","Weights","Last answer"]){
+    const row = append(list,"div");
+    append(row,"dt",label);
+    values[label] = append(row,"dd","—");
+  }
+  return (label,text)=>{ values[label].textContent = text; };
+}
+
+const seconds = ms=>(ms/1000).toFixed(1)+" s";
+const limitLabel = {
+  maxBufferSize:"Buffer size",
+  maxStorageBufferBindingSize:"Storage buffer binding size",
+  maxComputeWorkgroupStorageSize:"Workgroup storage",
+  maxStorageBuffersPerShaderStage:"Storage buffers per shader",
+  maxComputeInvocationsPerWorkgroup:"Invocations per workgroup"
+};
 
 function openSource(source){
   if(source.kind === "transactions"){
@@ -68,13 +90,15 @@ function openMoneyQuestions(opener){
   // The preview is an explicit per-dialog opt-in and never writes the built-in model preference.
   const useWebLLM = new URLSearchParams(location.search).get("webllm") === "1";
   const modelApi = useWebLLM ? webllmProvider() : globalThis.LanguageModel;
+  const testDetail = useWebLLM ? phoneTestPanel(modelRow) : null;
+  testDetail?.("Setup","Checking device support");
   const modelName = useWebLLM ? "WebLLM model" : "local model";
   const enableLabel = "Enable " + modelName + (useWebLLM ? " · " + WEBLLM_DOWNLOAD_SIZE : "");
   const readyLabel = useWebLLM ? "WebLLM ready · runs on this device" : "Local model ready";
   modelButton.textContent = enableLabel;
   const alive = new AbortController();
   let model = null, download = null, busy = false;
-  let nextSource = null, lastSource = null, context = null, household = state;
+  let nextSource = null, lastSource = null, context = null, budgetContext = null, household = state;
   const close = ()=>requestCloseActiveOverlay();
 
   async function enableModel(){
@@ -83,6 +107,8 @@ function openMoneyQuestions(opener){
     modelButton.disabled = !useWebLLM;
     if(useWebLLM) modelButton.textContent = "Stop setup";
     modelStatus.textContent = "Preparing your browser’s local model…";
+    testDetail?.("Setup","Loading model");
+    testDetail?.("Weights","Checking cache");
     try{
       const ready = await createPipModel(modelApi,signal,percent=>{
         modelStatus.textContent = "Preparing the local model · "+percent+"%";
@@ -92,7 +118,17 @@ function openMoneyQuestions(opener){
       if(!useWebLLM) try { localStorage.setItem(PIP_MODEL_KEY,"1"); } catch {}
       modelButton.textContent = "Disable " + modelName;
       modelStatus.textContent = readyLabel;
-    }catch{
+      if(testDetail){
+        testDetail("Setup","Ready in "+seconds(ready.load.milliseconds));
+        const cached = ready.load.cached;
+        testDetail("Weights",cached === true ? "Reused cached weights" : cached === false ? "Downloaded missing weights" : "Cache status unavailable");
+      }
+    }catch(error){
+      if(testDetail){
+        const step = {worker:"Starting worker",runtime:"Loading runtime",model:"Preparing weights and GPU"};
+        testDetail("Setup",signal.aborted ? "Stopped" : (step[error?.stage] || "Starting setup")+" failed");
+        testDetail("Weights","—");
+      }
       modelStatus.textContent = signal.aborted ? "Model setup stopped." : "Local model unavailable. You can still ask Pip or browse commands.";
     }finally{
       download = null;
@@ -103,6 +139,7 @@ function openMoneyQuestions(opener){
 
   pipModelAvailability(modelApi).then(status=>{
     if(alive.signal.aborted) return;
+    testDetail?.("Variant",modelApi?.variant || "—");
     if(!["available","downloadable","downloading"].includes(status)){
       if(useWebLLM){
         modelRow.hidden = false;
@@ -112,6 +149,10 @@ function openMoneyQuestions(opener){
           "gpu-limits":"This device’s WebGPU limits are too low for the local model."
         };
         modelStatus.textContent = (reason[status] || "WebLLM needs a WebGPU device.") + " Pip still works without it.";
+        const limit = modelApi.failedLimit;
+        testDetail("Setup",limit ?
+          limitLabel[limit.name]+" needs "+limit.required.toLocaleString()+" · available "+(limit.available?.toLocaleString() ?? "unknown") :
+          reason[status] || "WebGPU unavailable");
       }
       return;
     }
@@ -119,7 +160,10 @@ function openMoneyQuestions(opener){
     let preferred = false;
     if(!useWebLLM) try { preferred = localStorage.getItem(PIP_MODEL_KEY) === "1"; } catch {}
     if(status === "available" && preferred) enableModel();
-    else if(useWebLLM) modelStatus.textContent = "First-time download. Questions stay in your browser.";
+    else if(useWebLLM){
+      modelStatus.textContent = "First-time download. Questions stay in your browser.";
+      testDetail("Setup","Ready to enable");
+    }
     else modelStatus.textContent = status === "available" ? "Runs on this device" : "Your browser may need to download the model";
   });
   modelButton.addEventListener("click",()=>{
@@ -130,6 +174,7 @@ function openMoneyQuestions(opener){
     if(!useWebLLM) try { localStorage.removeItem(PIP_MODEL_KEY); } catch {}
     modelButton.textContent = enableLabel;
     modelStatus.textContent = "Local model disabled";
+    testDetail?.("Setup","Disabled");
   });
 
   async function ask(value){
@@ -141,33 +186,44 @@ function openMoneyQuestions(opener){
       return;
     }
     menu.close();
-    if(household !== state){ log.replaceChildren(); context = null; lastSource = null; household = state; }
+    if(household !== state){ log.replaceChildren(); context = null; budgetContext = null; lastSource = null; household = state; }
     const scenario = currentScenario();
     const today = localDateStr();
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,lastSource);
-    let answer = conversational || (slash ? answerPipCommand(slash.command,slash.args,opts,context) : answerMoneyQuestion(question,opts,context));
-    let interpreted = "";
+    const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,budgetContext) : null;
+    let answer = conversational || budget || (slash ? answerPipCommand(slash.command,slash.args,opts,context) : answerMoneyQuestion(question,opts,context));
+    let interpreted = "", answerMethod = budget ? "Built-in budget calculation" : "Built-in parser";
     if(!slash && answer.canInterpret && model){
       busy = true;
       input.readOnly = true;
       modelStatus.textContent = "Pip is working out your question…";
-      const understood = await interpretPipQuestion(model,question,alive.signal,useWebLLM ? 30000 : undefined);
+      testDetail?.("Last answer","Interpreting with WebLLM…");
+      const started = performance.now();
+      const result = await interpretPipQuestion(model,question,alive.signal,useWebLLM ? 30000 : undefined);
+      const elapsed = seconds(performance.now()-started);
       busy = false;
       input.readOnly = false;
-      if(alive.signal.aborted || household !== state) return;
+      if(alive.signal.aborted) return;
       if(model.closed){
         model = null;
         modelButton.textContent = enableLabel;
         modelStatus.textContent = "WebLLM couldn’t finish. Enable it again to retry.";
+        testDetail?.("Setup","Enable again to retry");
       }else modelStatus.textContent = readyLabel;
-      if(understood){
-        const candidate = answerMoneyQuestion(understood,opts,context);
-        if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = understood; }
+      if(household !== state) return;
+      if(result.question){
+        const candidate = answerMoneyQuestion(result.question,opts,context);
+        if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = result.question; }
       }
+      const outcome = {timeout:"timed out",failed:"failed during inference"};
+      answerMethod = interpreted ? "Interpreted by WebLLM · "+elapsed :
+        "Built-in fallback · WebLLM "+(outcome[result.status] || "couldn’t match the question")+" · "+elapsed;
     }
-    context = answer.context || context;
+    testDetail?.("Last answer",answerMethod);
+    if(!conversational) budgetContext = budget?.budgetContext || null;
+    context = budget ? null : answer.context || context;
     if(!conversational) lastSource = answer.source;
     const exchange = append(log,"div",null,"money-questions-exchange");
     const bubble = append(exchange,"p",null,"money-question-text");
@@ -178,6 +234,7 @@ function openMoneyQuestions(opener){
     append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
     append(speaker,"span","Pip");
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
+    if(useWebLLM) append(card,"p",answerMethod);
     if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows?.length){

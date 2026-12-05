@@ -1,7 +1,8 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerMoneyQuestion, answerPipCommand } from "../src/calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand } from "../src/calc/moneyquestions.js";
+import { demoHousehold } from "../src/calc/demo.js";
 import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
 
 const lines = [
@@ -139,4 +140,27 @@ test("shows recorded income and the rolled account balance, including the source
   assert.equal(cash.rows[0].value,"$550.00");
   assert.match(cash.rows[0].label,/recorded 1 Nov 2026/);
   assert.match(ask("Show my credit card balance",null,opts).rows[0].value,/No current balance/);
+});
+
+test("the Pip trial carries the budget and transaction source through a purchase comparison",()=>{
+  const today = "2026-12-05";
+  const household = demoHousehold(today,{pipTrial:true});
+  const opts = { household,lines:household.shared,today };
+  const first = answerPipBudgetTrial("Can I spend $90 on dinner this weekend?",opts);
+  assert.equal(first.title,"$38.00 left after the purchase · Eating out");
+  assert.deepEqual(first.source,{kind:"budget",month:"2026-12"});
+  assert.equal(first.rows.find(row=>row.label==="Left now").value,"$128.00");
+  const inclusion = answerPipBudgetTrial("Does that include Friday’s takeaway?",opts,first.budgetContext);
+  assert.deepEqual(inclusion.rows,[{label:"Friday’s takeaway",value:"$42.00"}]);
+  assert.deepEqual(inclusion.source,{kind:"transactions",from:"2026-12-04",to:"2026-12-04",line:"demo-eating",text:"takeaway"});
+  const revised = answerPipBudgetTrial("What if it’s $110?",opts,inclusion.budgetContext);
+  assert.equal(revised.title,"$18.00 left after the purchase · Eating out");
+  assert.equal(household.transactions.some(t=>t.amount===110 && t.linkedExpenseId==="demo-eating" && t.date===today),false);
+  assert.equal(answerPipBudgetTrial("What if it’s $110?",opts),null);
+  assert.match(answerPipBudgetTrial("What if it’s $200?",opts,revised.budgetContext).title,/\$72.00 over budget/);
+  assert.match(answerPipBudgetTrial("Can I spend $90 on dinner this weekend?",{ ...opts,today:"2026-12-31" }).title,/Which month/);
+  assert.match(answerPipBudgetTrial("Does that include Friday’s takeaway?",{ ...opts,today:"2026-12-01" },first.budgetContext).title,/outside/);
+  assert.match(answerPipBudgetTrial("Can I spend $90 on dinner this month?",{
+    ...opts,lines:[...opts.lines,{id:"trial-dining",what:"Restaurants",amount:200,freq:"Monthly"}]
+  }).title,/Which budget line/);
 });

@@ -6,6 +6,7 @@ import {
   computeNetWorthSeries, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, runwayMonths,
   actualAssetGrowthLastMonth, staleAssets
 } from "../src/calc/engine.js";
+import { computePersonTax } from "../src/calc/tax.js";
 
 // computeNetWorthSeries() is a module-level singleton consumer (imports { state } directly),
 // so these tests reset every field it touches before each one rather than constructing a fresh
@@ -80,6 +81,87 @@ test("invest leg wins over an accidentally-also-enabled purchase leg, matching m
   // the loan; with invest winning, there's no property leg at all, so year 0 is just $0 (no
   // assets, no invest lump sum, no property).
   assert.ok(Math.abs(series[0].y - 0) < 1e-6);
+});
+
+// ---------------- Retirement stops pay, not income ----------------
+//
+// A "retire" change used to zero the whole year's income at the retirement year — rent and
+// dividends with it. Now the Gross rows end at that year and the tax chain recomputes
+// take-home without them, while Net rows keep flowing. These tests pin the series itself
+// (yearly increments, all rates at 0% so the arithmetic is exact), not the internals: with
+// no assets, no expenses and no growth, a year's increment is exactly that year's income.
+// They also pin the per-year cache: no row here has a date, so without the retirement
+// boundary in the cache key the pre-retirement year's income would be reused after it.
+function grossRow(person, amount){
+  return { what: person + " salary", person: person, incomeType: "Gross", amount: amount, freq: "Yearly",
+    superMode: "On top", sacrificeMode: "none" };
+}
+function yearlyIncrements(series){
+  var out = [];
+  for(var y = 1; y < series.length; y++) out.push(series[y].y - series[y - 1].y);
+  return out;
+}
+
+test("retirement stops pay but rent keeps flowing", function(){
+  resetState();
+  state.income = [
+    grossRow("Sam", 120000),
+    { what: "Rent", classification: "", account: "", incomeType: "Net", amount: 2000, freq: "Monthly" }
+  ];
+  state.tax.privateHospitalCover = true; // no Medicare levy surcharge settling at lodgement
+  state.projection.incomeGrowthRate = 0;
+  var series = computeNetWorthSeries("Test", 4, { retireYear: 2 });
+  var inc = yearlyIncrements(series);
+  // Year 1 (working): take-home plus $24,000/yr rent. Years 2–4 (retired): rent alone —
+  // the drop from year 1 to year 2 is exactly the year's take-home, nothing else.
+  var takeHome = computePersonTax("Sam").netTakeHome;
+  assert.ok(Math.abs((inc[0] - inc[1]) - takeHome) < 1, "only the pay stops: drop " + (inc[0] - inc[1]) + " vs take-home " + takeHome);
+  assert.ok(Math.abs(inc[1] - 24000) < 1, "rent in the first retired year: " + inc[1]);
+  assert.ok(Math.abs(inc[2] - 24000) < 1, "rent in the second retired year: " + inc[2]);
+  assert.ok(Math.abs(inc[3] - 24000) < 1, "rent in the third retired year: " + inc[3]);
+});
+
+test("retirement with pay only: income drops to zero and stays there", function(){
+  resetState();
+  state.income = [grossRow("Sam", 120000)];
+  state.tax.privateHospitalCover = true;
+  state.projection.incomeGrowthRate = 0;
+  var series = computeNetWorthSeries("Test", 3, { retireYear: 2 });
+  var inc = yearlyIncrements(series);
+  assert.ok(inc[0] > 50000, "pay flows before retirement: " + inc[0]);
+  assert.ok(Math.abs(inc[1]) < 1, "nothing in the first retired year: " + inc[1]);
+  assert.ok(Math.abs(inc[2]) < 1, "nothing in the second retired year: " + inc[2]);
+});
+
+test("retirement: dividends from the Shares records keep flowing, franking refund included", function(){
+  resetState();
+  state.income = [grossRow("Sam", 120000)];
+  // 1,000 units at $0.70, fully franked: $700 cash and a $300 franking credit a year.
+  state.assets = [{ what: "ETF", category: "Shares", quantity: 1000, dividendPerUnit: 0.7, frankedPct: 100, person: "Sam" }];
+  state.tax.privateHospitalCover = true;
+  state.projection.incomeGrowthRate = 0;
+  var series = computeNetWorthSeries("Test", 3, { retireYear: 2 });
+  var inc = yearlyIncrements(series);
+  assert.ok(inc[0] > 50000, "pay plus dividends before retirement: " + inc[0]);
+  // Retired, the only taxable income is the $1,000 grossed-up dividend — no income tax or
+  // levy on it — so what arrives is the $700 cash plus the $300 franking credit refunded.
+  assert.ok(Math.abs(inc[1] - 1000) < 1, "dividends in the first retired year: " + inc[1]);
+  assert.ok(Math.abs(inc[2] - 1000) < 1, "dividends in the second retired year: " + inc[2]);
+});
+
+test("retirement: non-pay income keeps growing at the income growth rate", function(){
+  resetState();
+  state.income = [
+    grossRow("Sam", 120000),
+    { what: "Rent", classification: "", account: "", incomeType: "Net", amount: 2000, freq: "Monthly" }
+  ];
+  state.tax.privateHospitalCover = true;
+  state.projection.incomeGrowthRate = 5;
+  var series = computeNetWorthSeries("Test", 3, { retireYear: 2 });
+  var inc = yearlyIncrements(series);
+  // Rent $24,000/yr grown 5% a year: year 2 is 24000 * 1.05^2, year 3 is 24000 * 1.05^3.
+  assert.ok(Math.abs(inc[1] - 24000 * 1.1025) < 1, "rent in the first retired year, grown: " + inc[1]);
+  assert.ok(Math.abs(inc[2] - 24000 * 1.157625) < 1, "rent in the second retired year, grown: " + inc[2]);
 });
 
 test("totalDebtsValue sums balances; totalNetWorthValue subtracts them", function(){

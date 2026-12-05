@@ -325,10 +325,21 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // Scenario-resolved, and the end-date filter is handed *into* the tax chain rather than applied
   // to its output: a salary that ends in three years has to stop being taxed, not just stop being
   // counted, or the remaining income keeps paying tax on money nobody earns.
+  // Retirement stops pay, not income. A "retire" change ends the Gross rows, and the
+  // exclusion goes *into* the tax chain through includeRow rather than filtering its output:
+  // take-home is recomputed without the pay, so the pay, the bonuses and the pay's share of
+  // the lodgement settlement all stop together, and the tax on what remains is worked out on
+  // that remainder rather than on a salary nobody earns any more (the same reason the
+  // projection honours endDate through includeRow — see calc/tax.js). Net rows — rent,
+  // dividends, interest, anything else typed — are not Gross rows and keep flowing, as do
+  // the dividends and franking credits the Shares records carry (calc/tax.js personDividends)
+  // and the property rent the synthetic rent rows carry. A Gross row with an endDate before
+  // retirement is already gone by then; isActiveInYear still decides that first.
   function activeIncomeMonthlyAt(year){
+    var retired = !!(retireYear && year >= retireYear);
     return scenarioIncomeMonthly({
       scenario: scenario,
-      includeRow: function(row){ return isActiveInYear(row, year, todayStr); },
+      includeRow: function(row){ return isActiveInYear(row, year, todayStr) && !(retired && row.incomeType === "Gross"); },
       // v3.149.0: a projection year is a whole year — a row is in it or not (includeRow decides).
       wholeYears: true
     });
@@ -387,17 +398,20 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
       if(!yc){
         // v3.180.1: a year's income and costs only differ from the year before when a dated row starts
         // or stops — otherwise the year before's (the tax worked out again for every year was most of
-        // a series' time, and Plan → Scenarios draws one per scenario on every click).
-        var key = yearKey(year);
+        // a series' time, and Plan → Scenarios draws one per scenario on every click). The key is
+        // which dated rows are active — and whether pay has stopped: no row marks the retirement
+        // year, so without it a pre-retirement year's income would be reused for a retired year.
+        var key = yearKey(year) + (retireYear && year >= retireYear ? "|retired" : "");
         yc = key === lastYearKey && lastYc ? lastYc : { inflatable: activeInflatableMonthlyAt(year), home: activeHomeMonthlyAt(year), income: activeIncomeMonthlyAt(year) };
         lastYearKey = key; lastYc = yc;
         if(cache) cache[year] = yc;
       }
       var owned = ownedShare(year);
       var inflatableThisYear = (yc.inflatable + (yc.home || 0) * owned) * Math.pow(1 + inflationRate, year);
+      // Pay already stopped inside activeIncomeMonthlyAt (the Gross rows are out of the tax
+      // chain from the retirement year), so this is the income that still arrives — rent,
+      // dividends, interest — grown as before. Zeroing it here used to wipe those too.
       var incomeThisYear = (yc.income + (ratios.incomeDelta || 0)) * Math.pow(1 + incomeGrowthRate, year);
-      // v3.177.0: retired — pay stops, and living costs come out of what's been saved.
-      if(retireYear && year >= retireYear) incomeThisYear = 0;
       // Explicit cash-flow stress overlays are caller-owned; the saved plan is unchanged.
       // Lost income and rent shortfall are net monthly cash impacts; maintenance is a one-off.
       var stress = opts && opts.cashFlowStress;

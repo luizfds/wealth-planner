@@ -22,6 +22,7 @@ import { setTakeHomeAdjust } from "../calc/takehome.js";
 import { takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId, onPendingWork } from "../state.js";
 import { billsView } from "./cashflow.js";
 import { renderAssets } from "./assets.js";
@@ -344,8 +345,7 @@ function tripName(id){ var tr = (state.trips || []).find(function(x){ return x.i
 function renderReceivedSheet(){
   var root = document.getElementById("receivedRoot");
   if(root) root.innerHTML = receivedSheetHtml();
-  var amt = document.getElementById("rcvAmount");
-  if(amt) amt.focus();
+  focusOnOpen(root?.querySelector("#rcvAmount"), root?.querySelector("[data-rcv-close]"), { preventScroll:true });
 }
 function closeReceivedSheetDom(){
   closeReceivedSheet();
@@ -427,7 +427,7 @@ export function openAutoPayConfirmation(id, date, opener){
     if(!e.target.closest("[data-ap-other]")) return;
     dialog.innerHTML = autoPayConfirmationHtml(payment, true);
     var amount = dialog.querySelector(".ap-other-amount");
-    amount.focus(); amount.select();
+    focusOnOpen(amount, dialog.querySelector("[data-ap-cancel]"), { select:true });
   });
   dialog.addEventListener("submit", function(e){
     e.preventDefault();
@@ -569,16 +569,14 @@ export function wireCashflowSheets(){
     }
     var merchantChip = e.target.closest("[data-qlog-merchant]");
     if(merchantChip){
-      // Fills the note rather than submitting: the chip answers "where", the amount is still to
-      // type, and a chip that logged a transaction on one tap would be a very easy way to record
-      // a $0 spend by accident. Focus goes back to the amount, which is always the next thing.
+      // Fill the note without submitting. On touch, leave the keyboard closed until a field is tapped.
       var noteInput = document.getElementById("quickLogNote");
       if(noteInput){
         noteInput.value = merchantChip.getAttribute("data-qlog-merchant") || "";
         noteInput.dispatchEvent(new Event("input", { bubbles: true }));
       }
       var amountInput = document.getElementById("quickLogAmount");
-      if(amountInput) amountInput.focus();
+      focusOnOpen(amountInput, merchantChip, { preventScroll:true });
       return;
     }
     var refundChip = e.target.closest("[data-qlog-refund-of]");

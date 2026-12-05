@@ -10639,6 +10639,92 @@ const JOURNEYS = {
     check(await table.getByText('$55.00',{exact:true}).count()===1 && !await table.getByText('Example Café',{exact:true}).count(),
       'the answer did not open its exact date and category filter');
   },
+  async keyboardviewport(page){
+    await quiet(page);
+    await page.evaluate(()=>{
+      // Model browsers that keep their layout viewport when the keyboard opens.
+      // Keep the DOM and CSS real and override only the reported visual bounds.
+      const viewport = window.visualViewport;
+      const bounds = {};
+      window.keyboardViewport = (top,height) => {
+        if(height){
+          Object.assign(bounds,{offsetTop:top,height});
+          for(const key of Object.keys(bounds)){
+            Object.defineProperty(viewport,key,{configurable:true,get:()=>bounds[key]});
+          }
+        } else {
+          for(const key of Object.keys(bounds)) delete viewport[key];
+        }
+        viewport.dispatchEvent(new Event("resize"));
+        viewport.dispatchEvent(new Event("scroll"));
+      };
+    });
+    const keyboard = (top,height) => page.evaluate(([top,height])=>window.keyboardViewport(top,height),[top,height]);
+    const fits = (selector, top, bottom) => waited(page, ([selector,top,bottom])=>{
+      const element = document.querySelector(selector);
+      if(!element?.getClientRects().length) return false;
+      const r = element.getBoundingClientRect();
+      return r.top >= top - 1 && r.bottom <= bottom + 1;
+    }, 'keyboard leaves '+selector+' in view', [selector,top,bottom]);
+
+    await go(page,'expenses','data-expenses-sub','spending');
+    await page.locator('#quickLogBtn').tap();
+    const quick = page.locator(".qlog-panel");
+    const amount = quick.locator("#quickLogAmount");
+    await amount.fill("24.50");
+    const note = quick.locator("#quickLogNote");
+    await note.evaluate(el=>el.focus({preventScroll:true}));
+    await keyboard(36,390);
+    await fits(".qlog-panel",36,426);
+    await fits("#quickLogNote",36,426);
+    check(await note.evaluate(el=>document.activeElement===el),'resizing the sheet lost input focus');
+    await note.fill("Example purchase");
+    check(await amount.inputValue()==="24.50",'keyboard resizing lost the amount');
+    const log = quick.locator("[data-qlog-submit]");
+    await log.scrollIntoViewIfNeeded();
+    await fits("[data-qlog-submit]",36,426);
+    await log.tap();
+    await quick.waitFor({state:"hidden"});
+    await keyboard(0,0);
+
+    await go(page,'expenses','data-expenses-sub','income');
+    const pay = page.locator('#receivedBody [data-rcv-key="net:Alex"]');
+    await pay.locator('[data-rcv-toggle]').tap();
+    await pay.locator('[data-rcv-log]').tap();
+    const received = page.locator('#receivedRoot .qlog-panel');
+    const receivedAmount = received.locator('#rcvAmount');
+    await receivedAmount.waitFor();
+    check(await receivedAmount.evaluate(el=>el!==document.activeElement && Number(el.value)>0),
+      'opening a prefilled pay focused the amount');
+    await receivedAmount.tap();
+    await keyboard(24,390);
+    await fits("#receivedRoot .qlog-panel",24,414);
+    await fits("#rcvAmount",24,414);
+    await received.locator('[data-rcv-close]').tap();
+    await received.waitFor({state:"hidden"});
+    await keyboard(0,0);
+
+    await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();
+    const dialog = page.getByRole("dialog",{name:"Ask Pip"});
+    const message = dialog.getByLabel("Your question");
+    await message.fill("How much did I spend this month?");
+    await keyboard(0,400);
+    await fits(".money-questions",0,400);
+    await fits("#moneyQuestionInput",0,400);
+    await keyboard(28,360);
+    await fits(".money-questions",28,388);
+    await fits("#moneyQuestionInput",28,388);
+    await keyboard(0,0);
+    await waited(page,()=>document.querySelector(".money-questions").getBoundingClientRect().bottom >= innerHeight - 1,
+      'Pip returns to the bottom after closing the keyboard');
+    check(await message.inputValue()==="How much did I spend this month?",'closing the keyboard lost the draft');
+
+    // Chromium can shrink the layout viewport itself. That path needs no second inset.
+    await page.setViewportSize({width:390,height:410});
+    await fits(".money-questions",0,410);
+    check(await page.evaluate(()=>!document.documentElement.style.getPropertyValue("--sheet-covered-bottom")),
+      'a resized layout viewport got a second keyboard inset');
+  },
   async mobileformfocus(page){
     await quiet(page);
     check(await page.evaluate(()=>matchMedia("(pointer: coarse)").matches),'the browser did not emulate a touch pointer');
@@ -12746,7 +12832,7 @@ if(process.env.SHARD){
   pick = pick.filter((_, i) => i % n === k - 1);
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["mobileformfocus", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }

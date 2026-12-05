@@ -59,6 +59,21 @@ export function medicareLevyAU(taxable, fy){
   if(taxable <= m.upper) return (taxable - m.lower) * 0.10;
   return taxable * 0.02;
 }
+// Low Income Tax Offset, from the year's table (LITO_SCHEDULE in constants.js). A
+// non-refundable offset against income tax only: it can take the income tax to zero but not
+// below it, and it never reduces the Medicare levy. Rounded to the cent, like the other
+// offsets — which is what puts the phase-out's end at $66,667 rather than a fraction of a
+// cent past it.
+export function litoAU(taxable, fy){
+  taxable = Math.max(0, Number(taxable) || 0);
+  var t = taxTablesFor(fy).lito;
+  if(!t) return 0;
+  var amount;
+  if(taxable <= t.first) amount = t.max;
+  else if(taxable <= t.second) amount = t.max - (taxable - t.first) * t.firstRate;
+  else amount = t.secondAmount - (taxable - t.second) * t.secondRate;
+  return Math.max(0, Math.round(amount * 100) / 100);
+}
 
 // ---------------- Capital gains ----------------
 //
@@ -1210,6 +1225,13 @@ export function computePersonTax(person, opts){
     capitalGains.assessable + interest);
   var incomeTax = incomeTaxAU(taxable, fy);
   var medicare = medicareLevyAU(taxable, fy);
+  // Low Income Tax Offset: non-refundable, so it can take the income tax to zero but not below
+  // it, and it never touches the Medicare levy. Computed here, from taxable income and the
+  // year's table, so the model and the year worksheet agree — both run this function, and the
+  // offset settles at lodgement (withholding doesn't apply it, so payNowNet below leaves it
+  // out and the difference arrives as the refund).
+  var lito = litoAU(taxable, fy);
+  var litoApplied = Math.min(lito, incomeTax);
   // HELP repayment income is deliberately NOT taxable income. It adds back the two things the tax
   // system lets you subtract but the repayment system doesn't: reportable super contributions
   // (salary sacrifice) and a net investment loss. Working it through for this app's own terms:
@@ -1261,7 +1283,7 @@ export function computePersonTax(person, opts){
     ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor
   });
   var phiShare = phi ? Math.round(phi.adjustment / Math.max(1, phi.family ? people.length : 1) * 100) / 100 : 0;
-  var totalTax = incomeTax + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;
+  var totalTax = incomeTax - litoApplied + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;
   // Part of take-home, not of "tax": it's a repayment of a debt, not a tax, and totalTax feeds the
   // effective-rate figure where lumping it in would overstate what the ATO keeps. But it does come
   // out of the same pay, so every downstream net figure has to see it.
@@ -1309,7 +1331,7 @@ export function computePersonTax(person, opts){
     // itself. "I claimed $2,000" and "I got $2,000 back" is the single most common confusion about
     // deductions, and the panel exists to not repeat it.
     deductionsWorth: Math.round(deductions * marginalRateAU(taxable + deductions, fy) * 100) / 100,
-    incomeTax: incomeTax, medicare: medicare, totalTax: totalTax, netTakeHome: netTakeHome,
+    incomeTax: incomeTax, medicare: medicare, lito: lito, litoApplied: litoApplied, totalTax: totalTax, netTakeHome: netTakeHome,
     effectiveRate: gross > 0 ? totalTax / gross : 0,
     medicareSurcharge: medicareSurcharge, surchargeIncome: surchargeIncome, tierIncome: tierIncome,
     hasPrivateCover: hasCover, familyThresholds: isFamily,

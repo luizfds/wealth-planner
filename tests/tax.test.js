@@ -982,6 +982,100 @@ test("the private health rebate clawback: Tier 1 claimed, Tier 2 family income �
   assert.ok(Math.abs(phiRebateRate(1, 2025) - (0.75 * 0.16192 + 0.25 * 0.16079)) < 1e-12);
 });
 
+// ---------------- Low Income Tax Offset (LITO) ----------------
+//
+// ATO, "Low income tax offset" (ato.gov.au): $700 at taxable income $37,500 or less,
+// $700 less 5c per $1 over $37,500 to $45,000, then $325 less 1.5c per $1 over $45,000,
+// nil at $66,667. Unchanged since 2020-21, the same schedule in every modelled year.
+// Non-refundable: it reduces income tax payable but not below zero, and never reduces the
+// Medicare levy. It is applied at assessment, not in withholding — so it lands in take-home
+// as a refund at lodgement, not in the monthly pay.
+
+import { litoAU, personTakeHomeParts } from "../src/calc/tax.js";
+
+test("LITO is $700 up to $37,500, then phases out at 5c and 1.5c to nil at $66,667", function(){
+  assert.equal(litoAU(0, 2025), 700);
+  assert.equal(litoAU(30000, 2025), 700);
+  assert.equal(litoAU(37500, 2025), 700);
+  assert.equal(litoAU(37501, 2025), 699.95, "one dollar over, 5c gone");
+  assert.equal(litoAU(40000, 2025), 575);
+  assert.equal(litoAU(45000, 2025), 325);
+  assert.equal(litoAU(45001, 2025), 324.99, "one dollar over, 1.5c gone");
+  assert.equal(litoAU(50000, 2025), 250);
+  assert.equal(litoAU(66666, 2025), 0.01, "one cent left at the last dollar");
+  assert.equal(litoAU(66667, 2025), 0);
+  assert.equal(litoAU(80000, 2025), 0);
+});
+
+test("LITO treats negative or non-numeric income as $0 taxable income", function(){
+  assert.equal(litoAU(-500, 2025), 700);
+  assert.equal(litoAU("not a number", 2025), 700);
+});
+
+test("the LITO schedule is the same in every modelled year", function(){
+  [2024, 2025, 2026].forEach(function(fy){
+    assert.equal(litoAU(30000, fy), 700);
+    assert.equal(litoAU(50000, fy), 250);
+    assert.equal(litoAU(80000, fy), 0);
+  });
+  // A year past the newest table borrows it, LITO included.
+  assert.equal(litoAU(40000, 2031), 575);
+});
+
+test("LITO cuts a $30,000 earner's tax by $700 and leaves the Medicare levy alone", function(){
+  withIncome([grossRow("Sam", 30000)], function(){
+    var t = computePersonTax("Sam", { fy: 2025 });
+    assert.equal(t.taxable, 30000);
+    assert.equal(t.lito, 700);
+    assert.equal(t.litoApplied, 700);
+    // FY25/26: 16% on the $11,800 above the threshold.
+    assert.ok(Math.abs(t.incomeTax - 1888) < 0.01);
+    // Medicare levy shade-in: 10c per $ over $28,011 — LITO doesn't touch it.
+    assert.ok(Math.abs(t.medicare - 198.90) < 0.01);
+    assert.ok(Math.abs(t.totalTax - (1888 + 198.90 - 700)) < 0.01);
+    // Without LITO the take-home would be $27,913.10; with it, $28,613.10.
+    assert.ok(Math.abs(t.netTakeHome - 28613.10) < 0.01, "take-home rises by the full $700");
+  });
+});
+
+test("LITO can't take the tax below zero — the excess is lost, not refunded", function(){
+  withIncome([grossRow("Sam", 20000)], function(){
+    var t = computePersonTax("Sam", { fy: 2025 });
+    assert.equal(t.lito, 700, "the entitlement is still $700");
+    assert.ok(Math.abs(t.incomeTax - 288) < 0.01, "16% on the $1,800 above the threshold");
+    assert.ok(Math.abs(t.litoApplied - 288) < 0.01, "only $288 of it can be used");
+    assert.equal(t.medicare, 0);
+    assert.ok(Math.abs(t.totalTax) < 0.01, "nothing left to pay, and nothing refunded");
+    assert.ok(Math.abs(t.netTakeHome - 20000) < 0.01);
+  });
+});
+
+test("the model and the year worksheet agree on LITO", function(){
+  // The offset is computed from taxable income and the year's table after the model/year
+  // branch, so the two modes can't disagree — but a future edit to either path could
+  // break that, and this is the test that would catch it.
+  withIncome([grossRow("Sam", 40000)], function(){
+    var model = computePersonTax("Sam");            // current year, FY26/27 tables
+    var year = computePersonTax("Sam", { fy: 2025 }); // the worksheet for FY25/26
+    assert.equal(model.lito, 575);
+    assert.equal(year.lito, 575, "same schedule, different brackets");
+    assert.equal(model.litoApplied, 575);
+    assert.equal(year.litoApplied, 575);
+  });
+});
+
+test("LITO lands as a refund at lodgement, not in the payslip", function(){
+  // Withholding doesn't apply LITO — the ATO applies it at assessment — so the monthly pay
+  // is the same as without it, and the year's difference settles as the refund.
+  withIncome([grossRow("Sam", 30000)], function(){
+    var parts = personTakeHomeParts("Sam", { fy: 2025 });
+    assert.ok(Math.abs(parts.regularMonthly - 27913.10 / 12) < 0.01,
+      "the payslip is unchanged: " + parts.regularMonthly);
+    assert.ok(parts.refund && Math.abs(parts.refund.amount - 700) < 0.05,
+      "the refund carries the offset: " + (parts.refund && parts.refund.amount));
+  });
+});
+
 // ---------------- Age-based private health rebate (v3.30.0) ----------------
 
 import { phiAgeBand, ageOnDate } from "../src/calc/tax.js";

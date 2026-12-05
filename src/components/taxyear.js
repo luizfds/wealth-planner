@@ -106,6 +106,7 @@ export function worksheetLines(person, fy){
   if(r.phiAdjustment) push("Private health", "Rebate adjustment (owed back if positive)", r.phiAdjustment);
   push("Estimate", "Taxable income", r.taxable);
   push("Estimate", "Income tax + Medicare levy" + (r.medicareSurcharge ? " + surcharge" : ""), r.incomeTax + r.medicare + r.medicareSurcharge);
+  if(r.litoApplied) push("Estimate", "Low income tax offset", -r.litoApplied);
   if(r.helpRepayment) push("Estimate", "HELP compulsory repayment", r.helpRepayment);
   if(r.refund != null) push("Estimate", r.refund >= 0 ? "Refund" : "Amount owing", Math.abs(r.refund));
   return { lines: out, result: r };

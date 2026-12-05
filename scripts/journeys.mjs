@@ -7512,6 +7512,30 @@ const JOURNEYS = {
     await page.waitForFunction(() => !document.querySelector('#addFlowDialog[open]'));
     const incomeLine = await page.evaluate(async () => { const r = (await import('/src/state.js')).state.income.slice(-1)[0]; return [r.what, r.person, r.incomeType, r.amount, r.freq, r.superMode, r.sacrificeMode]; });
     check(await st(page, 'state.income.length') === incomeBefore + 1 && JSON.stringify(incomeLine) === JSON.stringify(["Sam's pay", 'Sam', 'Gross', 120000, 'Yearly', 'On top', 'none']), 'the income line is not what was answered: ' + JSON.stringify(incomeLine));
+    // A loan on its own: what it's called, how much is owing, the rate, how it's paid off — made with
+    // them, and opened in its editor afterwards, as adding one always has.
+    await go(page, 'properties');
+    const loanCard = page.locator('.property-card').first();
+    const loanPropId = await loanCard.getAttribute('data-property-id');
+    const loansBefore = await page.evaluate(async id => { const p = (await import('/src/state.js')).state.properties.find(p => p.id === id); return p.loans.length; }, loanPropId);
+    await loanCard.locator('[data-prop-tab][data-tab="loans"]').click();
+    await page.evaluate(() => { document.querySelectorAll('[data-prop-section-toggle="loans"][aria-expanded="false"]').forEach(e => e.click()); });
+    await page.locator('[data-loan-add="' + loanPropId + '"]').click();
+    await d.waitFor();
+    check(/What do you call it/.test(await d.locator('#addFlowQ').innerText()), 'Add loan did not ask what it is called');
+    await d.locator('.af-big').fill('Second loan'); await d.locator('.af-next').click();
+    await d.locator('.af-big').fill('250000'); await d.locator('.af-next').click();
+    await d.locator('.af-big').fill('5.5'); await d.locator('.af-next').click();
+    check(/How do you pay it off/.test(await d.locator('#addFlowQ').innerText()), 'the loan did not ask how it is paid off');
+    check(/About \$1,419 a month/.test(await d.locator('#addFlowLive').innerText()), 'the repayment did not say what it means: ' + await d.locator('#addFlowLive').innerText());
+    await d.locator('.af-next').click();
+    check(await step() === 'check', 'the loan did not end on the check screen');
+    check(/Second loan/.test(await d.innerText()) && /\$250,000/.test(await d.innerText()), 'the check screen did not show the loan');
+    await d.locator('.af-next').click();
+    await page.waitForFunction(() => !document.querySelector('#addFlowDialog[open]'));
+    const newLoan = await page.evaluate(async id => { const p = (await import('/src/state.js')).state.properties.find(p => p.id === id); const l = p.loans.slice(-1)[0]; return [p.loans.length, l.what, l.balance, l.rate, l.termYears, l.repaymentType, l.repaymentMode, l.manualRepaymentFreq]; }, loanPropId);
+    check(JSON.stringify(newLoan) === JSON.stringify([loansBefore + 1, 'Second loan', 250000, 5.5, 30, 'PI', 'auto', 'Monthly']), 'the loan is not what was answered: ' + JSON.stringify(newLoan));
+    check(await page.evaluate(() => { const el = document.activeElement; return !!el && el.classList.contains('loan-what'); }), 'the new loan did not open in its editor');
   },
   async buyinghome(page){
     await quiet(page);

@@ -45,6 +45,10 @@ export function flowSteps(flow, a){
     inc.push("account", "check");
     return inc;
   }
+  // A loan on a property of its own: what it's called, then the property's own three loan questions —
+  // how much is owing, the rate, how it's paid off. The loan questions are the same ones the
+  // property flow asks when a property is added with a loan, so the two never drift apart.
+  if(flow === "loan") return ["name", "loanBalance", "loanRate", "loanRepay", "check"];
   if(a.kind === "buying") return ["kind", "name", "use", "priceDeposit", "settlement", "buyLoan", "check"];
   var steps = ["kind", "name", "bought", "value", "hasLoan"];
   if(a.hasLoan === true) steps.push("loanBalance", "loanRate", "loanRepay");
@@ -58,6 +62,7 @@ export function stepNeeds(flow, step, a){
   if(step === "name" && flow === "person") return !has(a.name) ? "Their name, as you'd say it." : (a.taken || []).indexOf(String(a.name).trim()) !== -1 ? "There's already someone called that." : "";
   if(step === "name" && flow === "expense") return has(a.name) ? "" : "Name it — what it's for.";
   if(step === "name" && flow === "income") return has(a.name) ? "" : "Give it a name — \"Sam's pay\", \"Rent\", whatever you'd call it.";
+  if(step === "name" && flow === "loan") return has(a.name) ? "" : "Give it a name — \"Home loan\", \"Investment loan\", whatever you'd call it.";
   if(step === "person") return a.person !== undefined ? "" : "Choose whose it is — or the household.";
   if(step === "type"){
     if(a.incomeType !== "Gross" && a.incomeType !== "Net") return "Choose one to go on.";
@@ -191,6 +196,16 @@ export function addPersonFromAnswers(st, a, genId){
     st.tax.settings[name] = Object.assign({}, st.tax.settings[name], { dateOfBirth: String(a.dob) });
   }
   return row;
+}
+// A loan on a property of its own: the property flow's loan, without the property around it.
+// (rows.js makes the row; propertieswiring.js files it under the property and opens it.)
+// The shape is the property flow's loan shape and the plain form's new-loan shape, so nothing
+// downstream — repayments, net worth, the projection — sees a difference.
+export function loanFieldsFromAnswers(a){
+  a = a || {};
+  return { what: String(a.name || "").trim(), balance: num(a.balance), rate: num(a.rate),
+    termYears: num(a.termYears) || 30, repaymentType: a.repaymentType === "IO" ? "IO" : "PI", repaymentMode: "auto",
+    manualRepaymentAmount: 0, manualRepaymentFreq: a.freq || "Monthly", offsetBalance: 0 };
 }
 // An income line: what the wizard's answers make (rows.js addRow makes the row, filed under the
 // person it was added from — these fields land on top of its defaults, including the person).

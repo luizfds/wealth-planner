@@ -1,3 +1,5 @@
+import { focusOnOpen } from "./formfocus.js";
+
 // A row stays in its list so delegated edits still work. Isolate siblings on the
 // path to body instead of disabling an ancestor that also contains the editor.
 export function rowModal(getRow, returnTarget, missing){
@@ -11,7 +13,7 @@ export function rowModal(getRow, returnTarget, missing){
   }
   function focusInside(row){
     var target = stops(row)[0] || row;
-    target.focus({ preventScroll: true });
+    focusOnOpen(target, row.querySelector(summaryToggle) || row, { preventScroll:true });
   }
   function unname(row){
     if(!row) return;

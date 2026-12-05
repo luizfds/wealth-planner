@@ -2,6 +2,7 @@ import { searchApp, resolveSearchResult } from "../lib/search.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { localReceiptIds } from "../lib/receipts.js";
+import { showFormDialog } from "../lib/formfocus.js";
 
 // A full-screen-modal (mirrors the Review-expenses flow's own .review-backdrop/.review-panel)
 // rather than a small anchored dropdown like the notifications panel — search needs room for a
@@ -92,10 +93,8 @@ export function openSearch(){
         '<p id="searchStatus" class="search-empty" role="status"></p><div id="searchResultsList"></div>' +
       '</div>' +
     '</div></dialog>';
-  root.querySelector('dialog').showModal();
+  showFormDialog(root.querySelector("dialog"), root.querySelector("#searchInput"), root.querySelector("[data-search-close]"));
   renderSearchResultsList("");
-  var input = document.getElementById("searchInput");
-  if(input) input.focus();
 }
 export function closeSearch(){
   var root = document.getElementById("searchRoot");

@@ -1,3 +1,4 @@
+import { focusOnOpen } from "../lib/formfocus.js";
 import { state, commit, genId } from "../state.js";
 import { eventBudget } from "../calc/projects.js";
 import { allocateShares, cents, ensureSharing, eventPersonInUse, saveSharedPurchase, HOUSEHOLD, householdShare, participants, recordRepayment, removeRepayment, sharedPurchaseFor, sharingFor, sharingSummary } from "../calc/eventsplits.js";
@@ -278,7 +279,7 @@ function openPeople(event){
     (list.querySelector('[data-rename-person="' + CSS.escape(id) + '"]') || list.querySelector("[data-rename-person]") || input).focus();
   }
   paint();
-  input.focus();
+  focusOnOpen(input, ui.body.querySelector("[data-share-close]"), { preventScroll:true });
   input.addEventListener("input", () => error(form, ""));
   cancel.addEventListener("click", () => {
     const id = editing;
@@ -294,8 +295,7 @@ function openPeople(event){
     if(!person) return;
     if(button.hasAttribute("data-rename-person")){
       setEditor(person);
-      input.focus();
-      input.select();
+      focusOnOpen(input, cancel, { select:true });
       return;
     }
     if(eventPersonInUse(current, state.transfers, person.id)) return error(form, "This person has a split or repayment on the event.");
@@ -611,7 +611,7 @@ function openSettlement(event, opener){
       }
       if(field.isConnected && field.value === draft && ui.valid()) status.textContent = "Copied to clipboard.";
     });
-    field.focus();
+    focusOnOpen(field, panel.querySelector("[data-reminder-close]"), { preventScroll:true });
   }
   function record(activePayment){
     closeReminder();
@@ -629,7 +629,9 @@ function openSettlement(event, opener){
       (household ? fieldHtml({ id:"repayAccount", label:"Account", type:"select", options:accountOptions,
         help:"Choose an account to include this payment in your balance." }) : "") + '</div>' + errorHtml +
       '<div class="app-dialog-actions"><button type="submit" class="btn btn-primary">Save repayment</button></div></form>';
-    box.querySelector("#repaySource, #repayAmount").focus();
+    const heading = box.querySelector("h3");
+    heading.tabIndex = -1;
+    focusOnOpen(box.querySelector("#repaySource, #repayAmount"), heading);
   }
   paint();
   ui.body.addEventListener("change", e => {

@@ -10599,6 +10599,76 @@ const JOURNEYS = {
     check(await table.getByText('$55.00',{exact:true}).count()===1 && !await table.getByText('Example Café',{exact:true}).count(),
       'the answer did not open its exact date and category filter');
   },
+  async mobileformfocus(page){
+    await quiet(page);
+    check(await page.evaluate(()=>matchMedia("(pointer: coarse)").matches),'the browser did not emulate a touch pointer');
+    await page.evaluate(()=>{
+      window.formEntryFocus = [];
+      document.addEventListener("focusin", e=>{
+        if(e.target.matches("input:not([type=radio],[type=checkbox]), textarea")) window.formEntryFocus.push(e.target.id);
+      });
+    });
+    const noFieldFocus = async message => {
+      check(await page.evaluate(()=>!window.formEntryFocus.splice(0).length), message);
+    };
+    await go(page,'expenses','data-expenses-sub','spending');
+    await page.locator('#quickLogBtn').tap();
+    const quick = page.locator('[data-qlog-backdrop]');
+    const amount = quick.locator('#quickLogAmount');
+    await amount.waitFor();
+    await noFieldFocus('opening Log spend focused a field');
+    await amount.tap();
+    check(await amount.evaluate(el=>document.activeElement===el),'tapping the amount did not focus it');
+    await amount.fill('24.50');
+    await page.evaluate(()=>{ window.formEntryFocus.length=0; });
+    await quick.getByRole('button',{name:'Refund',exact:true}).tap();
+    check(await amount.inputValue()==='24.50','changing Spend to Refund lost the amount');
+    await noFieldFocus('changing Spend to Refund focused an input again');
+    await quick.locator('[data-qlog-submit]').tap();
+    await quick.waitFor({state:'hidden'});
+
+    await page.locator('#transactionsTable [data-cf-search]').tap();
+    const txSearch = page.locator('#transactionsTable [data-cf-filter="text"]');
+    await txSearch.waitFor();
+    await noFieldFocus('opening transaction search focused its field');
+    await txSearch.evaluate(el=>{
+      el.focus();
+      el.value = "Example";
+      el.dispatchEvent(new Event("input",{bubbles:true}));
+      el.blur();
+      window.formEntryFocus.length=0;
+      window.formEntrySearchField=el;
+    });
+    await page.waitForFunction(()=>!window.formEntrySearchField.isConnected);
+    await noFieldFocus('the delayed search refresh refocused a field after leaving it');
+
+    await page.locator('#searchBtn').tap();
+    const search = page.getByRole('dialog',{name:'Search everything'});
+    await search.waitFor();
+    await noFieldFocus('opening Search briefly focused the text input');
+    await search.getByRole('button',{name:'Close search'}).tap();
+
+    await go(page,'plan','data-plan-sub','scenarios');
+    await page.locator('#addScenarioBtn').tap();
+    await page.locator('[data-sq-blank]').tap();
+    const prompt = page.locator('.app-dialog[open]');
+    const name = prompt.locator('#appDialogInput');
+    await name.waitFor();
+    await noFieldFocus('opening the scenario name prompt focused the input');
+    await prompt.locator('[data-dialog-submit]').tap();
+    check(await name.evaluate(el=>document.activeElement===el),'validation did not focus the missing name');
+    await prompt.locator('[data-dialog-cancel]').tap();
+    await prompt.waitFor({state:'hidden'});
+    await page.evaluate(()=>{ window.formEntryFocus.length=0; });
+
+    await go(page,'properties');
+    await page.locator('#addPropertyBtn').tap();
+    const add = page.locator('#addFlowDialog');
+    await add.locator('.af-choice:has(input[value="PPOR"])').tap();
+    await add.locator('.af-next').tap();
+    await add.locator('.af-big').waitFor();
+    await noFieldFocus('advancing the add form opened its next text field');
+  },
   async pipbroaderquestions(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});
@@ -12621,7 +12691,7 @@ if(process.env.SHARD){
   pick = pick.filter((_, i) => i % n === k - 1);
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["mobileformfocus", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }

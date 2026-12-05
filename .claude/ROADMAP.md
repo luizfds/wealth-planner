@@ -6491,5 +6491,5 @@ Keep the local chat over the current page and budget suggestions in Money.
 
 ## Keep the mobile keyboard closed when forms open (December 2026)
 
-`[~]` Give newly opened forms a non-editable focus target on touch devices. Keep focus on the
+`[x]` Give newly opened forms a non-editable focus target on touch devices. Keep focus on the
 field when the user is typing, navigating with the keyboard or fixing a validation error.

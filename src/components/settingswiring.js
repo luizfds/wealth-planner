@@ -4,6 +4,7 @@
 // problems the app hit.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
+import { focusOnOpen } from "../lib/formfocus.js";
 import { markField } from "../lib/validate.js";
 import { undoEntry } from "../calc/activity.js";
 import { normaliseDescription } from "../calc/bank-import.js";
@@ -82,10 +83,10 @@ export function wireSettings(){  rulesBody = document.getElementById("rulesBody"
     var which = finding ? "[data-rl-find]" : "[data-rl-test]";
     clearTimeout(rulesTestTimer);
     rulesTestTimer = setTimeout(function(){
-      var pos = e.target.selectionStart;
+      var pos = document.activeElement === e.target ? e.target.selectionStart : null;
       renderRules();
       var again = rulesBody.querySelector(which);
-      if(again){ again.focus(); try{ again.setSelectionRange(pos, pos); }catch(err){} }
+      if(again && pos !== null){ again.focus(); again.setSelectionRange(pos, pos); }
     }, 180);
   });
   // Which rules are opened out survives a redraw (an edit redraws the list); toggle doesn't bubble, so it's caught.
@@ -171,10 +172,8 @@ export function wireSettings(){  rulesBody = document.getElementById("rulesBody"
   });
   document.getElementById("addCategoryBtn").addEventListener("click", function(){
     addCategory();
-    // Straight into the new (blank) row's name field — a category with no name is useless, and
-    // this saves a tap on the one control that has to be filled in.
     var lastCatInput = document.querySelector("#categoriesTable .m-row:last-child .cat-mgmt-name");
-    if(lastCatInput) lastCatInput.focus();
+    focusOnOpen(lastCatInput, document.getElementById("addCategoryBtn"));
   });
   document.addEventListener("click", function(e){
     var delCatBtn = e.target.closest("[data-cat-del]");

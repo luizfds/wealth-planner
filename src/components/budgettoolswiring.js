@@ -1,3 +1,4 @@
+import { focusOnOpen } from "../lib/formfocus.js";
 import { confirmDialog } from "../lib/dialogs.js";
 import { requestCloseActiveOverlay } from "../lib/overlaystack.js";
 // ---------------- Budget tools, wired (v3.206.1, item 237) ----------------
@@ -488,7 +489,13 @@ export function wireTidy(){
   body.addEventListener("change", function(e){
     var t = e.target;
     if(t.matches("[data-tidy-line]")){ tidyUi.lineId = t.value; tidyUi.openKey = null; tidyResetShop(); renderTidy(); var sel = body.querySelector("[data-tidy-line]"); if(sel) sel.focus(); return; }
-    if(t.matches("[data-tidy-to]")){ tidyUi.moveTo = t.value; renderTidy(); var to = body.querySelector(tidyUi.moveTo === "__new" ? "[data-tidy-new-name]" : "[data-tidy-to]"); if(to) to.focus(); return; }
+    if(t.matches("[data-tidy-to]")){
+      tidyUi.moveTo = t.value; renderTidy();
+      const destination = body.querySelector("[data-tidy-to]");
+      const field = tidyUi.moveTo === "__new" ? body.querySelector("[data-tidy-new-name]") : destination;
+      focusOnOpen(field, destination);
+      return;
+    }
     if(t.matches("[data-tidy-new-class]")){ tidyUi.newClass = t.value; return; }
     if(t.matches("[data-tidy-teach]")){ tidyUi.teach = !!t.checked; return; }
     if(t.matches("[data-tidy-tx]")){
@@ -576,7 +583,8 @@ function wireSimplifyBudget(){
       renderAndFocus("[data-simplify-line]");
     } else if(button.hasAttribute("data-simplify-typical")){
       simplifyDraft.amount = simplifyModel().plan.typical;
-      renderAndFocus("[data-simplify-amount]");
+      renderSimplifyBudget();
+      focusOnOpen(body.querySelector("[data-simplify-amount]"), body.querySelector("[data-simplify-typical]"), { preventScroll:true });
     } else if(button.hasAttribute("data-simplify-apply")){
       const { plan } = simplifyModel();
       const household = state;

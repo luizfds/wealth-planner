@@ -1,4 +1,5 @@
 import { pushModalOverlay } from "./overlaystack.js";
+import { showFormDialog } from "./formfocus.js";
 
 // Promise-based questions: callers must await the answer before touching data. A second click while
 // a question is open is cancelled rather than queued against records which may no longer exist.
@@ -115,10 +116,8 @@ function question(message, options){
       if(problem){ (repeat && v !== repeat.value ? repeat : input).focus(); return; }
       answer = v; close();
     });
-    d.showModal();
     document.addEventListener("keydown", keys, true);
-    if(input){ input.focus(); if(!o.password) input.select(); }
-    else d.querySelector("[data-dialog-cancel]").focus();
+    showFormDialog(d, input, d.querySelector("[data-dialog-cancel]"), { select: !o.password });
   });
 }
 

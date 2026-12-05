@@ -11,6 +11,7 @@ import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { addSavingsGoal } from "../calc/savegoals.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { readNumberField, markField, readInput } from "../lib/validate.js";
 import { confirmDialog, textDialog } from "../lib/dialogs.js";
 import { redraw } from "../lib/views.js";
@@ -148,7 +149,7 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
       var cashKey = cashUpdate.getAttribute("data-cash-update");
       balanceEditing[cashKey] = true; renderAccounts();
       var cashInput = document.getElementById("cash-card-" + cashKey)?.querySelector(".acct-bal-input");
-      if(cashInput){ cashInput.focus(); cashInput.select(); }
+      focusOnOpen(cashInput, cashInput?.closest("form, .acct-card")?.querySelector("[data-acct-bal-cancel]"), { select:true });
       return;
     }
     var balBtn = e.target.closest("[data-acct-bal]");
@@ -156,7 +157,7 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
       var bid = balBtn.getAttribute("data-acct-bal");
       balanceEditing[bid] = true; renderAccounts();
       var inp = document.querySelector('#accountsTable .acct-card[data-acct-index="' + state.accounts.findIndex(function(x){ return x.id === bid; }) + '"] .acct-bal-input');
-      if(inp){ inp.focus(); inp.select(); }
+      focusOnOpen(inp, inp?.closest(".acct-card")?.querySelector("[data-acct-bal-cancel]"), { select:true });
       return;
     }
     var cancelBal = e.target.closest("[data-acct-bal-cancel]");
@@ -274,7 +275,7 @@ export function wireGoals(){  // ---------------- Accounts → Emergency fund (v
       goalOpen[g.id] = true;
       commit(["savingsGoals"]);
       var nameIn = goalsBody.querySelector('.sgl.is-open [data-goal-field="name"]');
-      if(nameIn){ nameIn.focus(); nameIn.select(); }
+      focusOnOpen(nameIn, nameIn?.closest(".sgl")?.querySelector("[data-goal-toggle]"), { select:true });
       return;
     }
     var tog = e.target.closest("[data-goal-toggle]");

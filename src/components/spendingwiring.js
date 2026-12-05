@@ -20,6 +20,7 @@ import { escapeAttr } from "../lib/html.js";
 import { saveReceiptFile, openReceipt, pruneReceipts } from "../lib/receipts.js";
 import { onHorizontalSwipe } from "../lib/swipe.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId } from "../state.js";
 import { txFilters, txSelect, transferForm, splitEditing, resetTxFilters, setTxGrid, txFilterPanel, transferHint, txViewForm } from "./cashflow.js";
 import { afterReceivedChange } from "./cashflowwiring.js";
@@ -151,14 +152,26 @@ function onCashflowListClick(e){
   if(b.closest(".txfor") && onTxForClick(b)) return;
   if(b.hasAttribute("data-cf-dir")){ txFilters.direction = b.getAttribute("data-cf-dir"); setTransactionsShowAll(false); renderTransactions(); return; }
   if(b.hasAttribute("data-cf-clear")){ resetTxFilters(); setTransactionsRange('month'); var clearFocus = document.querySelector('#transactionsTable [data-cf-panel]'); if(clearFocus) clearFocus.focus(); return; }
-  if(b.hasAttribute('data-cf-search')){ txFilterPanel.search = !txFilterPanel.search; renderTransactions(); var search = document.querySelector('#transactionsTable [data-cf-filter="text"]'); if(search && search.getClientRects().length) search.focus(); return; }
+  if(b.hasAttribute('data-cf-search')){
+    txFilterPanel.search = !txFilterPanel.search;
+    renderTransactions();
+    var table = document.getElementById("transactionsTable");
+    var search = table.querySelector('[data-cf-filter="text"]');
+    focusOnOpen(search?.getClientRects().length ? search : null, table.querySelector("[data-cf-search]"));
+    return;
+  }
   // v3.168.0: saved views — pick one, name the filters as one, or delete the one you're on.
   if(b.hasAttribute("data-cf-view")){
     var view = (state.txViews || []).find(function(v){ return v.id === b.getAttribute("data-cf-view"); });
     if(view){ Object.assign(txFilters, applyView(view)); txFilterPanel.open = false; setTransactionsShowAll(false); renderTransactions(); document.querySelector('#transactionsTable .record-toolbar [data-cf-panel]').focus(); }
     return;
   }
-  if(b.hasAttribute("data-cf-view-save")){ txViewForm.open = true; renderTransactions(); var nm = document.querySelector("#transactionsTable [data-cf-view-name]"); if(nm) nm.focus(); return; }
+  if(b.hasAttribute("data-cf-view-save")){
+    txViewForm.open = true; renderTransactions();
+    const view = document.getElementById("transactionsTable");
+    focusOnOpen(view.querySelector("[data-cf-view-name]"), view.querySelector("[data-cf-view-cancel]"));
+    return;
+  }
   if(b.hasAttribute("data-cf-view-cancel")){ txViewForm.open = false; renderTransactions(); return; }
   if(b.hasAttribute("data-cf-view-confirm")){ saveTxView(); return; }
   if(b.hasAttribute("data-cf-view-del")){
@@ -179,7 +192,12 @@ function onCashflowListClick(e){
     if(card){ card.open = true; card.scrollIntoView({ behavior: "smooth", block: "start" }); var pick = document.getElementById("bankImportPickBtn"); if(pick) pick.focus({ preventScroll: true }); }
     return;
   }
-  if(b.hasAttribute("data-cf-transfer")){ transferForm.open = true; renderTransactions(); var f = document.querySelector('#transactionsTable [data-tf="amount"]'); if(f) f.focus(); return; }
+  if(b.hasAttribute("data-cf-transfer")){
+    transferForm.open = true; renderTransactions();
+    var transfer = document.getElementById("transactionsTable");
+    focusOnOpen(transfer.querySelector('[data-tf="amount"]'), transfer.querySelector("[data-tf-cancel]"));
+    return;
+  }
   if(b.hasAttribute("data-tf-cancel")){ transferForm.open = false; renderTransactions(); document.querySelector('#transactionsTable [data-overflow-toggle]').focus(); return; }
   if(b.hasAttribute("data-tf-save")){
     var get = function(k){ var el = document.querySelector('#transactionsTable [data-tf="' + k + '"]'); return el ? (el.type === "checkbox" ? el.checked : el.value) : ""; };
@@ -316,8 +334,8 @@ function renderFirstRun(){
   firstRunRoot.innerHTML = firstRun.open ? firstRunHtml() : "";
   if(firstRun.open){
     var target = field && Array.from(firstRunRoot.querySelectorAll("[data-fr]")).find(function(el){ return el.getAttribute("data-fr") === field; });
-    if(!target) target = firstRunRoot.querySelector("input,select") || firstRunRoot.querySelector("button");
     if(target) target.focus();
+    else focusOnOpen(firstRunRoot.querySelector("input,select"), firstRunRoot.querySelector("[data-fr-close]"));
   } else if(wasOpen){
     firstRunInertSiblings.forEach(function(el){ el.inert = false; });
     firstRunInertSiblings = [];
@@ -510,10 +528,10 @@ export function wireSpending(){
       txFilters.text = t.value;
       clearTimeout(cfSearchTimer);
       cfSearchTimer = setTimeout(function(){
-        var pos = t.selectionStart;
+        var pos = document.activeElement === t ? t.selectionStart : null;
         renderTransactions();
         var again = document.querySelector('#transactionsTable [data-cf-filter="text"]');
-        if(again){ again.focus(); try{ again.setSelectionRange(pos, pos); }catch(err){} }
+        if(again && pos !== null){ again.focus(); again.setSelectionRange(pos, pos); }
       }, 200);
       return;
     }

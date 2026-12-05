@@ -166,7 +166,6 @@ function openFirstRun(){
   // #309: the first month steps aside while the sheet is open — one setup, one count, at a time.
   renderDashboardStats();
   pushActiveOverlay(closeFirstRunUi);
-  var f = firstRunRoot.querySelector("input"); if(f) f.focus();
 }
 function closeFirstRunUi(){
   if(firstRun.open && !state.firstRunDone){ state.firstRunSkipped = true; persist(); }
@@ -375,7 +374,7 @@ export function wireFirstRun(){  document.addEventListener("click", function(e){
       return;
     }
     if(e.target.closest("[data-fr-back]")){ firstRun.step = Math.max(0, firstRun.step - 1); renderFirstRun(); return; }
-    if(e.target.closest("[data-fr-next]")){ firstRun.step++; renderFirstRun(); var f = firstRunRoot.querySelector("input,select"); if(f) f.focus(); return; }
+    if(e.target.closest("[data-fr-next]")){ firstRun.step++; renderFirstRun(); return; }
     var fin = e.target.closest("[data-fr-finish]");
     if(fin){
       var made = applyFirstRun(a, localDateStr());

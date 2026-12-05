@@ -139,6 +139,16 @@ function questionFor(flow, step, a, ui){
     }
     return { title: "Ready to add", sub: "Tap anything to change it.", body: incomeCheckHtml(a) };
   }
+  // A loan on a property of its own. Only the name and the check screen are its own — how much is
+  // owing, the rate and how it's paid off are the property flow's loan questions, unchanged, below.
+  if(flow === "loan"){
+    if(step === "name"){
+      var loanChip = ui.loanProperty && ui.loanProperty.kind === "IP" ? "Investment loan" : "Home loan";
+      return { title: "What do you call it?", sub: "Just for you — it names the loan on " + (ui.loanProperty ? ui.loanProperty.what : "the property") + ".",
+        body: bigHtml("name", a.name, { placeholder: "e.g. " + loanChip }) + chipsHtml([{ key: "name", value: loanChip, label: loanChip }]) };
+    }
+    if(step === "check") return { title: "Ready to add", sub: "Tap anything to change it.", body: loanCheckHtml(a, ui) };
+  }
   var buying = a.kind === "buying";
   if(step === "kind") return { title: "What kind of property?", sub: "It changes what the app works out for you — rent and tax only for an investment.", body: choicesHtml("kind", PROPERTY_KINDS, a.kind) };
   if(step === "name"){
@@ -172,6 +182,21 @@ function questionFor(flow, step, a, ui){
     body: '<div class="fgrid">' + box("loanAmount", "Loan", has(a.loanAmount) ? a.loanAmount : (suggestedLoan(a) || ""), { type: "money" }) +
       box("rate", "Rate", a.rate, { unit: "%", attrs: { "data-af": "rate", inputmode: "decimal" } }) + '</div>' };
   return { title: "Ready to add", sub: "Tap anything to change it.", body: checkHtml(a) };
+}
+
+// The last screen for a loan on its own: every answer, each a way back to its question. An offset,
+// a fixed term and its tax details aren't asked — they go on the loan once it's added.
+function loanCheckHtml(a, ui){
+  var row = function(step, k, v){ return has(v) ? '<button type="button" class="af-sum-row" data-af-goto="' + step + '"><span>' + k + '</span><b>' + escapeAttr(v) + '</b></button>' : ''; };
+  var est = repaymentEstimate(a);
+  var prop = ui.loanProperty ? '<div class="af-sum-row"><span>On</span><b>' + escapeAttr(ui.loanProperty.what) + '</b></div>' : "";
+  return '<p class="af-sum-h">The loan</p><div class="af-sum">' + prop +
+    row("name", "Name", a.name) +
+    row("loanBalance", "Owing", has(a.balance) ? money(a.balance) : "") +
+    row("loanRate", "Rate", has(a.rate) ? a.rate + "%" : "") +
+    row("loanRepay", "Repayments", (a.repaymentType === "IO" ? "Interest only" : "Principal & interest") + (est > 0 ? " · ≈ " + money(est) + "/mo" : "") +
+      (has(a.freq) ? " · paid " + String(a.freq).toLowerCase() : "")) + '</div>' +
+    '<p class="af-note">An offset, a fixed term and its tax details go on the loan once it\'s added.</p>';
 }
 
 // The last screen for an income line: every answer, each a way back to its question. Dates, the
@@ -253,16 +278,18 @@ export function addFlowHtml(ui){
   var a = ui.answers || {}, steps = flowSteps(ui.flow, a), i = Math.max(0, Math.min(ui.step, steps.length - 1)), step = steps[i];
   var q = questionFor(ui.flow, step, a, ui);
   // A loan's three questions count on their own ("Its loan · 1 of 3"); the property's count stays as it was.
-  var isLoan = /^loan[A-Z]/.test(step), loanSteps = steps.filter(function(s){ return /^loan[A-Z]/.test(s); });
-  var counted = steps.filter(function(s){ return s !== "check" && !/^loan[A-Z]/.test(s); }), n = counted.length, at = counted.indexOf(step);
+  // A loan on its own has no property part, so its three count with the rest of its questions instead.
+  var loanFlow = ui.flow === "loan";
+  var isLoan = !loanFlow && /^loan[A-Z]/.test(step), loanSteps = loanFlow ? [] : steps.filter(function(s){ return /^loan[A-Z]/.test(s); });
+  var counted = steps.filter(function(s){ return s !== "check" && (loanFlow || !/^loan[A-Z]/.test(s)); }), n = counted.length, at = counted.indexOf(step);
   var last = i === steps.length - 1;
-  var newOf = { person: "New person", expense: "New budget line", holding: "New holding", income: "New income" }[ui.flow];
+  var newOf = { person: "New person", expense: "New budget line", holding: "New holding", income: "New income", loan: "New loan" }[ui.flow];
   var heading = newOf ? (ui.flow === "holding" ? (has(a.symbol) && step !== "symbol" ? String(a.symbol).toUpperCase() : newOf) : has(a.name) && step !== "name" ? a.name : newOf)
     : ui.flow === "account" ? (has(a.name) && step !== "name" ? a.name : "New account")
     : (has(a.name) && step !== "name" ? a.name : a.kind === "buying" ? "Buying a home" : "New property");
   var live = liveLine(step, a, function(x){ return fmtCurrency0.format(x); });
   var nextLabel = last ? (ui.flow === "account" ? "Add account" : ui.flow === "holding" ? "Add " + (String(a.symbol || "").toUpperCase() || "holding") :
-    ui.flow === "person" || ui.flow === "expense" || ui.flow === "income" ? "Add " + (a.name || (ui.flow === "person" ? "person" : ui.flow === "expense" ? "line" : "income")) :
+    ui.flow === "person" || ui.flow === "expense" || ui.flow === "income" || ui.flow === "loan" ? "Add " + (a.name || (ui.flow === "person" ? "person" : ui.flow === "expense" ? "line" : ui.flow === "income" ? "income" : "loan")) :
     a.kind === "buying" ? "Add the purchase" : "Add " + (a.name || "property")) : ui.returnToCheck ? "Done" : "Next";
   return '<div class="af-top"><span class="af-what">' + escapeAttr(heading) + '</span><button type="button" class="af-x" data-af-close aria-label="Close">✕</button></div>' +
     '<div class="af-prog" aria-hidden="true">' + (isLoan ? loanSteps : counted).map(function(s, k){

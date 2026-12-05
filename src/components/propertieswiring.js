@@ -804,12 +804,18 @@ export function wireProperties(){
     if(addLoanBtn){
       var forProperty = findProperty(addLoanBtn.getAttribute("data-loan-add"));
       if(forProperty){
-        var newLoan = { id: genId("l"), what:"New loan", balance:0, rate:0, termYears:30, repaymentType:"PI", repaymentMode:"auto", manualRepaymentAmount:0, manualRepaymentFreq:"Monthly", offsetBalance:0 };
-        forProperty.loans.push(newLoan);
-        renderProperties();
-        openNewRowModal("propertiesBody", "loan:" + forProperty.id, forProperty.loans.length - 1, modernPropRowOpen, newLoan);
-        renderProjectionOutputs();
-        persist();
+        // December 2026: a loan on its own asks one question at a time too — what it's called, how
+        // much is owing, the rate, how it's paid off. The plain form is untouched for editing; adding
+        // opens the wizard, and the new loan opens in its editor afterwards, as it always has.
+        openAddFlow("loan", { propertyId: forProperty.id, propertyName: forProperty.what || "Property", propertyKind: forProperty.kind || "",
+          onAdd: function(fields){
+            var newLoan = Object.assign({ id: genId("l") }, fields);
+            forProperty.loans.push(newLoan);
+            renderProperties();
+            openNewRowModal("propertiesBody", "loan:" + forProperty.id, forProperty.loans.length - 1, modernPropRowOpen, newLoan);
+            renderProjectionOutputs();
+            persist();
+          } });
       }
       return;
     }

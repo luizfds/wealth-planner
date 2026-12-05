@@ -4,8 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { flowSteps, stepNeeds, stepSkippable, liveLine, repaymentEstimate, suggestedLoan, propertyFromAnswers,
-  addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers } from "../src/calc/addflow.js";
+  addPropertyFromAnswers, addPurchaseFromAnswers, addAccountFromAnswers, addPersonFromAnswers, expenseFieldsFromAnswers, addHoldingFromAnswers, incomeFieldsFromAnswers, loanFieldsFromAnswers } from "../src/calc/addflow.js";
 import { computePersonTax, scenarioIncomeMonthly } from "../src/calc/tax.js";
+import { loanBalance, loanInterestMonthly, loanBalanceAfterMonths } from "../src/calc/property.js";
 
 var n = 0;
 var genId = function(p){ return p + "-" + (++n); };
@@ -187,4 +188,54 @@ test("an income line from the wizard is taxed and counted like one from the plai
     assert.equal(scenarioIncomeMonthly({}), 2000);
     assert.equal(computePersonTax("Sam").taxable, 0, "rent nobody owns is nobody's taxable income");
   } finally { state.income = savedIncome; state.tax = savedTax; state.properties = savedProps; }
+});
+
+test("a loan on its own: what it's called, how much is owing, the rate, how it's paid off", function(){
+  assert.deepEqual(flowSteps("loan", {}), ["name", "loanBalance", "loanRate", "loanRepay", "check"]);
+  assert.deepEqual(flowSteps("loan", { repaymentType: "IO" }), ["name", "loanBalance", "loanRate", "loanRepay", "check"],
+    "the loan's questions don't change with the answers");
+  assert.match(stepNeeds("loan", "name", { name: "  " }), /name/);
+  assert.equal(stepNeeds("loan", "name", { name: "Home loan" }), "");
+  assert.equal(stepNeeds("loan", "loanBalance", {}), "", "owing can wait, as on a property's loan");
+  assert.equal(stepNeeds("loan", "loanRate", {}), "", "the rate can wait, as on a property's loan");
+  assert.equal(stepNeeds("loan", "loanRepay", {}), "", "repayments can wait, as on a property's loan");
+  assert.ok(!stepSkippable("name") && !stepSkippable("loanBalance") && !stepSkippable("loanRepay") && stepSkippable("loanRate"),
+    "only the rate carries a Skip, as on a property's loan");
+  assert.match(liveLine("loanRepay", { balance: 400000, rate: 6, termYears: 30 }, fmt), /^About \$2,398 a month\.$/);
+  assert.match(liveLine("loanRepay", { balance: 400000, rate: 6, repaymentType: "IO" }, fmt), /^About \$2,000 a month, all interest\.$/);
+});
+
+test("a loan on its own: what the answers make, and what they default to", function(){
+  assert.deepEqual(loanFieldsFromAnswers({ name: "Investment loan", balance: "400,000", rate: "6.04", termYears: "26",
+    repaymentType: "PI", freq: "Fortnightly" }),
+    { what: "Investment loan", balance: 400000, rate: 6.04, termYears: 26, repaymentType: "PI", repaymentMode: "auto",
+      manualRepaymentAmount: 0, manualRepaymentFreq: "Fortnightly", offsetBalance: 0 });
+  assert.deepEqual(loanFieldsFromAnswers({ name: "Home loan", balance: "512,000", rate: "6" }),
+    { what: "Home loan", balance: 512000, rate: 6, termYears: 30, repaymentType: "PI", repaymentMode: "auto",
+      manualRepaymentAmount: 0, manualRepaymentFreq: "Monthly", offsetBalance: 0 });
+  assert.deepEqual(loanFieldsFromAnswers({ name: "Home loan", balance: "", rate: "" }),
+    { what: "Home loan", balance: 0, rate: 0, termYears: 30, repaymentType: "PI", repaymentMode: "auto",
+      manualRepaymentAmount: 0, manualRepaymentFreq: "Monthly", offsetBalance: 0 });
+});
+
+test("a loan from the wizard is the plain form's loan, down to its repayments", function(){
+  var wizard = loanFieldsFromAnswers({ name: "Home loan", balance: "400,000", rate: "6", termYears: "30",
+    repaymentType: "PI", freq: "Monthly" });
+  // The plain form's new loan, with the same figures typed into it (its id is the form's own, not the flow's).
+  var plain = { what: "Home loan", balance: 400000, rate: 6, termYears: 30, repaymentType: "PI", repaymentMode: "auto",
+    manualRepaymentAmount: 0, manualRepaymentFreq: "Monthly", offsetBalance: 0 };
+  assert.deepEqual(wizard, plain);
+  assert.equal(loanBalance(wizard), loanBalance(plain));
+  assert.equal(loanInterestMonthly(wizard), loanInterestMonthly(plain));
+  assert.equal(loanBalanceAfterMonths(wizard.balance, wizard.rate, wizard.termYears, 12, wizard.repaymentType),
+    loanBalanceAfterMonths(plain.balance, plain.rate, plain.termYears, 12, plain.repaymentType));
+  assert.ok(Math.abs(loanBalanceAfterMonths(wizard.balance, wizard.rate, wizard.termYears, 12, wizard.repaymentType) - 395088) < 1,
+    "a year of principal-and-interest has paid the balance down");
+  // And the property flow's loan, answered the same way, is the same loan again.
+  var viaProperty = propertyFromAnswers({ kind: "PPOR", name: "1 Example St", hasLoan: true, balance: "400,000",
+    rate: "6", termYears: "30", repaymentType: "PI", freq: "Monthly" }, genId).loans[0];
+  assert.deepEqual([viaProperty.what, viaProperty.balance, viaProperty.rate, viaProperty.termYears, viaProperty.repaymentType,
+    viaProperty.repaymentMode, viaProperty.manualRepaymentAmount, viaProperty.manualRepaymentFreq, viaProperty.offsetBalance],
+    [wizard.what, wizard.balance, wizard.rate, wizard.termYears, wizard.repaymentType,
+      wizard.repaymentMode, wizard.manualRepaymentAmount, wizard.manualRepaymentFreq, wizard.offsetBalance]);
 });

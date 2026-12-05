@@ -1770,6 +1770,28 @@ test("adding one question at a time: every question draws, typed answers escaped
   assert.match(incomeCheck, /data-af-goto="super"><span>Super<\/span><b>On top<\/b>/);
   assert.match(incomeCheck, /data-af-goto="sacrifice"><span>Sacrifice<\/span><b>A percentage · 10%<\/b>/);
   assert.match(incomeCheck, />Add Sam's pay<\/button>/);
+  // A loan on its own (December 2026): the property's three loan questions, counted with the rest.
+  const loan = { name: "Home loan", balance: "400000", rate: "6", termYears: "30", repaymentType: "PI", freq: "Monthly" };
+  const loanIp = { name: "Investment loan", balance: "400000", rate: "6", termYears: "30", repaymentType: "IO", freq: "Monthly" };
+  for(const [a, extra] of [[loan, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } }], [loanIp, { loanProperty: { id: "p2", what: "2 Sample Rd", kind: "IP" } }]]){
+    flowSteps("loan", a).forEach(function(step, i){
+      const html = addFlowHtml(ui("loan", a, i, extra));
+      assert.doesNotMatch(html, /NaN|undefined|\[object/, "loan " + step);
+      assert.match(html, /<h2 class="af-q" id="addFlowQ" tabindex="-1">/, "loan " + step);
+    });
+  }
+  assert.match(addFlowHtml(ui("loan", {}, 0, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } })), /<p class="af-step">1 of 4<\/p>/);
+  assert.match(addFlowHtml(ui("loan", loan, 0, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } })), /data-af-chip="name" data-af-value="Home loan">Home loan<\/button>/);
+  assert.match(addFlowHtml(ui("loan", loanIp, 0, { loanProperty: { id: "p2", what: "2 Sample Rd", kind: "IP" } })), /data-af-chip="name" data-af-value="Investment loan">Investment loan<\/button>/);
+  assert.match(addFlowHtml(ui("loan", loan, 1, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } })), /<p class="af-step">2 of 4<\/p>/);
+  assert.doesNotMatch(addFlowHtml(ui("loan", loan, 1, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } })), /Its loan · /);
+  assert.match(addFlowHtml(ui("loan", loan, 3, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } })), /About \$2,398 a month\./);
+  const loanCheck = addFlowHtml(ui("loan", loan, 4, { loanProperty: { id: "p1", what: "1 Example St", kind: "PPOR" } }));
+  assert.match(loanCheck, /<span>On<\/span><b>1 Example St<\/b>/);
+  assert.match(loanCheck, /data-af-goto="loanBalance"><span>Owing<\/span><b>\$400,000<\/b>/);
+  assert.match(loanCheck, /data-af-goto="loanRate"><span>Rate<\/span><b>6%<\/b>/);
+  assert.match(loanCheck, /data-af-goto="loanRepay"><span>Repayments<\/span><b>Principal &amp; interest · ≈ \$2,398\/mo · paid monthly<\/b>/);
+  assert.match(loanCheck, />Add Home loan<\/button>/);
   assert.match(addFlowHtml(ui("person", { name: "Sam" }, 1)), /What's Sam's pay, before tax\?[\s\S]*value="Yearly" checked data-af="freq"/);
   assert.match(addFlowHtml(ui("expense", {}, 0, { category: "Utilities" })), /It goes under Utilities\./);
   assert.match(addFlowHtml(ui("holding", { symbol: "vas" }, 2, { people: ["Alex", "Sam"] })), /name="af-person" value="Sam"[\s\S]*>Add VAS<\/button>/);

@@ -2,7 +2,10 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { incomeTargets, incomeActuals, logIncomeReceived, deleteIncomeReceived, receivedFor } from "../src/calc/received.js";
+import { incomeTargets, incomeActuals, logIncomeReceived, deleteIncomeReceived, receivedFor, expectedReceived } from "../src/calc/received.js";
+import { localDateStr } from "../src/lib/format.js";
+
+function daysAgo(n){ var d = new Date(Date.parse(localDateStr() + "T00:00:00Z") - n * 86400000); return d.toISOString().slice(0, 10); }
 
 // Income received (v3.46.0), on an invented household: one person's take-home, a Net side income,
 // a quarterly bonus marked irregular, a rental paid net of a computed agent fee, and an ETF.
@@ -80,5 +83,34 @@ test("nothing is logged without an amount or a target, and amounts are stored po
     var r = logIncomeReceived({ target: "rent:r1", amount: -1860, date: "2026-10-05" });
     assert.equal(r.amount, 1860);
     assert.equal(deleteIncomeReceived("nope"), null);
+  });
+});
+
+// Item 276: the received sheet offers the expected amount, so logging a pay is confirming it.
+test("a pay is predicted from the plan's monthly take-home", function(){
+  withState(function(){
+    assert.deepEqual(expectedReceived("net:Alex"), { amount: 6000, why: "the plan's take-home for the month" });
+    assert.deepEqual(expectedReceived("rent:r1"), { amount: 1860, why: "rent less the manager's fee" });
+    assert.deepEqual(expectedReceived("income:inc2"), { amount: 100, why: "the line's usual weekly amount" });
+    assert.equal(expectedReceived("income:inc3"), null, "an irregular bonus has no usual amount");
+    assert.equal(expectedReceived("payout:1"), null, "a distribution has no usual amount");
+    assert.equal(expectedReceived("net:Nobody"), null);
+  });
+});
+
+test("the last two equal pays win over the plan — and only when they are recent", function(){
+  withState(function(){
+    logIncomeReceived({ target: "net:Alex", amount: 5900, date: daysAgo(14) });
+    logIncomeReceived({ target: "net:Alex", amount: 5900, date: daysAgo(28) });
+    assert.deepEqual(expectedReceived("net:Alex"), { amount: 5900, why: "what your last two pays were" });
+    logIncomeReceived({ target: "net:Alex", amount: 6100, date: daysAgo(1) });
+    assert.deepEqual(expectedReceived("net:Alex"), { amount: 6000, why: "the plan's take-home for the month" },
+      "pays that disagree say nothing — the plan figure is the offer");
+  });
+  withState(function(){
+    logIncomeReceived({ target: "net:Alex", amount: 5900, date: daysAgo(90) });
+    logIncomeReceived({ target: "net:Alex", amount: 5900, date: daysAgo(104) });
+    assert.deepEqual(expectedReceived("net:Alex"), { amount: 6000, why: "the plan's take-home for the month" },
+      "an agreed pair from three months ago is stale — the plan figure is the offer");
   });
 });

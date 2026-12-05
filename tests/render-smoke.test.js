@@ -7,7 +7,7 @@ import { modernPlainRowHtml, modernRowShellHtml, optionsHtml, historyTrendHtml }
 import { categoryChartHtml, categoryLookPickerHtml, transactionAccountOptionsHtml, budgetLineOptgroupsHtml, lineMatchesFilter, quickLogChipOrder, sortedCategories } from "../src/components/expenses.js";
 import { todaysMixHtml } from "../src/components/assets.js";
 import { sparklineHtml, sparklinePlaceholderHtml, dateAxisFormat } from "../src/lib/charts.js";
-import { parseAmountInput } from "../src/lib/format.js";
+import { parseAmountInput, localDateStr } from "../src/lib/format.js";
 import { openQuickLog, closeQuickLog, setQuickLogLink, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogRefundChipsHtml, transactionSummaryText, quickLog } from "../src/components/expenses.js";
 import { rangeByKey, rangeLabel, rangeStartDate, withinRange, bestFitRange, timeRangeControlHtml } from "../src/lib/timerange.js";
 import { listToolbarHtml, listActionsHtml } from "../src/lib/listtoolbar.js";
@@ -893,6 +893,21 @@ test("Received: a row per target with its bar and status; the sheet offers every
     var sheet = receivedSheetHtml();
     assert.match(sheet, /data-rcv-chip="income:i1" aria-pressed="true">Tutoring/);
     assert.match(sheet, /placeholder="400\.00"/);
+    // Item 276: the sheet offers the expected amount, filled in — not just a placeholder.
+    assert.match(sheet, /value="400\.00"/);
+    assert.match(sheet, /Expected \$400\.00 — the line's usual monthly amount/);
+    closeReceivedSheet();
+    state.income = [{ id: "g1", what: "Pay", person: "Alex", incomeType: "Gross", amount: 96000, freq: "Yearly" },
+      { syntheticNetFor: "Alex", computed: true, what: "Alex — Net income", incomeType: "Net", amount: 6000, freq: "Monthly" },
+      { syntheticOneOffFor: "b1", what: "Bonus — after tax", incomeType: "Net", amount: 3000, freq: "Yearly" }];
+    openReceivedSheet("net:Alex");
+    sheet = receivedSheetHtml();
+    assert.match(sheet, /value="6000\.00"/);
+    assert.match(sheet, /Expected \$6,000\.00 — the plan's take-home for the month/);
+    openReceivedSheet("oneoff:b1");
+    sheet = receivedSheetHtml();
+    assert.match(sheet, /value="" placeholder="0\.00"/);
+    assert.match(sheet, /No usual amount for this one — it varies, so type what arrived/);
     closeReceivedSheet();
     state.income = [];
     assert.match(receivedPanelHtml("2026-10"), /Add an income row/);
@@ -1425,6 +1440,26 @@ test("Property → rent panel: a deleted account stays itself, and amounts read 
     var panel = { querySelector: function(sel){ var k = /data-as="([^"]+)"/.exec(sel)[1]; return { value: fields[k] }; } };
     var v = agentStatementFormValues(panel);
     assert.deepEqual([v.rent, v.fees, v.waterRates, v.others[0].amount], [2400, 184.8, 1000, 30]);
+  } finally { Object.assign(state, keep); }
+});
+
+test("Property → rent panel: a short month names the reason from the statement", async function(){
+  const { rentPanelHtml } = await import("../src/components/properties.js");
+  const { householdYearWindow } = await import("../src/calc/ledger.js");
+  var keep = { income: state.income, properties: state.properties, assets: state.assets, incomeLog: state.incomeLog, accounts: state.accounts };
+  try {
+    // The window is the household year to today, so the fixture dates come from it — the
+    // rent is high enough that even one day in, the shortfall shows.
+    var win = householdYearWindow();
+    var p = { id: "p1", what: "1 Example St", kind: "IP",
+      income: [{ what: "Rent", amount: 5000, freq: "Weekly", account: "Everyday Account" }],
+      expenses: [{ id: "pmFee6", computed: true, what: "Property manager fee", amount: 350, freq: "Weekly" }],
+      agentStatements: [{ id: "s1", date: win.start, rent: 20000, water: 0, fees: 140, waterRates: 50, others: [], net: 19810, txIds: [] }] };
+    state.incomeLog = [{ id: "in1", date: win.start, amount: 500, target: "rent:p1" }];
+    var html = rentPanelHtml(p, localDateStr());
+    assert.match(html, /less than expected — Manager's fee/);
+    assert.match(html, /Water rates/);
+    assert.doesNotMatch(html, /NaN|undefined/);
   } finally { Object.assign(state, keep); }
 });
 

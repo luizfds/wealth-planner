@@ -1,6 +1,6 @@
 import { state } from "../state.js";
 import { periodsOf } from "../calc/ledger.js";
-import { incomeActuals, incomeTargets } from "../calc/received.js";
+import { incomeActuals, incomeTargets, expectedReceived } from "../calc/received.js";
 import { takeHomeDrifts } from "../calc/takehome.js";
 import { getTaxPeople, takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
@@ -112,11 +112,17 @@ export function receivedSheetHtml(){
     return '<button type="button" class="qlog-chip' + (on ? " is-selected" : "") + '" data-rcv-chip="' + escapeAttr(t.key) + '" aria-pressed="' + on + '">' + escapeAttr(t.label) + '</button>';
   }).join("");
   var cur = targets.find(function(t){ return t.key === receivedSheet.target; });
+  // Item 276: the sheet offers the expected amount — filled in, not just a placeholder — so
+  // logging a pay is confirming it. What the figure is comes with it, so a wrong one is
+  // obvious; an irregular target has no usual amount, and the sheet says so instead.
+  var exp = expectedReceived(receivedSheet.target);
   return '<div class="review-backdrop" data-rcv-backdrop>' +
     '<div class="review-panel qlog-panel" role="dialog" aria-label="Log income received">' +
       '<div class="review-head"><h4>Log income received</h4><button type="button" class="icon-btn" data-rcv-close aria-label="Close">✕</button></div>' +
       '<div class="qlog-amount-row"><span class="qlog-currency" aria-hidden="true">+$</span>' +
-        '<input type="number" step="0.01" inputmode="decimal" id="rcvAmount" class="qlog-amount" placeholder="' + (cur && cur.monthly > 0 && !cur.irregular ? cur.monthly.toFixed(2) : "0.00") + '" aria-label="Amount received"></div>' +
+        '<input type="number" step="0.01" inputmode="decimal" id="rcvAmount" class="qlog-amount" value="' + (exp ? exp.amount.toFixed(2) : "") + '" placeholder="' + (exp ? exp.amount.toFixed(2) : "0.00") + '" aria-label="Amount received"></div>' +
+      (exp ? '<p class="qlog-context">Expected ' + fmtCurrency2.format(exp.amount) + ' — ' + escapeAttr(exp.why) + '. Change it if this one was different.</p>'
+        : '<p class="qlog-context">' + (cur && cur.irregular ? "No usual amount for this one — it varies, so type what arrived." : "No usual amount worked out — type what arrived.") + '</p>') +
       '<div class="qlog-section-label">What was it?</div>' +
       (targets.length ? '<div class="qlog-chips">' + chips + '</div>' : '<p class="qlog-empty">Add an income row first.</p>') +
       (cur && cur.kind === "net" ? '<p class="qlog-context">The pay that landed in your account — after tax and super.</p>' : '') +

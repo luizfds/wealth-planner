@@ -6,6 +6,7 @@ import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, sele
 import { incomeTargets } from "../calc/received.js";
 import { localDateStr } from "../lib/format.js";
 import { createPipModel, interpretPipQuestion, pipModelAvailability } from "../lib/pipmodel.js";
+import { webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
@@ -64,7 +65,11 @@ function openMoneyQuestions(opener){
   const modelRow = dialog.querySelector(".money-questions-model");
   const modelButton = modelRow.querySelector("button");
   const modelStatus = modelRow.querySelector("[role=status]");
-  const modelApi = globalThis.LanguageModel;
+  // Spike (?webllm=1): WebLLM replaces the browser's built-in model as Pip's interpreter.
+  // Default behaviour is untouched — without the param this is exactly the built-in path.
+  const useWebLLM = /[?&]webllm=1\b/.test(location.search);
+  const modelApi = useWebLLM ? webllmProvider() : globalThis.LanguageModel;
+  if(useWebLLM) modelButton.textContent = "Enable WebLLM model";
   const alive = new AbortController();
   let model = null, busy = false;
   let nextSource = null, lastSource = null, context = null, household = state;
@@ -80,15 +85,25 @@ function openMoneyQuestions(opener){
       if(alive.signal.aborted){ ready.destroy(); return; }
       model = ready;
       try { localStorage.setItem(PIP_MODEL_KEY,"1"); } catch {}
-      modelButton.textContent = "Disable local model";
-      modelStatus.textContent = "Local model ready";
+      modelButton.textContent = "Disable " + (useWebLLM ? "WebLLM model" : "local model");
+      modelStatus.textContent = useWebLLM ? "WebLLM model ready · Qwen2.5-0.5B" : "Local model ready";
     }catch{
       modelStatus.textContent = "Local model unavailable. You can still ask Pip or browse commands.";
     }finally{ modelButton.disabled = false; }
   }
 
   pipModelAvailability(modelApi).then(status=>{
-    if(alive.signal.aborted || !["available","downloadable","downloading"].includes(status)) return;
+    if(alive.signal.aborted) return;
+    if(!["available","downloadable","downloading"].includes(status)){
+      // Spike: with ?webllm=1 say why instead of hiding the row — no WebGPU, no WebLLM,
+      // and Pip still works without it. The built-in path keeps hiding the row as before.
+      if(useWebLLM){
+        modelRow.hidden = false;
+        modelButton.disabled = true;
+        modelStatus.textContent = "WebLLM needs WebGPU, which this browser doesn’t offer. Pip still works without it.";
+      }
+      return;
+    }
     modelRow.hidden = false;
     let preferred = false;
     try { preferred = localStorage.getItem(PIP_MODEL_KEY) === "1"; } catch {}
@@ -100,7 +115,7 @@ function openMoneyQuestions(opener){
     if(!model){ enableModel(); return; }
     model.destroy(); model = null;
     try { localStorage.removeItem(PIP_MODEL_KEY); } catch {}
-    modelButton.textContent = "Enable local model";
+    modelButton.textContent = "Enable " + (useWebLLM ? "WebLLM model" : "local model");
     modelStatus.textContent = "Local model disabled";
   });
 

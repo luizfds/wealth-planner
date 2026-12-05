@@ -4,6 +4,11 @@ const KIND = new Map([
   ["largest","What were my biggest purchases"], ["compare","How did spending change"], ["budget","How much is left"],
   ["income","How much income did I receive"], ["balance","What is the balance"], ["bills","What bills are due"]
 ]);
+// The one copy of the classify prompt: the browser's built-in model gets it as an initial prompt,
+// the WebLLM adapter (pipwebllm.js) sends it as the system message — same words, same answers.
+export const PIP_CLASSIFY_SYSTEM = `Classify a question for a household budget app. Output a JSON intent, subject and period.
+Use spending (amount), merchant (spent at a shop), breakdown (category totals), largest (biggest purchases), compare (spending change), budget (amount left), income (recorded money received), balance (current account balance), bills (upcoming bills), or unsupported.
+Copy the exact words naming a budget line, account or shop into subject. Use an empty subject if none. Never invent a subject. Use today, yesterday, this week, last week, this month, last month, this year, last year, last N days, next N days, before payday, YYYY-MM, or from YYYY-MM-DD to YYYY-MM-DD for period. Leave it empty if the question has no period. Use unsupported if a date or filter has no supported equivalent, or if the user wants advice, an edit, or a forecast. You do not answer, estimate, or calculate money.`;
 const RESPONSE = { type:"object", properties:{ intent:{type:"string",enum:[...KIND.keys(),"unsupported"]},
   subject:{type:"string"}, period:{type:"string"} }, required:["intent","subject","period"] };
 const PERIOD = /^(?:today|yesterday|this week|last week|this month|last month|this year|last year|year to date|(?:last|past) \d{1,3} (?:days|months)|next \d{1,2} days|before payday|(?:in )?\d{4}-\d{2}|on \d{4}-\d{2}-\d{2}|from \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2})$/;
@@ -17,9 +22,7 @@ export async function pipModelAvailability(api){
 export function createPipModel(api, signal, progress){
   return api.create({ ...LANGUAGE, signal, monitor: monitor=>{
     monitor.addEventListener("downloadprogress",event=>progress(Math.round(Math.max(0,Math.min(1,event.loaded))*100)));
-  }, initialPrompts:[{role:"system",content:`Classify a question for a household budget app. Output a JSON intent, subject and period.
-Use spending (amount), merchant (spent at a shop), breakdown (category totals), largest (biggest purchases), compare (spending change), budget (amount left), income (recorded money received), balance (current account balance), bills (upcoming bills), or unsupported.
-Copy the exact words naming a budget line, account or shop into subject. Use an empty subject if none. Never invent a subject. Use today, yesterday, this week, last week, this month, last month, this year, last year, last N days, next N days, before payday, YYYY-MM, or from YYYY-MM-DD to YYYY-MM-DD for period. Leave it empty if the question has no period. Use unsupported if a date or filter has no supported equivalent, or if the user wants advice, an edit, or a forecast. You do not answer, estimate, or calculate money.`}] });
+  }, initialPrompts:[{role:"system",content:PIP_CLASSIFY_SYSTEM}] });
 }
 
 // The browser's model can select only a read-only question supported by Pip. Keep dates bounded

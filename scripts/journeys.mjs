@@ -10810,6 +10810,23 @@ const JOURNEYS = {
     await add.locator('.af-big').waitFor();
     await noFieldFocus('advancing the add form opened its next text field');
   },
+  async webllmspike(page){
+    await quiet(page);
+    check(await page.evaluate(()=>matchMedia("(pointer: coarse)").matches),'the browser did not emulate a touch pointer');
+    // ?webllm=1 (set by the runner) with no WebGPU here: the row says why, the button is
+    // disabled, and Pip still answers from the ledger without any model.
+    await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();
+    const dialog = page.getByRole("dialog",{name:"Ask Pip"});
+    const row = dialog.locator(".money-questions-model");
+    await row.waitFor();
+    check(await row.evaluate(el=>!el.hidden),'the WebLLM row stayed hidden with ?webllm=1');
+    check(await row.locator("[data-pip-model]").evaluate(el=>el.disabled),'the WebLLM enable button was not disabled without WebGPU');
+    check((await row.locator("[role=status]").textContent()).includes("WebGPU"),'the WebLLM row did not say why it is unavailable');
+    await dialog.getByLabel("Your question").fill("How much did I spend this month?");
+    await dialog.getByRole("button",{name:"Send"}).tap();
+    await waited(page,()=>document.querySelector(".money-question-answer"),'Pip did not answer without a model');
+    await dialog.locator("[data-money-question-close]").tap();
+  },
   async pipbroaderquestions(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});
@@ -12832,7 +12849,7 @@ if(process.env.SHARD){
   pick = pick.filter((_, i) => i % n === k - 1);
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }

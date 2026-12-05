@@ -3,8 +3,12 @@
 <meta charset="utf-8">
 <!-- v3.202.0 (item 233): what this page may load and run. Inline scripts only by hash (npm run stamp
      works them out — the import map changes every version); styles may be inline (style="" in the markup the
-     components build); network only to this site and the services the app names in Settings. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-yAAaFnC52d0EHIZBXP3Hy4bEVSwUXypqiYYC9WRycLs=' 'sha256-ogL24sunRadwm9LH6Jw0u1aTI7tlA28ySqIHiHCL7gY=' 'sha256-TC3k1aZhoKOF0fgTfkMRjiJE7/T0iFhpm9ITZ+8UoP8=' 'sha256-VEFautmcLJ6vHDDXs6hnZpA05+oTtM11B1NeRi1HLbs='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.dropboxapi.com https://content.dropboxapi.com https://api.coingecko.com https://api.frankfurter.app https://api.frankfurter.dev https://api.anthropic.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+     components build); network only to this site and the services the app names in Settings.
+     WebLLM spike (?webllm=1): cdn.jsdelivr.net serves the engine bundle, huggingface.co + *.cdn.hf.co the
+     model weights (HF redirects downloads to its CDN), raw.githubusercontent.com the WASM model library,
+     and 'wasm-unsafe-eval' lets the runtime compile that WASM. That last token is the real widening:
+     if the spike never ships, all four come back out. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-yAAaFnC52d0EHIZBXP3Hy4bEVSwUXypqiYYC9WRycLs=' 'sha256-ogL24sunRadwm9LH6Jw0u1aTI7tlA28ySqIHiHCL7gY=' 'sha256-TC3k1aZhoKOF0fgTfkMRjiJE7/T0iFhpm9ITZ+8UoP8=' 'sha256-VEFautmcLJ6vHDDXs6hnZpA05+oTtM11B1NeRi1HLbs=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.dropboxapi.com https://content.dropboxapi.com https://api.coingecko.com https://api.frankfurter.app https://api.frankfurter.dev https://api.anthropic.com https://huggingface.co https://*.cdn.hf.co https://raw.githubusercontent.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <!-- Only a fresh visit to the app entry gets the landing page. Run before the app loads to
      avoid flashing Today. Keep the synchronous keys and GitHub Pages path in sync with state.js

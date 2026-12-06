@@ -417,9 +417,8 @@ test("deductions reduce taxable income, and cascade into the levy, the surcharge
     assert.ok(withDeductions.incomeTax < without.incomeTax);
     assert.ok(withDeductions.medicare < without.medicare, "the levy follows taxable income down");
     assert.ok(withDeductions.surchargeIncome < without.surchargeIncome, "and so does surcharge income");
-    // HELP is the exception that proves the rule: repayment income is built on gross, not taxable,
-    // so a work deduction does NOT reduce what you repay.
-    assert.equal(withDeductions.helpRepayment, without.helpRepayment);
+    assert.equal(withDeductions.repaymentIncome, without.repaymentIncome - 8000);
+    assert.ok(withDeductions.helpRepayment < without.helpRepayment);
   });
 });
 

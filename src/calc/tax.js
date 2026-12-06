@@ -1191,7 +1191,8 @@ export function computePersonTax(person, opts){
     gross = statements.gross;
     manualSacrifice = 0; autoSacrifice = 0; sacrifice = 0;
   }
-  var interest = yearMode ? interestIncome(fy, person) : 0;
+  // The selected financial year's bank interest can be used in both estimates.
+  var interest = interestIncome(fy, person);
   if(yearMode && !withoutRental){
     // The rent schedule for that year: actuals typed from the year's documents, the model for any
     // line left blank, and that year's borrowing costs and depreciation rather than this year's.
@@ -1232,39 +1233,18 @@ export function computePersonTax(person, opts){
   // out and the difference arrives as the refund).
   var lito = litoAU(taxable, fy);
   var litoApplied = Math.min(lito, incomeTax);
-  // HELP repayment income is deliberately NOT taxable income. It adds back the two things the tax
-  // system lets you subtract but the repayment system doesn't: reportable super contributions
-  // (salary sacrifice) and a net investment loss. Working it through for this app's own terms:
-  //
-  //   taxable          = gross - sacrifice + ipShare
-  //   repaymentIncome  = taxable + sacrifice + max(0, -ipShare)
-  //                    = gross + ipShare + max(0, -ipShare)
-  //                    = gross + max(0, ipShare)
-  //
-  // i.e. salary sacrificing does not reduce what you repay, and neither does negative gearing —
-  // which is exactly the trap people are surprised by, and the reason to show the figure rather
-  // than let them infer it from taxable income.
-  // Income for surcharge purposes: taxable income plus reportable super contributions, the same
-  // simplification Division 293 already uses here (see div293Income below) — it ignores reportable
-  // fringe benefits and net investment losses, which is stated in the UI rather than hidden.
   var hasCover = !!state.tax.privateHospitalCover;
   var isFamily = !!state.tax.familyThresholds;
   var helpBalance = Math.max(0, Number(settings.helpBalance) || 0);
-  // A named year with income statements knows the real income-test additions: reportable fringe
-  // benefits, reportable super contributions (RESC — salary sacrifice shows here) and any net
-  // investment loss, each added back to taxable income. That is the ATO's definition for the HELP
-  // repayment, the surcharge/rebate tiers and Division 293 alike (v3.29.0). The model keeps its
-  // simpler forms below, which say so in the UI.
-  var incomeTestAdditions = statements
-    ? statements.rfba + statements.resc + Math.max(0, -ipShare)
-    : null;
-  var repaymentIncome = incomeTestAdditions != null
-    ? Math.max(0, taxable + incomeTestAdditions)
-    : Math.max(0, gross + Math.max(0, ipShare));
+  // Both views start with taxable income, including investment income and allowable deductions.
+  // The worksheet can get reportable amounts from statements. The model knows salary sacrifice.
+  var incomeTestAdditions = (statements ? statements.rfba + statements.resc : sacrifice) + Math.max(0, -ipShare);
+  var repaymentIncome = Math.max(0, taxable + incomeTestAdditions);
   var helpRepayment = helpRepaymentAnnual(repaymentIncome, helpBalance, fy);
   // The surcharge IS a tax, unlike the HELP repayment below — so it belongs in totalTax and in the
   // effective rate. Computed after sacrifice because surcharge income adds the sacrifice back.
-  var surchargeIncome = incomeTestAdditions != null ? Math.max(0, taxable + incomeTestAdditions) : Math.max(0, taxable + sacrifice);
+  // The model's surcharge estimate uses salary sacrifice as its only add-back.
+  var surchargeIncome = Math.max(0, taxable + (statements ? incomeTestAdditions : sacrifice));
   // The tier comes from the household's combined income when family thresholds apply; the rate is
   // then charged on this person's own income. See householdSurchargeIncome() for why.
   var tierIncome = isFamily ? (opts && opts._inner ? surchargeIncome : householdSurchargeIncome(opts)) : surchargeIncome;

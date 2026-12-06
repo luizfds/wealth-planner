@@ -2,6 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
+import { periodSelection, setPeriod } from "../src/calc/ledger.js";
 import { computePersonTax } from "../src/calc/tax.js";
 import { personYear, rentalSchedule, rentLineForExpense, setRentalActual, incomeStatementTotals, interestIncome } from "../src/calc/taxyear.js";
 
@@ -152,5 +153,42 @@ test("income tests add back RESC, fringe benefits and a net investment loss (v3.
     // Not taxable income: the same taxable figure as without them.
     alex.incomeStatements[0].resc = 0; alex.incomeStatements[0].rfba = 0;
     assert.equal(Math.round(computePersonTax("Alex", { fy: 2025 }).taxable), Math.round(r.taxable));
+  });
+});
+
+
+test("the model and tax-year worksheet use the same HELP basis with matching income and deductions", function(){
+  withState(function(){
+    var period = periodSelection(), basis = state.yearBasis;
+    try {
+      state.yearBasis = "financial";
+      setPeriod(2025, "", "2026-12-01");
+      state.income = [{ what: "Salary", person: "Alex", incomeType: "Gross", amount: 100000, freq: "Yearly" }];
+      state.tax = { settings: { Alex: { superSacrificeAnnual: 5000, helpBalance: 50000 } } };
+      state.taxYears = {};
+      state.properties = [{ id: "rental", kind: "IP", income: [{ what: "Rent", amount: 20000, freq: "Yearly" }],
+        expenses: [{ what: "Repairs", amount: 24000, freq: "Yearly" }], loans: [] }];
+      state.assets = [
+        { what: "Shares", category: "Shares", person: "Alex", quantity: 1000, dividendPerUnit: 0.7, frankedPct: 100,
+          sales: [{ date: "2025-11-01", proceeds: 8000, costBase: 2000, acquired: "2023-01-01" }] },
+        { what: "Fund", category: "Shares", person: "Alex", taxStatements: [{ fy: 2025, u13: 500 }] }
+      ];
+      var recorded = personYear(2025, "Alex", true);
+      recorded.interest = [{ account: "Joint savings", gross: 3000, sharePct: 50 }];
+      recorded.incomeStatements = [{ payer: "Employer A", gross: 95000, resc: 5000 }];
+      var options = { deductibleItems: [{ what: "Tools", deductible: true, deductiblePct: 100, amount: 1000, freq: "Yearly" }] };
+
+      var model = computePersonTax("Alex", options);
+      var worksheet = computePersonTax("Alex", Object.assign({ fy: 2025 }, options));
+      assert.equal(model.taxable, 96000);
+      assert.equal(model.repaymentIncome, 105000);
+      assert.equal(model.helpRepayment, 5700);
+      assert.equal(worksheet.repaymentIncome, model.repaymentIncome);
+      assert.equal(worksheet.helpRepayment, model.helpRepayment);
+      assert.equal(computePersonTax("Alex", { fy: 2024 }).interestIncome, 0, "interest belongs to its recorded year");
+    } finally {
+      state.yearBasis = basis;
+      setPeriod(period.year, period.month);
+    }
   });
 });

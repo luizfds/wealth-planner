@@ -41,6 +41,15 @@ export function pipModelQuestion(raw, original){
   }catch { return null; }
 }
 
+// A GPU that gives up mid-answer is not a transient error: the S23+ loses its
+// device while the model reads its reply back (`mapAsync` on an unmapped
+// buffer), and re-enabling only repeats the failure. A device-loss failure
+// marks the device unsuitable for the session; anything else may be retried.
+const DEVICE_LOSS = /mapasync|gpubuffer|device ?(was )?lost|unmapped|device ?destroyed/i;
+export function isDeviceLossError(error){
+  return DEVICE_LOSS.test(String(error?.message || error || ""));
+}
+
 export async function interpretPipQuestion(model, original, signal, timeoutMs = 9000){
   const deadline = AbortSignal.timeout(timeoutMs);
   const requestSignal = AbortSignal.any([signal,deadline]);

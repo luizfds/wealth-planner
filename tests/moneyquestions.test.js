@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, cardSpendingSinceRepayment, groundPipInterpretation } from "../src/calc/moneyquestions.js";
 import { demoHousehold } from "../src/calc/demo.js";
+import { periodsOf } from "../src/calc/ledger.js";
 import { filterEntries } from "../src/calc/cashflowlist.js";
 import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
 
@@ -342,7 +343,7 @@ test("Pip resolves written and bare days when answering the general date prompt"
   assert.equal(glimmer.title,"Which dates should I use?");
   assert.equal(glimmer.clarification?.kind,"date");
   const glimmerDone = answerPipQuestion("the 12th",opts,null,glimmer.clarification).answer;
-  assert.equal(glimmerDone.title,"No spending logged · glimmer cafe");
+  assert.equal(glimmerDone.title,"No spending logged · Glimmer Café");
   assert.equal(glimmerDone.source.from,"2026-11-12");
   // The weekday prompt still re-asks instead of guessing a 12th.
   const monday = answerPipQuestion("What did I shell out over at Fern Grocer on Monday?",opts).answer;
@@ -400,7 +401,7 @@ test("Pip resumes a weekday clarification for a shop without recorded transactio
   const clarification = answerPipQuestion("What did I shell out at Glimmer Café on Monday?",opts).answer;
   assert.equal(clarification.title,"Which Monday?");
   const completed = answerPipQuestion("last Monday.",opts,null,clarification.clarification).answer;
-  assert.equal(completed.title,"No spending logged · glimmer cafe");
+  assert.equal(completed.title,"No spending logged · Glimmer Café");
   assert.equal(completed.source.from,"2026-11-02");
   assert.equal(completed.source.to,"2026-11-02");
   assert.equal(completed.source.merchant,"glimmer cafe");
@@ -644,4 +645,88 @@ test("Pip reports card spending since the last repayment from the ledger",()=>{
   const empty = answerPipQuestion("How much do I owe on the Empty Card?",noData).answer;
   assert.equal(empty.title,"Empty Card balance");
   assert.equal(empty.rows[0].value,"No current balance");
+});
+
+test("Pip corrects the merchant or budget line, and says so when the correction names nothing",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12" };
+  // A merchant correction finishes the original question with the new shop.
+  const fern = answerPipQuestion("How much did I spend at Fern Grocer this month?",opts).answer;
+  assert.equal(answerPipQuestion("no, I meant Fern Café",opts,fern.context).answer.title,"$230.00 spent · Fern Café");
+  assert.equal(answerPipQuestion("not that, Fern Café",opts,fern.context).answer.title,"$230.00 spent · Fern Café");
+  assert.equal(answerPipQuestion("not that one, Fern Café",opts,fern.context).answer.title,"$230.00 spent · Fern Café");
+  assert.equal(answerPipQuestion("I meant Fern Grocer",opts,fern.context).answer.title,"No spending logged · Fern Grocer");
+  // A budget-line correction, including a one-letter slip, answers the same way.
+  const eating = answerPipQuestion("How much did I spend on Eating out this month?",opts).answer;
+  assert.equal(answerPipQuestion("no, I meant Groceries",opts,eating.context).answer.title,"$311.01 spent · Groceries");
+  assert.equal(answerPipQuestion("no, I meant grocerie",opts,eating.context).answer.title,"$311.01 spent · Groceries");
+  // A correction that names nothing answerable says so instead of falling back silently.
+  const groc = answerPipQuestion("How much did I spend on Groceries this month?",opts).answer;
+  const unanswered = answerPipQuestion("no, I meant the thing",opts,groc.context).answer;
+  assert.equal(unanswered.title,"I couldn’t work out what you meant");
+  assert.match(unanswered.detail,/Fern Grocer/);
+  // A plain follow-up naming another shop works the same way.
+  assert.equal(answerPipQuestion("What about Fern Café",opts,fern.context).answer.title,"$230.00 spent · Fern Café");
+});
+
+test("Pip answers how the month is going from the plan, the biggest line and the bills due soon",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const lines = [...household.shared, ...household.home["Renting"], ...household.properties[0].expenses];
+  const opts = { household, lines, categories, today, baseMonth:"2026-12", monthlyOf:line=>periodsOf(line.amount,line.freq).monthly };
+  const summary = answerPipQuestion("How am I doing this month?",opts).answer;
+  assert.equal(summary.title,"$1,638.32 spent · $4,649.18 left in the plan");
+  assert.equal(summary.detail,"December 2026 so far. Biggest line: Rent $620.00. Bills due in the next 7 days: $785.00 across 2 bills.");
+  assert.deepEqual(summary.rows,[
+    {label:"Planned",value:"$6,287.50"},
+    {label:"Spent",value:"$1,638.32"},
+    {label:"Left in the plan",value:"$4,649.18"},
+    {label:"Biggest line · Rent",value:"$620.00"},
+    {label:"Bills due in 7 days · 2 bills",value:"$785.00"}
+  ]);
+  assert.deepEqual(summary.source,{kind:"budget",month:"2026-12"});
+  // The obvious variants ask the same thing.
+  for(const question of ["how are we doing this month?","how's my month going?","How am I doing?"]){
+    assert.equal(answerPipQuestion(question,opts).answer.title,summary.title,question);
+  }
+  // Follow-ups work from the summary's context, like a spending answer.
+  assert.equal(answerPipQuestion("and last month?",opts,summary.context).answer.title,"$5,418.65 spent");
+});
+
+test("Pip answers bills before payday now the demo household has pay days",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const lines = [...household.shared, ...household.home["Renting"], ...household.properties[0].expenses];
+  const opts = { household, lines, categories, today, baseMonth:"2026-12" };
+  const answer = answerPipQuestion("What bills are due before payday?",opts).answer;
+  assert.equal(answer.title,"$785.00 across 2 bills");
+  assert.equal(answer.detail,"In your Bills calendar before payday on 15 Dec 2026.");
+  assert.deepEqual(answer.rows,[
+    {label:"Electricity · 9 Dec 2026",value:"$165.00"},
+    {label:"Rent · 10 Dec 2026",value:"$620.00"}
+  ]);
+  assert.equal(household.income.find(line=>line.id==="demo-pay-alex").payDay,15);
+  assert.equal(household.income.find(line=>line.id==="demo-pay-sam").payDay,16);
+});
+
+test("Pip names a shop as typed when it has no recorded name, and keeps the refunds note out of answers",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12" };
+  // A recorded merchant keeps its display name; an unrecorded one keeps the
+  // phrase as typed instead of the lowercased question words.
+  assert.equal(answerPipQuestion("How much did I spend at Fern Café in January 2025?",opts).answer.title,"No spending logged · Fern Café");
+  const glimmer = answerPipQuestion("What did I spend at Glimmer Café on Monday?",opts).answer;
+  assert.equal(answerPipQuestion("last Monday",opts,null,glimmer.clarification).answer.title,"No spending logged · Glimmer Café");
+  // The refunds note lives in the dialog intro now, not on every answer.
+  for(const question of ["How much did I spend on Groceries this month?","How much did I spend on the credit card since I paid it?",
+    "Did I spend more than last month?"]){
+    const answer = answerPipQuestion(question,opts).answer;
+    assert.equal(answer.detail.includes("Uses logged spending after refunds"),false,question);
+  }
 });

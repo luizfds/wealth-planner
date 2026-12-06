@@ -5,7 +5,8 @@ import { currentScenario } from "../calc/engine.js";
 import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
 import { incomeTargets } from "../calc/received.js";
 import { localDateStr } from "../lib/format.js";
-import { createPipModel, interpretPipQuestion, pipModelAvailability } from "../lib/pipmodel.js";
+import { createPipModel, interpretPipQuestion, isDeviceLossError, pipModelAvailability } from "../lib/pipmodel.js";
+import { clearPipConversation, loadPipConversation, pipConversationFingerprint, savePipConversation } from "../lib/pipconversation.js";
 import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses.js";
@@ -16,6 +17,11 @@ import { wirePipCommandMenu } from "./pipcommandmenu.js";
 
 const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
+// A device that lost its GPU mid-answer stays unsuitable for the session, so
+// the re-enable loop never restarts — including after a page reload.
+const PIP_WEBLLM_UNSUITABLE_KEY = "wealthPlanner.pipWebLLMUnsuitable";
+let webllmDeviceUnsuitable = false;
+const pipSessionStore = typeof sessionStorage !== "undefined" ? sessionStorage : null;
 
 function append(parent, tag, text, className){
   const node = document.createElement(tag);
@@ -75,7 +81,7 @@ function openMoneyQuestions(opener){
   dialog.setAttribute("aria-labelledby","moneyQuestionsTitle");
   dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle"><span class="pip-avatar" aria-hidden="true"></span>Ask Pip</h2>' +
     '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask Pip">✕</button></div>' +
-    '<p class="money-questions-private">Questions and answers stay on this device.</p>' +
+    '<p class="money-questions-private">Questions and answers stay on this device. Spending answers use logged spending after refunds.</p>' +
     '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0">' +
     '<p class="money-question-intro">Hi! What’s on your mind about your money?</p></div>' +
     '<div class="money-questions-model" hidden><button class="link-btn" type="button" data-pip-model>Enable local model</button><small role="status"></small></div>' +
@@ -99,7 +105,15 @@ function openMoneyQuestions(opener){
   const useWebLLM = pipWebLLMEnabled();
   const modelApi = useWebLLM ? webllmProvider() : globalThis.LanguageModel;
   const testDetail = useWebLLM ? phoneTestPanel(modelRow) : null;
-  testDetail?.("Setup","Checking device support");
+  if(useWebLLM && (webllmDeviceUnsuitable || pipSessionStore?.getItem(PIP_WEBLLM_UNSUITABLE_KEY) === "1")){
+    // This device already lost its GPU this session: do not offer the model again.
+    webllmDeviceUnsuitable = true;
+    modelRow.hidden = false;
+    modelButton.hidden = true;
+    modelStatus.textContent = "This device can’t run the local model. Pip still works without it.";
+    testDetail?.("Variant",modelApi?.variant || "—");
+    testDetail?.("Setup","Device unsuitable — disabled for this session");
+  } else testDetail?.("Setup","Checking device support");
   const modelName = useWebLLM ? "WebLLM model" : "local model";
   const enableLabel = "Enable " + modelName + (useWebLLM ? " · " + WEBLLM_DOWNLOAD_SIZE : "");
   const readyLabel = useWebLLM ? "WebLLM ready · runs on this device" : "Local model ready";
@@ -107,13 +121,21 @@ function openMoneyQuestions(opener){
   const alive = new AbortController();
   let model = null, download = null, busy = false;
   let nextSource = null;
-  if(conversation?.household!==state || conversation.scenario!==currentScenario()) conversation = newConversation();
+  if(conversation?.household!==state || conversation.scenario!==currentScenario()){
+    conversation = newConversation();
+    // A reload loses the module-level conversation; the session copy brings
+    // it back, messages and pending clarification included, when it is still
+    // this household's conversation.
+    const saved = loadPipConversation(pipSessionStore,pipConversationFingerprint(state));
+    if(saved) Object.assign(conversation,saved);
+  }
   const close = ()=>requestCloseActiveOverlay();
   if(useWebLLM) window.addEventListener("storage",event=>{
     if((event.key === PIP_WEBLLM_KEY || event.key === null) && !pipWebLLMEnabled()) close();
   },{signal:alive.signal});
 
   async function enableModel(){
+    if(webllmDeviceUnsuitable) return;
     download = new AbortController();
     const signal = AbortSignal.any([alive.signal,download.signal]);
     modelButton.disabled = !useWebLLM;
@@ -150,7 +172,7 @@ function openMoneyQuestions(opener){
     }
   }
 
-  pipModelAvailability(modelApi).then(status=>{
+  if(!webllmDeviceUnsuitable) pipModelAvailability(modelApi).then(status=>{
     if(alive.signal.aborted) return;
     testDetail?.("Variant",modelApi?.variant || "—");
     if(!["available","downloadable","downloading"].includes(status)){
@@ -193,6 +215,7 @@ function openMoneyQuestions(opener){
   function resetConversation(){
     log.querySelectorAll(".money-questions-exchange").forEach(exchange=>exchange.remove());
     conversation = newConversation();
+    clearPipConversation(pipSessionStore);
   }
 
   async function ask(value){
@@ -234,9 +257,20 @@ function openMoneyQuestions(opener){
       if(alive.signal.aborted) return;
       if(model.closed){
         model = null;
-        modelButton.textContent = enableLabel;
-        modelStatus.textContent = "WebLLM couldn’t finish. Enable it again to retry.";
-        testDetail?.("Setup","Enable again to retry");
+        if(useWebLLM && result.status==="failed" && isDeviceLossError(result.error)){
+          // The GPU gave up mid-answer: offering re-enable only repeats the
+          // failure. The device stays unsuitable for the session; the real
+          // error stays in Phone test details.
+          webllmDeviceUnsuitable = true;
+          try{ pipSessionStore?.setItem(PIP_WEBLLM_UNSUITABLE_KEY,"1"); }catch{}
+          modelButton.hidden = true;
+          modelStatus.textContent = "This device can’t run the local model. Pip still works without it.";
+          testDetail?.("Setup","Device unsuitable — disabled for this session");
+        }else{
+          modelButton.textContent = enableLabel;
+          modelStatus.textContent = "WebLLM couldn’t finish. Enable it again to retry.";
+          testDetail?.("Setup","Enable again to retry");
+        }
       }else modelStatus.textContent = readyLabel;
       if(thread.household!==state || thread.scenario!==currentScenario()){ resetConversation(); return; }
       const grounded = result.question && groundPipInterpretation(question,result.question,opts);
@@ -245,14 +279,21 @@ function openMoneyQuestions(opener){
         if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = grounded; }
       }
       const outcome = {timeout:"timed out",failed:"failed during inference"};
-      answerMethod = interpreted ? "Interpreted by WebLLM · "+elapsed :
+      const detailedMethod = interpreted ? "Interpreted by WebLLM · "+elapsed :
         "Built-in fallback · WebLLM "+(outcome[result.status] || "couldn’t match the question")+" · "+elapsed;
+      // A failed model gets one plain line on the card; the method and the
+      // real error stay in Phone test details, where they can be diagnosed.
+      answerMethod = interpreted ? detailedMethod :
+        (result.status==="failed" || result.status==="timeout") ?
+          "The on-device model couldn’t run, so I used the built-in answers." : detailedMethod;
       if(result.status === "failed" && result.error){
         // The phone run is the only place the underlying error is visible: name it
         // in diagnostics and the console. "Failed during inference" cannot tell a
         // memory failure from a GPU failure or a question-format failure.
         console.error("WebLLM inference failed" + (result.error.stage ? " (" + result.error.stage + ")" : "") + ":", result.error.message);
-        answerDetail = answerMethod + " — " + (result.error.stage ? result.error.stage + ": " : "") + result.error.message;
+        answerDetail = detailedMethod + " — " + (result.error.stage ? result.error.stage + ": " : "") + result.error.message;
+      }else if(result.status==="failed" || result.status==="timeout"){
+        answerDetail = detailedMethod;
       }
       followAnswer = log.scrollHeight-log.scrollTop-log.clientHeight < 20;
       working.remove();
@@ -269,6 +310,7 @@ function openMoneyQuestions(opener){
     const turn = {question,answer,interpreted,method:useWebLLM && !conversational ? answerMethod : ""};
     thread.messages.push(turn);
     if(thread.messages.length>PIP_HISTORY_LIMIT) thread.messages.shift();
+    savePipConversation(pipSessionStore,thread,pipConversationFingerprint(state));
     renderAnswer(card,turn);
     if(followAnswer) log.scrollTop = log.scrollHeight;
   }

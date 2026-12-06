@@ -13,18 +13,28 @@ function addMonths(ym, k){ var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5
 // the last twelve before this one, or fewer when the line started (or its spending began) later.
 export function typicalMonthly(line, transactions, today, planMonthly){
   var end = addMonths(ymOf(today), -1), start = addMonths(end, -11);
-  var mine = (transactions || []).filter(function(t){ return t && t.linkedExpenseId === line.id && t.date && ymOf(t.date) >= start && ymOf(t.date) <= end; });
+  var mine = (transactions || []).filter(function(t){
+    return t && t.linkedExpenseId === line.id && t.date && t.date <= today && isActiveOn(line, t.date);
+  });
   var from = start;
-  if(line.startDate && ymOf(line.startDate) > from) from = ymOf(line.startDate);
-  var firstEver = (transactions || []).reduce(function(m, t){ return t && t.linkedExpenseId === line.id && t.date && (!m || t.date < m) ? t.date : m; }, "");
+  if(line.startDate){
+    var firstFullMonth = addMonths(ymOf(line.startDate), line.startDate.slice(8, 10) === "01" ? 0 : 1);
+    if(firstFullMonth > from) from = firstFullMonth;
+  }
+  var firstEver = mine.reduce(function(m, t){ return num(t.amount) > 0 && (!m || t.date < m) ? t.date : m; }, "");
   if(firstEver && ymOf(firstEver) > from) from = ymOf(firstEver);
   var months = 0, k = from;
   while(k <= end && months < 12){ months++; k = addMonths(k, 1); }
-  var byMonth = {};
-  mine.forEach(function(t){ var m = ymOf(t.date); if(m >= from) byMonth[m] = (byMonth[m] || 0) + num(t.amount); });
+  var byMonth = {}, paidMonths = new Set();
+  mine.forEach(function(t){
+    var m = ymOf(t.date);
+    if(m < from || m > end || !num(t.amount)) return;
+    byMonth[m] = (byMonth[m] || 0) + num(t.amount);
+    if(num(t.amount) > 0) paidMonths.add(m);
+  });
   var total = Object.keys(byMonth).reduce(function(s, m){ return s + byMonth[m]; }, 0);
-  var monthsOver = planMonthly > 0 ? Object.keys(byMonth).filter(function(m){ return byMonth[m] > planMonthly + 0.5; }).length : 0;
-  return { monthly: months ? Math.round(total / months * 100) / 100 : 0, months: months, monthsSpent: Object.keys(byMonth).length, monthsOver: monthsOver };
+  var monthsOver = planMonthly != null ? Object.keys(byMonth).filter(function(m){ return byMonth[m] > planMonthly + 0.5; }).length : 0;
+  return { monthly: months ? Math.round(total / months * 100) / 100 : 0, months: months, monthsSpent: paidMonths.size, monthsOver: monthsOver, recent: paidMonths.has(end) || paidMonths.has(addMonths(end, -1)) };
 }
 
 // [{ id, what, classification, irregular, freq, planMonthly, typical, months, far, diff, amount, note }], furthest first.

@@ -2,6 +2,11 @@ import { state } from "../state.js";
 import { periodsOf, isActiveOn, resolveSharedAmount } from "./ledger.js";
 import { scenarioTotals } from "./engine.js";
 import { amountChangeFor, setAmountChange } from "./scenariochanges.js";
+import { budgetTransactions } from "./eventsplits.js";
+import { isPropertyMoney, propertyCache } from "./propertymoney.js";
+import { typicalMonthly } from "./adjustplan.js";
+import { lineKind } from "./bills.js";
+import { recentBillAmount } from "./recurring.js";
 
 // ---------------- Trimming the budget (v3.100.0) ----------------
 //
@@ -14,9 +19,8 @@ import { amountChangeFor, setAmountChange } from "./scenariochanges.js";
 //
 // A line is flexible when marked so (line.flexible), or — until it's marked either way — when it's
 // a Wants line spent unevenly (irregular): the lumpy, discretionary money.
-var MIN_MONTHS = 6;
 function r0(n){ return Math.round(n); }
-function shiftIso(iso, months){ var d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1 + months, Number(iso.slice(8, 10))); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function r2(n){ return Math.round(n * 100) / 100; }
 
 export function isFlexible(line){
   if(!line) return false;
@@ -27,16 +31,38 @@ function budgetLines(st){
   return (st.shared || []).filter(function(l){ return l && l.id && !l.computed; });
 }
 
-// What's been spent on each line over the last twelve months, and how many months that covers.
-function actuals(st, today){
-  var from = shiftIso(today, -12), by = {}, first = null;
-  (st.transactions || []).forEach(function(t){
-    if(!t.linkedExpenseId || !t.date || t.date <= from || t.date > today) return;
-    by[t.linkedExpenseId] = (by[t.linkedExpenseId] || 0) + (Number(t.amount) || 0);
-    if(!first || t.date < first) first = t.date;
+function spendingByLine(st, today){
+  var byLine = new Map(), cache = propertyCache(st);
+  budgetTransactions(st).forEach(function(t){
+    if(!t || !t.linkedExpenseId || !t.date || t.date > today || isPropertyMoney(t, st, cache)) return;
+    if(!byLine.has(t.linkedExpenseId)) byLine.set(t.linkedExpenseId, []);
+    byLine.get(t.linkedExpenseId).push(t);
   });
-  var months = first ? Math.min(12, (Date.parse(today) - Date.parse(first)) / (86400000 * 30.44)) : 0;
-  return { by: by, months: months };
+  return byLine;
+}
+
+function comparableSpending(line, transactions, today, planMonthly){
+  var active = transactions.filter(t => isActiveOn(line, t.date));
+  var bill = !line.irregular && lineKind(line, active) === "bill";
+  var namedSubscription = /subscription/i.test(line.category || "") || /\bsubscription\b/i.test(line.what || "");
+  var recent = bill && (line.billKind === "bill" || namedSubscription) ? recentBillAmount(line, active, today) : null;
+  if(recent) return { actualMonthly: r2(periodsOf(recent.amount, line.freq).monthly), suggested: recent.amount, payments: recent.payments };
+
+  var t = typicalMonthly(line, active, today, planMonthly);
+  // Missing months can hide spending. A cut needs a record in each month, and a raise needs
+  // spending above the plan more than once.
+  var raising = t.monthly > planMonthly;
+  var minimum = bill || !raising ? t.months : Math.ceil(t.months * 2 / 3);
+  if(t.monthsSpent < Math.max(3, minimum) || !t.recent || !(t.monthly > 0) || (raising && t.monthsOver < 2)) return null;
+  return { actualMonthly: t.monthly, suggested: r2(t.monthly / periodsOf(1, line.freq).monthly), months: t.months, monthsSpent: t.monthsSpent };
+}
+
+export function spendingDriftKey(id){ return "inbox:drift|" + id; }
+
+export function spendingEvidenceText(row){
+  return row.payments ? row.payments + " recent payments" :
+    row.monthsSpent === row.months ? row.months + " completed months" :
+      "spending logged in " + row.monthsSpent + " of " + row.months + " completed months";
 }
 
 // Similar subscriptions: two of a kind is worth a look (two cloud storage plans, two video services).
@@ -51,26 +77,27 @@ export function trimReport(opts){
   opts = opts || {};
   var st = opts.state || state;
   var today = opts.today;
-  var a = actuals(st, today);
+  var byLine = spendingByLine(st, today);
   var lines = budgetLines(st).filter(function(l){ return isActiveOn(l, today); });
-  // Budgeted well above what's actually spent — once enough is logged to say.
-  var over = a.months >= MIN_MONTHS ? lines.map(function(l){
+  var over = [], under = [], assessed = 0;
+  lines.forEach(function(l){
+    var tx = byLine.get(l.id);
+    if(!tx) return;
     var planned = periodsOf(Number(l.amount) || 0, l.freq).yearly;
-    var actual = (a.by[l.id] || 0) * 12 / Math.max(1, a.months);
-    return { id: l.id, what: l.what || "Line", category: l.category || "", freq: l.freq, planned: r0(planned), actual: r0(actual), gap: r0(planned - actual),
-      suggested: Math.round(actual / Math.max(1, periodsOf(1, l.freq).yearly) * 100) / 100 };
-  }).filter(function(x){ return x.planned > 0 && x.gap >= 300 && x.actual < x.planned * 0.75; })
-    .sort(function(x, y){ return y.gap - x.gap; }) : [];
-  // November 2026: and the other way — spent well above what's budgeted, which makes every scenario look better than
-  // life is. Only lines with spending logged against them.
-  var under = a.months >= MIN_MONTHS ? lines.map(function(l){
-    if(!a.by[l.id]) return null;
-    var planned = periodsOf(Number(l.amount) || 0, l.freq).yearly;
-    var actual = a.by[l.id] * 12 / Math.max(1, a.months);
-    return { id: l.id, what: l.what || "Line", category: l.category || "", freq: l.freq, planned: r0(planned), actual: r0(actual), gap: r0(actual - planned),
-      suggested: Math.round(actual / Math.max(1, periodsOf(1, l.freq).yearly) * 100) / 100 };
-  }).filter(function(x){ return x && x.gap >= 300 && x.actual > x.planned * 1.25; })
-    .sort(function(x, y){ return y.gap - x.gap; }) : [];
+    var estimate = comparableSpending(l, tx, today, planned / 12);
+    if(!estimate || !Number.isFinite(estimate.suggested) || estimate.suggested <= 0) return;
+    assessed++;
+    if(st.tidyOk?.[spendingDriftKey(l.id)]) return;
+    var actual = periodsOf(estimate.suggested, l.freq).yearly;
+    var change = actual - planned;
+    var threshold = estimate.payments ? Math.max(periodsOf(2, l.freq).yearly, planned * 0.1) : Math.max(300, planned * 0.25);
+    if(change === 0 || Math.abs(change) < threshold) return;
+    var row = { ...estimate, id: l.id, what: l.what || "Line", category: l.category || "", freq: l.freq,
+      planned: r0(planned), plannedMonthly: r2(planned / 12), actual: r0(actual), gap: r0(Math.abs(change)) };
+    (change > 0 ? under : over).push(row);
+  });
+  over.sort((x, y) => y.gap - x.gap);
+  under.sort((x, y) => y.gap - x.gap);
   // The flexible lines, biggest first, with what halving or pausing each frees.
   var flex = lines.filter(isFlexible).map(function(l){
     var y = periodsOf(Number(l.amount) || 0, l.freq).yearly;
@@ -87,17 +114,16 @@ export function trimReport(opts){
     if(hit.length >= 2) dupes.push({ family: f.name, lines: hit.map(function(l){ return { id: l.id, what: l.what, yearly: r0(periodsOf(Number(l.amount) || 0, l.freq).yearly) }; }) });
   });
   return {
-    months: a.months, over: over, overYearly: over.reduce(function(s, x){ return s + x.gap; }, 0),
+    assessed: assessed, over: over, overYearly: over.reduce(function(s, x){ return s + x.gap; }, 0),
     under: under, underYearly: under.reduce(function(s, x){ return s + x.gap; }, 0),
     flexible: flex, flexibleYearly: flex.reduce(function(s, x){ return s + x.yearly; }, 0),
     wants: wants, duplicates: dupes
   };
 }
 
-// The lines far from what's spent that Checks offers to set (calc/integrity.js): above or below, but only lines with
-// spending logged against them — a line with nothing logged may simply not be logged, and $0 is no fix for a rent.
+// The same comparisons feed Checks and Pip, in the same order.
 export function spendingDrift(r){
-  return (r.over || []).filter(function(x){ return x.actual > 0; }).concat(r.under || []);
+  return (r.over || []).concat(r.under || []);
 }
 // Sets each line ({ id, suggested } from trimReport's over and under) to what's spent on it, in the household budget.
 // → [{ l, was }] for an undo.

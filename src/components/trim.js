@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { trimReport, leanLevel, leanEffect } from "../calc/trim.js";
+import { spendingEvidenceText, trimReport, leanLevel, leanEffect } from "../calc/trim.js";
 import { canBuy } from "../calc/canbuy.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -22,14 +22,14 @@ export function renderTrim(){
   var r = trimReport({ today: today });
   el.innerHTML = trimHtml(r, trimScenario(), today);
   var cnt = document.getElementById("trimCount");
-  if(cnt) cnt.textContent = r.overYearly > 0 ? money(r.overYearly) + "/yr budgeted, not spent" : "";
+  if(cnt) cnt.textContent = r.overYearly > 0 ? money(r.overYearly) + "/yr above recent spending" : "";
 }
 export function trimHtml(r, scenario, today){
   var html = "";
   // 1. Budgeted above what's spent — and (November 2026) spent above what's budgeted.
   var setBtn = function(x){ return '<div class="rc-actions"><button type="button" class="btn btn-sm" data-trim-set="' + escapeAttr(x.id) + '" data-trim-to="' + x.suggested + '">Set to ' + fmtCurrency2.format(x.suggested) + ' ' + escapeAttr(String(x.freq || "").toLowerCase()) + '</button></div>'; };
   var row = function(x, word){
-    return '<div class="rc-row"><div class="rc-main"><b>' + escapeAttr(x.what) + '</b><small>budgeted ' + money(x.planned) + '/yr · spent ' + money(x.actual) + ' in the last ' + Math.round(r.months) + ' months</small></div>' +
+    return '<div class="rc-row"><div class="rc-main"><b>' + escapeAttr(x.what) + '</b><small>budgeted ' + money(x.planned) + '/yr · about ' + money(x.actual) + '/yr based on ' + spendingEvidenceText(x) + '</small></div>' +
       '<span class="rc-amt">' + money(x.gap) + '<small>/yr ' + word + '</small></span>' + setBtn(x) + '</div>';
   };
   if(r.over.length){

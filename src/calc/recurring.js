@@ -1,5 +1,6 @@
 import { merchantKey, suggestedLineName } from "./import-rules.js";
 import { periodsOf } from "./ledger.js";
+import { isPropertyMoney, propertyCache } from "./propertymoney.js";
 
 // ---------------- Recurring payments and subscriptions (v3.66.0) ----------------
 //
@@ -51,6 +52,27 @@ export function cadenceOf(dates){
   return agree >= Math.ceil(gaps.length * 0.7) ? c.freq : null;
 }
 
+// Keep positions aligned with the ledger. Review actions use them to link real charges.
+export function recurringBudgetTransactions(st){
+  const cache = propertyCache(st);
+  return (st.transactions || []).map(t => t && !t.trip && !t.project && !t.splitGroup && !t.forProperty &&
+    !isPropertyMoney(t, st, cache) ? t : null);
+}
+
+// A bill with three recent, comparable charges at its planned cadence has a per-payment estimate.
+export function recentBillAmount(line, transactions, today){
+  const cadence = CADENCES.find(c => c.freq === line.freq);
+  if(!cadence) return null;
+  const recent = transactions.filter(t => Number(t.amount) > 0).sort((a, b) => a.date.localeCompare(b.date)).slice(-3);
+  if(recent.length < 3 || days(recent[2].date, today) > cadence.days * 1.4 ||
+    cadenceOf(recent.map(t => t.date)) !== line.freq) return null;
+  const amounts = recent.map(t => Number(t.amount));
+  const amount = median(amounts);
+  if(amounts.some(a => Math.abs(a - amount) > Math.max(1, amount * 0.15))) return null;
+  if(transactions.some(t => Number(t.amount) < 0 && recent.some(r => r.id && t.refundOf === r.id))) return null;
+  return { amount: round(amount), payments: recent.length };
+}
+
 // v3.179.0 (item 205): every payee that charges on a steady rhythm about the same each time, budgeted
 // or not, with each charge in date order and whether it has stopped (nothing for more than two cycles
 // and a bit). opts.includeLinked: count charges already filed to a budget line (the subscriptions list
@@ -59,7 +81,7 @@ export function repeatingPayees(transactions, today, opts){
   opts = opts || {};
   var groups = {};
   (transactions || []).forEach(function(t, i){
-    if(!t || (!opts.includeLinked && t.linkedExpenseId) || !(Number(t.amount) > 0) || !t.date) return;
+    if(!t || (!opts.includeLinked && t.linkedExpenseId) || !(Number(t.amount) > 0) || !t.date || (today && t.date > today)) return;
     var key = merchantKey(t.what || "");
     if(!key) return;
     var g = groups[key] = groups[key] || { key: key, keys: [key], label: t.what, items: [] };
@@ -82,7 +104,7 @@ export function repeatingPayees(transactions, today, opts){
     var cad = CADENCES.find(function(c){ return c.freq === freq; });
     var cats = g.items.map(function(x){ return x.category; }).filter(Boolean);
     out.push({ key: k, keys: g.keys || [k], name: suggestedLineName(k), label: g.label, freq: freq, amount: round(med), count: g.items.length, last: last,
-      monthly: round(periodsOf(med, freq).monthly), category: cats.length ? cats[cats.length - 1] : "", indices: g.items.map(function(x){ return x.index; }),
+      monthly: round(periodsOf(med, freq).monthly), category: cats.length ? cats[cats.length - 1] : "", indices: charges.map(function(x){ return x.index; }),
       charges: charges, cycleDays: cad.days, stopped: !!(today && days(last, today) > cad.days * 2.2) });
   });
   return out.sort(function(a, b){ return b.monthly - a.monthly; });
@@ -133,7 +155,16 @@ function mergeFollowOns(groups){
 }
 
 export function unbudgetedRecurring(transactions, today){
-  return repeatingPayees(transactions, today).filter(function(r){ return !r.stopped; }).map(function(r){
+  const linked = new Map();
+  for(const t of transactions || []){
+    if(!t?.linkedExpenseId || !t.date || (today && t.date > today) || !(Number(t.amount) > 0)) continue;
+    const key = merchantKey(t.what || "");
+    if(!linked.has(key)) linked.set(key, []);
+    linked.get(key).push(t);
+  }
+  return repeatingPayees(transactions, today).filter(r => !r.stopped && !(linked.get(r.key) || []).some(t =>
+    Math.abs(days(t.date, r.last)) <= r.cycleDays * 2 &&
+    Math.abs(Number(t.amount) - r.amount) <= Math.max(2, r.amount * 0.15))).map(function(r){
     return { key: r.key, name: r.name, label: r.label, freq: r.freq, amount: r.amount, count: r.count, last: r.last, monthly: r.monthly, category: r.category, indices: r.indices };
   });
 }
@@ -189,7 +220,7 @@ export function catchAllSuggestions(lines, transactions, today, opts){
   (lines || []).filter(isCatchAllLine).forEach(function(line){
     var groups = {};
     (transactions || []).forEach(function(t, i){
-      if(!t || t.linkedExpenseId !== line.id || !t.date || t.date <= since) return;
+      if(!t || t.linkedExpenseId !== line.id || !t.date || t.date <= since || t.date > today) return;
       var key = merchantKey(t.what || "");
       if(!key) return;
       var k = kindOf(key);

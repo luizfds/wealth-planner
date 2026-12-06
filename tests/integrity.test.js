@@ -145,18 +145,17 @@ test("budget lines far from what's spent, both ways: Trim finds them, Checks say
   const shared = [{ id: "groc", what: "Groceries", amount: 500, freq: "Monthly" }, { id: "fun", what: "Going out", amount: 200, freq: "Monthly" }, { id: "rent", what: "Rent", amount: 2000, freq: "Monthly" }];
   withState({ shared, transactions: tx }, function(){
     const r = trimReport({ state, today: TODAY });
-    // Trim's months run from the first spending logged, so the monthly figures are near, not exactly, what's spent.
     assert.deepEqual(r.under.map(x => x.id), ["groc"], "spent above the budget");
-    assert.ok(Math.abs(r.under[0].suggested - 900) < 90);
-    assert.deepEqual(r.over.map(x => x.id), ["rent", "fun"], "budgeted above spending — the rent with nothing logged too, in Trim");
+    assert.equal(r.under[0].suggested, 900);
+    assert.deepEqual(r.over.map(x => x.id), ["fun"], "unlogged rent has no comparison");
     assert.deepEqual(spendingDrift(r).map(x => x.id), ["fun", "groc"], "but Checks offers only lines with spending logged");
     const c = integrityChecks(state, TODAY).find(x => x.id === "int-budget-drift");
     assert.match(c.title, /^2 budget lines far from what you spend/);
-    assert.match(c.detail, /“Groceries” \$6,000 planned, \$1[01],\d{3} spent/);
+    assert.match(c.detail, /“Groceries” \$500\/mo planned, about \$900\/mo/);
     assert.equal(c.fix.kind, "budget-to-spending");
     const undo = setLinesToSpending(state, spendingDrift(r));
     assert.deepEqual(undo.map(u => u.was), [200, 500]);
-    assert.deepEqual([shared[0].amount, shared[1].amount, shared[2].amount], [r.under[0].suggested, r.over[1].suggested, 2000], "a line without spending logged is left alone");
+    assert.deepEqual([shared[0].amount, shared[1].amount, shared[2].amount], [r.under[0].suggested, r.over[0].suggested, 2000], "a line without spending logged is left alone");
     assert.equal(integrityChecks(state, TODAY).find(x => x.id === "int-budget-drift"), undefined);
   });
 });

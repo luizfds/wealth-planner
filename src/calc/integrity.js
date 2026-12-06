@@ -17,7 +17,7 @@
 import { depositBalance, purchaseFigures, loanHoldsFees } from "./purchase.js";
 import { accountBalance, isAgentType, accountTypeLabel } from "./accounts.js";
 import { looksLikeAgentAccount } from "./agentstatement.js";
-import { trimReport, spendingDrift } from "./trim.js";
+import { trimReport, spendingDrift, spendingEvidenceText } from "./trim.js";
 import { strays } from "./tidy.js";
 
 /** @param {any} v */
@@ -194,9 +194,9 @@ export function integrityChecks(st, today){
   var trim = trimReport({ state: st, today: today });
   var drift = spendingDrift(trim), under = trim.under || [];
   if(drift.length){
-    var said = drift.slice(0, 3).map(function(x){ return "“" + x.what + "” " + money(x.planned) + " planned, " + money(x.actual) + " spent"; });
+    var said = drift.slice(0, 3).map(function(x){ return "“" + x.what + "” " + money(x.plannedMonthly) + "/mo planned, about " + money(x.actualMonthly) + "/mo from " + spendingEvidenceText(x); });
     add({ id: "int-budget-drift", severity: "info", confidence: "likely", title: plural(drift.length, "budget line") + " far from what you spend",
-      detail: said.join("; ") + (drift.length > 3 ? "; and " + (drift.length - 3) + " more" : "") + " — a year, over the last " + Math.round(trim.months) + " months. Every scenario plans with the budget" +
+      detail: said.join("; ") + (drift.length > 3 ? "; and " + (drift.length - 3) + " more" : "") + ". Every scenario plans with the budget" +
         (under.length ? (drift.length > under.length ? " — these make it look better than it is in some places and worse in others." : " — these make it look better than it is.") : " — these make it look worse than it is."),
       where: { page: "expenses", sub: "budget", label: "Open the budget" }, fix: { label: "Set " + (drift.length === 1 ? "it" : "all " + drift.length) + " to what you spend", kind: "budget-to-spending" } });
   }

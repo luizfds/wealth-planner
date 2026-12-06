@@ -85,7 +85,13 @@ function flipTaxCardFromSwipe(e){
 // ---------------- Tax return worksheet ----------------
 // Every edit re-runs the year's figures and re-renders the section. Inputs commit on "change"
 // (blur / Enter / select), not per keystroke, so a re-render never takes focus mid-number.
-function afterTaxYearEdit(){
+function afterTaxYearEdit(kind){
+  if(kind === "int"){
+    // Bank interest also feeds the model and the cash flow it derives from assessed tax.
+    recalcComputedItems();
+    commit(["taxYears", "income"]);
+    return;
+  }
   renderTaxYear();
   persist();
 }
@@ -204,8 +210,9 @@ function onTaxYearChange(e){
   if(t.hasAttribute("data-ty-kind")){
     var tyKey = t.getAttribute("data-ty-key");
     if(t.type === "number" && !readInput(t, taxYearRule(tyKey))) return;
-    taxYearSetField(t.getAttribute("data-ty-kind"), t.getAttribute("data-ty-person"), Number(t.getAttribute("data-ty-index")), t.getAttribute("data-ty-key"), t.value);
-    afterTaxYearEdit();
+    var kind = t.getAttribute("data-ty-kind");
+    taxYearSetField(kind, t.getAttribute("data-ty-person"), Number(t.getAttribute("data-ty-index")), t.getAttribute("data-ty-key"), t.value);
+    afterTaxYearEdit(kind);
   }
 }
 
@@ -496,8 +503,8 @@ export function wireTax(){  peopleTable = document.getElementById("peopleTable")
     if(del){
       var kind = del.getAttribute("data-ty-del"), who = del.getAttribute("data-ty-person"), i = Number(del.getAttribute("data-ty-index"));
       var removed = taxYearDeleteRow(kind, who, i);
-      afterTaxYearEdit();
-      if(removed) showUndoToast("Row deleted", function(){ taxYearRestoreRow(kind, who, i, removed); afterTaxYearEdit(); });
+      afterTaxYearEdit(kind);
+      if(removed) showUndoToast("Row deleted", function(){ taxYearRestoreRow(kind, who, i, removed); afterTaxYearEdit(kind); });
       return;
     }
     var lodge = e.target.closest("[data-ty-lodge]");

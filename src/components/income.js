@@ -858,9 +858,9 @@ var TAX_NOTE_HELP = {
   "cgt": "Recorded under 'Record a sale' on a Shares holding. Held more than 12 months, an individual's gain is halved before tax.",
   "fund": "From annual tax statements entered on Shares holdings (Investments). The income labels go into taxable income as they are; capital gains go through the capital gains figure above.",
   "div": "Taken from Shares holdings with a dividend per unit set on Investments. Australian franking credits are refundable, so a low-income holder can receive more than the company distributed.",
-  "deduct": "A deduction reduces the income you're taxed on; it isn't a refund of itself. Flag a budget line as deductible under More options on Money. Taken from budget lines flagged as work-related on Money. They reduce taxable income, which also reduces the Medicare levy and can move you under a surcharge tier — but not your HELP repayment, which is worked out on gross income.",
+  "deduct": "Flag a budget line as deductible under More options on Money. Work-related deductions reduce taxable income and can lower income tax, the Medicare levy and compulsory HELP repayments.",
   "mls": "Income for surcharge purposes is approximated as taxable income + your reportable super contributions, ignoring reportable fringe benefits and net investment losses — the same simplification Division 293 uses here.",
-  "help": "Compulsory repayment, worked out as a flat percentage of your repayment income — which adds back salary sacrifice and any rental loss, so neither of those reduces it."
+  "help": "HELP repayment income starts with taxable income, including investment income and capital gains. The estimate adds back net rental losses and reportable super contributions. Returns also uses reportable fringe benefits from recorded income statements."
 };
 
 // A note keeps its warning/figure on screen; its explanation follows behind the section’s ⓘ.
@@ -897,7 +897,7 @@ function taxPersonFrontBodyHtml(person, r){
         : (fmtCurrency0.format(r.totalConcessional) + ' of ' + fmtCurrency0.format(r.capAvailable) + ' used' + (r.autoSacrifice > 0 || r.manualSacrifice > 0 ? ' (SG ' + fmtCurrency0.format(r.sg) + (r.autoSacrifice > 0 ? ' + bonus/income sacrifice ' + fmtCurrency0.format(r.autoSacrifice) : '') + (r.manualSacrifice > 0 ? ' + manual sacrifice ' + fmtCurrency0.format(r.manualSacrifice) : '') + ')' : '') + ' · ' + fmtCurrency0.format(r.superNet) + ' into super after 15% tax')
       ) +
     '</div>' +
-    '<div class="tax-cap-note tax-div293-note warn"' + (r.div293Tax > 0.5 ? '' : ' hidden') + '>Division 293: your income is over the $250,000 threshold, so an extra 15% applies to ' + fmtCurrency0.format(Math.min(r.totalConcessional, r.capAvailable)) + ' of low-tax super contributions — ' + fmtCurrency0.format(r.div293Tax) + '/yr, assessed separately by the ATO (not withheld from take-home above).</div>' + taxNoteHelpHtml("div293", r.div293Tax > 0.5) +
+    '<div class="tax-cap-note tax-div293-note warn"' + (r.div293Tax > 0.5 ? '' : ' hidden') + '>Division 293: your income is over the $250,000 threshold, so an extra 15% applies to ' + fmtCurrency0.format(Math.min(r.totalConcessional, r.capAvailable)) + ' of low-tax super contributions — ' + fmtCurrency0.format(r.div293Tax) + '/yr, assessed separately by the ATO (not included in the take-home estimate above).</div>' + taxNoteHelpHtml("div293", r.div293Tax > 0.5) +
     '<div class="tax-cap-note tax-mscb-note"' + (r.superOverCap ? '' : ' hidden') + '>Your ordinary earnings are over the ' + fmtCurrency0.format(MAX_SUPER_BASE) + '/yr Maximum Super Contribution Base, so employer super isn\'t compulsory on the excess — SG above is capped accordingly.</div>' + taxNoteHelpHtml("mscb", r.superOverCap) +
     // HELP is its own note rather than a line in the cap note above, because it isn't a super
     // figure and it isn't a tax — it's a debt repayment coming out of the same pay. The "next
@@ -1010,7 +1010,7 @@ function helpNoteText(r){
       " repayment income — marginal since FY25/26, " + fmtPercent1.format(r.helpRate) + " on your next dollar"
     : "HELP/HECS: " + fmtPercent1.format(r.helpRate) + " of " + fmtCurrency0.format(r.repaymentIncome) +
       " repayment income = " + fmtCurrency0.format(r.helpRepayment) + "/yr";
-  return head + ", withheld from take-home above. " +
+  return head + ", included in the take-home estimate above. " +
     fmtCurrency0.format(r.helpBalance) + " owing" +
     (r.helpRepayment > 0 ? ", " + fmtCurrency0.format(r.helpBalanceAfter) + " after this year" : "") + "." +
     (r.helpNext
@@ -1138,7 +1138,7 @@ export function patchAllTaxPersonOutputs(){
     var div293Note = panel.querySelector(".tax-div293-note");
     if(div293Note){
       div293Note.hidden = !(r.div293Tax > 0.5);
-      div293Note.textContent = "Division 293: your income is over the $250,000 threshold, so an extra 15% applies to " + fmtCurrency0.format(Math.min(r.totalConcessional, r.capAvailable)) + " of low-tax super contributions — " + fmtCurrency0.format(r.div293Tax) + "/yr, assessed separately by the ATO (not withheld from take-home above).";
+      div293Note.textContent = "Division 293: your income is over the $250,000 threshold, so an extra 15% applies to " + fmtCurrency0.format(Math.min(r.totalConcessional, r.capAvailable)) + " of low-tax super contributions — " + fmtCurrency0.format(r.div293Tax) + "/yr, assessed separately by the ATO (not included in the take-home estimate above).";
     }
     var mscbNote = panel.querySelector(".tax-mscb-note");
     if(mscbNote) mscbNote.hidden = !r.superOverCap;

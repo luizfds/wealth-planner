@@ -15,7 +15,7 @@ import { classifyPipIntent } from "../lib/pipintent.js";
 
 const spendingWords = /\b(spend|spent|spending|pay|paid|bought|purchases?|transactions?|outgoings|expenses)\b/;
 const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down|month (?:to|over) month)\b/;
-const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d)\b|\b(?:all time|since|week before|month before|on (?:\d|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
+const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d+)\b|\b(?:all time|since|week before|month before|on (?:\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
 const followWords = /^(and\b|what about\b|how about\b|only\b|just\b)/;
 const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/;
 const money = value=>fmtCurrency2.format(value);

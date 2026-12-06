@@ -86,6 +86,7 @@ test("bills use the calendar, including linked automatic payments and the next s
   assert.match(bills.detail,/before payday on 10 Nov 2026/);
   assert.deepEqual(bills.rows,[{label:"Internet direct debit · 7 Nov 2026",value:"$50.00"}]);
   assert.equal(ask("What bills are due today?").title,"No bills found");
+  assert.match(ask("What bills are due in the next 12 days?").detail,/17 Nov 2026/);
   assert.equal(ask("What bills are due before payday?",null,{...options,household:{transactions:[]}}).source.kind,"income");
 });
 
@@ -229,6 +230,8 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
     "What did I shell out over at Fern Grocer since last payday?",
     "How much was Example Debit last Tuesday?",
     "How much did I spend at Fern Grocer on Monday?",
+    "How much did I spend at Fern Grocer on 12?",
+    "How much did I spend at Fern Grocer next 12 days?",
     "Book a dentist and pay the invoice",
     "How much was spent at Fern Grocer and Paper Boat Café this month?"
   ]){

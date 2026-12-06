@@ -4770,7 +4770,7 @@ worksheets. Land-tax estimates show the assessment year, check date and official
 QLD, with a reminder for newer assessments. Tests pin the general rates and thresholds, including the
 NSW exemption at exactly $1,075,000.
 
-## 262. `[ ]` The remaining small tax corrections
+## 262. `[~]` The remaining small tax corrections
 Do: the 12-month CGT discount is a day off across a leap-year 29 February (`CGT_DISCOUNT_MIN_DAYS = 366`,
 calc/tax.js) — check the calendar months, not a day count. The Medicare levy uses singles thresholds only,
 though the household can already say it uses family thresholds. Excess concessional contributions are

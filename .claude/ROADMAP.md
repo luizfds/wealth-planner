@@ -4744,7 +4744,7 @@ balances. Retirement uses current net rental cash flow until an active-scenario 
 net proceeds once and keeps unsold rental equity in the Age Pension assets estimate. Regression tests
 cover the preservation boundary, a cash gap before that boundary, and sale timing.
 
-## 259. `[ ]` HELP repayment income on the same basis in both modes
+## 259. `[~]` HELP repayment income on the same basis in both modes
 Do: in model mode the repayment income is gross plus any positive property share (calc/tax.js), leaving out
 dividends, interest and capital gains that the year mode includes from the statements. Build it the same way
 in both modes.

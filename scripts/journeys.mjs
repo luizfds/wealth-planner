@@ -10918,12 +10918,18 @@ const JOURNEYS = {
       check(await page.evaluate(()=>globalThis.testPipWorkers[1].message.type === "load"),
         "a conversational question was sent to WebLLM");
     }
+    await ask("What did I shell out over at Glimmer Café?");
+    await dialog.locator(".money-question-answer").last().getByText("Local intent classifier",{exact:true}).waitFor();
+    check(await page.evaluate(()=>globalThis.testPipWorkers[1].message.type === "load"),
+      "a locally interpreted question was sent to WebLLM");
+
     const composer = dialog.getByLabel("Your question");
     const send = dialog.getByRole("button",{name:"Send",exact:true});
     await page.evaluate(()=>{ globalThis.holdPipReply = true; });
-    await ask("What did I shell out over at Glimmer Café?");
+    const question = "What amount did my records put against Glimmer Café?";
+    await ask(question);
     const exchange = dialog.locator(".money-questions-exchange").last();
-    await exchange.locator(".money-question-text").filter({hasText:"What did I shell out over at Glimmer Café?"}).waitFor();
+    await exchange.locator(".money-question-text").filter({hasText:question}).waitFor();
     await exchange.getByText("Working on your question…",{exact:true}).waitFor();
     check(await composer.inputValue()==="", "Send left the submitted question in the composer");
     check(!await send.isEnabled(),"Send stayed enabled while a reply was pending");
@@ -10934,12 +10940,12 @@ const JOURNEYS = {
       globalThis.holdPipReply = false;
       globalThis.testPipWorkers[1].reply("answer",'{"intent":"merchant","subject":"Glimmer Café","period":"this month"}');
     });
-    await dialog.getByText(/I read this as/).waitFor();
+    await exchange.getByText(/I read this as/).waitFor();
     check(await composer.inputValue()==="My next draft","the reply cleared a new draft");
     check(await send.isEnabled(),"Send stayed disabled after the reply");
     check(await conversation.evaluate(el=>el===document.activeElement),"the reply stole focus from the conversation");
-    await dialog.getByText("$35.00 spent · Glimmer Café",{exact:true}).waitFor();
-    await dialog.locator(".money-question-answer").last().getByText(/^Interpreted by WebLLM/).waitFor();
+    await exchange.getByText("$35.00 spent · Glimmer Café",{exact:true}).waitFor();
+    await exchange.getByText(/^Interpreted by WebLLM/).waitFor();
     await dialog.getByText("Phone test details",{exact:true}).tap();
     await dialog.getByText("Qwen 2.5 0.5B · f32",{exact:true}).waitFor();
     await dialog.getByText(/^Ready in /).waitFor();
@@ -11032,8 +11038,10 @@ const JOURNEYS = {
     check(await dialog.isVisible(),'Escape on the command list closed the conversation');
     await ask('What can you do?');
     await dialog.locator('.money-question-answer').last().getByRole('button',{name:'Browse commands',exact:true}).waitFor();
-    await ask('How much did I spend at Glimmer Cafe yesterday?');
-    await dialog.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
+    await ask('What did I shell out over at Glimmer Cafe yesterday?');
+    const merchantAnswer = dialog.locator('.money-question-answer').last();
+    await merchantAnswer.getByText(/^I read this as/).waitFor();
+    await merchantAnswer.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
     await ask('What is the balance in Example Debit?');
     await dialog.getByText('$665.00',{exact:true}).waitFor();
     await ask('How much income did I receive this week?');
@@ -11073,7 +11081,7 @@ const JOURNEYS = {
     check(await page.evaluate(()=>globalThis.pipBrowserTest.created===0),'Pip started a model download before activation');
     await enable.click();
     await dialog.getByText('Local model ready',{exact:true}).waitFor();
-    await ask('What did I shell out over at Glimmer Café?');
+    await ask('What amount did my records put against Glimmer Café?');
     await dialog.getByText(/I read this as/).waitFor();
     await dialog.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
     check(await page.evaluate(()=>globalThis.pipBrowserTest.prompted===1),'the browser model did not interpret the question');

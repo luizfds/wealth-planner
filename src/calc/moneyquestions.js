@@ -11,9 +11,11 @@ import { splitPurchases } from "./splitpurchases.js";
 import { matchesCashflowText } from "./cashflowlist.js";
 import { addDays } from "./weekrecap.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
+import { classifyPipIntent } from "../lib/pipintent.js";
 
 const spendingWords = /\b(spend|spent|spending|pay|paid|bought|purchases?|transactions?|outgoings|expenses)\b/;
-const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down)\b/;
+const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down|month (?:to|over) month)\b/;
+const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d+)\b|\b(?:all time|since|week before|month before|on (?:\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
 const followWords = /^(and\b|what about\b|how about\b|only\b|just\b)/;
 const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/;
 const money = value=>fmtCurrency2.format(value);
@@ -74,7 +76,7 @@ function dateWords(raw, base, today, yearWindow){
       months.push(key);
       return " ";
     });
-  if(/\b(all time|on \d|since |between |next week|tomorrow)\b|\bfrom \d{1,4}[/.]/i.test(rest) || windows.length>1 || (windows.length && months.length)) invalid = true;
+  if(unclearDate.test(rest) || /\b(between |tomorrow)\b/i.test(rest) || windows.length>1 || (windows.length && months.length)) invalid = true;
   return { months:[...new Set(months)], window:windows[0], rest:tidyText(rest), invalid };
 }
 
@@ -286,6 +288,47 @@ function answerBills(text, household, lines, today){
   return reply(total, "In your Bills calendar " + window + "." + (rows.length > 5 ? " Showing the first five." : ""),shown,{ kind:"bills" });
 }
 
+function recordedMerchant(label,household,lines){
+  for(const row of household.transactions || []){
+    if(!row) continue;
+    if(tidyText(row.splitWhat)===label) return row.splitWhat;
+    const name = transactionDisplayName(row,lines);
+    if(tidyText(name)===label) return name;
+  }
+  return null;
+}
+
+function localPipQuestion(raw,opts){
+  const { household,lines,categories,today,baseMonth,yearWindow } = opts;
+  const { months,window,rest:text,invalid } = dateWords(raw,baseMonth,today,yearWindow);
+  if(invalid || months.length>1 || raw.length>240 || comparisonWords.test(text) ||
+    /\b(?:refunds?|returns?|online|excluding|including|only|without|using|via|tax|estimate|next|future|will|should|could afford|first|last time)\b/.test(text)) return null;
+
+  const merchant = text.match(/^((?:what did (?:i|we)|how much) .+?) (?:at|to) (.+)$/);
+  if(merchant && /\b(?:shell out|damage|money|dollars?|outlay|cost|went|charge[ds]?)\b/.test(merchant[1])){
+    const label = recordedMerchant(merchant[2],household,lines);
+    if(!label || classifyPipIntent(merchant[1]+" at shop")!=="merchant") return null;
+    const period = window ? " from "+window.start+" to "+window.end : months.length ? " "+months[0] : "";
+    return "How much did I spend at "+label+period+"?";
+  }
+
+  const budget = text.match(/^(.+?\b(?:headroom|spare allowance|room)) (?:in|for|on) (.+)$/);
+  if(!budget || window) return null;
+  const scope = findScope(budget[2],lines,categories,months[0] || baseMonth);
+  if(!scope?.lineId || tidyText(scope.label)!==budget[2] ||
+    classifyPipIntent(budget[1]+" for budget line")!=="budget") return null;
+  return "How much is left for "+scope.label+(months.length ? " "+months[0] : "")+"?";
+}
+
+export function answerPipQuestion(raw,opts,prior = null){
+  const direct = answerMoneyQuestion(raw,opts,prior);
+  if(!direct.canInterpret) return { answer:direct, interpreted:"" };
+  const interpreted = localPipQuestion(raw,opts);
+  if(!interpreted) return { answer:direct, interpreted:"" };
+  const answer = answerMoneyQuestion(interpreted,opts,prior);
+  return answer.context && answer.source ? {answer,interpreted} : { answer:direct, interpreted:"" };
+}
+
 // The question chooses from a small set of read-only calculations. The answer describes
 // the date range and the perspective (cash purchases or the household's budget share).
 export function answerMoneyQuestion(raw, { household, lines, categories, today, baseMonth, monthlyOf, yearWindow = null, incomeLabels = null }, prior = null){
@@ -293,16 +336,20 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const text = dates.rest;
   const full = tidyText(raw);
   const fallback = (canInterpret = true)=>({ ...reply("Try a question about your money", "Ask about spending, bills, a budget line, money received or account balances."), canInterpret });
-  if(!raw.trim() || /\b(set|move|delete|transfer|change my|update|create|add|should i|can i afford)\b/.test(text) ||
-    /^(?:pay|buy|sell|cancel|send|share|export)\s/.test(text) || /\b(advice|forecast|projected|recommend)\b/.test(text)) return fallback(false);
-  if(/\b(bills?|payday|pay day|next pay)\b/.test(text) && !/\b(spent|spend|spending|bought|purchases?|transactions?)\b/.test(text)){
+  if(!raw.trim() || /\b(set(?! (?:me|us) back)|move|delete|transfer|change my|update|create|add|should i|can i afford)\b/.test(text) ||
+    /^(?:(?:can|could|would) you |please )?(?:pay|buy|sell|cancel|send|share|export|book|hide)\s/.test(text) ||
+    /\b(advice|forecast|projected|recommend)\b/.test(text)) return fallback(false);
+  const billQuestion = /\bbills?\b/.test(text) ||
+    (/\b(pay ?day|next pay)\b/.test(text) && /\b(?:due|to pay|scheduled to come out|coming out)\b/.test(text));
+  if(billQuestion && !/\b(spent|spend|spending|bought|purchases?|transactions?)\b/.test(text)){
     if(dates.months.length || (dates.window && dates.window.start!==today)) return reply("Bills answers start from today", "Open the Bills calendar to review a specific month.",[],{kind:"bills"});
-    if(/\b(on|every|weekend|next week|next year)\b/.test(full)){
+    if(/\b(on|every|weekend|next week|next year|since|after|last payday)\b/.test(full)){
       return reply("Choose a number of days for bills", "Try asking what bills are due in the next 7 days or before payday.",[],{kind:"bills"});
     }
     return answerBills(full,household,lines.filter(line=>!line.computed),today);
   }
-  if(dates.invalid) return { ...reply("Which dates should I use?", "Try yesterday, last week, a month such as November 2026, or two dates like 2026-10-01 to 2026-10-15 with ‘from’ before the first."), canInterpret:true };
+  if(dates.invalid) return reply("Which dates should I use?", "Try yesterday, last week, a month such as November 2026, or two dates like 2026-10-01 to 2026-10-15 with ‘from’ before the first.");
+  if(/^(?:when|who|where did i (?:shop|buy))\b/.test(text)) return fallback(false);
   const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
   const accountOf = row=>String(row.account || "").trim() || lineMap[row.linkedExpenseId]?.account || "";
   const asksBalance = /\bbalances?\b|\b(?:how much|what) (?:do i have|do i owe|is in)\b/.test(text);
@@ -311,12 +358,12 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     return answerBalances(text,household,today,accountOf);
   }
   if(/\b(tomorrow|fortnight|payday|net worth|investments?|taxable)\b/.test(text)) return fallback();
-  const wantsBudget = /\b(left|remaining|under budget|over budget|vs budget|how much is budgeted|leftover)\b/.test(text);
+  const wantsBudget = /\b(left|remaining|under budget|over budget|vs budget|how much is budgeted|leftover|breathing (?:room|space))\b/.test(text);
   const compare = !wantsBudget && (comparisonWords.test(text) || /\bcompared\b/.test(text));
   const follow = !!prior && (!text || followWords.test(text));
-  const biggest = /\b(biggest|largest|most expensive|highest value|top (?:\d+ )?(?:purchases|transactions|expenses))\b/.test(text);
-  const breakdown = /\b(where did (?:my|our) money go|spending breakdown|spending by category|top categories|what did i spend most on)\b/.test(text);
-  const income = /\b(money in|received|earned|income|take home pay|salary)\b/.test(text) && !/\b(spend|spent|spending|purchases?|expenses|bought|outgoings)\b/.test(text);
+  const biggest = /\b(biggest|largest|heaviest|most expensive|highest value|top (?:\d+ )?(?:purchases|transactions|expenses))\b/.test(text);
+  const breakdown = /\b(where did (?:my|our) money go|spending breakdown|spending by category|mix of (?:expenses|spending)|top categories|what did i spend most on)\b/.test(text);
+  const income = /\b(money (?:in|hit|landed|came(?: in)?)|incoming (?:money|cash|dollars)|pay (?:made it(?: in)?|came(?: in)?|hit|landed)|received|earned|income|take home pay|salary)\b/.test(text) && !/\b(spend|spent|spending|purchases?|expenses|bought|outgoings)\b/.test(text);
   const intent = wantsBudget ? "budget" : income ? "income" : biggest ? "largest" : breakdown ? "breakdown" : compare ? "compare" :
     spendingWords.test(text) ? "spending" : follow ? prior.intent : "";
   const explicitDates = dates.months.length || dates.window;
@@ -332,8 +379,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   if(win.start>end) return reply("Those dates haven’t started", "Choose a date up to today for logged spending or income.");
   const account = namedAccount(text,household) || (follow ? prior.account : null);
   if(intent === "income"){
-    if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected)\b/.test(text) ||
-      (!account && /\b(from|on|for|in) \S/.test(text.replace(/\bmoney in\b/,"")))) return fallback();
+    if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected|will)\b/.test(text) ||
+      (!account && /\b(?:from|on|for|in|money hit) \S/.test(text.replace(/\bmoney in\b/,"")))) return fallback(false);
     const answer = answerIncome(household,win,incomeLabels,account);
     answer.context = {intent,month,window:dates.window || (follow && !explicitDates ? prior.window : null),scope:null,account};
     return answer;
@@ -346,10 +393,13 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     const beforeAccount = merchant.slice(0,-accountLabel.length).trim();
     if(/\b(?:on|in|with|from)(?: my)?$/.test(beforeAccount)) merchant = beforeAccount.replace(/\b(?:on|in|with|from)(?: my)?$/,"").trim();
   }
+  if(merchant && /\b(?:and|or|versus|vs)\b/.test(merchant) && !recordedMerchant(merchant,household,lines)){
+    return reply("Which merchant should I use?", "Ask about one shop at a time.");
+  }
   const scope = (merchant && merchant !== "all shops" ? {kind:"merchant",label:merchant,value:merchant} : named) || (follow ? prior.scope : null);
   if(follow && !named && !merchant && !account && !explicitDates && followWords.test(text) && /^(?:and|what about|how about|only|just) .+/.test(text)) return fallback();
-  const shortName = named && singular(tidyText(named.label))===singular(text);
-  const action = compare && !scope && !spendingWords.test(text) && !follow ? "" : intent || (shortName || ((scope || account) && /\bhow much\b/.test(text)) ? "spending" : "");
+  const shortName = named && singular(tidyText(named.label))===singular(text.replace(/^how much(?: (?:on|for|in))? /,""));
+  const action = compare && !scope && !spendingWords.test(text) && !follow ? "" : intent || (shortName || (merchant && /\bhow much\b/.test(text)) ? "spending" : "");
   const kind = intent === "largest" || intent === "breakdown" ? intent : action;
   if(!kind) return fallback();
   if(!scope && /\b(property|apartment|settlement|house purchase|home purchase)\b/.test(text)) return fallback();

@@ -603,3 +603,9 @@ test("step 55: keep dated budget replacements and retire self-links", function()
   step(55).run({shared});
   assert.deepEqual(shared.map(l=>l.budgetReplacement),[undefined,"merged","",undefined,undefined]);
 });
+
+test("step 56: bill reminder dismissals keep only the saved occurrence flags", () => {
+  assert.deepEqual(migrateState({}).dismissedBillOccurrences, {});
+  const saved = migrateState({ dismissedBillOccurrences: { "sample:2026-11-02": true, "sample:2026-12-02": false, bad: true } });
+  assert.deepEqual(saved.dismissedBillOccurrences, { "sample:2026-11-02": true });
+});

@@ -624,6 +624,10 @@
   .bc-confirm-list{ display:flex; flex-direction:column; border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:12px; }
   .bc-confirm-row{ display:grid; grid-template-columns:minmax(0,1fr) 140px 110px; gap:10px; align-items:center; padding:10px; border-bottom:1px solid var(--border); }
   .bc-confirm-row:last-child{ border-bottom:0; }
+  .bc-confirm-row[hidden]{ display:none; }
+  .bc-confirm-dismiss{ grid-column:1 / -1; justify-self:end; min-height:44px; }
+  .bc-dismissed-note{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; font-size:var(--fs-sm); color:var(--ink-soft); }
+  .bc-dismissed-note button{ min-height:44px; }
   .bc-confirm-toggle{ display:flex; align-items:center; gap:10px; min-width:0; cursor:pointer; }
   .bc-confirm-check{ width:18px; height:18px; flex:none; }
   .bc-confirm-name{ flex:1; font-size:var(--fs-md); font-weight:600; color:var(--ink); min-width:0; overflow-wrap:anywhere; }

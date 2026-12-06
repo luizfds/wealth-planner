@@ -9,7 +9,7 @@ import { strayCountByLine } from "../calc/tidy.js";
 import { loanRepaymentMonthly, ipProperties } from "../calc/property.js";
 import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { budgetLineSources } from "../calc/budgetsplit.js";
-import { billsForMonth, billsToConfirm, billOccurrenceKey } from "../calc/bills.js";
+import { billsForMonth, billsToConfirm, billOccurrenceKey, setBillOccurrenceDismissed } from "../calc/bills.js";
 import { autoPaysForMonth } from "../calc/autopay.js";
 import { setRowAccount } from "../calc/accounts.js";
 import { renameAccount } from "../calc/accountlinks.js";
@@ -718,7 +718,7 @@ function billsDue(){
 export function openExpenseReview(entries){
   var due = billsDue();
   if(entries) due = due.filter(b => entries.includes(billOccurrenceKey(b)));
-  if(!due.length){ showToast("Nothing to confirm — every bill that's fallen due has been logged."); return; }
+  if(!due.length){ showToast("No bill payments to confirm."); return; }
   expenseReview = { bills: due.map(function(b, i){ return Object.assign({ key: i, checked: true }, b); }), confirmed: null };
   renderExpenseReviewPanel();
 }
@@ -767,9 +767,28 @@ export function confirmReviewBills(values){
   expenseReview.confirmed = n;
   return n;
 }
+export function reviewBillDismissal(key){
+  const bill = expenseReview?.bills.find(b => b.key === key);
+  if(!bill || expenseReview.single || expenseReview.confirmed != null) return null;
+  const occurrence = billOccurrenceKey(bill);
+  const save = dismissed => {
+    const rollback = setBillOccurrenceDismissed(state, occurrence, dismissed);
+    let saved = true;
+    commit(["dismissedBillOccurrences"], { rollback: () => {
+      rollback();
+      saved = false;
+    } });
+    return saved;
+  };
+  if(!save(true)) return null;
+  return { what: bill.what, undo: () => save(false) };
+}
+export function reviewBillTitle(count){
+  return count + " bill payment" + (count === 1 ? "" : "s") + " to confirm";
+}
 // One label per control: wrapping date and amount inside the checkbox label both confused
 // activation and let the general phone checkbox-label rule override the row's grid.
-export function expenseReviewRowsHtml(bills, items){
+export function expenseReviewRowsHtml(bills, items, canDismiss = false){
   return bills.map(function(b){
     var item = items.find(function(i){ return i.id === b.id; }) || {};
     var name = b.what || "Unnamed bill", due = fmtDate(b.due, { year: true });
@@ -784,6 +803,8 @@ export function expenseReviewRowsHtml(bills, items){
         (generic ? '<small>This is the name saved in Budget. Rename that line to identify the bill.</small>' : '') + '</span></label>' +
       '<label class="bc-confirm-date-field"><span>Date paid</span><input type="date" class="bc-confirm-date field-control" value="' + escapeAttr(b.paidOn || b.due) + '" aria-label="Date paid for ' + escapeAttr(identity) + '"></label>' +
       '<label class="bc-confirm-amount-field"><span>Amount paid</span><span class="bc-confirm-amt"><span aria-hidden="true">$</span><input type="number" step="0.01" min="0" class="bc-confirm-amount field-control" value="' + b.amount + '" aria-label="Amount paid for ' + escapeAttr(identity) + '"></span></label>' +
+      (canDismiss ? '<button type="button" class="btn btn-sm btn-ghost bc-confirm-dismiss" data-review-dismiss aria-label="Dismiss this occurrence of ' +
+        escapeAttr(identity) + '">Dismiss this occurrence</button>' : '') +
     '</div>';
   }).join("");
 }
@@ -799,7 +820,7 @@ export function renderExpenseReviewPanel(){
     return;
   }
   var bills = expenseReview.bills;
-  var rows = expenseReviewRowsHtml(bills, budgetLineItems(currentScenario()));
+  var rows = expenseReviewRowsHtml(bills, budgetLineItems(currentScenario()), !expenseReview.single);
   if(expenseReview.single){
     var one = bills[0];
     root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel" role="dialog" aria-label="Log a payment">' + head("Log a payment") +
@@ -810,8 +831,8 @@ export function renderExpenseReviewPanel(){
   }
   var repeated = bills.some(function(b, index){ return bills.findIndex(function(other){ return other.id === b.id; }) !== index; });
   root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel review-panel-wide" role="dialog" aria-label="Bills to confirm">' +
-    head(bills.length + " bill payment" + (bills.length === 1 ? "" : "s") + " to confirm") +
-    '<p class="review-hint" style="margin:0 0 10px">Fallen due and not logged yet, at the amount planned. Change an amount or date if it was different; untick any that wasn\'t paid.</p>' +
+    head(reviewBillTitle(bills.length)) +
+    '<p class="review-hint" style="margin:0 0 10px">Check the amount and date for each bill you paid. Untick any you want to review later, or dismiss an occurrence to clear its reminder.</p>' +
     (bills.some(function(b){ return b.card; }) ? '<p class="review-hint">Bills on a card are logged on the card, and go out with its repayment.</p>' : '') +
     (repeated ? '<p class="review-hint">Some bills have more than one unpaid due date. Each row confirms one payment.</p>' : '') +
     '<div class="bc-confirm-list">' + rows + '</div>' +

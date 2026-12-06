@@ -161,6 +161,8 @@ function reviewDueNotifications(lines, pairs, today){
   var pending = billsToConfirm(lines, state.transactions, today, state);
   var represented = new Set(pairs.map(billOccurrenceKey));
   var namedLines = new Set(pairs.concat(pending).map(b => b.id));
+  // An answer about the first dated occurrence also resolves its generic first-payment prompt.
+  Object.keys(state.dismissedBillOccurrences || {}).forEach(key => namedLines.add(key.slice(0, -11)));
   var managed = autoPayLineIds(state);
   var fresh = state.shared.filter(item => !item.irregular && !item.computed && !managed[item.id] && !namedLines.has(item.id) &&
     billLineStatus(item, state.transactions, today) === "bill" && !lastTransactionDateFor(state.transactions, item.id));

@@ -91,6 +91,32 @@ test("bills use the calendar, including linked automatic payments and the next s
   assert.equal(ask("What bills are due before payday?",null,{...options,household:{transactions:[]}}).source.kind,"income");
 });
 
+test("bills due this week on a Sunday cover the coming week",()=>{
+  // On a Sunday the week remainder is 0, which used to collapse the window
+  // to today alone; the sample household has Electricity due 9 Dec and Rent
+  // due 10 Dec. Monday to Saturday still run to Sunday.
+  const sunday = demoHousehold("2026-12-06");
+  const sundayOpts = { household:sunday, lines:[...sunday.shared,...sunday.home["Renting"]], today:"2026-12-06", baseMonth:"2026-12", monthlyOf:line=>line.amount };
+  const week = ask("What bills are due this week?",null,sundayOpts);
+  assert.equal(week.title,"$785.00 across 2 bills");
+  assert.match(week.detail,/from 6 Dec to 13 Dec 2026/);
+  assert.deepEqual(week.rows,[
+    {label:"Electricity · 9 Dec 2026",value:"$165.00"},
+    {label:"Rent · 10 Dec 2026",value:"$620.00"}
+  ]);
+  const monday = demoHousehold("2026-12-07");
+  const mondayOpts = { household:monday, lines:[...monday.shared,...monday.home["Renting"]], today:"2026-12-07", baseMonth:"2026-12", monthlyOf:line=>line.amount };
+  const fromMonday = ask("What bills are due this week?",null,mondayOpts);
+  assert.equal(fromMonday.title,"$785.00 across 2 bills");
+  assert.match(fromMonday.detail,/from 7 Dec to 13 Dec 2026/);
+  const saturday = demoHousehold("2026-12-05");
+  const saturdayOpts = { household:saturday, lines:[...saturday.shared,...saturday.home["Renting"]], today:"2026-12-05", baseMonth:"2026-12", monthlyOf:line=>line.amount };
+  const weekend = ask("What bills are due this week?",null,saturdayOpts);
+  assert.equal(weekend.title,"$2,564.03 across 1 bill");
+  assert.match(weekend.detail,/from 5 Dec to 6 Dec 2026/);
+  assert.deepEqual(weekend.rows,[{label:"Credit Card payment · 5 Dec 2026",value:"$2,564.03"}]);
+});
+
 test("asks for clarification or offers supported questions instead of guessing a value",()=>{
   assert.equal(ask("What should I invest in?").source,null);
   assert.equal(ask("Delete shopping transactions").source,null);
@@ -286,6 +312,46 @@ test("Pip asks which Monday, then answers the original merchant and keeps the or
   assert.equal(answerPipCommand(command.command,command.args,opts,null).title,"Which Monday?");
 });
 
+test("Pip resolves written and bare days when answering the general date prompt",()=>{
+  const opts = {...options,household:{...options.household,transactions:[
+    {what:"Fern Grocer",date:"2026-11-02",amount:20},
+    {what:"Fern Grocer",date:"2026-11-12",amount:42},
+    {what:"Fern Grocer",date:"2026-12-02",amount:15}
+  ]},today:"2026-12-06",baseMonth:"2026-12"};
+  const prompted = answerPipQuestion("What did I spend at Fern Grocer on 12?",opts).answer;
+  assert.equal(prompted.title,"Which dates should I use?");
+  assert.equal(prompted.clarification?.kind,"date");
+  assert.ok(prompted.clarification?.weekday == null);
+  assert.equal(prompted.source,null);
+  // A written day means the most recent date with that day number, so
+  // "12 December" on 6 Dec rolls back a year; a bare day is the most recent 12th.
+  const cases = [
+    ["12 December","No spending logged · Fern Grocer","2025-12-12","2025-12-12"],
+    ["the 12th","$42.00 spent · Fern Grocer","2026-11-12","2026-11-12"],
+    ["12","$42.00 spent · Fern Grocer","2026-11-12","2026-11-12"],
+    ["12 November 2026","$42.00 spent · Fern Grocer","2026-11-12","2026-11-12"]
+  ];
+  for(const [reply,title,from,to] of cases){
+    const completed = answerPipQuestion(reply,opts,null,prompted.clarification).answer;
+    assert.equal(completed.title,title,reply);
+    assert.equal(completed.source.from,from,reply);
+    assert.equal(completed.source.to,to,reply);
+  }
+  // An unrecorded merchant gets the same resumable prompt.
+  const glimmer = answerPipQuestion("What did I spend at Glimmer Café on 12?",opts).answer;
+  assert.equal(glimmer.title,"Which dates should I use?");
+  assert.equal(glimmer.clarification?.kind,"date");
+  const glimmerDone = answerPipQuestion("the 12th",opts,null,glimmer.clarification).answer;
+  assert.equal(glimmerDone.title,"No spending logged · glimmer cafe");
+  assert.equal(glimmerDone.source.from,"2026-11-12");
+  // The weekday prompt still re-asks instead of guessing a 12th.
+  const monday = answerPipQuestion("What did I shell out over at Fern Grocer on Monday?",opts).answer;
+  assert.equal(monday.title,"Which Monday?");
+  for(const reply of ["12 December","the 12th","on 12"]){
+    assert.equal(answerPipQuestion(reply,opts,null,monday.clarification).answer.title,"Which Monday?",reply);
+  }
+});
+
 test("Pip carries a merchant and its dates through account filters, account choices and clearing a filter",()=>{
   const accounts = [{id:"a",name:"Example Credit",type:"credit"},{id:"b",name:"Example Debit",type:"everyday"}];
   const household = {...options.household,accounts,transactions:[
@@ -435,7 +501,11 @@ test("general date prompts accept the suggested periods and preserve the merchan
       [from,to,"Fern Grocer","Example Credit"],question);
   }
   assert.equal(answerPipQuestion("12 November 2026",opts,null,prompt.clarification).answer.title,prompt.title);
-  assert.equal(answerPipQuestion("the 12th",opts,null,prompt.clarification).answer.title,prompt.title);
+  // A bare day resolves to the most recent 12th, keeping merchant and card.
+  const twelfth = answerPipQuestion("the 12th",opts,null,prompt.clarification).answer;
+  assert.equal(twelfth.title,"No spending logged · Fern Grocer · Example Credit");
+  assert.equal(twelfth.source.from,"2026-10-12");
+  assert.equal(twelfth.source.to,"2026-10-12");
   assert.equal(answerPipQuestion("I meant yesterday.",opts,null,prompt.clarification).answer.source.from,"2026-11-04");
   assert.equal(answerPipQuestion("How much is left for Groceries?",opts,null,prompt.clarification).answer.source.kind,"budget");
   const first = answerPipQuestion("What did I spend at Fern Grocer this month?",opts).answer;

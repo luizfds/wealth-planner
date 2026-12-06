@@ -11210,6 +11210,20 @@ const JOURNEYS = {
     await latest().getByText('That date hasn’t happened yet',{exact:true}).waitFor();
     await ask('12 November 2026');
     await latest().getByText(/12 Nov 2026/).waitFor();
+    // A merchant label never carries the question's own punctuation, and
+    // "when" questions answer from the ledger: the last visit, or two days
+    // at once. Every Fern Grocer visit here is on a Tuesday, so a Monday
+    // visit says so plainly instead of falling back.
+    await ask('How much did I spend at Glimmerway?');
+    await latest().getByText('No spending logged · Glimmerway',{exact:true}).waitFor();
+    await ask('When did I last visit Fern Grocer?');
+    await latest().getByText('Last visit · 10 Nov 2026 · Fern Grocer',{exact:true}).waitFor();
+    await ask('When did I last visit Fern Grocer on Monday?');
+    await latest().getByText('No spending logged · Fern Grocer',{exact:true}).waitFor();
+    await latest().getByText(/No Fern Grocer purchases on a Monday/).waitFor();
+    await ask('How much did I spend on Groceries on Monday and Tuesday?');
+    await latest().getByText('$311.01 spent · Groceries',{exact:true}).waitFor();
+    await latest().getByText(/30 Nov to 1 Dec 2026/).waitFor();
   },
   async pipmerchantfilters(page){
     await quiet(page);

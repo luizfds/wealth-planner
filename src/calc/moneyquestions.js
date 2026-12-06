@@ -26,6 +26,7 @@ const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|pre
 const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const weekdayNames = weekdays.join("|");
 const ambiguousWeekday = new RegExp("\\bon ("+weekdayNames+")\\b","gi");
+const weekdayPair = new RegExp("\\b(?:on )?(?:(last|this) )?("+weekdayNames+") (?:and|or|to|through) (?:(last|this) )?("+weekdayNames+")\\b","i");
 const relativeWeekday = new RegExp("\\b(?:on )?(last|this) ("+weekdayNames+")\\b","gi");
 const bareWeekday = new RegExp("^(?:(?:and|what about|how about) )?(?:on )?("+weekdayNames+")$","i");
 const anotherWeekday = new RegExp("^\\s*(?:and|or|to|through) (?:(?:last|this|on) )?("+weekdayNames+")\\b","i");
@@ -551,7 +552,11 @@ function casedPhrase(phrase,stem){
     let joined = "";
     for(let end=start; end<words.length; end++){
       joined = joined ? joined+" "+tidy[end] : tidy[end];
-      if(joined===phrase) return words.slice(start,end+1).join(" ");
+      // The phrase is found by its tidied words, but the words returned are
+      // the raw ones — so a "?" or "." typed after the name survives into the
+      // label ("No spending logged · Glimmerway?"). Strip the punctuation
+      // the question itself adds, at the ends of each word.
+      if(joined===phrase) return words.slice(start,end+1).map(word=>word.replace(/^[("“‘']+|[?!. ,;:)"”’']+$/g,"")).join(" ");
       if(joined.length>=phrase.length) break;
     }
   }
@@ -606,6 +611,19 @@ function weekdayDate(day,today,thisWeek){
   const current = weekdayOf(today);
   const offset = thisWeek ? (day+6)%7-(current+6)%7 : -((current-day+6)%7+1);
   return addDays(today,offset);
+}
+
+// "on Monday and Tuesday" names two days: the most recent of each, as one
+// range. A "last"/"this" before a day is consumed but does not change the
+// reading — a spending question is about the days just gone, not the coming
+// ones — so "last Monday and Tuesday" and "Monday and Tuesday" are the same
+// range. Only the spending path uses it; see answerMoneyQuestion.
+function weekdayPairWindow(text,today){
+  const match = text.match(weekdayPair);
+  if(!match) return null;
+  const first = weekdayDate(weekdayIndex(match[2]),today,false);
+  const second = weekdayDate(weekdayIndex(match[4]),today,false);
+  return {start:first<second ? first : second, end:first<second ? second : first};
 }
 
 // "12 December" means the most recent 12 December, like a bare month name,
@@ -907,6 +925,57 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
   return answered;
 }
 
+// "When did I last visit Fern Grocer?" — the ledger knows every visit date:
+// the most recent matching transaction, or a plain "no spending logged" when
+// there is none. A trailing "on Monday" restricts the search to that weekday.
+// Only the last visit is answered; "when was the first time" stays unanswered.
+function answerLastVisit(text,dates,household,lines,categories,today){
+  const match = text.match(/^when (?:did (?:i|we) last (?:visit|go to|shop at|eat at|buy (?:something |anything )?at)|was the last time (?:i|we) (?:visited|went to|shopped at|ate at|bought (?:something |anything )?at)) (.+?)(?: on (monday|tuesday|wednesday|thursday|friday|saturday|sunday))?$/);
+  if(!match) return null;
+  // An explicit period in the question ("last month", a full date) is not
+  // part of the subject — decline rather than answer for the wrong shop.
+  if(dates.months.length || dates.window) return null;
+  const subject = match[1];
+  // "on Monday and Tuesday" names two days, not one weekday — decline.
+  if(new RegExp("\\b("+weekdayNames+")\\b").test(subject)) return null;
+  const weekday = match[2] ? weekdayIndex(match[2]) : null;
+  const scope = findScope(subject,lines,categories,today.slice(0,7)) || merchantScope(subject,household,lines);
+  if(!scope) return null;
+  // A shop with no recorded name keeps the phrase as typed, not lowercased.
+  const label = scope.kind==="merchant" && scope.label===subject ? (casedPhrase(subject,dates.stem) || scope.label) : scope.label;
+  const resolved = {...scope,label};
+  const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
+  const accountOf = row=>String(row.account || "").trim() || lineMap[row.linkedExpenseId]?.account || "";
+  const splits = scope.kind==="merchant" ? splitPurchases(household.transactions,accountOf) : new Map();
+  const nameOf = row=>transactionDisplayName(row,lines);
+  const categoryOf = row=>String(row.category || "").trim() || String(lineMap[row.linkedExpenseId]?.category || "").trim();
+  const inScope = row=>scope.kind === "group" ? monthKindOfTx(row,lineMap) === scope.value :
+    scope.kind === "line" ? scope.ids.includes(row.linkedExpenseId) : scope.kind === "merchant" ?
+      matchesCashflowMerchant({ label:nameOf(row), purchaseName:splits.get(row.splitGroup)?.what },scope.value) : categoryOf(row) === scope.value;
+  const rows = spendingTransactions(household)
+    .filter(row=>row?.date && row.date<=today && Number(row.amount)>0 && inScope(row) && (weekday==null || weekdayOf(row.date)===weekday))
+    .sort((a,b)=>a.date<b.date ? -1 : a.date>b.date ? 1 : 0);
+  const source = { kind:"transactions", category:resolved.kind === "category" ? resolved.value : "",
+    line:resolved.kind === "line" && resolved.ids.length === 1 ? resolved.value : "",
+    ...(resolved.kind === "merchant" ? {merchant:resolved.value} : {}) };
+  const context = { intent:"spending", month:today.slice(0,7), scope:resolved, account:null, previous:null, window:null };
+  const last = rows[rows.length-1];
+  if(!last){
+    const first = (household.transactions || []).map(row=>row?.date).filter(Boolean).sort()[0] || today;
+    return reply("No spending logged · "+label,
+      weekday==null ? "No "+label+" purchases in your logged spending." :
+        "No "+label+" purchases on a "+weekdays[weekday]+" in your logged spending.",
+      [], {...source,from:first,to:today}, context);
+  }
+  const date = last.date;
+  const dayRows = rows.filter(row=>row.date===date);
+  const total = sum(dayRows);
+  return reply("Last visit · "+fullDate(date)+" · "+label,
+    "Most recent "+label+" purchase"+(dayRows.length>1 ? "s" : "")+": "+money(total)+".",
+    [{label:label+" · "+fullDate(date),value:money(total)}],
+    {...source,from:date,to:date}, {...context,month:date.slice(0,7)});
+}
+
 // The question chooses from a small set of read-only calculations. The answer describes
 // the date range and the perspective (cash purchases or the household's budget share).
 export function answerMoneyQuestion(raw, { household, lines, categories, today, baseMonth, monthlyOf, yearWindow = null, incomeLabels = null }, prior = null){
@@ -936,7 +1005,19 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   if(/^(?:how (?:am i|are we) doing|how s (?:my|our) month going|how is (?:my|our|the) month going)(?: (?:this month|so far|at the moment|right now|please))*$/.test(full)){
     return answerMonthSummary(household,lines,today,monthlyOf);
   }
-  if(dates.invalid) return {...reply("Can you restate the date range?", "Ask again with a full date or with a start and end date."),needsDate:true};
+  // "When did I last visit Fern Grocer?" is answered from the ledger — the
+  // most recent matching transaction — not by the generic fallback. It runs
+  // before the invalid-date reply because "on Monday" in the question makes
+  // the date parser refuse it.
+  const lastVisit = answerLastVisit(text,dates,household,lines,categories,today);
+  if(lastVisit) return lastVisit;
+  // "on Monday and Tuesday" names two days: the most recent of each, as one
+  // range. Parsed here, on the spending path only — a bills question with the
+  // same words means the coming days, not the last ones, so the bills branch
+  // above never sees a pair.
+  const pairWindow = weekdayPairWindow(text,today);
+  if(pairWindow) text = text.replace(weekdayPair," ").replace(/\s+/g," ").trim();
+  if(dates.invalid && !pairWindow) return {...reply("Can you restate the date range?", "Ask again with a full date or with a start and end date."),needsDate:true};
   if(/^(?:when|who|where did i (?:shop|buy))\b/.test(text)) return fallback(false);
   const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
   const accountOf = row=>String(row.account || "").trim() || lineMap[row.linkedExpenseId]?.account || "";
@@ -964,8 +1045,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   }
   const intent = wantsBudget ? "budget" : income ? "income" : biggest ? "largest" : breakdown ? "breakdown" : compare ? "compare" :
     spendingWords.test(text) ? "spending" : follow ? prior.intent : "";
-  const explicitDates = dates.months.length || dates.window;
-  let month = dates.months[0] || dates.window?.end.slice(0,7) || (follow ? prior.month : baseMonth);
+  const explicitDates = dates.months.length || dates.window || pairWindow;
+  let month = dates.months[0] || dates.window?.end.slice(0,7) || pairWindow?.end.slice(0,7) || (follow ? prior.month : baseMonth);
   let previous = dates.months[1] || shiftMonth(month,-1);
   const relativeComparison = intent==="compare" && dates.months.length===1 && !dates.window &&
     /\b(?:than|versus|vs|compared (?:to|with)) (?:last|previous) month\b/.test(full);
@@ -977,14 +1058,14 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   if(dates.months.length > (intent === "compare" ? 2 : 1)) return fallback();
   if(month > today.slice(0,7)) return reply("That month hasn’t started", "Choose the selected month or an earlier month for spending and budget answers.");
   const bounds = monthBounds(month);
-  const window = dates.window || (follow && !explicitDates && prior.window) || bounds;
+  const window = pairWindow || dates.window || (follow && !explicitDates && prior.window) || bounds;
   const end = today<window.end ? today : window.end;
   const win = {start:window.start,end};
   if(win.start>end) return reply("Those dates haven’t started", "Choose a date up to today for logged spending or income.");
   const selection = qualifier.selection;
   const account = selection && "account" in selection ? selection.account : (intent==="income" && namedAccount(text,household)) || (follow ? prior.account : null);
   const missingAccount = selection && !("account" in selection);
-  const inheritedWindow = dates.window || (follow && !explicitDates ? prior.window : null);
+  const inheritedWindow = pairWindow || dates.window || (follow && !explicitDates ? prior.window : null);
   const availableAccounts = ()=> (household.accounts || []).filter(account=>account?.name);
   if(intent === "income"){
     if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected|will)\b/.test(text) ||

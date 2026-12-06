@@ -83,6 +83,7 @@ function openMoneyQuestions(opener){
   const log = dialog.querySelector("[role=log]");
   const form = dialog.querySelector("form");
   const input = form.querySelector("input");
+  const send = form.querySelector('button[type="submit"]');
   const menu = wirePipCommandMenu(dialog,input);
   const modelRow = dialog.querySelector(".money-questions-model");
   const modelButton = modelRow.querySelector("button");
@@ -181,6 +182,11 @@ function openMoneyQuestions(opener){
     testDetail?.("Setup","Disabled");
   });
 
+  function resetConversation(){
+    log.replaceChildren();
+    context = null; budgetContext = null; lastSource = null; household = state;
+  }
+
   async function ask(value){
     const question = value.trim();
     if(!question || busy) return;
@@ -190,7 +196,7 @@ function openMoneyQuestions(opener){
       return;
     }
     menu.close();
-    if(household !== state){ log.replaceChildren(); context = null; budgetContext = null; lastSource = null; household = state; }
+    if(household !== state) resetConversation();
     const scenario = currentScenario();
     const today = localDateStr();
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
@@ -198,17 +204,31 @@ function openMoneyQuestions(opener){
     const conversational = slash ? null : pipConversationReply(question,lastSource);
     const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,budgetContext) : null;
     let answer = conversational || budget || (slash ? answerPipCommand(slash.command,slash.args,opts,context) : answerMoneyQuestion(question,opts,context));
-    let interpreted = "", answerMethod = budget ? "Built-in budget calculation" : "Built-in parser", answerDetail = null;
+    const exchange = append(log,"div",null,"money-questions-exchange");
+    const bubble = append(exchange,"p",null,"money-question-text");
+    append(bubble,"span","You: ","visually-hidden");
+    bubble.append(document.createTextNode(question));
+    const card = append(exchange,"div",null,"money-question-answer");
+    const speaker = append(card,"div",null,"money-question-speaker");
+    append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
+    append(speaker,"span","Pip");
+    if(log.children.length > 12) log.firstElementChild.remove();
+    input.value = "";
+
+    let followAnswer = true;
+    let interpreted = "", answerMethod = conversational ? "Built-in reply" : "Built-in parser", answerDetail;
+    if(budget) answerMethod = "Built-in budget calculation";
     if(!slash && answer.canInterpret && model){
+      const working = append(card,"p","Working on your question…");
+      log.scrollTop = log.scrollHeight;
       busy = true;
-      input.readOnly = true;
-      modelStatus.textContent = "Pip is working out your question…";
+      send.disabled = true;
       testDetail?.("Last answer","Interpreting with WebLLM…");
       const started = performance.now();
       const result = await interpretPipQuestion(model,question,alive.signal,useWebLLM ? 30000 : undefined);
       const elapsed = seconds(performance.now()-started);
       busy = false;
-      input.readOnly = false;
+      send.disabled = false;
       if(alive.signal.aborted) return;
       if(model.closed){
         model = null;
@@ -216,7 +236,7 @@ function openMoneyQuestions(opener){
         modelStatus.textContent = "WebLLM couldn’t finish. Enable it again to retry.";
         testDetail?.("Setup","Enable again to retry");
       }else modelStatus.textContent = readyLabel;
-      if(household !== state) return;
+      if(household !== state){ resetConversation(); return; }
       if(result.question){
         const candidate = answerMoneyQuestion(result.question,opts,context);
         if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = result.question; }
@@ -231,21 +251,15 @@ function openMoneyQuestions(opener){
         console.error("WebLLM inference failed" + (result.error.stage ? " (" + result.error.stage + ")" : "") + ":", result.error.message);
         answerDetail = answerMethod + " — " + (result.error.stage ? result.error.stage + ": " : "") + result.error.message;
       }
+      followAnswer = log.scrollHeight-log.scrollTop-log.clientHeight < 20;
+      working.remove();
     }
     testDetail?.("Last answer",answerDetail || answerMethod);
     if(!conversational) budgetContext = budget?.budgetContext || null;
     context = budget ? null : answer.context || context;
     if(!conversational) lastSource = answer.source;
-    const exchange = append(log,"div",null,"money-questions-exchange");
-    const bubble = append(exchange,"p",null,"money-question-text");
-    append(bubble,"span","You: ","visually-hidden");
-    bubble.append(document.createTextNode(question));
-    const card = append(exchange,"div",null,"money-question-answer");
-    const speaker = append(card,"div",null,"money-question-speaker");
-    append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
-    append(speaker,"span","Pip");
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
-    if(useWebLLM) append(card,"p",answerMethod);
+    if(useWebLLM && !conversational) append(card,"p",answerMethod);
     if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows?.length){
@@ -266,10 +280,7 @@ function openMoneyQuestions(opener){
       button.type = "button";
       button.addEventListener("click",()=>{ menu.show(); input.focus({preventScroll:true}); });
     }
-    if(log.children.length > 12) log.firstElementChild.remove();
-    input.value = "";
-    input.focus({preventScroll:true});
-    log.scrollTop = log.scrollHeight;
+    if(followAnswer) log.scrollTop = log.scrollHeight;
   }
 
   form.addEventListener("submit",event=>{ event.preventDefault(); ask(input.value); });

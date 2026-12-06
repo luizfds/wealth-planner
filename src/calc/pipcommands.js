@@ -28,7 +28,11 @@ export function pipConversationReply(question, source){
   const text = question.toLowerCase().replace(/[’']/g,"").replace(/[?!.,]+/g," ").replace(/\s+/g," ").trim();
   if(/^(hi|hey|hello|good morning|good afternoon|good evening)( pip)?$/.test(text)) return { detail:"Hi! What’s on your mind?" };
   if(/^(thanks|thank you|cheers|ta)( pip| for that| a lot| so much)?$/.test(text)) return { detail:"Anytime." };
-  if(/^(what can you (do|help( me)? with)|what can i ask( you)?|how can you help( me)?|help)( pip)?$/.test(text)){
+  const request = text.replace(/^so /,"");
+  if(/^(who are you|who is pip|what are you|what is pip)$/.test(request)){
+    return { detail:"I’m Pip, your Wealth Planner assistant. Ask me a question about your money or browse the commands to get started.", commands:true };
+  }
+  if(/^(what can you (do|help( me)? with)|what can i ask( you)?|how can you help( me)?|help)( pip)?$/.test(request)){
     return { detail:"I can look up your spending, budgets, bills, income and account balances. Ask in your own words or browse the commands.", commands:true };
   }
   if(source && /^(show me( (those|that)( transactions| records)?)?|where did (that|those figures) come from|show (me )?(the )?(source|records|transactions))$/.test(text)){

@@ -5,7 +5,7 @@ import { state, defaultPurchaseConfig, defaultInvestConfig } from "../src/state.
 import { legsInYear, legsMonthly, changeSummary, monthsFromNow, newChange } from "../src/calc/scenariolegs.js";
 import { scenarioTimeline } from "../src/calc/scenariotimeline.js";
 import { scenarioTotals, computeNetWorthSeries, scenarioLegChanges, recalcComputedItems } from "../src/calc/engine.js";
-import { recalcPurchase } from "../src/calc/property.js";
+import { loanBalanceAfterMonths, recalcPurchase } from "../src/calc/property.js";
 import { localDateStr } from "../src/lib/format.js";
 
 // Items 250 and 251: a one-off cost, and changes in a given month. Invented household; months are counted from
@@ -80,5 +80,43 @@ test("a home bought in six months: nothing owned or paid before, its cash leaves
     const t = scenarioTotals("Buy later");
     assert.equal(t.cashOut, upfront + 8000, "the move is cash out too");
     assert.ok(Math.abs(t.expensesMonthly - scenarioTotals("Buy now").expensesMonthly) < 0.01, "once it's all happened: the same month as buying now");
+  });
+});
+
+
+test("a quoted LMI premium goes into either the opening loan or the cash needed at settlement", () => {
+  withHousehold(() => {
+    const cfg = state.purchase["Buy now"];
+    Object.assign(cfg, { depositPct: 10, lmiQuote: 12000 });
+    const base = computeNetWorthSeries("Renting", 1);
+
+    for(const lmiCapitalized of [false, true]){
+      cfg.lmiCapitalized = lmiCapitalized;
+      const quote = recalcPurchase("Buy now");
+      const series = computeNetWorthSeries("Buy now", 1);
+      assert.equal(series[0].debt, lmiCapitalized ? 642000 : 630000);
+      assert.equal(series[0].propertyEquity, cfg.price - quote.loanBalance);
+      assert.equal(base[0].investments - series[0].investments, quote.upfrontCash);
+      assert.ok(Math.abs(base[1].investments - series[1].investments - quote.upfrontCash - 12 * quote.repaymentMonthly) < 0.01);
+      assert.equal(series[1].debt, loanBalanceAfterMonths(quote.loanBalance, cfg.rate, cfg.termYears, 12, "PI"));
+    }
+  });
+});
+
+test("capitalised estimated LMI follows the purchase month and the stressed interest-only rate", () => {
+  withHousehold(() => {
+    const cfg = state.purchase["Buy later"];
+    Object.assign(cfg, { depositPct: 10, lmiCapitalized: true, repaymentType: "IO", ioRate: 5 });
+    state.scenarioChanges["Buy later"] = [];
+    state.projection.rateShockPct = 2;
+    const quote = recalcPurchase("Buy later");
+    assert.ok(quote.lmi > 0);
+    const base = computeNetWorthSeries("Renting", 1);
+    const series = computeNetWorthSeries("Buy later", 1);
+    assert.equal(series[0].debt, 0);
+    assert.equal(series[0].investments, base[0].investments);
+    assert.equal(series[1].debt, quote.loanBalance);
+    const stressedRepayment = quote.repaymentMonthly + quote.loanBalance * 0.02 / 12;
+    assert.ok(Math.abs(base[1].investments - series[1].investments - quote.upfrontCash - 6 * stressedRepayment) < 0.01);
   });
 });

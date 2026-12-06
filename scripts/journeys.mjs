@@ -10909,9 +10909,12 @@ const JOURNEYS = {
       return true;
     }),"The adapter without shader-f16 didn't select f32");
     await dialog.getByText("WebLLM ready · runs on this device").waitFor();
-    for(const question of ["So, what can you do?", "Who are you?"]){
+    for(const [question,reply] of [
+      ["So, what can you do?",/^I can look up your spending/],
+      ["Who are you?",/^I’m Pip, your Wealth Planner assistant/]
+    ]){
       await ask(question);
-      await dialog.locator(".money-question-answer").last().getByText(/^I’m Pip, your Wealth Planner assistant/).waitFor();
+      await dialog.locator(".money-question-answer").last().getByText(reply).waitFor();
       check(await page.evaluate(()=>globalThis.testPipWorkers[1].message.type === "load"),
         "a conversational question was sent to WebLLM");
     }

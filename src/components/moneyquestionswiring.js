@@ -223,7 +223,6 @@ function openMoneyQuestions(opener){
       log.scrollTop = log.scrollHeight;
       busy = true;
       send.disabled = true;
-      modelStatus.textContent = "Pip is working out your question…";
       testDetail?.("Last answer","Interpreting with WebLLM…");
       const started = performance.now();
       const result = await interpretPipQuestion(model,question,alive.signal,useWebLLM ? 30000 : undefined);

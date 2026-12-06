@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand } from "../calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
 import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
@@ -203,7 +203,8 @@ function openMoneyQuestions(opener){
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,lastSource);
     const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,budgetContext) : null;
-    let answer = conversational || budget || (slash ? answerPipCommand(slash.command,slash.args,opts,context) : answerMoneyQuestion(question,opts,context));
+    const builtIn = conversational || budget || (slash && answerPipCommand(slash.command,slash.args,opts,context));
+    let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,context);
     const exchange = append(log,"div",null,"money-questions-exchange");
     const bubble = append(exchange,"p",null,"money-question-text");
     append(bubble,"span","You: ","visually-hidden");
@@ -216,7 +217,7 @@ function openMoneyQuestions(opener){
     input.value = "";
 
     let followAnswer = true;
-    let interpreted = "", answerMethod = conversational ? "Built-in reply" : "Built-in parser", answerDetail;
+    let answerMethod = conversational ? "Built-in reply" : interpreted ? "Local intent classifier" : "Built-in parser", answerDetail;
     if(budget) answerMethod = "Built-in budget calculation";
     if(!slash && answer.canInterpret && model){
       const working = append(card,"p","Working on your question…");

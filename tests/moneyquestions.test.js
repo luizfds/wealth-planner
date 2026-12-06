@@ -1,7 +1,7 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand } from "../src/calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion } from "../src/calc/moneyquestions.js";
 import { demoHousehold } from "../src/calc/demo.js";
 import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
 
@@ -168,4 +168,77 @@ test("the Pip trial carries the budget and transaction source through a purchase
   assert.match(answerPipBudgetTrial("Can I spend $90 on dinner this month?",{
     ...opts,lines:[...opts.lines,{id:"trial-dining",what:"Restaurants",amount:200,freq:"Monthly"}]
   }).title,/Which budget line/);
+});
+
+test("Pip routes shorthand to the intended calculation before falling back to the classifier",()=>{
+  const household = {...options.household,
+    accounts:[{id:"debit",name:"Example Debit",type:"everyday"}],
+    incomeLog:[{date:"2026-11-04",what:"Sample pay",amount:600,account:"Example Debit"}]};
+  const opts = {...options,household};
+  const pairs = [
+    ["How much breathing space is in the Groceries plan this month?", "How much is left for Groceries this month?"],
+    ["How much money hit Example Debit this week?", "How much income did I receive in Example Debit this week?"],
+    ["How much pay made it in yesterday?", "How much income did I receive yesterday?"],
+    ["What are my heaviest purchases this month?", "What were my biggest purchases this month?"],
+    ["What was the mix of expenses last month?", "Where did my money go last month?"],
+    ["What's the month to month gap in spending on Groceries?", "How did spending change on Groceries this month?"],
+  ];
+  for(const [phrase,explicit] of pairs){
+    assert.deepEqual(answerPipQuestion(phrase,opts),{answer:ask(explicit,null,opts),interpreted:""},phrase);
+  }
+});
+
+test("Pip's local classifier grounds names and dates in the question and keeps source links and follow-ups",()=>{
+  const merchant = "Fern Grocer";
+  const other = "Paper Boat Café";
+  const household = {...options.household, transactions:[
+    {date:"2026-11-03",what:merchant,amount:42},
+    {date:"2026-10-03",what:merchant,amount:17},
+    {date:"2026-11-04",what:other,amount:12}
+  ]};
+  const opts = {...options,household};
+  const cases = [
+    ["What did I shell out over at Fern Grocer?", "$42.00 spent · Fern Grocer"],
+    ["How much went to Paper Boat Cafe this week?", "$12.00 spent · Paper Boat Café"],
+    ["Is there headroom in Groceries?", "$300.00 left · Groceries"],
+    ["What's my spare allowance for Coffee and cafes in October?", "$100.00 left · Coffee and cafés"]
+  ];
+  for(const [phrase,title] of cases){
+    const result = answerPipQuestion(phrase,opts);
+    assert.ok(result.interpreted,phrase);
+    assert.equal(result.answer.title,title,phrase);
+    assert.deepEqual(result.answer,ask(result.interpreted,null,opts),phrase);
+  }
+  const first = answerPipQuestion(cases[0][0],opts).answer;
+  assert.equal(first.source.text,"fern grocer");
+  assert.equal(answerPipQuestion("What about last month?",opts,first.context).answer.title,"$17.00 spent · Fern Grocer");
+
+  for(const phrase of [
+    "What did I shell out over at Unknown Shop?",
+    "How much went to Paper Boat Café or Fern Grocer?",
+    "What did I shell out over at Fern Grocer the week before Christmas?",
+    "What did I shell out over at Fern Grocer on 2026-02-30?",
+    "When was the first time I visited Fern Grocer?",
+    "What did I order at Fern Grocer?",
+    "What did I shell out online at Fern Grocer?",
+    "How much will go to Paper Boat Café next month?",
+    "Is there headroom in Eating out and Groceries?",
+    "What was my room allowance on the trip?",
+    "Is there headroom in an unknown budget line?",
+    "How much money went to Fern Grocer last Tuesday?",
+    "What did I shell out over at Fern Grocer since last payday?",
+    "How much was Example Debit last Tuesday?",
+    "How much did I spend at Fern Grocer on Monday?",
+    "Book a dentist and pay the invoice",
+    "How much was spent at Fern Grocer and Paper Boat Café this month?"
+  ]){
+    const result = answerPipQuestion(phrase,opts);
+    assert.equal(result.interpreted,"",phrase);
+    assert.equal(result.answer.source,null,phrase);
+  }
+  for(const phrase of [
+    "What did I shell out over at Fern Grocer the week before Christmas?",
+    "When was the first time I visited Fern Grocer?",
+    "Book a dentist and pay the invoice"
+  ]) assert.ok(!answerPipQuestion(phrase,opts).answer.canInterpret,phrase);
 });

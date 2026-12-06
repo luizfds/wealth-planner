@@ -99,7 +99,7 @@ function openMoneyQuestions(opener){
   modelButton.textContent = enableLabel;
   const alive = new AbortController();
   let model = null, download = null, busy = false;
-  let nextSource = null, lastSource = null, context = null, budgetContext = null, household = state;
+  let nextSource = null, lastSource = null, context = null, budgetContext = null, clarification = null, household = state;
   const close = ()=>requestCloseActiveOverlay();
   if(useWebLLM) window.addEventListener("storage",event=>{
     if((event.key === PIP_WEBLLM_KEY || event.key === null) && !pipWebLLMEnabled()) close();
@@ -184,7 +184,7 @@ function openMoneyQuestions(opener){
 
   function resetConversation(){
     log.replaceChildren();
-    context = null; budgetContext = null; lastSource = null; household = state;
+    context = null; budgetContext = null; clarification = null; lastSource = null; household = state;
   }
 
   async function ask(value){
@@ -204,7 +204,7 @@ function openMoneyQuestions(opener){
     const conversational = slash ? null : pipConversationReply(question,lastSource);
     const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,budgetContext) : null;
     const builtIn = conversational || budget || (slash && answerPipCommand(slash.command,slash.args,opts,context));
-    let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,context);
+    let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,context,clarification);
     const exchange = append(log,"div",null,"money-questions-exchange");
     const bubble = append(exchange,"p",null,"money-question-text");
     append(bubble,"span","You: ","visually-hidden");
@@ -256,9 +256,14 @@ function openMoneyQuestions(opener){
       working.remove();
     }
     testDetail?.("Last answer",answerDetail || answerMethod);
-    if(!conversational) budgetContext = budget?.budgetContext || null;
-    context = budget ? null : answer.context || context;
-    if(!conversational) lastSource = answer.source;
+    if(!conversational){
+      budgetContext = budget?.budgetContext || null;
+      clarification = answer.clarification || null;
+      if(!clarification){
+        context = answer.context || null;
+        lastSource = answer.source;
+      }
+    }
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
     if(useWebLLM && !conversational) append(card,"p",answerMethod);
     if(answer.title) append(card,"b",answer.title);

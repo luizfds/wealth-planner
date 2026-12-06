@@ -16,6 +16,14 @@ import { classifyPipIntent } from "../lib/pipintent.js";
 const spendingWords = /\b(spend|spent|spending|pay|paid|bought|purchases?|transactions?|outgoings|expenses)\b/;
 const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down|month (?:to|over) month)\b/;
 const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d+)\b|\b(?:all time|since|week before|month before|on (?:\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
+const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const weekdayNames = weekdays.join("|");
+const ambiguousWeekday = new RegExp("\\bon ("+weekdayNames+")\\b","gi");
+const relativeWeekday = new RegExp("\\b(?:on )?(last|this) ("+weekdayNames+")\\b","gi");
+const bareWeekday = new RegExp("^(?:(?:and|what about|how about) )?(?:on )?("+weekdayNames+")$","i");
+const anotherWeekday = new RegExp("^\\s*(?:and|or|to|through) (?:(?:last|this|on) )?("+weekdayNames+")\\b","i");
+const dateModifier = /\b(?:except|excluding|not|before|after|until|around|instead of)\s*$/i;
+const weekdayReply = new RegExp("^(?:on )?(?:(last|this) ("+weekdayNames+")|("+weekdayNames+") (last|this) week)$","i");
 const followWords = /^(and\b|what about\b|how about\b|only\b|just\b)/;
 const monthKey = /^\d{4}-(0[1-9]|1[0-2])$/;
 const money = value=>fmtCurrency2.format(value);
@@ -43,6 +51,11 @@ function dateWords(raw, base, today, yearWindow){
   const rest = raw.replace(/\b(?:from|between) (\d{4}-\d{2}-\d{2}) (?:to|through|and) (\d{4}-\d{2}-\d{2})\b/gi,
     (_text,start,end)=>takeWindow(start,end))
     .replace(/\b(?:(?:on|in) )?(\d{4}-\d{2}-\d{2})\b/g,(_text,date)=>takeWindow(date,date))
+    .replace(relativeWeekday,(text,when,day,offset,input)=>{
+      if(dateModifier.test(input.slice(0,offset)) || anotherWeekday.test(input.slice(offset+text.length))) invalid = true;
+      const date = weekdayDate(weekdayIndex(day),today,when.toLowerCase()==="this");
+      return takeWindow(date,date);
+    })
     .replace(/\b(?:(?:in|over|during|for) )?(?:the )?(?:last|past) (\d{1,3}) (days?|months?)\b/gi,(_text,count,unit)=>{
       const n = Number(count), daily = unit.toLowerCase().startsWith("day");
       if(n<1 || n>(daily ? 366 : 12)){ invalid = true; return " "; }
@@ -200,7 +213,7 @@ export function answerPipCommand(entry, args, opts, prior){
   }
   const {rest} = dateWords(words,opts.baseMonth,opts.today,opts.yearWindow);
   const join = rest && !/^(at|on|for|in|with|from|using)\b/.test(rest) ? entry.join : "";
-  return answerMoneyQuestion([entry.question,join,words].filter(Boolean).join(" ")+"?",opts,prior);
+  return answerPipQuestion([entry.question,join,words].filter(Boolean).join(" ")+"?",opts,prior).answer;
 }
 
 function namedAccount(text, household){
@@ -320,13 +333,113 @@ function localPipQuestion(raw,opts){
   return "How much is left for "+scope.label+(months.length ? " "+months[0] : "")+"?";
 }
 
-export function answerPipQuestion(raw,opts,prior = null){
+function answerPipText(raw,opts,prior){
   const direct = answerMoneyQuestion(raw,opts,prior);
   if(!direct.canInterpret) return { answer:direct, interpreted:"" };
   const interpreted = localPipQuestion(raw,opts);
   if(!interpreted) return { answer:direct, interpreted:"" };
   const answer = answerMoneyQuestion(interpreted,opts,prior);
   return answer.context && answer.source ? {answer,interpreted} : { answer:direct, interpreted:"" };
+}
+
+const weekdayOf = date=>new Date(date+"T00:00:00Z").getUTCDay();
+const weekdayIndex = weekday=>weekdays.findIndex(day=>day.toLowerCase()===weekday.toLowerCase());
+
+function weekdayDate(day,today,thisWeek){
+  const current = weekdayOf(today);
+  const offset = thisWeek ? (day+6)%7-(current+6)%7 : -((current-day+6)%7+1);
+  return addDays(today,offset);
+}
+
+function dateClarification(original,opts,prior){
+  const question = original.trim().replace(/[?!.]+$/,"");
+  const hits = [...question.matchAll(ambiguousWeekday)];
+  const bare = prior && question.match(bareWeekday);
+  if(hits.length!==1 && !bare) return null;
+  const dates = dateWords(question,opts.baseMonth,opts.today,opts.yearWindow);
+  if(dates.months.length || dates.window) return null;
+
+  const weekday = weekdayIndex((bare || hits[0])[1]);
+  const head = bare ? "What about" : question.slice(0,hits[0].index);
+  if(dateModifier.test(head)) return null;
+  const tail = bare ? "" : question.slice(hits[0].index+hits[0][0].length);
+  if(anotherWeekday.test(tail)) return null;
+  const stem = (head+" "+tail).trim();
+  const example = weekdayDate(weekday,opts.today,false);
+  // Ask for a date only if the rest of the question leads to a real calculation.
+  const {answer} = completePipDate(stem,example,opts,prior);
+  if(answer.clarification?.kind!=="account" && (answer.source?.kind!=="transactions" || !answer.context)) return null;
+  return {kind:"date",stem,weekday,prior};
+}
+
+function askForWeekday(clarification,today){
+  const {weekday} = clarification;
+  const example = weekdayDate(weekday,today,false);
+  return {answer:{...reply("Which "+weekdays[weekday]+"?",
+    "Reply with the date, such as "+example+", or say “last "+weekdays[weekday]+"”."),clarification},interpreted:""};
+}
+
+function continueDate(raw,opts,pending){
+  const text = raw.trim().replace(/[?!.]+$/,"").toLowerCase();
+  const relative = text.match(weekdayReply);
+  const exact = text.match(/^(?:on )?(\d{4}-\d{2}-\d{2})$/)?.[1];
+  const dates = dateWords(text,opts.baseMonth,opts.today,opts.yearWindow);
+  const day = !dates.rest && dates.window?.start===dates.window?.end ? dates.window?.start : null;
+  const date = exact || day || (relative && weekdayDate(weekdayIndex(relative[2] || relative[3]),opts.today,(relative[1] || relative[4])==="this"));
+  const dateReply = !dates.rest || bareWeekday.test(text) || /^(?:on )?\d{1,4}(?:[/.]|(?:st|nd|rd|th)?$)/.test(text);
+  if(!date && !dateReply) return null;
+  if(!date || !validDate(date) || date>opts.today || weekdayOf(date)!==pending.weekday) return askForWeekday(pending,opts.today);
+  return completePipDate(pending.stem,date,opts,pending.prior);
+}
+
+function completePipDate(stem,date,opts,prior){
+  const question = stem+" on "+date+"?";
+  return filterForAccount(question,opts,prior,null) || answerPipText(question,opts,prior);
+}
+
+function accountSelection(name,accounts,allowType){
+  const selector = name.replace(/^(?:my|the) /,"");
+  if(/^(?:all|any) accounts$/.test(selector)) return {account:null};
+  const named = accounts.filter(account=>tidyText(account.name)===name || tidyText(account.name)===selector);
+  const type = /^(?:credit cards?|cards?)$/.test(selector) ? "credit" :
+    /^(?:debit cards?|everyday accounts?)$/.test(selector) ? "everyday" : /^(?:savings accounts?|savings)$/.test(selector) ? "savings" : "";
+  const matches = allowType && type ? accounts.filter(account=>account.type===type) : named;
+  return matches.length===1 ? {account:matches[0]} : {type,matches};
+}
+
+function filterForAccount(raw,opts,prior,pending){
+  if(!prior || !["spending","largest","breakdown","compare","income"].includes(prior.intent)) return null;
+  if(!pending && !followWords.test(raw.trimStart().toLowerCase())) return null;
+  const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow);
+  if(dates.invalid) return null;
+  const follow = dates.rest.match(/^(only|just|what about|how about|and) (?:(on|in|with|using|from) )?(.+)$/);
+  const name = (follow?.[3] || dates.rest).replace(/ please$/,"");
+  const accounts = (opts.household.accounts || []).filter(account=>account?.name);
+  const chosen = accountSelection(name,accounts,!!follow);
+  const hasAccount = "account" in chosen;
+  const retry = pending && !/^(?:what|how|show|can|could|did)\b/.test(name) && /\b(?:card|savings|account)$/.test(name);
+  if(!follow && !(pending && hasAccount) && !retry) return null;
+  const accountFilter = /^(?:only|just)$/.test(follow?.[1] || "") && follow?.[2] &&
+    !findScope(name,opts.lines,opts.categories,prior.month);
+  if(!hasAccount && !chosen.type && !chosen.matches.length && !accountFilter && !retry) return null;
+  if(dates.months.length>(prior.intent==="compare" ? 2 : 1)) return null;
+  const period = dates.window ? " from "+dates.window.start+" to "+dates.window.end : dates.months.length ? " "+dates.months.join(" ") : pending?.period || "";
+  if(!hasAccount){
+    const names = (chosen.matches.length ? chosen.matches : accounts).slice(0,4).map(account=>account.name);
+    const choices = names.length ? "I found "+new Intl.ListFormat("en-AU").format(names)+". " : "";
+    const detail = choices+"Reply with a name from Accounts or say “all accounts”.";
+    return {answer:{...reply("Which account should I use?",detail),clarification:{kind:"account",prior,period}},interpreted:""};
+  }
+  return answerPipText("What about"+period+"?",opts,{...prior,account:chosen.account});
+}
+
+export function answerPipQuestion(raw,opts,prior = null,pending = null){
+  const continued = pending?.kind==="date" ? continueDate(raw,opts,pending) :
+    pending?.kind==="account" ? filterForAccount(raw,opts,pending.prior,pending) : null;
+  if(continued) return continued;
+  const date = dateClarification(raw,opts,prior);
+  if(date) return askForWeekday(date,opts.today);
+  return filterForAccount(raw,opts,prior,null) || answerPipText(raw,opts,prior);
 }
 
 // The question chooses from a small set of read-only calculations. The answer describes

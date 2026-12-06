@@ -11000,10 +11000,11 @@ const JOURNEYS = {
     await page.evaluate(async()=>{
       const {state,commit} = await import('/src/state.js');
       const account = {id:'pip-debit',name:'Example Debit',type:'everyday',link:'asset:pip-cash'};
-      state.accounts = [account];
+      state.accounts = [account,{id:'pip-card',name:'Example Credit',type:'credit'},{id:'pip-travel',name:'Travel Card',type:'credit'}];
       state.assets = [{id:'pip-cash',what:'Sample cash',category:'Cash',amount:500,history:[{date:'2026-11-01',value:500}]}];
       state.shared = [{id:'pip-cafe',what:'Coffee and cafés',category:'Eating out',amount:100,freq:'Monthly',classification:'Wants'}];
-      state.transactions = [{id:'pip-coffee',what:'Glimmer Café',date:'2026-11-02',amount:35,linkedExpenseId:'pip-cafe',account:account.name}];
+      state.transactions = [{id:'pip-coffee',what:'Glimmer Café',date:'2026-11-02',amount:35,linkedExpenseId:'pip-cafe',account:account.name},
+        {id:'pip-coffee-card',what:'Glimmer Café',date:'2026-11-03',amount:15,linkedExpenseId:'pip-cafe',account:'Example Credit'}];
       state.incomeLog = [{id:'pip-pay',date:'2026-11-03',what:'Sample pay',amount:200,account:account.name}];
       commit(['shared','transactions','incomeLog','accounts','assets']);
       document.documentElement.dataset.theme='dark';
@@ -11042,6 +11043,20 @@ const JOURNEYS = {
     const merchantAnswer = dialog.locator('.money-question-answer').last();
     await merchantAnswer.getByText(/^I read this as/).waitFor();
     await merchantAnswer.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
+    const latest = ()=>dialog.locator('.money-question-answer').last();
+    await ask('What about Monday?');
+    await latest().getByText('Which Monday?',{exact:true}).waitFor();
+    check(!await latest().getByRole('button',{name:'See transactions'}).count(),'Pip answered before the date was resolved');
+    await ask('2026-11-02');
+    await latest().getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
+    await ask('What about this month?');
+    await latest().getByText('$50.00 spent · Glimmer Café',{exact:true}).waitFor();
+    await ask('Only on the credit card');
+    await latest().getByText('Which account should I use?',{exact:true}).waitFor();
+    await latest().getByText(/Example Credit and Travel Card/).waitFor();
+    await ask('Example Credit');
+    await latest().getByText('$15.00 spent · Glimmer Café · Example Credit',{exact:true}).waitFor();
+    await latest().getByRole('button',{name:'See transactions'}).waitFor();
     await ask('What is the balance in Example Debit?');
     await dialog.getByText('$665.00',{exact:true}).waitFor();
     await ask('How much income did I receive this week?');
@@ -11083,7 +11098,7 @@ const JOURNEYS = {
     await dialog.getByText('Local model ready',{exact:true}).waitFor();
     await ask('What amount did my records put against Glimmer Café?');
     await dialog.getByText(/I read this as/).waitFor();
-    await dialog.getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
+    await dialog.getByText('$50.00 spent · Glimmer Café',{exact:true}).waitFor();
     check(await page.evaluate(()=>globalThis.pipBrowserTest.prompted===1),'the browser model did not interpret the question');
     await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
     await dialog.waitFor({state:'hidden'});

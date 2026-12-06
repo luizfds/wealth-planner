@@ -1,6 +1,6 @@
 import { state, persist, deviceId } from "../state.js";
 import { localDateStr } from "./format.js";
-import { backupFileMetadata, makeBackupFile } from "./backup.js";
+import { backupFileMetadata, decryptBackup, makeBackupFile } from "./backup.js";
 
 // ---------------- Safekeeping (v3.63.0): backups to a folder, and a passcode ----------------
 //
@@ -17,6 +17,9 @@ import { backupFileMetadata, makeBackupFile } from "./backup.js";
 var DB = "wealthPlanner.fs", STORE = "handles", KEY = "backupDir";
 var PASS_KEY = "wealthPlanner.passcode";
 var WEEK = 7;
+const BACKUP_VERIFIER = "Wealth Planner folder backup";
+let folderSecret = null;
+let folderWrite = null;
 
 export function folderBackupSupported(){ return typeof window !== "undefined" && typeof window.showDirectoryPicker === "function" && typeof indexedDB !== "undefined"; }
 
@@ -29,60 +32,140 @@ export function idb(mode, fn){
       var tx = req.result.transaction(STORE, mode);
       var r = fn(tx.objectStore(STORE));
       tx.oncomplete = function(){ resolve(r && r.result); };
-      tx.onerror = function(){ reject(tx.error); };
+      tx.onerror = tx.onabort = function(){ reject(tx.error); };
     };
   });
 }
-export function savedFolder(){ return folderBackupSupported() ? idb("readonly", function(s){ return s.get(KEY); }).catch(function(){ return null; }) : Promise.resolve(null); }
-export function chooseFolder(){
-  return window.showDirectoryPicker({ mode: "readwrite", id: "wealth-planner-backups" }).then(function(handle){
-    return idb("readwrite", function(s){ return s.put(handle, KEY); }).then(function(){ return handle; });
-  });
+async function folderRecord(){
+  if(!folderBackupSupported()) return null;
+  const saved = await idb("readonly", s => s.get(KEY)).catch(() => null);
+  // Older versions saved the directory handle by itself.
+  return saved?.handle ? saved : saved ? { handle: saved } : null;
 }
-export function forgetFolder(){ return idb("readwrite", function(s){ return s.delete(KEY); }); }
 
-// Writes today's backup into the folder. `interactive` may ask for permission (needs a click).
-export function backupToFolder(interactive){
-  return savedFolder().then(function(handle){
-    if(!handle) return { ok: false, reason: "no-folder" };
-    var opts = { mode: "readwrite" };
-    return handle.queryPermission(opts).then(function(p){
-      if(p === "granted") return p;
-      return interactive ? handle.requestPermission(opts) : p;
-    }).then(function(p){
-      if(p !== "granted") return { ok: false, reason: "permission", folder: handle.name };
-      // Time and device in the name (v3.71.0): two devices backing up the same day must not
-      // overwrite each other's file.
-      var now = new Date();
-      var stamp = localDateStr() + "-" + String(now.getHours()).padStart(2, "0") + String(now.getMinutes()).padStart(2, "0");
-      const today = localDateStr(), device = deviceId();
-      const snapshot = { ...state, lastBackupDate:today, lastFolderBackup:today, savedAt:state.savedAt || now.toISOString(), savedBy:device };
-      return makeBackupFile(snapshot).then(async function(backup){
-        const name = "wealth-planner-backup-" + stamp + "-" + device.slice(-4) + backup.extension;
-        const handleForBackup = await handle.getFileHandle(name, { create:true });
-        const writer = await handleForBackup.createWritable();
-        try{
-          await writer.write(backup.body);
-          await writer.close();
-        } catch(err){
-          await writer.abort().catch(() => {});
-          throw err;
-        }
-        state.lastBackupDate = today;
-        state.lastFolderBackup = today;
-        // #269: the quiet weekly backup on load is a background save.
-        persist(interactive ? undefined : { background:true });
-        return { ok:true, name, folder:handle.name, missing:backup.missing };
-      });
-    });
-  });
+export async function savedFolder(){
+  return (await folderRecord())?.handle || null;
 }
-// On load: a quiet weekly backup when the folder's permission is still granted.
-export function maybeAutoBackup(today){
-  today = today || localDateStr();
-  var last = state.lastFolderBackup;
-  if(last && Math.round((Date.parse(today) - Date.parse(last)) / 86400000) < WEEK) return Promise.resolve({ ok: false, reason: "recent" });
-  return backupToFolder(false).catch(function(){ return { ok: false, reason: "error" }; });
+
+export async function folderBackupStatus(){
+  const record = await folderRecord();
+  if(!record) return null;
+  const mode = record.mode === "plain" || record.mode === "encrypted" ? record.mode : "setup";
+  return { name: record.handle.name, revision: record.revision, mode,
+    unlocked: mode === "encrypted" && !!folderSecret && record.revision === folderSecret.revision };
+}
+
+export async function chooseFolder(){
+  const handle = await window.showDirectoryPicker({ mode: "readwrite", id: "wealth-planner-backups" });
+  await idb("readwrite", s => s.put({ handle, revision: crypto.randomUUID() }, KEY));
+  lockFolderBackups();
+  return handle;
+}
+
+export async function forgetFolder(){
+  await idb("readwrite", s => s.delete(KEY));
+  lockFolderBackups();
+}
+
+export function lockFolderBackups(){
+  folderSecret = null;
+}
+
+export async function configureFolderBackups(revision, mode, passphrase){
+  if(mode !== "plain" && (mode !== "encrypted" || !passphrase?.trim())) return false;
+  const record = await folderRecord();
+  if(!record || record.revision !== revision) return false;
+  const next = { handle: record.handle, revision: crypto.randomUUID(), mode };
+  if(mode === "encrypted"){
+    // Use the same salted, authenticated envelope as a downloaded backup to check future unlocks.
+    const verifier = await makeBackupFile({ check: BACKUP_VERIFIER }, passphrase);
+    next.verifier = JSON.parse(verifier.body);
+  }
+  let changed = false;
+  await idb("readwrite", s => {
+    const current = s.get(KEY);
+    current.onsuccess = () => {
+      // A folder change in another tab is independent of this prompt.
+      if(!current.result || current.result.revision !== record.revision) return;
+      s.put(next, KEY);
+      changed = true;
+    };
+  });
+  if(changed) folderSecret = mode === "encrypted" ? { revision: next.revision, passphrase } : null;
+  return changed;
+}
+
+export async function unlockFolderBackups(revision, passphrase){
+  const record = await folderRecord();
+  if(record?.mode !== "encrypted" || record.revision !== revision || !record.verifier || !passphrase) return false;
+  try{
+    const verifier = JSON.parse(await decryptBackup(record.verifier, passphrase));
+    if(verifier.check !== BACKUP_VERIFIER || (await folderRecord())?.revision !== record.revision) return false;
+    folderSecret = { revision: record.revision, passphrase };
+    return true;
+  } catch { return false; }
+}
+
+function availablePassphrase(record){
+  if(record.mode === "plain") return "";
+  if(record.mode === "encrypted" && folderSecret && record.revision === folderSecret.revision) return folderSecret.passphrase;
+  return null;
+}
+
+// Writes today's backup into the folder. An interactive call can ask for filesystem permission.
+async function writeFolderBackup(interactive){
+  const record = await folderRecord();
+  if(!record) return { ok: false, reason: "no-folder" };
+  const { handle } = record;
+  const passphrase = availablePassphrase(record);
+  if(passphrase === null) return { ok: false, reason: record.mode === "encrypted" ? "locked" : "setup", folder: handle.name };
+  const opts = { mode: "readwrite" };
+  let permission = await handle.queryPermission(opts);
+  if(permission !== "granted" && interactive) permission = await handle.requestPermission(opts);
+  if(permission !== "granted") return { ok: false, reason: "permission", folder: handle.name };
+
+  const now = new Date();
+  const today = localDateStr(now);
+  const stamp = today + "-" + String(now.getHours()).padStart(2, "0") + String(now.getMinutes()).padStart(2, "0");
+  const device = deviceId();
+  const snapshot = { ...state, lastBackupDate: today, lastFolderBackup: today, savedAt: state.savedAt || now.toISOString(), savedBy: device };
+  const backup = await makeBackupFile(snapshot, passphrase);
+  const current = await folderRecord();
+  if(current?.revision !== record.revision || availablePassphrase(record) !== passphrase){
+    return { ok: false, reason: "changed", folder: handle.name };
+  }
+  // A manual backup or passphrase change in the same minute still produces a separate file.
+  const name = "wealth-planner-backup-" + stamp + "-" + crypto.randomUUID().slice(0, 8) + "-" + device.slice(-4) + backup.extension;
+  const handleForBackup = await handle.getFileHandle(name, { create: true });
+  const writer = await handleForBackup.createWritable();
+  try{
+    await writer.write(backup.body);
+    await writer.close();
+  } catch(err){
+    await writer.abort().catch(() => {});
+    throw err;
+  }
+  state.lastBackupDate = today;
+  state.lastFolderBackup = today;
+  persist(interactive ? undefined : { background: true });
+  return { ok: true, name, folder: handle.name, missing: backup.missing, encrypted: !!passphrase };
+}
+
+export function backupToFolder(interactive){
+  if(!folderWrite) folderWrite = writeFolderBackup(interactive).finally(() => { folderWrite = null; });
+  return folderWrite;
+}
+
+export function folderBackupDue(today = localDateStr()){
+  const last = state.lastFolderBackup;
+  const age = Math.round((Date.parse(today) - Date.parse(last)) / 86400000);
+  return !Number.isFinite(age) || age >= WEEK;
+}
+
+// On load or when the tab is reopened: a weekly backup while the folder is available.
+export function maybeAutoBackup(today, interactive){
+  if(!folderBackupDue(today)) return Promise.resolve({ ok: false, reason: "recent" });
+  return backupToFolder(interactive).catch(() => ({ ok: false, reason: "error" }));
 }
 
 // ---------------- Passcode ----------------
@@ -136,7 +219,12 @@ export function newestFolderBackup(interactive){
         })).then(function(read){
           read.sort(function(a, b){ return a.savedAt < b.savedAt ? 1 : -1; });
           var best = read[0];
-          return Object.assign(best, { folder: handle.name, fromThisDevice: best.savedBy === deviceId(),
+          const device = deviceId();
+          // Encrypted files intentionally hide savedBy. The filename already has the device suffix.
+          const fromThisDevice = best.savedBy === device ||
+            (best.encrypted && (best.name.endsWith("-" + device.slice(-4) + "-encrypted.json") ||
+              best.name.endsWith("-" + device.slice(-4) + "-encrypted.wpbackup")));
+          return Object.assign(best, { folder: handle.name, fromThisDevice,
             newerThanHere: !state.savedAt || best.savedAt > state.savedAt });
         });
       });

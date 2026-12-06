@@ -4777,13 +4777,13 @@ apply the family Medicare levy reduction when enabled, using assessed taxable in
 counts. Excess concessional super is included in assessable income and its 15% non-refundable offset is
 shown. Blank cap settings use the statutory cap for the selected year. Tests pin the three calculations.
 
-## 263. `[ ]` Automatic folder backups are encrypted, or the app says they aren't
-Do: the folder backup writes the whole household as plain JSON/ZIP (lib/safekeeping.js calls
-`makeBackupFile` with no passphrase), and the folder is the one the app recommends syncing to a cloud drive.
-Item 163 already encrypts the sync file the same way; the weekly folder backup is the one still plain, and
-it only stops when sync is on. Encrypt folder backups with the backup passphrase, or say plainly at setup
-that they are readable by anyone with the folder.
-Done when: a folder backup can't be read without the passphrase, or the setup screen says it can.
+## 263. `[x]` Automatic folder backup protection
+
+Folder backups pause until a protection choice is made. Encrypted backups use the existing JSON and
+attachment archive formats. Their passphrase is held in memory while the tab is unlocked. Plain
+folder backups require an explicit confirmation and show their protection status. Older backups use
+the same restore flow. The browser journey verifies both modes and restores an encrypted folder copy
+with the original attachments.
 
 ## 264. `[ ]` Small hardening fixes
 Do: Dropbox tokens sit in plain localStorage (lib/dropbox.js; item 163 shipped it that way — per device,

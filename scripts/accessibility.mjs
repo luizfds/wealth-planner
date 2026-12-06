@@ -119,10 +119,14 @@ for(const width of widths)for(const scheme of schemes){
    const details=page.locator('#projectionDetailsFold');
    if(!await details.evaluate(d=>d.open)) await details.locator(':scope > summary').click();
    await page.locator('.proj-reading-scenario:not([hidden]) details').evaluateAll(ds=>ds.forEach(d=>d.open=true));
+   // Opening details scrolls the page. Bring the legend out from under the fixed navigation before scanning its targets.
+   await page.locator('#projChart .proj-legend').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
    await scan('projection-reading/details');
-   await page.locator('[data-proj-reading-full-toggle]').check();
+   const fullTable=page.locator('[data-proj-reading-full-toggle]');
+   await fullTable.check();
+   await fullTable.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
    await scan('projection-reading/full-table');
-   await page.locator('[data-proj-reading-full-toggle]').uncheck();
+   await fullTable.uncheck();
   }
   if(pg==='plan' && sub==='scenarios' && width<768){
    if(!await page.locator("#scenarioComparisonFold").evaluate(d=>d.open)) await page.locator("#scenarioComparisonFold > summary").click();

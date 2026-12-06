@@ -392,3 +392,78 @@ test("Pip keeps the user's dates when an optional model supplies a different per
   assert.equal(groundPipInterpretation(question+" On my credit card","How much did I spend at Glimmer Café this month?",options),null);
   assert.equal(groundPipInterpretation("What amount did I use on 12/4?","How much did I spend this month?",options),null);
 });
+
+test("income language follows recorded money in, while paying a bill remains spending",()=>{
+  const opts = {...options,household:{...options.household,incomeLog:[{what:"Sample pay",date:"2026-11-03",amount:220}]}};
+  for(const question of ["How much did I get paid?", "How much did I earn this month?"]){
+    const result = ask(question,null,opts);
+    assert.equal(result.title,"$220.00 received",question);
+    assert.equal(result.source.direction,"in",question);
+  }
+  assert.equal(ask("How much did I pay on Groceries?",null,opts).title,"$80.00 spent · Groceries");
+  assert.equal(ask("How much did I earn and spend this month?",null,opts).title,"Income or spending?");
+  const budget = ask("Am I spending too much?",null,opts);
+  assert.equal(budget.source.kind,"budget");
+  assert.ok(budget.rows.some(row=>row.label==="Planned"));
+  assert.ok(budget.rows.some(row=>row.label==="Counted on the budget"));
+});
+
+test("last month is the comparison target and the current month uses the same days even on its last day",()=>{
+  const opts = {...options,today:"2026-02-28",baseMonth:"2025-12",household:{...options.household,transactions:[
+    row("food","2026-02-13",100),row("food","2026-01-18",70),row("food","2026-01-29",500),row("food","2025-11-03",180)
+  ]}};
+  const answer = ask("Did I spend more than last month?",null,opts);
+  assert.equal(answer.title,"$30.00 more spent");
+  assert.deepEqual({from:answer.source.from,to:answer.source.to},{from:"2026-02-01",to:"2026-02-28"});
+  assert.match(answer.detail,/1 Jan to 28 Jan 2026/);
+  assert.equal(ask("Compare spending in 2026-02 and in 2026-01",null,opts).title,"$30.00 more spent");
+});
+
+test("general date prompts accept the suggested periods and preserve the merchant and card",()=>{
+  const opts = {...options,household:{...options.household,accounts:[{id:"card",name:"Example Credit",type:"credit"}],
+    transactions:[{what:"Fern Grocer",date:"2026-11-04",amount:42,account:"Example Credit"},
+      {what:"Fern Grocer",date:"2026-10-30",amount:35,account:"Example Credit"}]}};
+  const prompt = answerPipQuestion("What did I spend at Fern Grocer on 12 using Example Credit?",opts).answer;
+  assert.equal(prompt.title,"Which dates should I use?");
+  for(const [question,from,to] of [
+    ["yesterday","2026-11-04","2026-11-04"], ["last week","2026-10-26","2026-11-01"], ["last month","2026-10-01","2026-10-31"],
+    ["November 2026","2026-11-01","2026-11-05"], ["04/11/2026","2026-11-04","2026-11-04"],
+    ["from 2026-10-30 to 2026-11-04","2026-10-30","2026-11-04"]
+  ]){
+    const {answer} = answerPipQuestion(question,opts,null,prompt.clarification);
+    assert.deepEqual([answer.source.from,answer.source.to,answer.source.merchant,answer.source.account],
+      [from,to,"Fern Grocer","Example Credit"],question);
+  }
+  assert.equal(answerPipQuestion("12 November 2026",opts,null,prompt.clarification).answer.title,prompt.title);
+  assert.equal(answerPipQuestion("the 12th",opts,null,prompt.clarification).answer.title,prompt.title);
+  assert.equal(answerPipQuestion("I meant yesterday.",opts,null,prompt.clarification).answer.source.from,"2026-11-04");
+  assert.equal(answerPipQuestion("How much is left for Groceries?",opts,null,prompt.clarification).answer.source.kind,"budget");
+  const first = answerPipQuestion("What did I spend at Fern Grocer this month?",opts).answer;
+  assert.equal(answerPipQuestion("No, I meant last month.",opts,first.context).answer.title,"$35.00 spent · Fern Grocer");
+  const monthly = answerPipQuestion("How much budget is left for Groceries on 12?",opts).answer;
+  assert.equal(monthly.title,"Which month should I use?");
+  assert.equal(answerPipQuestion("yesterday",opts,null,monthly.clarification).answer.title,monthly.title);
+  assert.equal(answerPipQuestion("last month",opts,null,monthly.clarification).answer.source.month,"2026-10");
+
+  for(const question of ["How much did I spend before last month?", "What did I spend excluding yesterday?",
+    "How much did I spend at Fern Grocer after 2026-11-01?"]){
+    const answer = answerPipQuestion(question,opts).answer;
+    assert.equal(answer.source,null,question);
+    assert.equal(answer.clarification,undefined,question);
+  }
+});
+
+test("bills due this week stop on Sunday and omit bills already overdue",()=>{
+  const opts = {...options,household:{transactions:[
+    row("late","2026-10-04",50),row("due","2026-10-07",50),row("next","2026-10-09",50)
+  ]},lines:[
+    {...lines[3],id:"late",what:"Late bill"},
+    {...lines[3],id:"due",what:"Due this week"},
+    {...lines[3],id:"next",what:"Due next week"}
+  ]};
+  const answer = ask("What bills are due this week?",null,opts);
+  assert.match(answer.detail,/5 Nov to 8 Nov 2026/);
+  assert.deepEqual(answer.rows.map(row=>row.label),["Due this week · 7 Nov 2026"]);
+  const slash = readPipCommand("/bills this week");
+  assert.deepEqual(answerPipCommand(slash.command,slash.args,opts,null),answer);
+});

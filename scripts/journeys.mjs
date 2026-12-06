@@ -10995,6 +10995,44 @@ const JOURNEYS = {
     check(!await dialog.getByText("Phone test details",{exact:true}).count(),"Pip still offered WebLLM after opt-out");
     await dialog.locator("[data-money-question-close]").tap();
   },
+  async pipansweraccuracy(page){
+    await quiet(page);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>{
+      Object.defineProperty(globalThis,'LanguageModel',{value:undefined,configurable:true});
+    });
+    const opener = page.getByRole('button',{name:'Ask Pip',exact:true});
+    await opener.click();
+    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const input = dialog.getByLabel('Your question');
+    const latest = ()=>dialog.locator('.money-question-answer').last();
+    const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
+    check(!await dialog.getByText('Phone test details',{exact:true}).count(),'the accuracy flow must run without WebLLM');
+    await ask('Can I spend $90 on dinner this month?');
+    await latest().getByText('$47.22 left after the purchase · Eating out',{exact:true}).waitFor();
+    await ask('What if it’s $110?');
+    await latest().getByText('$27.22 left after the purchase · Eating out',{exact:true}).waitFor();
+    await ask('Did I spend more than last month?');
+    await latest().getByText('$56.40 more spent',{exact:true}).waitFor();
+    await latest().getByText(/1 Dec to 6 Dec 2026 compared with 1 Nov to 6 Nov 2026/).waitFor();
+    await ask('Am I spending too much?');
+    await latest().getByText('Planned',{exact:true}).waitFor();
+    await latest().getByText('Counted on the budget',{exact:true}).waitFor();
+    await ask('What did I spend at Fern Grocer on 12?');
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await opener.click();
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await ask('November 2026');
+    await latest().getByText('$571.64 spent · Fern Grocer',{exact:true}).waitFor();
+    await ask('No, I meant this month.');
+    await latest().getByText(/(?:spent|No spending logged) · Fern Grocer/).waitFor();
+    await latest().getByText(/1 Dec to 6 Dec 2026/).waitFor();
+    await ask('How much did I get paid?');
+    await latest().getByText(/Uses logged money received/).waitFor();
+    await latest().getByRole('button',{name:'See transactions',exact:true}).click();
+    await page.locator('#transactionsTable').getByRole('button',{name:/^Money in/}).and(page.locator('[aria-pressed=true]')).waitFor();
+  },
   async pipmerchantfilters(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});
@@ -13086,7 +13124,7 @@ if(process.env.SHARD){
   pick = pick.filter((_, i) => i % n === k - 1);
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }

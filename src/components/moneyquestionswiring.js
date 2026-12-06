@@ -211,7 +211,7 @@ function openMoneyQuestions(opener){
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
-    const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
+    const budget = !slash && !conversational ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
     const builtIn = conversational || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
     const card = addExchange(question);

@@ -12200,16 +12200,115 @@ const JOURNEYS = {
       'an encrypted backup left an attachment name in the clear');
     if(shots) fs.writeFileSync(path.join(shots,'sample-household.zip'),plain.buffer);
 
-    const folder = await page.evaluate(async () => {
-      window.showDirectoryPicker = () => navigator.storage.getDirectory();
-      const { chooseFolder, backupToFolder, newestFolderBackup } = await import('/src/lib/safekeeping.js');
-      await chooseFolder();
-      const saved = await backupToFolder(true);
-      const found = await newestFolderBackup(true);
-      return { saved:saved.name, found:found?.name, file:found?.file?.name, ok:saved.ok, fromThisDevice:found?.fromThisDevice };
+    // Use a private browser directory to exercise the same handle and file APIs as a picked folder.
+    await page.addInitScript(() => {
+      window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Sample plain folder', {create:true});
     });
-    check(folder.ok && folder.fromThisDevice && folder.saved?.endsWith('.zip') && folder.saved === folder.found && folder.found === folder.file,
-      'the folder backup and newest-copy lookup did not round-trip the ZIP: ' + JSON.stringify(folder));
+    await page.evaluate(async () => {
+      const { idb } = await import('/src/lib/safekeeping.js');
+      const root = await navigator.storage.getDirectory();
+      const handle = await root.getDirectoryHandle('Sample backup folder', {create:true});
+      await idb('readwrite', store => store.put(handle, 'backupDir'));
+    });
+    const backups = page.locator('#safekeepingBody');
+    const openBackupSettings = async () => { await go(page,'settings','data-accounts-sub','preferences'); await openPrefs(page); };
+    const folderBlocked = () => page.evaluate(async () => {
+      const { backupToFolder } = await import('/src/lib/safekeeping.js');
+      return (await backupToFolder(true)).reason;
+    });
+    await openBackupSettings();
+    await backups.getByText('Weekly backups are paused until you choose how to protect them.',{exact:false}).waitFor();
+    await backups.getByRole('button',{name:'Use plain backups',exact:true}).click();
+    await page.getByRole('dialog',{name:'Use plain folder backups?'}).getByText('Anyone with access',{exact:false}).waitFor();
+    await answerDialog(page,false);
+    check(await folderBlocked() === 'setup', 'an existing folder or cancelled prompt allowed a plain backup');
+    await backups.getByRole('button',{name:'Set a backup passphrase',exact:true}).click();
+    await page.getByRole('dialog',{name:'Set folder backup passphrase'}).waitFor();
+    await answerDialog(page,true,passphrase);
+    await page.getByText('Encrypted backup saved to Sample backup folder',{exact:false}).waitFor();
+    await backups.getByText('Encrypted backups unlocked for this tab.',{exact:false}).waitFor();
+    await capture(page,'04-encrypted-folder-backups');
+
+    const protectedFolder = await page.evaluate(async pass => {
+      const { idb, newestFolderBackup, savedFolder } = await import('/src/lib/safekeeping.js');
+      const { bufToBase64 } = await import('/src/lib/backup.js');
+      const config = await idb('readonly', store => store.get('backupDir'));
+      const found = await newestFolderBackup(true);
+      const names = [];
+      for await(const entry of (await savedFolder()).values()) names.push(entry.name);
+      return { name:found.name, encrypted:found.encrypted, own:found.fromThisDevice, names,
+        storedSecret:JSON.stringify(config).includes(pass) || Object.values(localStorage).some(value => value.includes(pass)) ||
+          Object.values(sessionStorage).some(value => value.includes(pass)),
+        data:bufToBase64(await found.file.arrayBuffer()) };
+    }, passphrase);
+    check(protectedFolder.encrypted && protectedFolder.own && protectedFolder.name.endsWith('-encrypted.wpbackup') &&
+      protectedFolder.names.length === 1 && !protectedFolder.storedSecret &&
+      !Buffer.from(protectedFolder.data,'base64').includes('Example legal invoice.pdf'), 'the folder backup exposed data or lost its protection');
+    check(await page.evaluate(async () => {
+      const { backupToFolder, savedFolder } = await import('/src/lib/safekeeping.js');
+      const original = crypto.subtle.encrypt;
+      crypto.subtle.encrypt = () => Promise.reject(new Error('Synthetic encryption failure'));
+      try {
+        await backupToFolder(true);
+        return false;
+      } catch {
+        const names = [];
+        for await(const entry of (await savedFolder()).values()) names.push(entry.name);
+        return names.length === 1 && names[0].endsWith('-encrypted.wpbackup');
+      } finally {
+        crypto.subtle.encrypt = original;
+      }
+    }), 'an encryption error wrote another file to the folder');
+
+    await backups.getByRole('button',{name:'Lock backups',exact:true}).click();
+    await backups.getByText('Encrypted backups paused.',{exact:false}).waitFor();
+    check(await folderBlocked() === 'locked', 'locking backups still allowed a write');
+    await page.reload();
+    await ready(page,'encrypted folder backup after reload');
+    await openBackupSettings();
+    await backups.getByText('Encrypted backups paused.',{exact:false}).waitFor();
+    await capture(page,'05-locked-folder-backups');
+    check(await page.evaluate(async () => {
+      const { maybeAutoBackup } = await import('/src/lib/safekeeping.js');
+      return (await maybeAutoBackup('2026-11-11')).reason === 'locked';
+    }), 'a due weekly backup fell back to plaintext after reload');
+
+    const unlock = backups.getByRole('button',{name:'Unlock backups',exact:true});
+    await unlock.click();
+    await answerDialog(page,true,'incorrect folder passphrase');
+    await page.getByText("Couldn't unlock backups. Check the passphrase and try again.",{exact:true}).waitFor();
+    check(await folderBlocked() === 'locked', 'an incorrect passphrase unlocked folder backups');
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.lastFolderBackup = '2026-10-18';
+      commit(['lastFolderBackup']);
+    });
+    await unlock.click();
+    await answerDialog(page,true,passphrase);
+    await page.getByText('Encrypted backup saved to Sample backup folder',{exact:false}).waitFor();
+    const savedNames = await page.evaluate(async () => {
+      const { savedFolder } = await import('/src/lib/safekeeping.js');
+      const names = [];
+      for await(const entry of (await savedFolder()).values()) names.push(entry.name);
+      return names;
+    });
+    check(savedNames.length === 2 && savedNames.every(name => name.endsWith('-encrypted.wpbackup')),
+      'the due backup was not encrypted or replaced an existing file');
+
+    await backups.getByRole('button',{name:'Change folder',exact:true}).click();
+    await answerDialog(page,false);
+    await backups.getByText('Weekly backups are paused until you choose how to protect them.',{exact:false}).waitFor();
+    check(await folderBlocked() === 'setup', 'changing folders reused its previous protection choice');
+    await backups.getByRole('button',{name:'Use plain backups',exact:true}).click();
+    await answerDialog(page,true);
+    await page.getByText('Plain backup saved to Sample plain folder',{exact:false}).waitFor();
+    await backups.getByText('Plain backups are on. Anyone with access to this folder can read the backup files',{exact:false}).waitFor();
+    const plainFolder = await page.evaluate(async () => {
+      const { newestFolderBackup } = await import('/src/lib/safekeeping.js');
+      const found = await newestFolderBackup(true);
+      return {name:found.name, encrypted:found.encrypted, own:found.fromThisDevice};
+    });
+    check(plainFolder.own && !plainFolder.encrypted && plainFolder.name.endsWith('.zip'), 'plain consent did not produce a standard backup');
 
     const checkRestored = async target => {
       const restored = await target.evaluate(async () => {
@@ -12235,7 +12334,7 @@ const JOURNEYS = {
       await answerDialog(target,true,'incorrect passphrase');
       await target.getByText('Wrong passphrase, or this backup is corrupted.',{exact:true}).waitFor();
       check(!await stored(target,'state.transactions.some(t=>t.id==="portable-payment")'), 'a wrong passphrase replaced the household');
-      await input.setInputFiles(protectedFile);
+      await input.setInputFiles({name:protectedFolder.name,mimeType:'application/octet-stream',buffer:Buffer.from(protectedFolder.data,'base64')});
       await target.getByRole('dialog',{name:'Unlock backup'}).waitFor();
       await capture(target,'02-unlock-protected-backup');
       await answerDialog(target,true,passphrase);

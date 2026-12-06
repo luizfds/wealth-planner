@@ -15,7 +15,8 @@ import { setAppKey, connectDropbox, finishDropboxRedirect, disconnectDropbox } f
 import { syncOn, inspectSyncCopy, unlockSync, syncNow, pulled, merged as syncMerged, markChanged, stopSync, recoverDropboxAttachments } from "../lib/foldersync.js";
 import { localDateStr, fmtDateTime } from "../lib/format.js";
 import { attachmentCheck, inlineReceiptBlob, restoreReceiptRecords, unpackReceipts } from "../lib/receipts.js";
-import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder } from "../lib/safekeeping.js";
+import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder,
+  folderBackupStatus, folderBackupDue, configureFolderBackups, unlockFolderBackups, lockFolderBackups } from "../lib/safekeeping.js";
 import { showToast, showPersistentToast } from "../lib/toast.js";
 import { state, setState, persist, migrateState, onSaved } from "../state.js";
 import { importBackup } from "./datawiring.js";
@@ -31,6 +32,8 @@ var lockScreen, syncTimer, mergeAskedAt, initialSync;
 var syncInFlight = null;
 
 function showLock(){
+  lockFolderBackups();
+  renderSafekeeping();
   document.documentElement.classList.add("is-locked");
   lockScreen.hidden = false;
   document.getElementById("lockError").hidden = true;
@@ -54,10 +57,82 @@ async function askNewPasscode(){
 }
 
 function folderResult(r){
-  if(r.ok) showToast("Backed up to " + r.folder + " (" + r.name + ")" + (r.missing ? ". " + missingBackupFilesText(r.missing) : ""));
+  if(r.ok) showToast((r.encrypted ? "Encrypted backup saved to " : "Plain backup saved to ") + r.folder + " (" + r.name + ")" +
+    (r.missing ? ". " + missingBackupFilesText(r.missing) : ""));
   else if(r.reason === "permission") showToast("The browser didn't allow writing to " + r.folder);
+  else if(r.reason === "changed") showToast("The folder or its protection changed. Check the settings and try again.");
+  else if(r.reason === "locked" || r.reason === "setup") showToast("Unlock or set up folder backups first.");
+  else if(r.reason !== "recent") showToast("Couldn't write the backup");
   renderSafekeeping(); renderHomeSummary();
 }
+
+async function setFolderProtection(mode){
+  const folder = await folderBackupStatus();
+  if(!folder) return;
+  let passphrase;
+  if(mode === "plain"){
+    const ok = await confirmDialog("Anyone with access to this folder can read these backups, including receipts and invoices.",
+      { title: "Use plain folder backups?", accept: "Allow plain backups" });
+    if(!ok) return;
+  } else {
+    passphrase = await textDialog("Keep this passphrase so you can restore your files. The passphrase unlocks backups in this tab. Files already in the folder keep their original protection.", "",
+      { title: "Set folder backup passphrase", label: "Passphrase", accept: "Encrypt backups", password: true, repeat: true, required: true });
+    if(passphrase == null) return;
+  }
+  if(!await configureFolderBackups(folder.revision, mode, passphrase)) return folderResult({ reason: "changed" });
+  folderResult(await backupToFolder(true));
+}
+
+async function unlockFolderBackup(){
+  const folder = await folderBackupStatus();
+  if(folder?.mode !== "encrypted") return;
+  const passphrase = await textDialog("Enter your folder backup passphrase to resume encrypted backups in this tab.", "",
+    { title: "Unlock folder backups", label: "Passphrase", accept: "Unlock backups", password: true, required: true });
+  if(passphrase == null) return;
+  if(!await unlockFolderBackups(folder.revision, passphrase)){
+    showToast("Couldn't unlock backups. Check the passphrase and try again.");
+    return;
+  }
+  await renderSafekeeping();
+  if(!syncOn() && folderBackupDue()) await checkFolderBackups(true);
+}
+
+let offeredFolderCopy = "";
+let reportedFolderPause = "";
+async function checkFolderBackups(interactive = false, onOpen = false){
+  if(syncOn() || document.documentElement.classList.contains("is-locked")) return;
+  if(!onOpen && !folderBackupDue()) return;
+  const r = await newestFolderBackup(false);
+  if(r && r.newerThanHere && !r.fromThisDevice && !r.none && r.permission !== false){
+    const offer = r.folder + "/" + r.name;
+    if(offeredFolderCopy !== offer){
+      offeredFolderCopy = offer;
+      showPersistentToast("A newer backup file (" + fmtDateTime(r.savedAt) + ") is in " + r.folder + ".", "Open it", function(){ importBackup(r.file); });
+    }
+    return;
+  }
+  if(syncOn() || document.documentElement.classList.contains("is-locked")) return;
+  const res = await maybeAutoBackup(undefined, interactive);
+  if(res.ok || (interactive && res.reason !== "recent")){
+    if(res.ok) reportedFolderPause = "";
+    folderResult(res);
+  } else if(res.reason === "locked" || res.reason === "setup"){
+    const pause = res.reason + "/" + res.folder;
+    if(pause === reportedFolderPause) return;
+    reportedFolderPause = pause;
+    if(res.reason === "locked"){
+      showPersistentToast("The weekly folder backup is paused until you unlock it.", "Unlock", function(){
+        unlockFolderBackup().catch(() => showToast("Couldn't unlock folder backups"));
+      });
+    } else {
+      showPersistentToast("The weekly folder backup needs a protection choice.", "Review", function(){
+        showAccountsSubpage("preferences");
+        renderSafekeeping();
+      });
+    }
+  }
+}
+
 // ---------------- Sync through the folder (v3.134.0) — lib/foldersync.js ----------------
 // v3.136.0: Dropbox's passphrase step, after connecting (or on a new device).
 async function syncPassphrase(via){
@@ -271,9 +346,20 @@ export function wireSafekeeping(){
     var act = b.getAttribute("data-sk");
     if(act === "export"){ document.getElementById("exportBtn").click(); setTimeout(renderSafekeeping, 400); return; }
     if(act === "folder-pick" || act === "folder-change"){
-      chooseFolder().then(function(){ return backupToFolder(true); }).then(folderResult).catch(function(err){ if(err && err.name !== "AbortError") showToast("Couldn't use that folder"); });
+      try{
+        await chooseFolder();
+        await renderSafekeeping();
+        await setFolderProtection("encrypted");
+      } catch(err){ if(err?.name !== "AbortError") showToast("Couldn't set up backups for that folder"); }
       return;
     }
+    if(act === "folder-encrypt" || act === "folder-plain"){
+      try{ await setFolderProtection(act === "folder-plain" ? "plain" : "encrypted"); }
+      catch { showToast("Couldn't set up folder backups"); await renderSafekeeping(); }
+      return;
+    }
+    if(act === "folder-lock"){ lockFolderBackups(); renderSafekeeping(); return; }
+    if(act === "folder-unlock"){ await unlockFolderBackup().catch(() => showToast("Couldn't unlock folder backups")); return; }
     if(act === "folder-now"){ backupToFolder(true).then(folderResult).catch(function(){ showToast("Couldn't write the backup"); }); return; }
     if(act === "folder-open"){
       newestFolderBackup(true).then(function(r){
@@ -333,7 +419,7 @@ export function wireSafekeeping(){
   document.addEventListener("visibilitychange", function(){ if(document.visibilityState === "hidden" && syncOn()){ clearTimeout(syncTimer); runSync({}); } });  // A quiet weekly backup into the chosen folder, if the browser still allows it.
   // v3.71.0: first, is there a newer copy from another device in the folder? Then offer it, and
   // don't back up over the top of it until the person has chosen.
-  // v3.134.0: with sync on, the encrypted sync copy does both jobs — no unencrypted weekly file.
+  // With sync on, weekly folder backups are paused.
   // Before the day's price check (below), so a copy changed elsewhere is loaded before this device
   // makes changes of its own.
   // v3.136.0: back from Dropbox's sign-in first — then straight to the passphrase.
@@ -348,15 +434,13 @@ export function wireSafekeeping(){
     return syncOn() ? runSync({}) : null;
   }).catch(function(){});  // v3.142.0 (item 181): then the statements waiting in the Statements folder.
   initialSync.then(function(){ return checkInbox(true); });
-  if(!syncOn()) newestFolderBackup(false).then(function(r){
-    if(r && r.newerThanHere && !r.fromThisDevice && !r.none && r.permission !== false){
-      var when = fmtDateTime(r.savedAt);
-      showPersistentToast("A newer copy from another device (" + when + ") is in " + r.folder + ".", "Open it", function(){ importBackup(r.file); });
-      return;
-    }
-    return maybeAutoBackup().then(function(res){ if(res && res.ok){ showToast("Weekly backup saved to " + res.folder +
-      (res.missing ? ". " + missingBackupFilesText(res.missing) : "")); renderSafekeeping(); } });
-  }).catch(function(){});
+  checkFolderBackups(false, true).catch(function(){});
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "visible") checkFolderBackups().catch(function(){});
+  });
+  if(typeof window !== "undefined"){
+    window.addEventListener("wp-unlocked", function(){ checkFolderBackups(false, true).catch(function(){}); });
+  }
 }
 
 export { initialSync, keepNetWorthHistory, runSync };

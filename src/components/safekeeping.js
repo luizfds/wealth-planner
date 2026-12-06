@@ -1,6 +1,6 @@
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
-import { folderBackupSupported, savedFolder, passcodeSet } from "../lib/safekeeping.js";
+import { folderBackupSupported, folderBackupStatus, passcodeSet } from "../lib/safekeeping.js";
 import { syncLocal, syncVia } from "../lib/foldersync.js";
 import { appKey, dropboxConnected, keyIsBuiltIn, redirectUri } from "../lib/dropbox.js";
 import { escapeAttr } from "../lib/html.js";
@@ -38,23 +38,55 @@ function attachmentCheckHtml(check, dropbox){
     (attachmentRecoveryUi.busy ? "Recovering attachments…" : "") + '</p></div>';
 }
 
+function folderBackupHtml(folder, syncEnabled){
+  const heading = '<div class="sk-block"><b>Automatic backups to a folder</b>';
+  if(!folderBackupSupported()){
+    return heading + '<p class="ledger-note" style="margin:2px 0 0">Needs Chrome or Edge on a computer. Use Back up now instead.</p></div>';
+  }
+  if(!folder){
+    return heading + '<p class="ledger-note" style="margin:2px 0 8px">Choose a folder for weekly backups and protect them with a passphrase. A synced folder keeps a copy off this computer.</p>' +
+      '<button type="button" class="btn btn-sm" data-sk="folder-pick">Choose a folder</button></div>';
+  }
+  const button = (action, label, secondary) => '<button type="button" class="btn btn-sm' + (secondary ? ' btn-ghost' : '') + '" data-sk="' + action + '">' + label + '</button> ';
+  const plain = folder.mode === "plain";
+  let status, actions;
+  if(folder.mode === "encrypted"){
+    if(folder.unlocked){
+      status = "Encrypted backups unlocked for this tab. A reload or restart will lock them again.";
+      actions = button("folder-now", "Back up to the folder now") + button("folder-lock", "Lock backups", true);
+    } else {
+      status = "Encrypted backups paused. Unlock them with your backup passphrase.";
+      actions = button("folder-unlock", "Unlock backups");
+    }
+    actions += button("folder-encrypt", "Change backup passphrase", true);
+  } else if(plain){
+    status = "Plain backups are on. Anyone with access to this folder can read the backup files, including attachments.";
+    actions = button("folder-now", "Back up to the folder now") + button("folder-encrypt", "Encrypt future backups", true);
+  } else {
+    status = "Weekly backups are paused until you choose how to protect them.";
+    actions = button("folder-encrypt", "Set a backup passphrase") + button("folder-plain", "Use plain backups", true);
+  }
+  const schedule = syncEnabled ? "Weekly backups pause while sync is on." :
+    (plain || folder.unlocked) ? "Weekly backups run when the app is opened and the folder is available." : "";
+  return heading + '<p class="ledger-note" style="margin:2px 0 8px">Folder <b>' + escapeAttr(folder.name) + '</b>' +
+    (state.lastFolderBackup ? " · last backup " + escapeAttr(fmtDate(state.lastFolderBackup)) : "") + '</p>' +
+    '<p class="ledger-note' + (plain ? ' warn' : '') + '" role="status" style="margin:0 0 8px">' + status + ' ' + schedule + '</p>' +
+    actions + button("folder-open", "Open the newest from the folder", true) + button("folder-change", "Change folder", true) +
+    button("folder-stop", "Stop", true) + '</div>';
+}
+
 // ---------------- Settings → Preferences → Keeping your data safe (v3.63.0) ----------------
-export function safekeepingHtml(folderName, today, attachments){
+export function safekeepingHtml(folderInfo, today, attachments){
   today = today || localDateStr();
   var sl = syncLocal(), via = syncVia();
+  var folderName = folderInfo?.name;
   var last = state.lastBackupDate;
   var age = last ? Math.round((Date.parse(today) - Date.parse(last)) / 86400000) : null;
   var backup = '<div class="sk-block"><b>Backups</b>' +
     (last ? '<p class="ledger-note" style="margin:2px 0 8px">Last backup ' + escapeAttr(fmtDate(last)) + (age > 30 ? " — " + age + " days ago, worth making a new one." : ".") + '</p>'
       : emptyStateHtml("No backup yet. Everything lives only in this browser; a backup file is how it survives a cleared browser or a new device.", { beside: true })) +
     '<button type="button" class="btn btn-sm" data-sk="export">Back up now</button></div>';
-  var folder = folderBackupSupported()
-    ? '<div class="sk-block"><b>Automatic backups to a folder</b><p class="ledger-note" style="margin:2px 0 8px">' +
-        (folderName ? 'Saving a backup to <b>' + escapeAttr(folderName) + '</b> once a week when you open the app' + (state.lastFolderBackup ? " (last " + escapeAttr(state.lastFolderBackup) + ")" : "") + '. Pick a synced folder (Dropbox, OneDrive, iCloud Drive) and it\'s off this computer too. The browser may ask again for permission after a restart.'
-          : 'Pick a folder and a backup is written there once a week, without you having to remember. A synced folder (Dropbox, OneDrive, iCloud Drive) keeps it off this computer too.') + '</p>' +
-        (folderName ? '<button type="button" class="btn btn-sm" data-sk="folder-now">Back up to the folder now</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="folder-open">Open the newest from the folder</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="folder-change">Change folder</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="folder-stop">Stop</button>'
-          : '<button type="button" class="btn btn-sm" data-sk="folder-pick">Choose a folder</button>') + '</div>'
-    : '<div class="sk-block"><b>Automatic backups to a folder</b><p class="ledger-note" style="margin:2px 0 0">Needs Chrome or Edge on a computer — this browser can\'t write to a folder. Use Back up now instead.</p></div>';
+  var folder = folderBackupHtml(folderInfo, sl.on);
   var lock = '<div class="sk-block"><b>Passcode</b><p class="ledger-note" style="margin:2px 0 8px">' +
     (passcodeSet() ? "On — the app asks for it each time it's opened in a new tab or window, on this device." : "Off. A passcode asks before showing anything each time the app is opened on this device.") +
     ' It keeps a casual look out on a shared computer; it doesn\'t encrypt what\'s stored in the browser. For that, use a passphrase on your backups.</p>' +
@@ -101,7 +133,7 @@ export function renderSafekeeping(){
       errorLogHtml(errorLog(), escapeAttr);
   };
   if(!el.hasChildNodes()) keepUi(function(){ el.innerHTML = safekeepingHtml(null) + storage(); });
-  return Promise.all([savedFolder(), attachmentCheck(state).catch(() => ({ error:true }))]).then(function([folder, check]){
-    if(draw === latestDraw) keepUi(function(){ el.innerHTML = safekeepingHtml(folder?.name, null, check) + storage(); });
+  return Promise.all([folderBackupStatus(), attachmentCheck(state).catch(() => ({ error:true }))]).then(function([folder, check]){
+    if(draw === latestDraw) keepUi(function(){ el.innerHTML = safekeepingHtml(folder, null, check) + storage(); });
   });
 }

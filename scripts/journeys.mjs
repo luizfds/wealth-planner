@@ -9387,6 +9387,15 @@ const JOURNEYS = {
     await page.locator('.bc-confirm-amount').first().fill('300');
     await page.locator('.bc-confirm-date').first().fill('2026-09-21');
     check(await page.locator('.bc-confirm-check:checked').count()===4,'editing a field toggled a bill checkbox');
+    await page.locator('[data-review-dismiss]').nth(1).click();
+    check(await page.locator('.bc-confirm-row:visible').count()===3,'dismissal left that row in the review');
+    check(await page.locator('[data-review-confirm]').innerText()==='Confirm 3','dismissal did not update selected payment count');
+    check(await page.locator('.bc-confirm-row:visible').first().locator('.bc-confirm-amount').inputValue()==='300','dismissal discarded another payment edit');
+    check(await st(page,'Object.keys(state.dismissedBillOccurrences).length')===1,'occurrence dismissal was not saved');
+    check(await st(page,'JSON.stringify(state.transactions)')===original,'dismissal logged a transaction');
+    await page.getByRole('button',{name:/Undo dismissal/}).click();
+    check(await page.locator('.bc-confirm-row:visible').count()===4,'undo did not restore the row');
+    check(await st(page,'Object.keys(state.dismissedBillOccurrences).length')===0,'undo did not restore the reminder');
     await page.locator('.bc-confirm-check').nth(1).uncheck();
     const expected=await page.locator('.bc-confirm-row').evaluateAll(rows=>rows.filter(r=>r.querySelector('.bc-confirm-check').checked).map(r=>({date:r.querySelector('.bc-confirm-date').value,amount:Number(r.querySelector('.bc-confirm-amount').value)})));
     await click(page,'[data-review-confirm]');

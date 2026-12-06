@@ -29,7 +29,7 @@ import { renderAssets } from "./assets.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
-import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOverride, resetScenarioOverride, copyScenarioAmountToAll, openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, openBillPaid, isSingleBillReview, singleBillName, renderTransactions, renderActualVsPlannedPanel, loggableBudgetLineItems, renderBillsCalendar, openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogContextText, quickLog, renderAccounts, budgetLineItems, quickLogTripHtml } from "./expenses.js";
+import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOverride, resetScenarioOverride, copyScenarioAmountToAll, openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderTransactions, renderActualVsPlannedPanel, loggableBudgetLineItems, renderBillsCalendar, openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogContextText, quickLog, renderAccounts, budgetLineItems, quickLogTripHtml } from "./expenses.js";
 import { renderHomeSummary } from "./home.js";
 import { renderTaxSuper } from "./income.js";
 import { renderMonthReview } from "./monthreview.js";
@@ -157,7 +157,7 @@ function overrideBackdropTarget(e){
 }
 // ---------------- Bills to confirm (v3.113.0) ----------------
 function performReviewConfirm(){
-  var values = [].map.call(document.querySelectorAll("#expenseReviewRoot [data-confirm-key]"), function(row){
+  var values = [].map.call(document.querySelectorAll("#expenseReviewRoot [data-confirm-key]:not([hidden])"), function(row){
     return { key: Number(row.getAttribute("data-confirm-key")), checked: row.querySelector(".bc-confirm-check").checked,
       amount: parseFloat(row.querySelector(".bc-confirm-amount").value), date: row.querySelector(".bc-confirm-date").value };
   });
@@ -171,6 +171,48 @@ function performReviewConfirm(){
   if(single){ if(n) commit(["transactions"]); requestCloseActiveOverlay(); if(n) showToast(what + " logged as paid"); return; }
   if(n) refreshAfterLedgerChange("shared");
   renderExpenseReviewPanel();
+}
+function updateReviewSelection(root){
+  const count = root.querySelectorAll("[data-confirm-key]:not([hidden])").length;
+  const checked = root.querySelectorAll("[data-confirm-key]:not([hidden]) .bc-confirm-check:checked").length;
+  root.querySelector(".review-head h2").textContent = reviewBillTitle(count);
+  const button = root.querySelector("[data-review-confirm]");
+  button.textContent = "Confirm " + checked;
+  button.disabled = checked === 0;
+}
+function dismissReviewOccurrence(button){
+  const row = button.closest("[data-confirm-key]");
+  const result = reviewBillDismissal(Number(row.dataset.confirmKey));
+  if(!result){ showToast("Could not dismiss this reminder"); return; }
+  const root = document.getElementById("expenseReviewRoot");
+  row.hidden = true;
+  const message = result.what + " reminder dismissed";
+  if(!root.querySelector("[data-confirm-key]:not([hidden])")){
+    requestCloseActiveOverlay();
+    showUndoToast(message, () => { if(!result.undo()) showToast("Could not restore this reminder"); });
+    return;
+  }
+  const notice = document.createElement("div");
+  notice.className = "bc-dismissed-note";
+  const status = document.createElement("span");
+  status.setAttribute("role", "status");
+  status.textContent = message;
+  const undo = document.createElement("button");
+  undo.type = "button";
+  undo.className = "btn btn-sm btn-ghost";
+  undo.textContent = "Undo";
+  undo.setAttribute("aria-label", "Undo dismissal of " + result.what);
+  undo.addEventListener("click", () => {
+    if(!result.undo()){ status.textContent = "Could not restore this reminder"; return; }
+    row.hidden = false;
+    notice.remove();
+    updateReviewSelection(root);
+    button.focus();
+  });
+  notice.append(status, undo);
+  row.after(notice);
+  updateReviewSelection(root);
+  undo.focus();
 }
 // ---------------- Quick log ----------------
 // The everyday "I just spent money" path — the Expenses page's primary action and what the
@@ -508,6 +550,8 @@ export function wireCashflowSheets(){
       requestCloseActiveOverlay();
       return;
     }
+    const dismiss = e.target.closest("[data-review-dismiss]");
+    if(dismiss){ dismissReviewOccurrence(dismiss); return; }
     if(e.target.closest("[data-review-confirm]")){ performReviewConfirm(); return; }
   });
   document.addEventListener("keydown", function(e){
@@ -516,8 +560,7 @@ export function wireCashflowSheets(){
   });  // The Confirm button counts the ticked bills as they're ticked.
   document.getElementById("expenseReviewRoot").addEventListener("change", function(e){
     if(!e.target.classList.contains("bc-confirm-check")) return;
-    var btn = document.querySelector("[data-review-confirm]");
-    if(btn) btn.textContent = "Confirm " + document.querySelectorAll("#expenseReviewRoot .bc-confirm-check:checked").length;
+    if(!isSingleBillReview()) updateReviewSelection(e.currentTarget);
   });
   quickLogBtn = document.getElementById("quickLogBtn");
   document.addEventListener("click", function(e){ var book = e.target.closest("[data-book-trip]"); if(book) openQuickLogSheet(book.dataset.bookTrip, book.dataset.bookItem); });

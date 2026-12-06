@@ -160,7 +160,7 @@ function defineViews(){
   defineView("transactions", ["expenses"], renderTransactions, ["transactions", "transfers", "incomeLog", "shared", "home", "properties", "accounts", "txViews", "projects", "trips", "eventSharing", "categories", "categoryLooks", "income"]);
   defineView("actualVsPlanned", ["expenses"], renderActualVsPlannedPanel, ["transactions", "shared", "home", "properties", "accounts", "income", "incomeLog", "categories"]);
   // The bills calendar is drawn by the panel above too; a transfer or an automatic payment touches only it.
-  defineView("billsCalendar", ["expenses"], renderBillsCalendar, ["transfers", "autoPayments"], { tabs: { expenses: ["expensesSub-bills"] } });
+  defineView("billsCalendar", ["expenses"], renderBillsCalendar, ["transfers", "autoPayments", "dismissedBillOccurrences"], { tabs: { expenses: ["expensesSub-bills"] } });
   defineView("homeBody", ["plan", "scenario", "calc"], renderHomeBody, ["scenarioChanges", "scenarios", "purchase", "invest", "home", "shared", "properties", "scenarioNotes", "income"]);
   defineView("cards", ["plan", "dashboard"], renderCards, ["*"]);
   // Insights' panels, now on Plan and Money (the follow-up review); on Today only when pinned there (Arrange).

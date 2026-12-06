@@ -112,6 +112,7 @@ export function defaultState(){
     weekRecaps: {},
     // #305: observations put away — {adviceId: the title it had}. One comes back when its title (its figures) changes.
     noticesDismissed: {},
+    dismissedBillOccurrences: {},
     // Budget → Tidy up (calc/tidy.js): {"<merchant>|<lineId>": true} — a merchant someone said belongs on that line.
     tidyOk: {},
     // What the bank-import review screen has been taught: {id, match, linkedExpenseId, category,
@@ -1137,6 +1138,13 @@ export var MIGRATION_STEPS = [
       if(!line.endDate || typeof line.budgetReplacement !== "string") delete line.budgetReplacement;
       else if(line.budgetReplacement === line.id) line.budgetReplacement = "";
     }
+  } },
+  { n: 56, name: "dismissed bill reminders by occurrence", run: function(s){
+    var dismissed = s.dismissedBillOccurrences;
+    if(!dismissed || typeof dismissed !== "object" || Array.isArray(dismissed)){ s.dismissedBillOccurrences = {}; return; }
+    Object.keys(dismissed).forEach(function(key){
+      if(dismissed[key] !== true || !/^.+:\d{4}-\d{2}-\d{2}$/.test(key)) delete dismissed[key];
+    });
   } }
 ];
 

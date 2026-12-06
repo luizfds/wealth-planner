@@ -301,3 +301,17 @@ test("a card paid in full by direct debit is paid on its day, until the real rep
   const manual = cardPaymentsForMonth([{ name: "Card A", type: "credit", statementStartDay: 1, payDay: 20 }], tx, [], "2026-10", "2026-10-25");
   assert.equal(manual[0].overdue, true);
 });
+
+test("dismissing a bill date clears its reminders while the next occurrence is still due", () => {
+  const lines = [{ id: "sample", what: "Subscription", amount: 20, freq: "Monthly", billKind: "bill" }];
+  const tx = [{ id: "paid", linkedExpenseId: "sample", date: "2026-09-02", amount: 20 }];
+  const opts = { dismissedBillOccurrences: { "sample:2026-10-02": true } };
+  assert.deepEqual(billsToConfirm(lines, tx, "2026-11-04", opts).map(b => b.due), ["2026-11-02"]);
+  assert.deepEqual(upcomingBills(lines, tx, "2026-10-04", 7, opts), []);
+  const october = billsForMonth(lines, tx, "2026-10", "2026-10-04", opts);
+  assert.equal(october.days["2026-10-02"][0].dismissed, true);
+  assert.equal(october.days["2026-10-02"][0].paid, false);
+  assert.equal(october.days["2026-10-02"][0].overdue, false);
+  assert.equal(october.total, 20);
+  assert.equal(october.paidTotal, 0);
+});

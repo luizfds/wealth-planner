@@ -3,6 +3,14 @@ import { autoPayLineIds } from "./autopay.js";
 
 export function billOccurrenceKey(b){ return b.id + ":" + b.due; }
 
+export function setBillOccurrenceDismissed(household, key, dismissed){
+  const previous = household.dismissedBillOccurrences;
+  const next = { ...previous };
+  if(dismissed) next[key] = true; else delete next[key];
+  household.dismissedBillOccurrences = next;
+  return () => { household.dismissedBillOccurrences = previous; };
+}
+
 // ---------------- The bills calendar (v3.60.0) ----------------
 //
 // When each regular bill lands in a month, worked out from the last time it was paid: a monthly
@@ -222,7 +230,8 @@ export function billsForMonth(items, transactions, ym, today, opts){
     occurrencesBetween(anchor, i.freq, start, end).forEach(function(d){
       if(!isActiveOn(i, d) || (quietAfter && d > quietAfter)) return;
       var paid = anyWithin(dayNums, isoDayNumber(d), PAID_WINDOW_DAYS);
-      var bill = { id: i.id, what: i.what || "Bill", amount: Number(i.amount) || 0, date: d, paid: paid, overdue: !byAgent && !paid && today && d < today, estimated: estimated, overridden: !!i.billKind,
+      var dismissed = !!opts.dismissedBillOccurrences?.[billOccurrenceKey({ id: i.id, due: d })];
+      var bill = { id: i.id, what: i.what || "Bill", amount: Number(i.amount) || 0, date: d, paid: paid, dismissed: dismissed, overdue: !byAgent && !paid && !dismissed && today && d < today, estimated: estimated, overridden: !!i.billKind,
         card: onCard ? lastAcct : "", payOn: onCard && onCard.payDay ? repaymentFor(d, onCard.card.statementStartDay, onCard.payDay) : "",
         agent: byAgent ? lastAcct : "", account: lastAcct || "" };
       (days[d] = days[d] || []).push(bill);
@@ -265,7 +274,7 @@ export function upcomingBills(items, transactions, today, days, opts){
     Object.keys(r.days).forEach(function(d){
       if(d < from || d > to) return;
       r.days[d].forEach(function(b){
-        if(b.paid || b.card || b.agent) return;
+        if(b.paid || b.dismissed || b.card || b.agent) return;
         out.push({ id: b.id, what: b.what, due: d, days: daysBetween(d, today), amount: b.amount, overdue: d < today, estimated: !!b.estimated });
       });
     });
@@ -312,7 +321,7 @@ export function billsToConfirm(items, transactions, today, opts){
     Object.keys(r.days).forEach(function(d){
       if(d < from || d > today) return;
       r.days[d].forEach(function(b){
-        if(b.paid || b.agent || !(b.amount > 0)) return;
+        if(b.paid || b.dismissed || b.agent || !(b.amount > 0)) return;
         if(first[b.id] && d < first[b.id]) return;
         out.push({ id: b.id, what: b.what, due: d, amount: b.amount, estimated: !!b.estimated, card: b.card || "", payOn: b.payOn || "" });
       });

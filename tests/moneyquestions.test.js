@@ -245,3 +245,85 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
     "Book a dentist and pay the invoice"
   ]) assert.ok(!answerPipQuestion(phrase,opts).answer.canInterpret,phrase);
 });
+
+test("Pip asks which Monday, then answers the original merchant and keeps the original source",()=>{
+  const opts = {...options,household:{...options.household,transactions:[
+    {what:"Fern Grocer",date:"2026-11-02",amount:42},
+    {what:"Fern Grocer",date:"2026-11-03",amount:20},
+    {what:"Fern Grocer",date:"2026-10-26",amount:17}
+  ]}};
+  const first = answerPipQuestion("What did I shell out over at Fern Grocer on Monday?",opts).answer;
+  assert.equal(first.title,"Which Monday?");
+  assert.equal(first.source,null);
+  assert.match(first.detail,/2026-11-02/);
+  for(const response of ["2026-11-03","last Tuesday","last week","on 12"]){
+    const retry = answerPipQuestion(response,opts,null,first.clarification).answer;
+    assert.equal(retry.title,"Which Monday?",response);
+    assert.equal(retry.source,null,response);
+  }
+  const older = answerPipQuestion("2026-10-26",opts,null,first.clarification).answer;
+  assert.equal(older.title,"$17.00 spent · Fern Grocer");
+  assert.equal(older.source.from,"2026-10-26");
+  assert.equal(older.source.text,"fern grocer");
+  const month = answerPipQuestion("What about this month?",opts,older.context).answer;
+  assert.equal(month.title,"$62.00 spent · Fern Grocer");
+
+  const clarifiesAgain = answerPipQuestion("What about Monday?",opts,month.context).answer;
+  assert.equal(clarifiesAgain.title,"Which Monday?");
+  const resolved = answerPipQuestion("last Monday",opts,month.context,clarifiesAgain.clarification).answer;
+  assert.equal(resolved.title,"$42.00 spent · Fern Grocer");
+  assert.equal(ask("How much did I spend at Fern Grocer last Monday?",null,opts).title,resolved.title);
+  assert.equal(answerPipQuestion("When did I last visit Fern Grocer on Monday?",opts).answer.clarification,undefined);
+  for(const question of ["How much did I spend at Fern Grocer on Monday and Tuesday?",
+    "How much did I spend at Fern Grocer except on Monday?", "How much did I spend at Fern Grocer except last Monday?"]){
+    const answer = answerPipQuestion(question,opts).answer;
+    assert.equal(answer.source,null,question);
+    assert.equal(answer.clarification,undefined,question);
+  }
+  assert.equal(answerPipQuestion("How much is left for Groceries?",opts,null,first.clarification).answer.source.kind,"budget");
+  const command = readPipCommand("/spending at Fern Grocer on Monday");
+  assert.equal(answerPipCommand(command.command,command.args,opts,null).title,"Which Monday?");
+});
+
+test("Pip carries a merchant and its dates through account filters, account choices and clearing a filter",()=>{
+  const accounts = [{id:"a",name:"Example Credit",type:"credit"},{id:"b",name:"Example Debit",type:"everyday"}];
+  const household = {...options.household,accounts,transactions:[
+    {what:"Fern Grocer",date:"2026-11-02",amount:30,account:"Example Credit"},
+    {what:"Fern Grocer",date:"2026-11-03",amount:19,account:"Example Debit"},
+    {what:"Fern Grocer",date:"2026-10-03",amount:25,account:"Example Credit"},
+    {what:"Fern Grocer",date:"2026-10-03",amount:12,account:"Example Debit"},
+    {what:"Paper Boat Café",date:"2026-11-02",amount:10,account:"Example Credit"}
+  ]};
+  const opts = {...options,household};
+  const first = answerPipQuestion("How much did I spend at Fern Grocer last month?",opts).answer;
+  const second = answerPipQuestion("What about this month?",opts,first.context).answer;
+  const card = answerPipQuestion("Only on the credit card",opts,second.context).answer;
+  assert.equal(card.title,"$30.00 spent · Fern Grocer · Example Credit");
+  assert.equal(card.source.account,"Example Credit");
+  assert.equal(card.source.from,"2026-11-01");
+  assert.equal(card.source.text,"fern grocer");
+  const priorMonth = answerPipQuestion("Last month?",opts,card.context).answer;
+  assert.equal(priorMonth.title,"$25.00 spent · Fern Grocer · Example Credit");
+  assert.equal(answerPipQuestion("And all accounts?",opts,priorMonth.context).answer.title,"$37.00 spent · Fern Grocer");
+
+  const multiple = {...opts,household:{...household,accounts:[...accounts,{id:"c",name:"Travel Card",type:"credit"}]}};
+  const clarify = answerPipQuestion("Only on the credit card last month",multiple,second.context).answer;
+  assert.equal(clarify.title,"Which account should I use?");
+  assert.match(clarify.detail,/Travel Card/);
+  assert.equal(clarify.source,null);
+  const retry = answerPipQuestion("Missing Card",multiple,second.context,clarify.clarification).answer;
+  assert.equal(retry.title,"Which account should I use?");
+  const pick = answerPipQuestion("Example Credit",multiple,second.context,clarify.clarification).answer;
+  assert.deepEqual(pick.source,priorMonth.source);
+  const all = answerPipQuestion("All accounts",multiple,second.context,clarify.clarification).answer;
+  assert.equal(all.title,"$37.00 spent · Fern Grocer");
+  assert.equal(answerPipQuestion("How much is left for Groceries?",multiple,second.context,clarify.clarification).answer.source.kind,"budget");
+  assert.equal(answerPipQuestion("Only on the credit card",multiple).answer.source,null);
+  const needDate = answerPipQuestion("Only on the credit card on Monday",multiple,second.context).answer;
+  assert.equal(needDate.title,"Which Monday?");
+  const needAccount = answerPipQuestion("last Monday",multiple,second.context,needDate.clarification).answer;
+  assert.equal(needAccount.title,"Which account should I use?");
+  const resolved = answerPipQuestion("Example Credit",multiple,second.context,needAccount.clarification).answer;
+  assert.equal(resolved.title,"$30.00 spent · Fern Grocer · Example Credit");
+  assert.equal(resolved.source.from,"2026-11-02");
+});

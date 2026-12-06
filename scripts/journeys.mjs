@@ -11161,12 +11161,17 @@ const JOURNEYS = {
     await latest().getByText('$25.00 spent on Credit Card since 5 Dec 2026',{exact:true}).waitFor();
     await latest().getByText(/can’t say what you owe/).waitFor();
     // Closing the dialog — and reloading the page — keeps the conversation,
-    // including a pending clarification that can still be answered.
+    // including a pending clarification that can still be answered. The reload
+    // happens on a two-segment route (/expenses/spending): the shell must load
+    // there, not only at the root.
     await ask('What did I spend at Fern Grocer on 12?');
     await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
     await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
-    await go(page,'dashboard'); await page.reload();
+    await go(page,'expenses','data-expenses-sub','spending');
+    await page.reload();
     await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/expenses/spending'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'expenses' && !document.getElementById('expensesSub-spending').hidden), 'Transactions did not draw after a reload on its own address');
     await opener.click();
     await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
     await ask('12 December');

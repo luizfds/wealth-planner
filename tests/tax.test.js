@@ -583,6 +583,7 @@ test("the CGT discount needs MORE than 12 months, not 12 months to the day", fun
   assert.equal(cgtDiscountFrom("2024-02-28"), "2025-03-01", "the holding period starts on 29 February");
   assert.equal(cgtDiscountFrom("2024-02-29"), "2025-03-01", "the holding period starts on 1 March");
   assert.equal(cgtDiscountFrom("2025-02-29"), "", "an invalid acquisition cannot qualify");
+  assert.equal(qualifiesForCgtDiscount("2023-02-01", "2025-02-29"), false, "an invalid disposal cannot qualify");
   assert.equal(cgtDiscountFrom(""), "");
 });
 

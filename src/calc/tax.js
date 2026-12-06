@@ -132,10 +132,14 @@ export function litoAU(taxable, fy){
 // The ATO excludes the acquisition and disposal days. Count twelve calendar months from the
 // day after acquisition. A missing corresponding day (29 February) runs through month end.
 export var CGT_DISCOUNT = 0.5;
+function cgtDay(iso){
+  if(!iso) return null;
+  var date = new Date(iso + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? date : null;
+}
 export function cgtDiscountFrom(acquired){
-  if(!acquired) return "";
-  var start = new Date(acquired + "T00:00:00Z");
-  if(!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== acquired) return "";
+  var start = cgtDay(acquired);
+  if(!start) return "";
   start.setUTCDate(start.getUTCDate() + 1);
   start.setUTCFullYear(start.getUTCFullYear() + 1);
   return start.toISOString().slice(0, 10);
@@ -148,7 +152,7 @@ export function heldDays(acquired, sold){
 }
 export function qualifiesForCgtDiscount(acquired, sold){
   var from = cgtDiscountFrom(acquired);
-  return !!from && /^\d{4}-\d{2}-\d{2}$/.test(sold) && sold >= from;
+  return !!from && sold >= from && !!cgtDay(sold);
 }
 // ---------------- Purchase lots (parcels) ----------------
 //

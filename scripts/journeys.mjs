@@ -12263,6 +12263,11 @@ const JOURNEYS = {
     await backups.getByRole('button',{name:'Lock backups',exact:true}).click();
     await backups.getByText('Encrypted backups paused.',{exact:false}).waitFor();
     check(await folderBlocked() === 'locked', 'locking backups still allowed a write');
+    await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      state.lastFolderBackup = '2026-10-18';
+      commit(['lastFolderBackup']);
+    });
     await page.reload();
     await ready(page,'encrypted folder backup after reload');
     await openBackupSettings();
@@ -12278,14 +12283,12 @@ const JOURNEYS = {
     await answerDialog(page,true,'incorrect folder passphrase');
     await page.getByText("Couldn't unlock backups. Check the passphrase and try again.",{exact:true}).waitFor();
     check(await folderBlocked() === 'locked', 'an incorrect passphrase unlocked folder backups');
-    await page.evaluate(async () => {
-      const { state, commit } = await import('/src/state.js');
-      state.lastFolderBackup = '2026-10-18';
-      commit(['lastFolderBackup']);
-    });
+    const pauseReminder = page.getByText('The weekly folder backup is paused until you unlock it.',{exact:true});
+    await pauseReminder.waitFor();
     await unlock.click();
     await answerDialog(page,true,passphrase);
     await page.getByText('Encrypted backup saved to Sample backup folder',{exact:false}).waitFor();
+    await pauseReminder.waitFor({state:'hidden'});
     const savedNames = await page.evaluate(async () => {
       const { savedFolder } = await import('/src/lib/safekeeping.js');
       const names = [];

@@ -56,6 +56,14 @@ async function askNewPasscode(){
   return true;
 }
 
+let dismissFolderPause = null;
+let reportedFolderPause = "";
+function clearFolderPause(){
+  dismissFolderPause?.();
+  dismissFolderPause = null;
+  reportedFolderPause = "";
+}
+
 function folderResult(r){
   if(r.ok) showToast((r.encrypted ? "Encrypted backup saved to " : "Plain backup saved to ") + r.folder + " (" + r.name + ")" +
     (r.missing ? ". " + missingBackupFilesText(r.missing) : ""));
@@ -80,6 +88,7 @@ async function setFolderProtection(mode){
     if(passphrase == null) return;
   }
   if(!await configureFolderBackups(folder.revision, mode, passphrase)) return folderResult({ reason: "changed" });
+  clearFolderPause();
   folderResult(await backupToFolder(true));
 }
 
@@ -93,12 +102,12 @@ async function unlockFolderBackup(){
     showToast("Couldn't unlock backups. Check the passphrase and try again.");
     return;
   }
+  clearFolderPause();
   await renderSafekeeping();
   if(!syncOn() && folderBackupDue()) await checkFolderBackups(true);
 }
 
 let offeredFolderCopy = "";
-let reportedFolderPause = "";
 async function checkFolderBackups(interactive = false, onOpen = false){
   if(syncOn() || document.documentElement.classList.contains("is-locked")) return;
   if(!onOpen && !folderBackupDue()) return;
@@ -114,18 +123,19 @@ async function checkFolderBackups(interactive = false, onOpen = false){
   if(syncOn() || document.documentElement.classList.contains("is-locked")) return;
   const res = await maybeAutoBackup(undefined, interactive);
   if(res.ok || (interactive && res.reason !== "recent")){
-    if(res.ok) reportedFolderPause = "";
+    if(res.ok) clearFolderPause();
     folderResult(res);
   } else if(res.reason === "locked" || res.reason === "setup"){
     const pause = res.reason + "/" + res.folder;
     if(pause === reportedFolderPause) return;
+    clearFolderPause();
     reportedFolderPause = pause;
     if(res.reason === "locked"){
-      showPersistentToast("The weekly folder backup is paused until you unlock it.", "Unlock", function(){
+      dismissFolderPause = showPersistentToast("The weekly folder backup is paused until you unlock it.", "Unlock", function(){
         unlockFolderBackup().catch(() => showToast("Couldn't unlock folder backups"));
       });
     } else {
-      showPersistentToast("The weekly folder backup needs a protection choice.", "Review", function(){
+      dismissFolderPause = showPersistentToast("The weekly folder backup needs a protection choice.", "Review", function(){
         showAccountsSubpage("preferences");
         renderSafekeeping();
       });
@@ -348,6 +358,7 @@ export function wireSafekeeping(){
     if(act === "folder-pick" || act === "folder-change"){
       try{
         await chooseFolder();
+        clearFolderPause();
         await renderSafekeeping();
         await setFolderProtection("encrypted");
       } catch(err){ if(err?.name !== "AbortError") showToast("Couldn't set up backups for that folder"); }
@@ -395,7 +406,7 @@ export function wireSafekeeping(){
     if(act === "dbx-disconnect"){ disconnectDropbox().then(function(){ showToast("Dropbox disconnected"); renderSafekeeping(); }); return; }
     if(act === "dbx-pass"){ dropboxPassphrase(); return; }
     if(act === "sync-off"){ if((await confirmDialog("Stop syncing on this device? The synced copy stays where it is.", {"title":"Stop sync","accept":"Stop sync"}))) stopSync().then(function(){ showToast("Sync off on this device"); renderSafekeeping(); }); return; }
-    if(act === "folder-stop"){ forgetFolder().then(function(){ showToast("Stopped backing up to the folder"); renderSafekeeping(); }); return; }
+    if(act === "folder-stop"){ forgetFolder().then(function(){ clearFolderPause(); showToast("Stopped backing up to the folder"); renderSafekeeping(); }); return; }
     if(act === "pass-set" || act === "pass-change"){ askNewPasscode().then(function(done){ if(done){ showToast("Passcode set"); renderSafekeeping(); } }); return; }
     if(act === "pass-off"){
       var cur = (await textDialog("Current passcode:", "", {"title":"Turn off passcode","label":"Passcode","accept":"Turn off passcode","password":true}));

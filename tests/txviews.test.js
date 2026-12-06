@@ -73,3 +73,16 @@ test("views travel through a sync merge", async function(){
   assert.equal(r.conflicts.length, 0);
   assert.deepEqual(r.merged.txViews.map(function(v){ return v.name; }).sort(), ["Big ones", "Cafes"]);
 });
+
+test("exact merchant filters keep split purchases, exclude similar names, and round-trip in a view",()=>{
+  const rows = [
+    {label:"Glimmer Café",kind:"out",account:"Example Credit"},
+    {label:"Breakfast allocation",kind:"out",account:"Example Credit",purchaseName:"Glimmer Café"},
+    {label:"Glimmer Café Express",kind:"out",account:"Example Credit"},
+    {label:"Another shop",kind:"out",account:"Glimmer Café"}
+  ];
+  const view = saveView([], "One shop", {merchant:"Glimmer Cafe"}, ()=>"example-view");
+  assert.deepEqual(view.filter,{merchant:"Glimmer Cafe"});
+  assert.deepEqual(filterEntries(rows,applyView(view)),rows.slice(0,2));
+  assert.equal(describeFilter("merchant","Glimmer Café").text,"Merchant: Glimmer Café");
+});

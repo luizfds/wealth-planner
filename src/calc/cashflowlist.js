@@ -59,7 +59,7 @@ export function cashflowEntries(opts){
   return out.sort(function(a, b){ return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
 }
 
-// f: { direction: "all" | "out" (spending: not a property's) | "in" | "transfer" | "oneoff" | "budget" (spending on a line) | "property", account, category, line, person, text, and since
+// f: { direction: "all" | "out" (spending: not a property's) | "in" | "transfer" | "oneoff" | "budget" (spending on a line) | "property", account, category, line, person, text, merchant, and since
 // v3.168.0 min / max (the amount's size, so a refund of $40 is "from $30") and from / to (dates,
 // inclusive) — a trip arrives as from / to, see calc/txviews.js effectiveFilter }.
 // An account filter matches a transfer on either side — it moved money in or out of that account.
@@ -71,6 +71,12 @@ export function matchesCashflowText(entry, text){
     const normalized = searchText(value);
     return normalized.includes(query) || (words && searchWords(normalized).includes(words));
   });
+}
+
+// Match the original charge for a split purchase, using the same name as the ledger row.
+export function matchesCashflowMerchant(entry, name){
+  const query = searchWords(searchText(name));
+  return !!query && query===searchWords(searchText(entry.purchaseName || entry.label));
 }
 
 export function filterEntries(entries, f){
@@ -93,6 +99,7 @@ export function filterEntries(entries, f){
     if(f.category && e.category !== f.category) return false;
     if(f.line && e.lineId !== f.line) return false;
     if(f.person && e.person !== f.person) return false;
+    if(f.merchant && !matchesCashflowMerchant(e,f.merchant)) return false;
     if(text && !matchesCashflowText(e,text)) return false;
     return true;
   });

@@ -10634,8 +10634,9 @@ const JOURNEYS = {
     await dialog.waitFor({state:'hidden'});
     check(await opener.evaluate(el=>document.activeElement===el),'closing chat did not return focus to its button');
     await opener.click();
+    await dialog.getByText('$70.00 left · Lifestyle',{exact:true}).waitFor();
     await ask('How much did I spend on groceries last month?');
-    await dialog.getByRole('button',{name:'See transactions',exact:true}).click();
+    await dialog.locator('.money-question-answer').last().getByRole('button',{name:'See transactions',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
     const table = page.locator('#transactionsTable');
     await table.getByText('Example Market',{exact:true}).waitFor();
@@ -10951,12 +10952,12 @@ const JOURNEYS = {
     await dialog.getByText(/^Ready in /).waitFor();
     await dialog.getByText("Reused cached weights",{exact:true}).waitFor();
     await dialog.getByText("Phone test details",{exact:true}).tap();
-    await ask("What did I shell out over at Harbour Noodles?");
+    await ask("What amount did my records put against Harbour Noodles?");
     await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM couldn’t match/).waitFor();
     // A worker error during inference names the failure in diagnostics instead of
     // leaving only "failed during inference".
     await page.evaluate(()=>{ globalThis.testPipError = { stage:"inference", message:"Grammar failed" }; });
-    await ask("What did I shell out over at Fern Grocer?");
+    await ask("What amount did my records put against Fern Grocer?");
     await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM failed during inference/).waitFor();
     await dialog.getByText("Phone test details",{exact:true}).tap();
     await dialog.getByText(/inference: Grammar failed/).waitFor();
@@ -10993,6 +10994,58 @@ const JOURNEYS = {
     await opener.tap();
     check(!await dialog.getByText("Phone test details",{exact:true}).count(),"Pip still offered WebLLM after opt-out");
     await dialog.locator("[data-money-question-close]").tap();
+  },
+  async pipmerchantfilters(page){
+    await quiet(page);
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>Object.defineProperty(globalThis,'LanguageModel',{value:undefined,configurable:true}));
+    const opener = page.getByRole('button',{name:'Ask Pip',exact:true});
+    await opener.click();
+    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const latest = ()=>dialog.locator('.money-question-answer').last();
+    const ask = async question=>{
+      const input = dialog.getByLabel('Your question');
+      await input.fill(question);
+      await input.press('Enter');
+    };
+
+    // In the stock sample household, Glimmer Café has no transactions.
+    await ask('What did I shell out at Glimmer Café on Monday?');
+    await latest().getByText('Which Monday?',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await opener.click();
+    await latest().getByText('Which Monday?',{exact:true}).waitFor();
+    await ask('last Monday.');
+    await latest().getByText(/No spending logged · glimmer cafe/i).waitFor();
+    await ask('Only on the credit card.');
+    await latest().getByText(/No spending logged · glimmer cafe · Credit Card/i).waitFor();
+    await latest().getByRole('button',{name:'See transactions'}).click();
+    const table = page.locator('#transactionsTable');
+    await table.getByRole('button',{name:/Remove filter Account: Credit Card/}).waitFor();
+    await table.getByRole('button',{name:/Remove filter Merchant: glimmer cafe/i}).waitFor();
+
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      state.transactions = [
+        {id:'pip-filters-match',date:'2026-11-02',what:'Fern Grocer',amount:42,account:'Credit Card'},
+        {id:'pip-filters-near',date:'2026-11-02',what:'Fern Grocer Express',amount:50,account:'Credit Card'},
+        {id:'pip-filters-date',date:'2026-11-01',what:'Fern Grocer',amount:60,account:'Credit Card'},
+        {id:'pip-filters-account',date:'2026-11-02',what:'Fern Grocer',amount:75,account:'Everyday Account'}
+      ];
+      commit(['transactions']);
+    });
+    await opener.click();
+    await ask('What did I shell out at Fern Grocer on the credit card on 2 November 2026?');
+    await latest().getByText('$42.00 spent · Fern Grocer · Credit Card',{exact:true}).waitFor();
+    await latest().getByRole('button',{name:'See transactions'}).click();
+    await table.getByRole('button',{name:'Remove filter Merchant: Fern Grocer',exact:true}).waitFor();
+    const exactRow = table.getByRole('button',{name:/^Fern Grocer One-off.*Credit Card/});
+    await exactRow.waitFor();
+    check((await exactRow.textContent()).includes('$42.00'),'the source row should match the amount Pip answered');
+    check(await table.getByText('Fern Grocer',{exact:true}).count()===2,'the merchant chip and one transaction should identify Fern Grocer');
+    check(!await table.getByText('Fern Grocer Express',{exact:true}).count(),'a similarly named shop appeared in the source view');
+    await table.getByRole('button',{name:'Remove filter Merchant: Fern Grocer',exact:true}).click();
+    await table.getByText('Fern Grocer Express',{exact:true}).waitFor();
   },
   async pipbroaderquestions(page){
     await quiet(page);
@@ -11097,8 +11150,8 @@ const JOURNEYS = {
     await enable.click();
     await dialog.getByText('Local model ready',{exact:true}).waitFor();
     await ask('What amount did my records put against Glimmer Café?');
-    await dialog.getByText(/I read this as/).waitFor();
-    await dialog.getByText('$50.00 spent · Glimmer Café',{exact:true}).waitFor();
+    await latest().getByText(/I read this as/).waitFor();
+    await latest().getByText('$50.00 spent · Glimmer Café',{exact:true}).waitFor();
     check(await page.evaluate(()=>globalThis.pipBrowserTest.prompted===1),'the browser model did not interpret the question');
     await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
     await dialog.waitFor({state:'hidden'});

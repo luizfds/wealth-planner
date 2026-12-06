@@ -9,9 +9,9 @@
 // Pure: views and filters in, views and filters out. A trip is a date window, read from state.trips
 // by whoever calls effectiveFilter.
 
-export var FILTER_FIELDS = ["direction", "account", "category", "line", "person", "trip", "min", "max", "from", "to", "text"];
+export var FILTER_FIELDS = ["direction", "account", "category", "line", "person", "trip", "min", "max", "from", "to", "text", "merchant"];
 
-export function emptyFilter(){ return { direction: "all", account: "", category: "", line: "", person: "", trip: "", min: "", max: "", from: "", to: "", text: "" }; }
+export function emptyFilter(){ return { direction: "all", account: "", category: "", line: "", person: "", trip: "", min: "", max: "", from: "", to: "", text: "", merchant: "" }; }
 
 // Only what's set — what a view stores and what two filter sets are compared by.
 export function filterOf(f){

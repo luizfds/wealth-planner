@@ -8,12 +8,17 @@ import { MONTH_NAMES, monthBounds, monthLabel, shiftMonth } from "./monthreview.
 import { spendingTransactions } from "./propertymoney.js";
 import { spendingByGroup } from "./reportframe.js";
 import { splitPurchases } from "./splitpurchases.js";
-import { matchesCashflowText } from "./cashflowlist.js";
+import { matchesCashflowMerchant, matchesCashflowText } from "./cashflowlist.js";
 import { addDays } from "./weekrecap.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 import { classifyPipIntent } from "../lib/pipintent.js";
 
 const spendingWords = /\b(spend|spent|spending|pay|paid|bought|purchases?|transactions?|outgoings|expenses)\b/;
+const namedMonths = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const explicitDay = "\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{1,2}(?:st|nd|rd|th)? (?:"+namedMonths+") \\d{4}";
+const explicitRange = new RegExp("\\b(?:from|between) ("+explicitDay+") (?:to|through|and) ("+explicitDay+")\\b","gi");
+const singleDay = new RegExp("\\b(?:(?:on|in) )?("+explicitDay+")\\b","gi");
+const dayModifier = /\b(?:since|as of|through|up to|from)\s*$/i;
 const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down|month (?:to|over) month)\b/;
 const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d+)\b|\b(?:all time|since|week before|month before|on (?:\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
 const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
@@ -38,6 +43,14 @@ function validDate(value){
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && monthKey.test(key) && value >= key+"-01" && value <= monthBounds(key).end && Number(value.slice(0,4))>=1900;
 }
 
+function calendarDay(text){
+  if(text.includes("-")) return text;
+  const [day,month,year] = text.split(/[ /]/);
+  const number = /^\d+$/.test(month) ? Number(month) :
+    MONTH_NAMES.findIndex(label=>label.slice(0,3).toLowerCase()===month.slice(0,3).toLowerCase())+1;
+  return year+"-"+String(number).padStart(2,"0")+"-"+String(Number.parseInt(day,10)).padStart(2,"0");
+}
+
 function dateWords(raw, base, today, yearWindow){
   const months = [];
   const windows = [];
@@ -48,9 +61,15 @@ function dateWords(raw, base, today, yearWindow){
     else windows.push({start,end});
     return " ";
   };
-  const rest = raw.replace(/\b(?:from|between) (\d{4}-\d{2}-\d{2}) (?:to|through|and) (\d{4}-\d{2}-\d{2})\b/gi,
-    (_text,start,end)=>takeWindow(start,end))
-    .replace(/\b(?:(?:on|in) )?(\d{4}-\d{2}-\d{2})\b/g,(_text,date)=>takeWindow(date,date))
+  const rest = raw.replace(explicitRange,(_text,start,end,offset,input)=>{
+      if(dateModifier.test(input.slice(0,offset)) || dayModifier.test(input.slice(0,offset))) invalid = true;
+      return takeWindow(calendarDay(start),calendarDay(end));
+    })
+    .replace(singleDay,(_text,day,offset,input)=>{
+      if(dateModifier.test(input.slice(0,offset)) || dayModifier.test(input.slice(0,offset))) invalid = true;
+      const date = calendarDay(day);
+      return takeWindow(date,date);
+    })
     .replace(relativeWeekday,(text,when,day,offset,input)=>{
       if(dateModifier.test(input.slice(0,offset)) || anotherWeekday.test(input.slice(offset+text.length))) invalid = true;
       const date = weekdayDate(weekdayIndex(day),today,when.toLowerCase()==="this");
@@ -90,7 +109,24 @@ function dateWords(raw, base, today, yearWindow){
       return " ";
     });
   if(unclearDate.test(rest) || /\b(between |tomorrow)\b/i.test(rest) || windows.length>1 || (windows.length && months.length)) invalid = true;
-  return { months:[...new Set(months)], window:windows[0], rest:tidyText(rest), invalid };
+  return { months:[...new Set(months)], window:windows[0], rest:tidyText(rest), stem:rest.trim(), invalid };
+}
+
+function questionPeriod(dates){
+  return dates.window ? " from "+dates.window.start+" to "+dates.window.end : dates.months.length ? " "+dates.months.join(" ") : "";
+}
+
+// A model may select the intent, but the dates already extracted from the question win.
+export function groundPipInterpretation(original,interpreted,opts){
+  const read = question=>dateWords(question,opts.baseMonth,opts.today,opts.yearWindow);
+  const dates = read(original);
+  if(dates.invalid || accountQualifier(dates.rest,opts.household).selector) return null;
+  const period = questionPeriod(dates);
+  if(!period) return interpreted;
+  const proposed = read(interpreted);
+  if(proposed.invalid) return null;
+  if(period===questionPeriod(proposed)) return interpreted;
+  return proposed.stem.replace(/\s*[?!.]+$/,"")+period+"?";
 }
 
 function findScope(text, lines, categories, month){
@@ -311,22 +347,40 @@ function recordedMerchant(label,household,lines){
   return null;
 }
 
+function merchantScope(phrase,household,lines){
+  const exact = recordedMerchant(phrase,household,lines);
+  if(exact) return {kind:"merchant",label:exact,value:exact};
+  const matches = new Map();
+  for(const row of household.transactions || []){
+    if(!row) continue;
+    const label = row.splitWhat || transactionDisplayName(row,lines);
+    const key = tidyText(label);
+    if((" "+key+" ").includes(" "+phrase+" ")) matches.set(key,label);
+  }
+  if(matches.size>1 || /\b(?:and|or|versus|vs)\b/.test(phrase)) return null;
+  const label = matches.values().next().value || phrase;
+  return {kind:"merchant",label,value:label};
+}
+
 function localPipQuestion(raw,opts){
   const { household,lines,categories,today,baseMonth,yearWindow } = opts;
-  const { months,window,rest:text,invalid } = dateWords(raw,baseMonth,today,yearWindow);
+  const dates = dateWords(raw,baseMonth,today,yearWindow);
+  const { months,window,invalid } = dates;
+  const {text,selector,marker} = accountQualifier(dates.rest,household);
   if(invalid || months.length>1 || raw.length>240 || comparisonWords.test(text) ||
     /\b(?:refunds?|returns?|online|excluding|including|only|without|using|via|tax|estimate|next|future|will|should|could afford|first|last time)\b/.test(text)) return null;
 
   const merchant = text.match(/^((?:what did (?:i|we)|how much) .+?) (?:at|to) (.+)$/);
   if(merchant && /\b(?:shell out|damage|money|dollars?|outlay|cost|went|charge[ds]?)\b/.test(merchant[1])){
-    const label = recordedMerchant(merchant[2],household,lines);
-    if(!label || classifyPipIntent(merchant[1]+" at shop")!=="merchant") return null;
-    const period = window ? " from "+window.start+" to "+window.end : months.length ? " "+months[0] : "";
-    return "How much did I spend at "+label+period+"?";
+    const named = recordedMerchant(merchant[2],household,lines);
+    // The wording itself can specify a shop even when the ledger has no rows for it.
+    const explicitShop = /^what did (?:i|we) shell out (?:over )?at /.test(text);
+    if((!named && !explicitShop) || classifyPipIntent(merchant[1]+" at shop")!=="merchant") return null;
+    return "How much did I spend at "+(named || merchant[2])+(selector ? " "+marker+" "+selector : "")+questionPeriod(dates)+"?";
   }
 
   const budget = text.match(/^(.+?\b(?:headroom|spare allowance|room)) (?:in|for|on) (.+)$/);
-  if(!budget || window) return null;
+  if(!budget || window || selector) return null;
   const scope = findScope(budget[2],lines,categories,months[0] || baseMonth);
   if(!scope?.lineId || tidyText(scope.label)!==budget[2] ||
     classifyPipIntent(budget[1]+" for budget line")!=="budget") return null;
@@ -337,9 +391,14 @@ function answerPipText(raw,opts,prior){
   const direct = answerMoneyQuestion(raw,opts,prior);
   if(!direct.canInterpret) return { answer:direct, interpreted:"" };
   const interpreted = localPipQuestion(raw,opts);
-  if(!interpreted) return { answer:direct, interpreted:"" };
+  if(!interpreted){
+    const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow);
+    // A model proposal only has room for one subject, so it could drop this account qualifier.
+    if(accountQualifier(dates.rest,opts.household).selector) direct.canInterpret = false;
+    return { answer:direct, interpreted:"" };
+  }
   const answer = answerMoneyQuestion(interpreted,opts,prior);
-  return answer.context && answer.source ? {answer,interpreted} : { answer:direct, interpreted:"" };
+  return answer.clarification || (answer.context && answer.source) ? {answer,interpreted} : { answer:direct, interpreted:"" };
 }
 
 const weekdayOf = date=>new Date(date+"T00:00:00Z").getUTCDay();
@@ -398,13 +457,39 @@ function completePipDate(stem,date,opts,prior){
 }
 
 function accountSelection(name,accounts,allowType){
-  const selector = name.replace(/^(?:my|the) /,"");
+  const selector = name.replace(/^(?:my|the|a|an) /,"");
   if(/^(?:all|any) accounts$/.test(selector)) return {account:null};
   const named = accounts.filter(account=>tidyText(account.name)===name || tidyText(account.name)===selector);
   const type = /^(?:credit cards?|cards?)$/.test(selector) ? "credit" :
     /^(?:debit cards?|everyday accounts?)$/.test(selector) ? "everyday" : /^(?:savings accounts?|savings)$/.test(selector) ? "savings" : "";
   const matches = allowType && type ? accounts.filter(account=>account.type===type) : named;
   return matches.length===1 ? {account:matches[0]} : {type,matches};
+}
+
+function accountQualifier(text,household){
+  const accounts = (household.accounts || []).filter(account=>account?.name);
+  const markers = [...text.matchAll(/\b(on|in|with|using|from|into|via|to) (?=\S)/g)];
+  // A qualifier can follow the shop or appear before "at [shop]".
+  for(const match of markers){
+    const tail = text.slice(match.index+match[0].length);
+    const at = tail.indexOf(" at ");
+    const selector = (at<0 ? tail : tail.slice(0,at)).replace(/ please$/,"");
+    const selection = accountSelection(selector,accounts,true);
+    const choices = /\b(?:and|or)\b/.test(selector) ?
+      accounts.filter(account=>(" "+selector+" ").includes(" "+tidyText(account.name)+" ")) : [];
+    const accountWording = /^(?:using|via)$/.test(match[1]) || /\b(?:card|cards|account|accounts)\s*$/.test(selector);
+    if(!("account" in selection) && !selection.type && !selection.matches.length && !choices.length && !accountWording) continue;
+    const stem = (text.slice(0,match.index)+(at<0 ? "" : tail.slice(at))).replace(/\s+/g," ").trim();
+    return {text:stem,selector,marker:match[1],selection:choices.length && !("account" in selection) ? {...selection,matches:choices} : selection};
+  }
+  return {text,selector:"",marker:"",selection:null};
+}
+
+function askForAccount(selection,accounts,prior,period = ""){
+  const names = (selection.matches?.length ? selection.matches : accounts).slice(0,4).map(account=>account.name);
+  const choices = names.length ? "I found "+new Intl.ListFormat("en-AU").format(names)+". " : "";
+  const detail = choices+"Reply with a name from Accounts or say “all accounts”.";
+  return {...reply("Which account should I use?",detail),clarification:{kind:"account",prior,period}};
 }
 
 function filterForAccount(raw,opts,prior,pending){
@@ -423,13 +508,8 @@ function filterForAccount(raw,opts,prior,pending){
     !findScope(name,opts.lines,opts.categories,prior.month);
   if(!hasAccount && !chosen.type && !chosen.matches.length && !accountFilter && !retry) return null;
   if(dates.months.length>(prior.intent==="compare" ? 2 : 1)) return null;
-  const period = dates.window ? " from "+dates.window.start+" to "+dates.window.end : dates.months.length ? " "+dates.months.join(" ") : pending?.period || "";
-  if(!hasAccount){
-    const names = (chosen.matches.length ? chosen.matches : accounts).slice(0,4).map(account=>account.name);
-    const choices = names.length ? "I found "+new Intl.ListFormat("en-AU").format(names)+". " : "";
-    const detail = choices+"Reply with a name from Accounts or say “all accounts”.";
-    return {answer:{...reply("Which account should I use?",detail),clarification:{kind:"account",prior,period}},interpreted:""};
-  }
+  const period = questionPeriod(dates) || pending?.period || "";
+  if(!hasAccount) return {answer:askForAccount(chosen,accounts,prior,period),interpreted:""};
   return answerPipText("What about"+period+"?",opts,{...prior,account:chosen.account});
 }
 
@@ -446,8 +526,8 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
 // the date range and the perspective (cash purchases or the household's budget share).
 export function answerMoneyQuestion(raw, { household, lines, categories, today, baseMonth, monthlyOf, yearWindow = null, incomeLabels = null }, prior = null){
   const dates = dateWords(raw,baseMonth,today,yearWindow);
-  const text = dates.rest;
   const full = tidyText(raw);
+  let text = dates.rest;
   const fallback = (canInterpret = true)=>({ ...reply("Try a question about your money", "Ask about spending, bills, a budget line, money received or account balances."), canInterpret });
   if(!raw.trim() || /\b(set(?! (?:me|us) back)|move|delete|transfer|change my|update|create|add|should i|can i afford)\b/.test(text) ||
     /^(?:(?:can|could|would) you |please )?(?:pay|buy|sell|cancel|send|share|export|book|hide)\s/.test(text) ||
@@ -471,6 +551,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     return answerBalances(text,household,today,accountOf);
   }
   if(/\b(tomorrow|fortnight|payday|net worth|investments?|taxable)\b/.test(text)) return fallback();
+  const qualifier = accountQualifier(text,household);
+  text = qualifier.text;
   const wantsBudget = /\b(left|remaining|under budget|over budget|vs budget|how much is budgeted|leftover|breathing (?:room|space))\b/.test(text);
   const compare = !wantsBudget && (comparisonWords.test(text) || /\bcompared\b/.test(text));
   const follow = !!prior && (!text || followWords.test(text));
@@ -490,26 +572,26 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const end = today<window.end ? today : window.end;
   const win = {start:window.start,end};
   if(win.start>end) return reply("Those dates haven’t started", "Choose a date up to today for logged spending or income.");
-  const account = namedAccount(text,household) || (follow ? prior.account : null);
+  const selection = qualifier.selection;
+  const account = selection && "account" in selection ? selection.account : (intent==="income" && namedAccount(text,household)) || (follow ? prior.account : null);
+  const missingAccount = selection && !("account" in selection);
+  const inheritedWindow = dates.window || (follow && !explicitDates ? prior.window : null);
+  const availableAccounts = ()=> (household.accounts || []).filter(account=>account?.name);
   if(intent === "income"){
     if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected|will)\b/.test(text) ||
       (!account && /\b(?:from|on|for|in|money hit) \S/.test(text.replace(/\bmoney in\b/,"")))) return fallback(false);
+    const context = {intent,month,window:inheritedWindow,scope:null,account};
+    if(missingAccount) return askForAccount(selection,availableAccounts(),context);
     const answer = answerIncome(household,win,incomeLabels,account);
-    answer.context = {intent,month,window:dates.window || (follow && !explicitDates ? prior.window : null),scope:null,account};
+    answer.context = context;
     return answer;
   }
   const named = findScope(text,lines,categories,month);
   if(named === null) return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
-  const accountLabel = account && tidyText(account.name);
-  let merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across|using)\b|$)/)?.[1]?.trim();
-  if(merchant && accountLabel && merchant.endsWith(" "+accountLabel)){
-    const beforeAccount = merchant.slice(0,-accountLabel.length).trim();
-    if(/\b(?:on|in|with|from)(?: my)?$/.test(beforeAccount)) merchant = beforeAccount.replace(/\b(?:on|in|with|from)(?: my)?$/,"").trim();
-  }
-  if(merchant && /\b(?:and|or|versus|vs)\b/.test(merchant) && !recordedMerchant(merchant,household,lines)){
-    return reply("Which merchant should I use?", "Ask about one shop at a time.");
-  }
-  const scope = (merchant && merchant !== "all shops" ? {kind:"merchant",label:merchant,value:merchant} : named) || (follow ? prior.scope : null);
+  const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim();
+  const shop = merchant && merchant !== "all shops" ? merchantScope(merchant,household,lines) : undefined;
+  if(shop===null) return reply("Which merchant should I use?", "Ask about one shop at a time.");
+  const scope = shop || named || (follow ? prior.scope : null);
   if(follow && !named && !merchant && !account && !explicitDates && followWords.test(text) && /^(?:and|what about|how about|only|just) .+/.test(text)) return fallback();
   const shortName = named && singular(tidyText(named.label))===singular(text.replace(/^how much(?: (?:on|for|in))? /,""));
   const action = compare && !scope && !spendingWords.test(text) && !follow ? "" : intent || (shortName || (merchant && /\bhow much\b/.test(text)) ? "spending" : "");
@@ -521,28 +603,29 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     return reply("Which budget line or category?", "Use its name from Money → Budget, or ask for total spending.");
   }
   const context = { intent:kind, month, scope, account, previous:dates.months[1] ? previous : follow && !explicitDates ? prior.previous : null,
-    window:dates.window || (follow && !explicitDates ? prior.window : null) };
+    window:inheritedWindow };
+  if(missingAccount && kind!=="budget") return askForAccount(selection,availableAccounts(),context);
   const categoryOf = row=>String(row.category || "").trim() || String(lineMap[row.linkedExpenseId]?.category || "").trim();
   const nameOf = row=>transactionDisplayName(row,lines);
   const householdCosts = kind === "budget" || scope?.kind === "group";
   const all = spendingTransactions(householdCosts ? { ...household, transactions:budgetTransactions(household) } : household);
-  const splits = kind==="largest" || scope?.kind==="merchant" ? splitPurchases(all,accountOf) : new Map();
+  const splits = kind==="largest" || scope?.kind==="merchant" ? splitPurchases(household.transactions,accountOf) : new Map();
   const inScope = row=>!scope || (scope.kind === "group" ? monthKindOfTx(row,lineMap) === scope.value :
     scope.kind === "line" ? scope.ids.includes(row.linkedExpenseId) : scope.kind === "merchant" ?
-      matchesCashflowText({ label:nameOf(row), account:accountOf(row), purchaseName:splits.get(row.splitGroup)?.what },scope.value) : categoryOf(row) === scope.value);
+      matchesCashflowMerchant({ label:nameOf(row), purchaseName:splits.get(row.splitGroup)?.what },scope.value) : categoryOf(row) === scope.value);
   const fromRows = (start,stop)=>all.filter(row=>row.date>=start && row.date<=stop && (!account || accountOf(row)===account.name));
   const current = fromRows(win.start,end);
   const rows = current.filter(inScope);
   const source = householdCosts ? { kind:"budget", month } : { kind:"transactions", from:win.start, to:end,
     category:scope?.kind === "category" ? scope.value : "", line:scope?.kind === "line" && scope.ids.length === 1 ? scope.value : "",
-    ...(account ? {account:account.name} : {}), ...(scope?.kind === "merchant" ? {text:scope.value} : {}) };
+    ...(account ? {account:account.name} : {}), ...(scope?.kind === "merchant" ? {merchant:scope.value} : {}) };
   const merchantNames = scope?.kind === "merchant" ? new Set(rows.map(row=>splits.get(row.splitGroup)?.what || nameOf(row))) : null;
   const shownScope = merchantNames?.size === 1 ? merchantNames.values().next().value : scope?.label;
   const scopeLabel = [shownScope,account?.name].filter(Boolean).join(" · ");
   const suffix = scopeLabel ? " · "+scopeLabel : "";
 
   if(kind === "budget"){
-    if(context.window || account) return reply("Budget amounts are planned by month", "Name a budget line and month, or ask about spending on an account or date range.",[],{kind:"budget",month});
+    if(context.window || qualifier.selector || account) return reply("Budget amounts are planned by month", "Name a budget line and month, or ask about spending on an account or date range.",[],{kind:"budget",month});
     const selected = scope?.lineId ? lines.filter(line=>scope.ids.includes(line.id)) : lines;
     if(scope && scope.kind !== "group" && !scope.lineId){
       return reply("Choose a budget line to see what’s left", scope.label + " is a spending category. Ask how much you spent there, or name a budget line.",[],{kind:"budget", month});

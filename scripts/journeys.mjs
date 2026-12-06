@@ -10634,8 +10634,9 @@ const JOURNEYS = {
     await dialog.waitFor({state:'hidden'});
     check(await opener.evaluate(el=>document.activeElement===el),'closing chat did not return focus to its button');
     await opener.click();
+    await dialog.getByText('$70.00 left · Lifestyle',{exact:true}).waitFor();
     await ask('How much did I spend on groceries last month?');
-    await dialog.getByRole('button',{name:'See transactions',exact:true}).click();
+    await dialog.locator('.money-question-answer').last().getByRole('button',{name:'See transactions',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
     const table = page.locator('#transactionsTable');
     await table.getByText('Example Market',{exact:true}).waitFor();

@@ -4,7 +4,7 @@
 <!-- v3.202.0 (item 233): what this page may load and run. Inline scripts only by hash (npm run stamp
      works them out — the import map changes every version); styles may be inline (style="" in the markup the
      components build); network only to this site and the services the app names in Settings. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-yAAaFnC52d0EHIZBXP3Hy4bEVSwUXypqiYYC9WRycLs=' 'sha256-ogL24sunRadwm9LH6Jw0u1aTI7tlA28ySqIHiHCL7gY=' 'sha256-TC3k1aZhoKOF0fgTfkMRjiJE7/T0iFhpm9ITZ+8UoP8=' 'sha256-fehWDTaedx5Rczh3tXfcJheYdxfJAImlN2Z4MqykC+0='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.dropboxapi.com https://content.dropboxapi.com https://api.coingecko.com https://api.frankfurter.app https://api.frankfurter.dev https://api.anthropic.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-yAAaFnC52d0EHIZBXP3Hy4bEVSwUXypqiYYC9WRycLs=' 'sha256-TY9v58SMDPz/nr7fh2XSG+roYz7hbKaeXo0MxMr8MjU=' 'sha256-ogL24sunRadwm9LH6Jw0u1aTI7tlA28ySqIHiHCL7gY=' 'sha256-TC3k1aZhoKOF0fgTfkMRjiJE7/T0iFhpm9ITZ+8UoP8=' 'sha256-fehWDTaedx5Rczh3tXfcJheYdxfJAImlN2Z4MqykC+0='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://docs.google.com https://*.googleusercontent.com https://api.dropboxapi.com https://content.dropboxapi.com https://api.coingecko.com https://api.frankfurter.app https://api.frankfurter.dev https://api.anthropic.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <!-- Only a fresh visit to the app entry gets the landing page. Run before the app loads to
      avoid flashing Today. Keep the synchronous keys and GitHub Pages path in sync with state.js
@@ -21,6 +21,40 @@
       && !localStorage.getItem("wealthPlanner.page")){
       location.replace(root + "about/");
     }
+  }catch(e){}
+</script>
+<script>
+  // A fresh load of a deep link (e.g. /expenses/spending) is served this same shell, but a
+  // document-relative URL then resolves against the route, not the app root — so src/app.js
+  // becomes /expenses/src/app.js and the app never boots (v3.410.0: every module answered
+  // with the shell as text/html, blank app). GitHub Pages never serves the shell at a deep
+  // URL (404.html bounces to the root first), but any host that does — the local harness,
+  // a service worker serving its cached shell for a remembered deep link — hits it. Point
+  // every relative URL at the app root instead, worked out from the address itself so it
+  // holds on every host: the Pages subpath (/wealth-planner/), local root (/), and a githack
+  // preview (/luizfds/wealth-planner/<branch>/). The route's first segment names the page
+  // (nav.js PAGES); the base is everything before it. A trailing slash is already a
+  // directory; a filename's base is its directory; an unknown last segment is treated as
+  // a route, so its parent is the base. Must stay before any element that loads a
+  // relative URL (manifest, icons, stylesheet, import map).
+  try{
+    const ROUTE_HEADS = ["dashboard","expenses","networth","accounts","assets","properties","tax","plan","reports","settings","detail","scenario","calc","more"];
+    const deepPath = location.pathname;
+    let deepBase;
+    if(deepPath.charAt(deepPath.length - 1) === "/") deepBase = deepPath;
+    else{
+      const deepSegs = deepPath.split("/").filter(Boolean);
+      const deepLast = deepSegs[deepSegs.length - 1] || "";
+      if(deepLast.indexOf(".") !== -1) deepBase = deepPath.slice(0, deepPath.lastIndexOf("/") + 1);
+      else{
+        let deepAt = -1;
+        for(let i = 0; i < deepSegs.length; i++){ if(ROUTE_HEADS.indexOf(deepSegs[i].toLowerCase()) !== -1){ deepAt = i; break; } }
+        deepBase = deepAt === -1 ? deepPath.slice(0, deepPath.lastIndexOf("/") + 1) : "/" + deepSegs.slice(0, deepAt).join("/") + (deepAt ? "/" : "");
+      }
+    }
+    const deepBaseEl = document.createElement("base");
+    deepBaseEl.href = deepBase;
+    document.head.appendChild(deepBaseEl);
   }catch(e){}
 </script>
 <title>Wealth Planner</title>

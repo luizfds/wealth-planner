@@ -41,3 +41,43 @@ test("the import map maps each module to one versioned URL", function(){
   assert.ok(out.indexOf("importmap") < out.indexOf("modulepreload"), "the map comes before the preloads");
   assert.equal(stampedIndex(out, "1.2.4", ["src/app.js"]).match(/type="importmap"/g).length, 1, "re-stamping replaces, never adds");
 });
+
+// A deep link is served this same shell, so a relative URL would resolve against the route
+// (v3.410.0: /expenses/src/app.js 404'd and the app never booted). The inline script in
+// <head> points every relative URL at the app root instead, worked out from the address
+// itself — so it holds on the Pages subpath, locally, and on a githack preview. Run the
+// script itself, against a path table, rather than re-stating its rules here.
+function deepLinkBase(pathname){
+  var html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  var re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g, m, code = null;
+  while((m = re.exec(html))) if(m[1].indexOf("ROUTE_HEADS") !== -1) code = m[1];
+  assert.ok(code, "no <base> script in index.html");
+  var href = null;
+  var document = { createElement: function(){ return {}; }, head: { appendChild: function(el){ href = el.href; } } };
+  new Function("location", "document", code)({ pathname: pathname }, document);
+  return href;
+}
+
+test("a deep link's <base> is the app root on every host", function(){
+  var cases = [
+    ["/", "/"], ["/index.html", "/"],
+    ["/wealth-planner/", "/wealth-planner/"], ["/wealth-planner/index.html", "/wealth-planner/"],
+    ["/dashboard", "/"], ["/wealth-planner/dashboard", "/wealth-planner/"],
+    ["/expenses/spending", "/"], ["/wealth-planner/expenses/spending", "/wealth-planner/"],
+    ["/luizfds/wealth-planner/main/expenses/spending", "/luizfds/wealth-planner/main/"],
+    ["/luizfds/wealth-planner/main/index.html", "/luizfds/wealth-planner/main/"],
+    ["/detail/asset/demo-shares", "/"], ["/wealth-planner/detail/asset/demo-shares", "/wealth-planner/"],
+    ["/reports/budget", "/"], ["/wealth-planner/reports/networth", "/wealth-planner/"],
+    ["/typo", "/"], ["/wealth-planner/typo", "/wealth-planner/"],
+    ["/wealth-planner/about/", "/wealth-planner/about/"]
+  ];
+  cases.forEach(function(c){ assert.equal(deepLinkBase(c[0]), c[1], c[0]); });
+});
+
+test("the deep link's route heads match nav.js PAGES", function(){
+  var html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  var heads = /const ROUTE_HEADS = \[([^\]]+)\]/.exec(html)[1].match(/"([^"]+)"/g).map(function(s){ return s.slice(1, -1); });
+  var nav = fs.readFileSync(new URL("../src/components/nav.js", import.meta.url), "utf8");
+  var pages = /var PAGES = \[([\s\S]*?)\];/.exec(nav)[1].match(/id: "([^"]+)"/g).map(function(s){ return s.slice(5, -1); });
+  assert.deepEqual(heads.slice().sort(), pages.slice().sort(), "a page added to nav.js needs adding to ROUTE_HEADS in index.html");
+});

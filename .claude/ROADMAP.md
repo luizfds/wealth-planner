@@ -4750,7 +4750,7 @@ dividends, interest and capital gains that the year mode includes from the state
 in both modes.
 Done when: the same household repays the same HELP amount in model mode and in year mode.
 
-## 260. `[ ]` The projection agrees with the purchase calculator on LMI
+## 260. `[~]` The projection agrees with the purchase calculator on LMI
 Do: the purchase calculator capitalises LMI into the loan when asked (calc/property.js), but the projection
 (calc/engine.js) never reads `lmiCapitalized` — so a capitalised LMI shows a smaller loan and more upfront
 cash than the purchase page. Carry it into the projection's loan balance and upfront cash.

@@ -1,7 +1,7 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../src/calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, cardSpendingSinceRepayment, groundPipInterpretation } from "../src/calc/moneyquestions.js";
 import { demoHousehold } from "../src/calc/demo.js";
 import { filterEntries } from "../src/calc/cashflowlist.js";
 import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
@@ -434,7 +434,12 @@ test("Pip extracts one date range, one shop and one card without broadening the 
   }
   assert.equal(answerPipQuestion("How much did I spend at Fern Grocer last month on my credit card?",opts).answer.title,
     "$35.00 spent · Fern Grocer · Example Credit");
-  assert.equal(answerPipQuestion("How much did I spend at Fern this month?",opts).answer.title,"Which merchant should I use?");
+  // Two similar shop names ask the user to choose, then finish the question.
+  const fern = answerPipQuestion("How much did I spend at Fern this month?",opts).answer;
+  assert.equal(fern.title,"Which one did you mean?");
+  assert.equal(fern.detail,"I found Fern Grocer and Fern Grocer Express. Reply with one of those names.");
+  assert.equal(answerPipQuestion("Fern Grocer",opts,null,fern.clarification).answer.title,"$233.00 spent · Fern Grocer");
+  assert.equal(answerPipQuestion("Fern Grocer Express",opts,null,fern.clarification).answer.title,"$110.00 spent · Fern Grocer Express");
   for(const question of [
     "How much did I spend at Fern Grocer on 31/11/2026?",
     "How much did I spend at Fern Grocer from 3 Nov 2026 to 2 Nov 2026?",
@@ -536,4 +541,107 @@ test("bills due this week stop on Sunday and omit bills already overdue",()=>{
   assert.deepEqual(answer.rows.map(row=>row.label),["Due this week · 7 Nov 2026"]);
   const slash = readPipCommand("/bills this week");
   assert.deepEqual(answerPipCommand(slash.command,slash.args,opts,null),answer);
+});
+
+test("Pip forgives typos, matches purchase names and asks when names are close",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12" };
+  // A one-letter slip answers directly, exactly like the exact name.
+  assert.equal(answerPipQuestion("how much did i spend on grocerie this month?",opts).answer.title,"$311.01 spent · Groceries");
+  assert.equal(answerPipQuestion("how much did i spend on utilites this month?",opts).answer.title,"$85.00 spent · Utilities");
+  // A two-letter slip is named as a suggestion, never silently guessed.
+  const near = answerPipQuestion("how much did i spend on grocires this month?",opts).answer;
+  assert.equal(near.title,"Which budget line or category?");
+  assert.equal(near.detail,"Did you mean Groceries?");
+  // A purchase name is a subject, the way a merchant already is.
+  assert.equal(answerPipQuestion("what did i spend on takeaway",opts).answer.title,"$42.00 spent · Friday’s takeaway");
+  assert.equal(answerPipQuestion("did i spend much on takeaway lately?",opts).answer.title,"$42.00 spent · Friday’s takeaway");
+  assert.deepEqual(answerPipQuestion("what did i spend on takeaway",opts).answer.source,
+    {kind:"transactions",from:"2026-12-01",to:"2026-12-06",category:"",line:"",merchant:"Friday’s takeaway"});
+  // A meal word names the closest line.
+  assert.equal(answerPipQuestion("what did i spend on dinner",opts).answer.detail,"Did you mean Eating out?");
+  // A slipped shop name still resolves when every word of it matches the shop.
+  assert.equal(answerPipQuestion("How much did I spend at Fern Groce this month?",opts).answer.title,"No spending logged · Fern Grocer");
+  // An unknown shop stays unknown: a partial word match never overrides it.
+  assert.equal(answerPipQuestion("What did I spend at Glimmer Café on Monday?",opts).answer.title,"Which Monday?");
+  // Two equally close lines ask the user to choose, then finish the question.
+  const twoLines = { household:{ transactions:[
+    {date:"2026-12-02",what:"Cafe",amount:80,account:"Everyday",linkedExpenseId:"a"},
+    {date:"2026-12-03",what:"Shop",amount:20,account:"Everyday",linkedExpenseId:"b"}] },
+    lines:[
+      {id:"a",what:"Eating out",amount:140,freq:"Monthly",category:"Eating out"},
+      {id:"b",what:"Eating in",amount:90,freq:"Monthly",category:"Dining in"}],
+    categories:["Eating out","Dining in"], today, baseMonth:"2026-12" };
+  const close = answerPipQuestion("how much did i spend on eatin this month?",twoLines).answer;
+  assert.equal(close.title,"Which one did you mean?");
+  assert.equal(close.detail,"I found Eating out and Eating in. Reply with one of those names.");
+  assert.equal(answerPipQuestion("Eating out",twoLines,null,close.clarification).answer.title,"$80.00 spent · Eating out");
+});
+
+test("Pip reports card spending since the last repayment from the ledger",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12" };
+  const card = household.accounts.find(account=>account.name==="Credit Card");
+  assert.deepEqual(cardSpendingSinceRepayment(card,household,today),
+    {card:"Credit Card",repayment:{date:"2026-12-05",amount:2252.73},from:"2026-12-06",to:"2026-12-06",spent:230,count:1});
+  // Spending since the repayment, with the repayment and the source link.
+  const since = answerPipQuestion("How much have I spent on the credit card since I paid it?",opts).answer;
+  assert.equal(since.title,"$230.00 spent on Credit Card since 5 Dec 2026");
+  assert.deepEqual(since.rows,[{label:"Last repayment · 5 Dec 2026",value:"$2,252.73"}]);
+  assert.deepEqual(since.source,{kind:"transactions",direction:"out",account:"Credit Card",from:"2026-12-06",to:"2026-12-06"});
+  assert.equal(answerPipQuestion("How much did I spend on the credit card since the last repayment?",opts).answer.title,
+    "$230.00 spent on Credit Card since 5 Dec 2026");
+  // "How much do I owe?" never invents a figure: with no recorded balance or
+  // statement it says so and answers with what the ledger does know.
+  const owe = answerPipQuestion("How much do I owe on the credit card?",opts).answer;
+  assert.equal(owe.title,"$230.00 spent on Credit Card since 5 Dec 2026");
+  assert.match(owe.detail,/I don’t have a starting balance or statement for Credit Card, so I can’t say what you owe/);
+  assert.match(owe.detail,/You paid \$2,252\.73 on 5 Dec 2026/);
+  // With a recorded balance the owe question uses that anchor instead.
+  const anchored = {...household,
+    debts:[{id:"card-debt",category:"Debt",amount:500,history:[{date:"2026-12-01",value:500}]}],
+    accounts:household.accounts.map(account=>account.name==="Credit Card" ? {...account,link:"debt:card-debt"} : account)};
+  const anchoredAnswer = answerPipQuestion("How much do I owe on the credit card?",{...opts,household:anchored}).answer;
+  assert.equal(anchoredAnswer.title,"Credit Card balance");
+  assert.match(anchoredAnswer.rows[0].value,/owed/);
+  // A named card among several, and the generic name asking which card.
+  const twoCards = { household:{
+    accounts:[{id:"c1",name:"Everyday Card",type:"credit"},{id:"c2",name:"Travel Card",type:"credit"}],
+    transactions:[
+      {date:"2026-11-20",what:"Shop A",amount:100,account:"Travel Card"},
+      {date:"2026-12-02",what:"Shop B",amount:60,account:"Travel Card"},
+      {date:"2026-12-03",what:"Shop C",amount:25,account:"Everyday Card"}],
+    transfers:[{date:"2026-12-01",amount:100,from:"Everyday Account",to:"Travel Card",what:"Card repayment"}] },
+    lines:[], categories:[], today, baseMonth:"2026-12" };
+  assert.equal(answerPipQuestion("How much have I spent on the Travel Card since I paid it?",twoCards).answer.title,
+    "$60.00 spent on Travel Card since 1 Dec 2026");
+  const generic = answerPipQuestion("How much have I spent on the credit card since I paid it?",twoCards).answer;
+  assert.equal(generic.title,"Which card should I use?");
+  assert.equal(generic.detail,"I found Everyday Card and Travel Card. Reply with one of those cards.");
+  assert.equal(answerPipQuestion("Travel Card",twoCards,null,generic.clarification).answer.title,
+    "$60.00 spent on Travel Card since 1 Dec 2026");
+  // A card with no repayment on record counts from its first logged purchase, labelled as such.
+  const noRepay = { household:{
+    accounts:[{id:"c1",name:"Solo Card",type:"credit"}],
+    transactions:[
+      {date:"2026-11-10",what:"Shop",amount:80,account:"Solo Card"},
+      {date:"2026-11-20",what:"Shop 2",amount:40,account:"Solo Card"}],
+    transfers:[] },
+    lines:[], categories:[], today, baseMonth:"2026-12" };
+  assert.deepEqual(cardSpendingSinceRepayment(noRepay.household.accounts[0],noRepay.household,today),
+    {card:"Solo Card",repayment:null,from:"2026-11-10",to:"2026-12-06",spent:120,count:2});
+  const solo = answerPipQuestion("How much have I spent on the Solo Card since I paid it?",noRepay).answer;
+  assert.equal(solo.title,"$120.00 spent on Solo Card since 10 Nov 2026");
+  assert.match(solo.detail,/No repayment is recorded for Solo Card/);
+  // A card with nothing logged keeps the existing no-balance answer.
+  const noData = { household:{ accounts:[{id:"c1",name:"Empty Card",type:"credit"}], transactions:[], transfers:[] },
+    lines:[], categories:[], today, baseMonth:"2026-12" };
+  assert.equal(cardSpendingSinceRepayment(noData.household.accounts[0],noData.household,today),null);
+  const empty = answerPipQuestion("How much do I owe on the Empty Card?",noData).answer;
+  assert.equal(empty.title,"Empty Card balance");
+  assert.equal(empty.rows[0].value,"No current balance");
 });

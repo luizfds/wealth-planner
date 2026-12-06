@@ -171,6 +171,116 @@ function findScope(text, lines, categories, month){
 
 const reply = (title, detail, rows = [], source = null, context = null)=>({ title, detail, rows, source, context });
 
+// --- Fuzzy subject matching -------------------------------------------------
+// A one- or two-letter slip ("grocerie") or a purchase name ("takeaway" for
+// "Friday's takeaway") should still find its subject. Exact matches always win:
+// this only runs when findScope found nothing. A candidate only counts when
+// every subject word in the question matches it, so "glimmer cafe" never
+// resolves to "Fern Café" just because both end in "cafe".
+function editDistance(a,b){
+  if(a===b) return 0;
+  const m = a.length, n = b.length;
+  if(!m) return n;
+  if(!n) return m;
+  const d = Array.from({length:m+1},()=>new Array(n+1).fill(0));
+  for(let i=0;i<=m;i++) d[i][0]=i;
+  for(let j=0;j<=n;j++) d[0][j]=j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++){
+    const cost = a[i-1]===b[j-1] ? 0 : 1;
+    d[i][j] = Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+cost);
+    if(i>1 && j>1 && a[i-1]===b[j-2] && a[i-2]===b[j-1]) d[i][j] = Math.min(d[i][j],d[i-2][j-2]+1);
+  }
+  return d[m][n];
+}
+// Question scaffolding, periods and intent words — never a budget line, shop or purchase name.
+const FUZZY_STOPWORDS = new Set(("how what when where which who why much many more less than compared versus vs did do does is are was were will would can could should shall i we you he she they me us him her them my our your his her their the a an and or of on in for at to from with using via by as per this that these those last next today yesterday tomorrow month months week weeks year years lately recently weekend fortnight morning afternoon evening ago past previous current please just only still yet take took spend spent spending bought buy purchases purchase paid pay money dollars dollar total all left remaining balance owe owed owing since until after before card cards account accounts monday tuesday wednesday thursday friday saturday sunday").split(" "));
+function fuzzyQuestionWords(text){
+  return [...new Set(tidyText(text).split(" ").filter(word=>word.length>=4 && !FUZZY_STOPWORDS.has(word)))];
+}
+function fuzzyWordStrength(word,target){
+  if(word.length<4 || target.length<4) return null;
+  if(word===target) return "strong";
+  if(target.startsWith(word) || word.startsWith(target)) return "strong";
+  const distance = editDistance(word,target);
+  if(distance<=1) return "strong";
+  if(word.length>=6 && target.length>=6 && distance<=2) return "weak";
+  return null;
+}
+function scoreSubject(questionWords,label){
+  const words = tidyText(label).split(" ").filter(word=>word.length>=4 && !FUZZY_STOPWORDS.has(word));
+  if(!words.length) return null;
+  const strengths = questionWords.map(question=>{
+    let best = null;
+    for(const word of words){
+      const strength = fuzzyWordStrength(question,word);
+      if(strength==="strong") return "strong";
+      if(strength==="weak") best = "weak";
+    }
+    return best;
+  });
+  if(strengths.some(strength=>!strength)) return null;
+  const matched = words.filter(word=>questionWords.some(question=>fuzzyWordStrength(question,word))).length;
+  return {strength:strengths.includes("weak") ? "weak" : "strong", matched, words:words.length, complete:matched===words.length};
+}
+function recordedNames(household,lines){
+  const names = new Map();
+  for(const row of household.transactions || []){
+    if(!row) continue;
+    const label = row.splitWhat || transactionDisplayName(row,lines);
+    const key = tidyText(label);
+    if(key && !names.has(key)) names.set(key,label);
+  }
+  return [...names.values()];
+}
+// The subjects a fuzzy question word could mean, best first: a strong match
+// beats a weak one, a name the question covers in full beats a partial one,
+// and the longest covered name wins. Several sharing the top rank are all
+// returned so the caller can ask the user to choose instead of guessing.
+function fuzzyScopeCandidates(text,lines,categories,month,household){
+  const questionWords = fuzzyQuestionWords(text);
+  if(!questionWords.length) return [];
+  const labels = new Map();
+  const addLabel = (label,fromLine)=>{
+    const key = tidyText(label);
+    if(!key) return;
+    if(labels.has(key) && !fromLine) return;
+    labels.set(key,{label,fromLine});
+  };
+  lines.forEach(line=>{
+    if(line?.what) addLabel(line.what,true);
+    if(line?.category) addLabel(line.category,true);
+    (line?.merchants || []).forEach(merchant=>addLabel(merchant,false));
+  });
+  (categories || []).forEach(label=>addLabel(label,true));
+  addLabel("Lifestyle",true);
+  addLabel("Essentials",true);
+  recordedNames(household,lines).forEach(label=>addLabel(label,false));
+  const scored = [];
+  for(const {label,fromLine} of labels.values()){
+    const match = scoreSubject(questionWords,label);
+    if(!match) continue;
+    let scope = fromLine ? findScope(tidyText(label),lines,categories,month) : null;
+    if(!scope && fromLine) scope = {kind:"category",value:label,label};
+    scored.push({label,scope:scope || {kind:"merchant",value:label,label},...match});
+  }
+  if(!scored.length) return [];
+  const rank = candidate=>[candidate.strength==="strong" ? 2 : 1, candidate.complete ? 1 : 0, candidate.matched];
+  const compare = (a,b)=>(a[0]-b[0]) || (a[1]-b[1]) || (a[2]-b[2]);
+  scored.sort((x,y)=>compare(rank(y),rank(x)));
+  const top = rank(scored[0]);
+  return scored.filter(candidate=>compare(rank(candidate),top)===0);
+}
+// Meal words name the dining line, not a word in its label ("dinner" → "Eating out").
+const MEAL_WORDS = new Set(["dinner","lunch","breakfast","brunch","supper","takeaway","takeout","dining"]);
+const DINING_LINES = new Set(["eating out","dining out","dining","restaurants","restaurant","takeaway","takeout"]);
+function mealLineCandidates(text,lines,categories,month){
+  const words = tidyText(text).split(" ");
+  const meal = words.some(word=>MEAL_WORDS.has(word) || [...MEAL_WORDS].some(meal=>fuzzyWordStrength(word,meal)==="strong"));
+  if(!meal) return [];
+  const labels = [...new Set(lines.filter(line=>line?.what && DINING_LINES.has(tidyText(line.what))).map(line=>line.what))];
+  return labels.map(label=>findScope(tidyText(label),lines,categories,month)).filter(Boolean);
+}
+
 function monthlyFigures(lines, rows, month, monthlyOf, group){
   const totals = monthSplit(lines,rows,month,{monthlyOf});
   const groups = group ? [totals[group]] : [totals.lifestyle,totals.essential,totals.other];
@@ -363,19 +473,30 @@ function recordedMerchant(label,household,lines){
   return null;
 }
 
+function merchantCandidates(phrase,household,lines){
+  if(/\b(?:and|or|versus|vs)\b/.test(phrase)) return [];
+  const names = recordedNames(household,lines);
+  const contained = names.filter(name=>(" "+tidyText(name)+" ").includes(" "+tidyText(phrase)+" "));
+  if(contained.length) return contained;
+  // A slipped shop name ("fern groce") still resolves when every word of the
+  // phrase matches the shop; a partial word match never overrides the phrase
+  // itself, so "glimmer cafe" stays a shop with no rows rather than Fern Café.
+  const questionWords = tidyText(phrase).split(" ").filter(word=>word.length>=3);
+  if(!questionWords.length) return [];
+  return names.filter(name=>{
+    const match = scoreSubject(questionWords,name);
+    return match && match.complete && match.strength==="strong";
+  });
+}
+
 function merchantScope(phrase,household,lines){
   const exact = recordedMerchant(phrase,household,lines);
   if(exact) return {kind:"merchant",label:exact,value:exact};
-  const matches = new Map();
-  for(const row of household.transactions || []){
-    if(!row) continue;
-    const label = row.splitWhat || transactionDisplayName(row,lines);
-    const key = tidyText(label);
-    if((" "+key+" ").includes(" "+phrase+" ")) matches.set(key,label);
-  }
-  if(matches.size>1 || /\b(?:and|or|versus|vs)\b/.test(phrase)) return null;
-  const label = matches.values().next().value || phrase;
-  return {kind:"merchant",label,value:label};
+  if(/\b(?:and|or|versus|vs)\b/.test(phrase)) return null;
+  const candidates = merchantCandidates(phrase,household,lines);
+  if(candidates.length===1) return {kind:"merchant",label:candidates[0],value:candidates[0]};
+  if(candidates.length>1) return null;
+  return {kind:"merchant",label:phrase,value:phrase};
 }
 
 function localPipQuestion(raw,opts){
@@ -559,6 +680,92 @@ function askForAccount(selection,accounts,prior,period = ""){
   return {...reply("Which account should I use?",detail),clarification:{kind:"account",prior,period}};
 }
 
+// "Which one did you mean?" for scope, merchant and card clarifications: the
+// user picks a name and the original question is re-asked with that name in
+// place of the ambiguous phrase, so the original question gets finished.
+function pickCandidate(raw,candidates){
+  const text = tidyText(raw).replace(/ please$/,"");
+  if(!text) return null;
+  const label = candidate=>typeof candidate === "string" ? candidate : candidate.label;
+  const exact = candidates.find(candidate=>tidyText(label(candidate))===text);
+  if(exact) return exact;
+  const contained = candidates.filter(candidate=>{
+    const name = tidyText(label(candidate));
+    return name.includes(text) || text.includes(name);
+  });
+  return contained.length===1 ? contained[0] : null;
+}
+function replacePhrase(stem,phrase,replacement){
+  if(!phrase) return stem;
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const replaced = stem.replace(new RegExp("\\b"+escaped+"\\b","i"),replacement);
+  return replaced===stem ? stem.replace(new RegExp(escaped,"i"),replacement) : replaced;
+}
+function continueChoice(raw,opts,pending){
+  const picked = pickCandidate(raw,pending.candidates);
+  if(!picked) return null;
+  const label = typeof picked === "string" ? picked : picked.label;
+  const question = pending.phrase ? replacePhrase(pending.stem,pending.phrase,label) :
+    pending.stem.replace(/[?!.]+$/,"")+" on "+label+"?";
+  if(question===pending.stem) return null;
+  return answerPipText(question,opts,pending.prior || null);
+}
+
+// Spending on one card since its most recent repayment (or, with no repayment
+// on record, since its first logged purchase), from the ledger. Never an amount
+// owed: that needs a recorded balance or statement to anchor it.
+export function cardSpendingSinceRepayment(card,household,today){
+  const repayments = (household.transfers || []).filter(transfer=>transfer && transfer.to===card.name && Number(transfer.amount)>0 && transfer.date)
+    .sort((a,b)=>a.date<b.date ? 1 : a.date>b.date ? -1 : 0);
+  const repayment = repayments[0] || null;
+  const dated = (household.transactions || []).filter(row=>row && row.account===card.name && row.date && row.date<=today);
+  if(!dated.length) return null;
+  const from = repayment ? addDays(repayment.date,1) : dated.map(row=>row.date).sort()[0];
+  const rows = dated.filter(row=>row.date>=from);
+  const spent = Math.round(rows.reduce((total,row)=>total+Number(row.amount),0)*100)/100;
+  return {card:card.name,repayment:repayment ? {date:repayment.date,amount:Number(repayment.amount)} : null,from,to:today,spent,count:rows.length};
+}
+
+function answerCardSince(card,household,today,isOwe){
+  const detail = cardSpendingSinceRepayment(card,household,today);
+  if(!detail) return null;
+  const source = detail.from<=today ? {kind:"transactions",direction:"out",account:card.name,from:detail.from,to:detail.to} : null;
+  const context = {intent:"spending",month:today.slice(0,7),scope:null,account:card,previous:null,window:null};
+  const anchor = detail.repayment ? fullDate(detail.repayment.date) : fullDate(detail.from);
+  const title = money(detail.spent)+" spent on "+card.name+" since "+anchor;
+  const rows = detail.repayment ? [{label:"Last repayment · "+fullDate(detail.repayment.date),value:money(detail.repayment.amount)}] : [];
+  const paid = detail.repayment ? "You paid "+money(detail.repayment.amount)+" on "+fullDate(detail.repayment.date)+". " :
+    "No repayment is recorded for "+card.name+". ";
+  const since = detail.repayment ? "Since the last repayment on "+fullDate(detail.repayment.date)+" ("+money(detail.repayment.amount)+"). " :
+    "No repayment is recorded for "+card.name+". This counts from your first logged purchase on the card ("+fullDate(detail.from)+"). ";
+  const detailText = isOwe
+    ? "I don’t have a starting balance or statement for "+card.name+", so I can’t say what you owe. "+paid+"This is what you’ve spent on the card since. Uses logged spending after refunds."
+    : since+"Uses logged spending after refunds.";
+  return reply(title,detailText,rows,source,context);
+}
+
+// Spending-since-repayment questions ("since I paid it", "since the last
+// repayment") and "how much do I owe on the card?" when no recorded balance
+// anchors an owed figure. Returns null to fall through to the usual paths.
+function answerCardQuestion(text,household,today,raw){
+  const sinceRepayment = /\bsince\b/.test(text) && /\b(?:paid|repaid|payment|repayment)\b/.test(text) && spendingWords.test(text);
+  const asksOwed = /\b(?:owe|owed|owing)\b/.test(text);
+  if(!sinceRepayment && !asksOwed) return null;
+  const named = namedAccount(text,household);
+  if(named && named.type!=="credit") return null;
+  const cards = (household.accounts || []).filter(account=>account?.type==="credit" && account?.name);
+  const generic = text.match(/\b(?:the |my |a |an )?credit cards?\b/)?.[0] || text.match(/\b(?:the |my |a |an )?cards?\b/)?.[0] || "";
+  if(!named && !generic) return null;
+  if(!named && cards.length>1){
+    return {...reply("Which card should I use?", "I found "+new Intl.ListFormat("en-AU").format(cards.map(card=>card.name))+". Reply with one of those cards."),
+      clarification:{kind:"card",candidates:cards.map(card=>card.name),stem:raw,phrase:generic,prior:null}};
+  }
+  const card = named || cards[0];
+  if(!card) return null;
+  if(asksOwed && !sinceRepayment && accountBalance(card,household).balance!=null) return null;
+  return answerCardSince(card,household,today,asksOwed && !sinceRepayment);
+}
+
 function filterForAccount(raw,opts,prior,pending){
   if(!prior || !["spending","largest","breakdown","compare","income"].includes(prior.intent)) return null;
   if(!pending && !followWords.test(raw.trimStart().toLowerCase())) return null;
@@ -584,7 +791,8 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
   const correction = raw.trim().match(/^(?:(?:no|sorry)[,.]? )?(?:i meant|make that) (.+)$/i);
   const clarificationReply = correction?.[1] || raw;
   const continued = pending?.kind==="date" ? continueDate(clarificationReply,opts,pending) :
-    pending?.kind==="account" ? filterForAccount(clarificationReply,opts,pending.prior,pending) : null;
+    pending?.kind==="account" ? filterForAccount(clarificationReply,opts,pending.prior,pending) :
+    pending?.kind==="scope" || pending?.kind==="merchant" || pending?.kind==="card" ? continueChoice(clarificationReply,opts,pending) : null;
   if(continued) return continued;
   const question = prior && correction ? "What about "+correction[1] : raw;
   const date = dateClarification(question,opts,prior);
@@ -612,6 +820,11 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     }
     return answerBills(full,household,lines.filter(line=>!line.computed),today);
   }
+  // Card spending since the last repayment is answered from the ledger, and
+  // "since I paid it" is not a date range Pip can parse — so this runs before
+  // the invalid-date reply below.
+  const cardAnswer = answerCardQuestion(text,household,today,raw);
+  if(cardAnswer) return cardAnswer;
   if(dates.invalid) return {...reply("Can you restate the date range?", "Ask again with a full date or with a start and end date."),needsDate:true};
   if(/^(?:when|who|where did i (?:shop|buy))\b/.test(text)) return fallback(false);
   const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
@@ -671,11 +884,35 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     answer.context = context;
     return answer;
   }
-  const named = findScope(text,lines,categories,month);
-  if(named === null) return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
+  let named = findScope(text,lines,categories,month);
+  if(!named){
+    // A slipped name or a purchase name still resolves; several close names
+    // ask the user to choose; one clear near-miss is named as a suggestion.
+    const fuzzy = fuzzyScopeCandidates(text,lines,categories,month,household);
+    const priorScope = {intent,month,scope:null,account,previous,window:inheritedWindow};
+    const askWhich = (candidates,detail)=>({...reply("Which one did you mean?",detail),
+      clarification:{kind:"scope",candidates,stem:raw,phrase:fuzzyQuestionWords(text).join(" "),prior:priorScope}});
+    if(fuzzy.length===1 && fuzzy[0].strength==="strong") named = fuzzy[0].scope;
+    else if(fuzzy.length>1) return askWhich(fuzzy,"I found "+new Intl.ListFormat("en-AU").format(fuzzy.map(candidate=>candidate.label))+". Reply with one of those names.");
+    else if(fuzzy.length===1) return reply("Which budget line or category?", "Did you mean "+fuzzy[0].label+"?");
+    else {
+      const meal = mealLineCandidates(text,lines,categories,month);
+      if(meal.length===1) return reply("Which budget line or category?", "Did you mean "+meal[0].label+"?");
+      if(meal.length>1) return askWhich(meal,"I found "+new Intl.ListFormat("en-AU").format(meal.map(line=>line.label))+". Reply with one of those names.");
+      // findScope returns null for an ambiguous name and undefined for no
+      // match: only the ambiguous case asks here. With no match the flow
+      // below decides — a follow-up keeps its scope, total spending has none.
+      if(named === null) return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
+    }
+  }
   const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim();
   const shop = merchant && merchant !== "all shops" ? merchantScope(merchant,household,lines) : undefined;
-  if(shop===null) return reply("Which merchant should I use?", "Ask about one shop at a time.");
+  if(shop===null){
+    const candidates = merchantCandidates(merchant,household,lines);
+    if(candidates.length>1) return {...reply("Which one did you mean?", "I found "+new Intl.ListFormat("en-AU").format(candidates)+". Reply with one of those shops."),
+      clarification:{kind:"merchant",candidates,stem:raw,phrase:merchant,prior:{intent,month,scope:null,account,previous,window:inheritedWindow}}};
+    return reply("Which merchant should I use?", "Ask about one shop at a time.");
+  }
   const scope = shop || named || (follow ? prior.scope : null);
   if(follow && !named && !merchant && !account && !explicitDates && followWords.test(text) && /^(?:and|what about|how about|only|just) .+/.test(text)) return fallback();
   const shortName = named && singular(tidyText(named.label))===singular(text.replace(/^how much(?: (?:on|for|in))? /,""));

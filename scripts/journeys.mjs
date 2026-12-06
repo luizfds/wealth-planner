@@ -197,7 +197,10 @@ async function fresh(opts){
   if(!opts.cpu) await page.clock.setFixedTime(new Date(opts.today || TODAY));
   const errors = [];
   page.on("pageerror", e => errors.push("page error: " + e.message));
-  page.on("console", m => { if(m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push("console: " + m.text()); });
+  // A console error fails the journey — except a deliberately logged diagnostic.
+  // A WebLLM inference failure is handled (Pip falls back) and its message is the
+  // diagnosis, so the webllmspike journey exercises it on purpose.
+  page.on("console", m => { if(m.type() === "error" && !/Failed to load resource|^WebLLM inference failed/.test(m.text())) errors.push("console: " + m.text()); });
   if(opts.cpu){ const cdp = await ctx.newCDPSession(page); await cdp.send("Emulation.setCPUThrottlingRate", { rate: opts.cpu }); }
   // JOURNEY_CPU=6 slows every journey's page six times, the fixed clock kept — a slow CI runner on demand, for
   // finding the step a journey's timing depends on (#267). Off by default.
@@ -10874,10 +10877,14 @@ const JOURNEYS = {
         constructor(){ globalThis.testPipWorkers.push(this); }
         postMessage(message){
           this.message = message;
-          if(message.type === "prompt") queueMicrotask(()=>this.reply("answer",'{"intent":"merchant","subject":"Glimmer Café","period":"this month"}'));
+          if(message.type === "prompt") queueMicrotask(()=>{
+            const failure = globalThis.testPipError;
+            if(failure) this.reply("error",null,failure);
+            else this.reply("answer",'{"intent":"merchant","subject":"Glimmer Café","period":"this month"}');
+          });
         }
         terminate(){ this.stopped = true; }
-        reply(type,content){ this.onmessage({ data:{ id:this.message.id,type,content } }); }
+        reply(type,content,extra){ this.onmessage({ data:{ id:this.message.id,type,content,...extra } }); }
       };
     });
     await opener.tap();
@@ -10914,8 +10921,26 @@ const JOURNEYS = {
     await dialog.getByText("Phone test details",{exact:true}).tap();
     await ask("What did I shell out over at Harbour Noodles?");
     await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM couldn’t match/).waitFor();
+    // A worker error during inference names the failure in diagnostics instead of
+    // leaving only "failed during inference".
+    await page.evaluate(()=>{ globalThis.testPipError = { stage:"inference", message:"Grammar failed" }; });
+    await ask("What did I shell out over at Fern Grocer?");
+    await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM failed during inference/).waitFor();
+    await dialog.getByText("Phone test details",{exact:true}).tap();
+    await dialog.getByText(/inference: Grammar failed/).waitFor();
+    await dialog.getByText("Phone test details",{exact:true}).tap();
+    await page.evaluate(()=>{ globalThis.testPipError = null; });
+    await dialog.getByText("WebLLM couldn’t finish. Enable it again to retry.").waitFor();
+    await enable.tap();
+    check(await page.evaluate(()=>{
+      const worker = globalThis.testPipWorkers[2];
+      if(worker.message.precision !== 32) return false;
+      worker.reply("ready",{cached:true});
+      return true;
+    }),"The adapter without shader-f16 didn't select f32 on retry");
+    await dialog.getByText("WebLLM ready · runs on this device").waitFor();
     await dialog.getByRole("button",{name:"Disable WebLLM model"}).tap();
-    check(await page.evaluate(()=>globalThis.testPipWorkers[1].stopped && localStorage.getItem("wealthPlanner.pipLocalModel") === "1"),
+    check(await page.evaluate(()=>globalThis.testPipWorkers[2].stopped && localStorage.getItem("wealthPlanner.pipLocalModel") === "1"),
       "disabling WebLLM left a worker running or modified the built-in preference");
     // A second tab can opt out while this tab is preparing the model.
     await enable.tap();
@@ -10929,7 +10954,7 @@ const JOURNEYS = {
       check(await otherToggle.isChecked(),"the WebLLM preference was not shared by tabs on this device");
       await otherToggle.uncheck();
       await dialog.waitFor({state:"hidden"});
-      check(await page.evaluate(()=>globalThis.testPipWorkers[2].stopped),"turning off the preference left setup running");
+      check(await page.evaluate(()=>globalThis.testPipWorkers[3].stopped),"turning off the preference left setup running");
     }finally{
       await other.close();
     }

@@ -52,8 +52,19 @@ export async function interpretPipQuestion(model, original, signal, timeoutMs = 
       const question = pipModelQuestion(result,original);
       return { question,status:question ? "interpreted" : "unsupported" };
     }
-  }catch{
-    if(!requestSignal.aborted) return { question:null,status:"failed" };
+  }catch(error){
+    // Keep the underlying failure: the caller shows it in diagnostics, and without
+    // it a failed interpretation is undiagnosable ("failed during inference" names
+    // nothing — out of memory, a grammar failure and a lost device all look alike).
+    if(!requestSignal.aborted) return { question:null,status:"failed", error:pipModelError(error) };
   }
   return { question:null,status:signal.aborted ? "stopped" : "timeout" };
+}
+
+// The message as the model reported it, plus the stage when the provider set one
+// (the WebLLM worker reports e.g. "worker", "runtime", "model" or "inference").
+export function pipModelError(error){
+  if(!error) return { message:"Unknown error" };
+  const message = String(error.message || error);
+  return error.stage ? { message, stage:error.stage } : { message };
 }

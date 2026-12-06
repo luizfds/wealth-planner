@@ -114,3 +114,19 @@ test("cancelling a prompt terminates the worker and leaves the built-in fallback
   assert.equal(model.closed,true);
   assert.equal(worker.terminations,1);
 });
+
+test("a worker error during inference reaches the caller with its message and stage",async ()=>{
+  const { provider, state } = fixture(["shader-f16"]);
+  await pipModelAvailability(provider);
+  const controller = new AbortController();
+  const pending = createPipModel(provider,controller.signal,()=>{});
+  const worker = state.workers[0];
+  worker.reply({ type:"ready", content:{ cached:true } });
+  const model = await pending;
+  const result = interpretPipQuestion(model,"What did I shell out over at Woolworths?",controller.signal);
+  worker.reply({ type:"error", stage:"inference", message:"Failed to initialize the grammar matcher" });
+  assert.deepEqual(await result,{ question:null,status:"failed",
+    error:{ message:"Failed to initialize the grammar matcher", stage:"inference" } });
+  assert.equal(model.closed,true);
+  assert.equal(worker.terminations,1);
+});

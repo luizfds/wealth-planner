@@ -1817,6 +1817,7 @@ const JOURNEYS = {
     await page.setViewportSize({width:320,height:240});await bounded('short-screen menu fits');
     check((await metrics()).scrollable,'short-screen menu cannot scroll');
     await page.setViewportSize({width:390,height:700});
+    await bounded('menu fits before the safe-area padding changes');
     await page.evaluate(()=>{
       document.querySelectorAll('.avatar-menu .btn').forEach(el=>el.style.fontSize='20px');
       document.querySelector('.avatar-menu a').textContent='Request a feature with a longer descriptive label';

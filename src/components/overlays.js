@@ -161,7 +161,8 @@ export function wireOverflowMenus(){
   }
   if(typeof ResizeObserver !== "undefined"){
     var observer = new ResizeObserver(scheduleFit);
-    document.querySelectorAll(".app-topbar, .mobile-tabbar").forEach(function(el){observer.observe(el);});
+    // The fit uses the bars' outer bounds, which can change when only safe-area padding changes.
+    document.querySelectorAll(".app-topbar, .mobile-tabbar").forEach(function(el){observer.observe(el, { box:"border-box" });});
   }
   document.addEventListener("click", function(e){
     var toggle = e.target.closest("[data-overflow-toggle]");

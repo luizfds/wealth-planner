@@ -322,7 +322,9 @@ function answerBills(text, household, lines, today){
   const tomorrow = /\btomorrow\b/.test(text) && !byPayday && !overdue;
   const days = text.match(/\bnext (\d{1,3}) days?\b/);
   const start = tomorrow ? addDays(today,1) : today;
-  const weekEnd = /\bthis week\b/.test(text) ? (7-weekdayOf(today))%7 : null;
+  // "This week" runs today through Sunday; on a Sunday the remainder is 0,
+  // which would collapse the window to today alone, so it means the coming week.
+  const weekEnd = /\bthis week\b/.test(text) ? (7-weekdayOf(today))%7 || 7 : null;
   let through = overdue || /\btoday\b/.test(text) ? 0 : tomorrow ? 1 : days ? Number(days[1]) : weekEnd ?? 7;
   let payday;
   if(byPayday){
@@ -424,6 +426,32 @@ function weekdayDate(day,today,thisWeek){
   return addDays(today,offset);
 }
 
+// "12 December" means the most recent 12 December, like a bare month name,
+// which rolls back a year when the month is still ahead.
+function writtenDay(text,today){
+  const match = text.match(new RegExp("^(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)? ("+namedMonths+")$"));
+  if(!match) return null;
+  const month = MONTH_NAMES.findIndex(name=>name.slice(0,3).toLowerCase()===match[2].slice(0,3).toLowerCase())+1;
+  const day = Number(match[1]);
+  let date = today.slice(0,4)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+  if(!validDate(date) || date>today) date = (Number(today.slice(0,4))-1)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+  return validDate(date) ? date : null;
+}
+
+// "the 12th" means the most recent 12th.
+function bareDay(text,today){
+  const match = text.match(/^(?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)?$/);
+  if(!match) return null;
+  const day = Number(match[1]);
+  for(let back=0; back<24; back++){
+    const key = shiftMonth(today.slice(0,7),-back);
+    if(day>Number(monthBounds(key).end.slice(8))) continue;
+    const date = key+"-"+String(day).padStart(2,"0");
+    if(date<=today) return date;
+  }
+  return null;
+}
+
 function dateClarification(original,opts,prior){
   const question = original.trim().replace(/[?!.]+$/,"");
   const hits = [...question.matchAll(ambiguousWeekday)];
@@ -464,7 +492,11 @@ function continueDate(raw,opts,pending){
   const dates = dateWords(text,opts.baseMonth,opts.today,opts.yearWindow);
   const period = !dates.rest && !dates.invalid ? questionPeriod(dates) : "";
   const day = period && dates.window?.start===dates.window?.end ? dates.window?.start : null;
-  const date = day || (relative && weekdayDate(weekdayIndex(relative[2] || relative[3]),opts.today,(relative[1] || relative[4])==="this"));
+  const date = day || (relative && weekdayDate(weekdayIndex(relative[2] || relative[3]),opts.today,(relative[1] || relative[4])==="this")) ||
+    // A written or bare day ("12 December", "the 12th") only resolves the
+    // general prompt; the weekday prompt keeps its old resolvers, so "on 12"
+    // still re-asks "Which Monday?" instead of guessing a 12th.
+    (pending.weekday == null && (writtenDay(text,opts.today) || bareDay(text,opts.today)));
   const dateReply = !dates.rest || bareWeekday.test(text) || partialDayReply.test(text);
   if(!period && !date && !dateReply) return null;
   if(pending.monthOnly && (dates.invalid || dates.rest || dates.window || dates.months.length!==1)) return askForDate(pending,opts.today);

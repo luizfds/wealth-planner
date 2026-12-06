@@ -11028,6 +11028,19 @@ const JOURNEYS = {
     await ask('No, I meant this month.');
     await latest().getByText(/(?:spent|No spending logged) · Fern Grocer/).waitFor();
     await latest().getByText(/1 Dec to 6 Dec 2026/).waitFor();
+    // A written or bare day resolves the general date prompt.
+    await ask('What did I spend at Fern Grocer on 12?');
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await ask('12 December');
+    await latest().getByText(/12 Dec 2025/).waitFor();
+    await ask('What did I spend at Fern Grocer on 12?');
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await ask('the 12th');
+    await latest().getByText(/12 Nov 2026/).waitFor();
+    // "This week" on a Sunday covers the coming week.
+    await ask('What bills are due this week?');
+    await latest().getByText('Electricity · 9 Dec 2026',{exact:true}).waitFor();
+    await latest().getByText('Rent · 10 Dec 2026',{exact:true}).waitFor();
     await ask('How much did I get paid?');
     await latest().getByText(/Uses logged money received/).waitFor();
     await latest().getByRole('button',{name:'See transactions',exact:true}).click();

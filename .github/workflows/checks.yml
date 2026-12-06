@@ -21,6 +21,10 @@ on:
     branches: [main]
     # The daily price commit (prices.yml) and the cash rate commit (cashrate.yml) change data, not code.
     paths-ignore: ["prices/**", "rates/**"]
+concurrency:
+  # A newer commit replaces the earlier run for the same PR. Push checks each get their own group.
+  group: checks-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -55,8 +59,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-save playwright@1.56.0
-      # Every seventh journey, from this shard's; the speed budget once, in the last shard. November 2026: seven, not
-      # five — with the screens job split, the journeys' four minutes a shard were the whole run's.
+      # Balance the journeys by measured runtime and run the speed budget once, in the last shard.
       - run: node scripts/journeys.mjs
         env:
           SHARD: ${{ matrix.shard }}/7

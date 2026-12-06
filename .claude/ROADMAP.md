@@ -4730,7 +4730,7 @@ stopping at retirement instead of all income (v3.391.0).
 
 ### From the code review
 
-## 258. `[ ]` Retirement modelling counts the wrong money
+## 258. `[~]` Retirement modelling counts the wrong money
 Do: `cashLastsOdds` (calc/outcomes.js) treats the whole investments balance as spendable cash, but the
 portfolio also holds super (calc/engine.js) — split the cash bucket so super only counts from preservation
 age. The retirement drawdown (calc/agepension.js) treats investment-property equity as cash it can draw on

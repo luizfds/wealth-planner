@@ -48,6 +48,11 @@ test("Pip can greet, describe its commands and offer the source from the last an
   assert.match(pipConversationReply("Hi, Pip!").detail,/mind/);
   assert.equal(pipConversationReply("Thanks for that").detail,"Anytime.");
   assert.equal(pipConversationReply("What can you help me with?").commands,true);
+  for(const question of ["So, what can you do?","So what can you do?","Who are you?","Who is Pip?"]){
+    const answer = pipConversationReply(question);
+    assert.match(answer.detail,/I’m Pip, your Wealth Planner assistant/);
+    assert.equal(answer.commands,true);
+  }
   assert.deepEqual(pipConversationReply("Where did that come from?",source).source,source);
   assert.equal(pipConversationReply("How much did I spend?",source),null);
 });

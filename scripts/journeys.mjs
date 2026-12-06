@@ -10877,7 +10877,7 @@ const JOURNEYS = {
         constructor(){ globalThis.testPipWorkers.push(this); }
         postMessage(message){
           this.message = message;
-          if(message.type === "prompt") queueMicrotask(()=>{
+          if(message.type === "prompt" && !globalThis.holdPipReply) queueMicrotask(()=>{
             const failure = globalThis.testPipError;
             if(failure) this.reply("error",null,failure);
             else this.reply("answer",'{"intent":"merchant","subject":"Glimmer Café","period":"this month"}');
@@ -10909,9 +10909,32 @@ const JOURNEYS = {
       return true;
     }),"The adapter without shader-f16 didn't select f32");
     await dialog.getByText("WebLLM ready · runs on this device").waitFor();
-    await dialog.getByLabel("Your question").fill("What did I shell out over at Glimmer Café?");
-    await dialog.getByRole("button",{name:"Send"}).tap();
+    for(const question of ["So, what can you do?", "Who are you?"]){
+      await ask(question);
+      await dialog.locator(".money-question-answer").last().getByText(/^I’m Pip, your Wealth Planner assistant/).waitFor();
+      check(await page.evaluate(()=>globalThis.testPipWorkers[1].message.type === "load"),
+        "a conversational question was sent to WebLLM");
+    }
+    const composer = dialog.getByLabel("Your question");
+    const send = dialog.getByRole("button",{name:"Send",exact:true});
+    await page.evaluate(()=>{ globalThis.holdPipReply = true; });
+    await ask("What did I shell out over at Glimmer Café?");
+    const exchange = dialog.locator(".money-questions-exchange").last();
+    await exchange.locator(".money-question-text").filter({hasText:"What did I shell out over at Glimmer Café?"}).waitFor();
+    await exchange.getByText("Working on your question…",{exact:true}).waitFor();
+    check(await composer.inputValue()==="", "Send left the submitted question in the composer");
+    check(!await send.isEnabled(),"Send stayed enabled while a reply was pending");
+    await composer.fill("My next draft");
+    const conversation = dialog.getByRole("log");
+    await conversation.focus();
+    await page.evaluate(()=>{
+      globalThis.holdPipReply = false;
+      globalThis.testPipWorkers[1].reply("answer",'{"intent":"merchant","subject":"Glimmer Café","period":"this month"}');
+    });
     await dialog.getByText(/I read this as/).waitFor();
+    check(await composer.inputValue()==="My next draft","the reply cleared a new draft");
+    check(await send.isEnabled(),"Send stayed disabled after the reply");
+    check(await conversation.evaluate(el=>el===document.activeElement),"the reply stole focus from the conversation");
     await dialog.getByText("$35.00 spent · Glimmer Café",{exact:true}).waitFor();
     await dialog.locator(".money-question-answer").last().getByText(/^Interpreted by WebLLM/).waitFor();
     await dialog.getByText("Phone test details",{exact:true}).tap();

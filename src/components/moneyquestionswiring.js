@@ -129,7 +129,8 @@ function openMoneyQuestions(opener){
     }catch(error){
       if(testDetail){
         const step = {worker:"Starting worker",runtime:"Loading runtime",model:"Preparing weights and GPU"};
-        testDetail("Setup",signal.aborted ? "Stopped" : (step[error?.stage] || "Starting setup")+" failed");
+        const failedStep = signal.aborted ? "Stopped" : (step[error?.stage] || "Starting setup")+" failed";
+        testDetail("Setup",failedStep + (!signal.aborted && error?.message ? " — " + error.message : ""));
         testDetail("Weights","—");
       }
       modelStatus.textContent = signal.aborted ? "Model setup stopped." : "Local model unavailable. You can still ask Pip or browse commands.";
@@ -197,7 +198,7 @@ function openMoneyQuestions(opener){
     const conversational = slash ? null : pipConversationReply(question,lastSource);
     const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,budgetContext) : null;
     let answer = conversational || budget || (slash ? answerPipCommand(slash.command,slash.args,opts,context) : answerMoneyQuestion(question,opts,context));
-    let interpreted = "", answerMethod = budget ? "Built-in budget calculation" : "Built-in parser";
+    let interpreted = "", answerMethod = budget ? "Built-in budget calculation" : "Built-in parser", answerDetail = null;
     if(!slash && answer.canInterpret && model){
       busy = true;
       input.readOnly = true;
@@ -223,8 +224,15 @@ function openMoneyQuestions(opener){
       const outcome = {timeout:"timed out",failed:"failed during inference"};
       answerMethod = interpreted ? "Interpreted by WebLLM · "+elapsed :
         "Built-in fallback · WebLLM "+(outcome[result.status] || "couldn’t match the question")+" · "+elapsed;
+      if(result.status === "failed" && result.error){
+        // The phone run is the only place the underlying error is visible: name it
+        // in diagnostics and the console. "Failed during inference" cannot tell a
+        // memory failure from a GPU failure or a question-format failure.
+        console.error("WebLLM inference failed" + (result.error.stage ? " (" + result.error.stage + ")" : "") + ":", result.error.message);
+        answerDetail = answerMethod + " — " + (result.error.stage ? result.error.stage + ": " : "") + result.error.message;
+      }
     }
-    testDetail?.("Last answer",answerMethod);
+    testDetail?.("Last answer",answerDetail || answerMethod);
     if(!conversational) budgetContext = budget?.budgetContext || null;
     context = budget ? null : answer.context || context;
     if(!conversational) lastSource = answer.source;

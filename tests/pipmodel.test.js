@@ -16,7 +16,11 @@ test("the local model can only supply an allowed query, with a subject the user 
 test("an unavailable browser or rejected model request falls back without an answer from the model",async()=>{
   assert.equal(await pipModelAvailability(undefined),"unavailable");
   const failed = {async prompt(){ throw new Error("No model"); }};
-  assert.deepEqual(await interpretPipQuestion(failed,"Where did my money go?",new AbortController().signal),{ question:null,status:"failed" });
+  assert.deepEqual(await interpretPipQuestion(failed,"Where did my money go?",new AbortController().signal),
+    { question:null,status:"failed",error:{message:"No model"} });
+  const staged = {async prompt(){ const error = new Error("Grammar failed"); error.stage = "inference"; throw error; }};
+  assert.deepEqual(await interpretPipQuestion(staged,"Where did my money go?",new AbortController().signal),
+    { question:null,status:"failed",error:{message:"Grammar failed",stage:"inference"} });
   const mock = {async prompt(text,options){
     assert.ok(text.includes("Where did my money go?"));
     assert.ok(options.responseConstraint.required.includes("intent"));

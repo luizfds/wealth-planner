@@ -15,7 +15,7 @@ import { loanStrategy, cashStrategies } from "../calc/loanstrategy.js";
 import { strategyDefaults } from "../calc/savingsoffset.js";
 import { emergencyFund } from "../calc/emergency.js";
 import { cashOnHand } from "./buying.js";
-import { LAND_TAX_STATES, LAND_TAX_YEAR } from "../constants.js";
+import { LAND_TAX_STATES, LAND_TAX_CHECKED_ON, LAND_TAX_RATE_INFO } from "../constants.js";
 import { sumField, householdYearWindow } from "../calc/ledger.js";
 import { fixedRateView, rentSummary } from "../calc/propertylife.js";
 import { statementTotals, statementsForFy, waterRatesLine, latestStatement } from "../calc/agentstatement.js";
@@ -100,8 +100,9 @@ export function valuePurchaseHtml(p){
     ? '<div class="vp-group"><div class="fsec">Land tax ' + landTaxChip(p) + '</div><div class="fgrid">' +
         fieldHtml({ id: id("state"), label: "State", type: "select", box: true, value: p.state || "", options: stateOpts, className: "prop-state" }) +
         fieldHtml({ id: id("land"), label: "Land value", type: "money", value: Number(p.landValue) || 0, className: "prop-land-value" }) +
-      '</div><p class="field-help">On your council rates notice — the land, not the house.</p>' +
-      '<div class="ledger-note help vp-landtax-note">' + landTaxNoteHtml(p).replace(/^<p[^>]*>|<\/p>$/g, "") + '</div></div>'
+      '</div><p class="field-help">' + (p.state === "NSW" ? "Use the three-year average land value from your NSW assessment." : "Use the land value on your council rates notice.") + '</p>' +
+      '<div class="ledger-note help">' + landTaxNoteHtml(p).replace(/^<p[^>]*>|<\/p>$/g, "") + '</div>' +
+      landTaxRateNoteHtml(p.state) + '</div>'
     : '<p class="field-help vp-ppor-note">No land tax on the home you live in.</p>';
   return story +
     '<div class="vp-group"><div class="fsec">When you bought it</div><div class="fgrid">' +
@@ -131,15 +132,23 @@ function landTaxNoteHtml(p){
   var others = group.properties.length - 1;
   var lines = [];
   if(group.tax <= 0){
-    lines.push(escapeAttr(p.state) + " land tax: nothing owing — " + fmtCurrency0.format(group.landValue) + " of land" + (others > 0 ? " across " + group.properties.length + " properties" : "") + " is under the threshold.");
+    lines.push(escapeAttr(p.state) + " land tax: nothing owing — " + fmtCurrency0.format(group.landValue) + " of land" + (others > 0 ? " across " + group.properties.length + " properties" : "") + " is within the tax-free threshold.");
   } else {
     lines.push(escapeAttr(p.state) + " land tax: " + fmtCurrency0.format(group.tax) + "/yr on " + fmtCurrency0.format(group.landValue) + " of land" + (others > 0 ? " across " + group.properties.length + " properties in " + escapeAttr(p.state) : "") + ".");
     if(others > 0){
       lines.push("This property's share is " + fmtCurrency0.format(mine ? mine.tax : 0) + "/yr (" + Math.round((mine ? mine.share : 0) * 100) + "% of the land value). It is one assessment on the combined total, so a share is not what this property would pay on its own.");
     }
   }
-  lines.push("Rates as at the " + LAND_TAX_YEAR + " land tax year, general rates for an individual — check with the state revenue office before relying on it.");
   return '<p class="ledger-note" style="margin:6px 0 0">' + lines.join(" ") + '</p>';
+}
+
+function landTaxRateNoteHtml(stateCode){
+  if(!LAND_TAX_STATES.includes(stateCode)) return "";
+  var rates = LAND_TAX_RATE_INFO[stateCode];
+  return '<p class="field-help vp-landtax-note">General individual rates for the ' + rates.assessmentYear +
+    " assessment. Checked " + fmtDate(LAND_TAX_CHECKED_ON, { year: true }) + ". " +
+    (localDateStr() >= rates.reviewFrom ? "For newer assessments, check the current rates. " : "") +
+    '<a href="' + escapeAttr(rates.url) + '" target="_blank" rel="noopener noreferrer">' + escapeAttr(rates.source) + '</a></p>';
 }
 
 function propertySectionHtml(property, sectionKey, titleHtml, bodyHtml){

@@ -59,6 +59,16 @@ test("a payslip that matches the plan says so, naming what's paid after tax", fu
   });
 });
 
+test("payslip gross excludes super at the rate in force when the payslip was issued", function(){
+  withPlan([{ ...SALARY, amount: 11200, superMode: "Included" }], function(){
+    state.tax.sgRate = null;
+    const slip = { gross: 10000, net: 8000 };
+    const expectedGross = today => payslipCheck("Sam", slip, { today, freq: "Monthly" }).expected.gross;
+    assert.equal(expectedGross("2025-06-30"), 10044.84);
+    assert.equal(expectedGross("2025-07-01"), 10000);
+  });
+});
+
 test("a payslip with more gross says by how much", function(){
   withPlan([SALARY], function(){
     var c = payslipCheck("Sam", { periodStart: "2026-10-01", periodEnd: "2026-10-31", payDate: "2026-10-24", gross: 6600, tax: 1500, net: 5100, ytd: {} });

@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { MAX_SUPER_BASE, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES } from "../constants.js";
+import { MAX_SUPER_BASE, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES } from "../constants.js";
 import { periodsOf, resolveSharedAmount, householdYearWindow, isActiveOn, overlapDaysInclusive, activeShareOfWindow } from "./ledger.js";
 import { ipNetResultAnnual, personIpResultAnnual, ipProperties, propertyOwnershipPct } from "./property.js";
 import { incomeStatementTotals, interestIncome, rentalSchedule, yearDeductions } from "./taxyear.js";
@@ -9,7 +9,7 @@ import { fmtCurrency0, localDateStr } from "../lib/format.js";
 
 // ---------------- Which year's tables ----------------
 //
-// Every rate below is read from TAX_YEARS for a financial year. The default is the household's
+// The main tax schedules below are read from TAX_YEARS for a financial year. The default is the household's
 // current year (householdYearWindow), so the tax card and every net figure use this year's rates;
 // computePersonTax takes opts.fy to work out another year — the tax-year worksheet does that for
 // the year being lodged. A year past the newest table borrows it and says so (`assumed`).
@@ -31,6 +31,18 @@ export function taxTablesFor(fy){
   var years = Object.keys(TAX_YEARS).map(Number).sort(function(a, b){ return a - b; });
   var use = fy < years[0] ? years[0] : years[years.length - 1];
   return Object.assign({}, TAX_YEARS[use], { fy: fy, assumed: true, borrowedFrom: use });
+}
+
+export function statutorySuperGuaranteeRate(fy = currentTaxFy()){
+  // For years before the published schedule, use its earliest rate, as with the other tax tables.
+  var band = SUPER_GUARANTEE_RATES.find(function(entry){ return Number(fy) >= entry.from; });
+  return (band || SUPER_GUARANTEE_RATES[SUPER_GUARANTEE_RATES.length - 1]).rate;
+}
+
+export function superGuaranteeRate(fy){
+  var saved = state.tax?.sgRate;
+  if(saved != null && String(saved).trim() !== "" && Number.isFinite(Number(saved))) return Number(saved);
+  return statutorySuperGuaranteeRate(fy ?? currentTaxFy());
 }
 
 export function incomeTaxAU(taxable, fy){
@@ -1076,7 +1088,7 @@ export function rowSuperSplitUncapped(annual, superMode, sgRate){
 // its uncapped share, and "Included" rows give the freed-up amount back as cash (the package
 // total the user entered doesn't change, just how it splits).
 export function personSuperRows(person, opts){
-  var sgRate = (Number(state.tax.sgRate) || 11.5) / 100;
+  var sgRate = superGuaranteeRate(opts?.fy) / 100;
   var rows = state.income.filter(function(i){
     return i.incomeType === "Gross" && i.person === person && rowIncluded(i, opts);
   });

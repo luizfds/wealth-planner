@@ -4763,13 +4763,12 @@ Done when: a capitalised-LMI purchase shows the same loan balance in the project
 The projection now reads opening debt and settlement cash from the purchase calculator. Repayments and
 equity follow that debt, including when the purchase starts later or the projection tests a higher rate.
 
-## 261. `[ ]` The rate tables stay honest
-Do: the SG rate falls back to 11.5% when none is recorded (state.js, calc/tax.js), though it has been 12%
-since 1 July 2025 — read it from the year's table with no stale fallback. Land-tax tables carry a year
-(constants.js, `LAND_TAX_YEAR = 2025`) but nothing warns when it goes stale — say on the page when the tables
-were last checked. Pin the rate tables with tests that fail when a value moves.
-Done when: a household with no SG rate recorded uses 12%; the land-tax page says when its tables were last
-checked; changing a rate breaks a test.
+## 261. `[x]` The rate tables stay honest
+
+Blank Super Guarantee settings use the financial year's ATO rate across estimates, payslips and tax-year
+worksheets. Land-tax estimates show the assessment year, check date and official source for NSW, VIC and
+QLD, with a reminder for newer assessments. Tests pin the general rates and thresholds, including the
+NSW exemption at exactly $1,075,000.
 
 ## 262. `[ ]` The remaining small tax corrections
 Do: the 12-month CGT discount is a day off across a leap-year 29 February (`CGT_DISCOUNT_MIN_DAYS = 366`,

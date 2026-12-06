@@ -137,7 +137,10 @@ test("step 14: tax settings never assume cover or family thresholds", function()
   const s = run(14, { tax: {} });
   assert.equal(s.tax.privateHospitalCover, false);
   assert.equal(s.tax.familyThresholds, false);
-  assert.equal(s.tax.sgRate, 11.5);
+  assert.equal(s.tax.sgRate, null);
+  assert.equal(run(14, {}).tax.sgRate, null);
+  assert.equal(run(14, { tax: { sgRate: 0 } }).tax.sgRate, 0);
+  assert.equal(run(14, { tax: { sgRate: 11.5 } }).tax.sgRate, 11.5);
   assert.deepEqual(s.tax.settings, {});
 });
 

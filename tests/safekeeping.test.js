@@ -9,8 +9,8 @@ test("a passcode is stored salted and hashed, and checks", async function(){
   await setPasscode("4821");
   assert.ok(passcodeSet());
   var stored = JSON.parse(localStorage.getItem("wealthPlanner.passcode"));
-  assert.ok(stored.salt && stored.hash);
-  assert.ok(!JSON.stringify(stored).includes("4821"));
+  assert.match(stored.salt, /^[0-9a-f]{32}$/);
+  assert.deepEqual(stored, { salt: stored.salt, hash: await hashPasscode("4821", stored.salt) });
   assert.equal(await checkPasscode("4821"), true);
   assert.equal(await checkPasscode("1111"), false);
   assert.equal((await hashPasscode("x", "s")).length, 64);

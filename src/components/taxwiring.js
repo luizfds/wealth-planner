@@ -177,7 +177,7 @@ var TAX_RULES = {
   "tax-ytd-gross": { min: 0, range: "Gross pay can't be negative." },
   "tax-ytd-withheld": { min: 0, range: "Tax withheld can't be negative." },
   "tax-topup-amt": { min: 0, range: "A contribution can't be negative." },
-  taxSgRate: { empty: "Enter the super guarantee rate.", min: 0, max: 30, range: "Enter a rate from 0 to 30%." },
+  taxSgRate: { min: 0, max: 30, range: "Enter a rate from 0 to 30%." },
   taxPhiPremiums: money("Enter the premiums — 0 if none.", "Premiums")
 };
 

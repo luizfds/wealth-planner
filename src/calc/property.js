@@ -778,7 +778,8 @@ export function calcLandTax(stateCode, aggregatedLandValue){
   // match is the right one without needing each bracket to carry its own upper bound.
   var band = null;
   for(var i = brackets.length - 1; i >= 0; i--){
-    if(value >= brackets[i].from){ band = brackets[i]; break; }
+    var bracket = brackets[i];
+    if(value > bracket.from || (value === bracket.from && !bracket.exclusive)){ band = bracket; break; }
   }
   if(!band) return 0;
   return Math.max(0, band.base + band.rate * (value - band.from));

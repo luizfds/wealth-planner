@@ -70,6 +70,20 @@ export var INVEST_LEG_TYPES = [
 // 1 July 2026; indexed each financial year, so revisit this each July.
 export var MAX_SUPER_BASE = 270830;
 
+// ATO general Super Guarantee percentages, by the financial year starting 1 July when
+// each rate took effect. The latest rate applies from 2025–26 onwards.
+// https://www.ato.gov.au/tax-rates-and-codes/key-superannuation-rates-and-thresholds/super-guarantee
+export var SUPER_GUARANTEE_RATES = [
+  { from: 2025, rate: 12 },
+  { from: 2024, rate: 11.5 },
+  { from: 2023, rate: 11 },
+  { from: 2022, rate: 10.5 },
+  { from: 2021, rate: 10 },
+  { from: 2014, rate: 9.5 },
+  { from: 2013, rate: 9.25 },
+  { from: 2002, rate: 9 }
+];
+
 export var INCOME_COL_DEFS = [
   { key: "person", label: "Person" },
   { key: "type", label: "Type" },
@@ -218,23 +232,26 @@ export var PERIODS = [
 // A flat typed-in figure gets all four wrong, and gets worse every year of a projection as land
 // value grows while the figure doesn't.
 //
-// **These rates are as at the 2025 land tax year and WILL go stale.** They are the same kind of
-// annually-revised figure as STAMP_DUTY_BRACKETS above — verify against Revenue NSW, the Victorian
-// SRO or the Queensland Revenue Office before relying on a number for a real decision. Each
-// bracket is {from, base, rate}: tax = base + rate x (landValue - from), applied to the bracket
-// the aggregated value falls in. `from` doubles as the tax-free threshold on the first bracket.
+// Update the assessment period and check date alongside any review of the sources below.
+// Each bracket applies base + rate x (landValue - from) once the value reaches `from`.
+// An exclusive floor applies only above that value.
 //
 // Deliberately the *general* rates for an individual resident owner. Absentee/foreign surcharges,
 // trusts, companies, and the NSW premium-vs-general distinction for special trusts are all out of
 // scope — modelling them would need an ownership-structure field this app doesn't have, and
 // getting them subtly wrong is worse than plainly not offering them.
-export var LAND_TAX_YEAR = 2025;
+export var LAND_TAX_CHECKED_ON = "2026-12-06";
+export var LAND_TAX_RATE_INFO = {
+  NSW: { assessmentYear: "2026", reviewFrom: "2027-01-01", source: "Revenue NSW", url: "https://www.revenue.nsw.gov.au/taxes-duties-levies-royalties/land-tax/understanding-land-tax/thresholds-and-rates" },
+  VIC: { assessmentYear: "2026", reviewFrom: "2027-01-01", source: "State Revenue Office Victoria", url: "https://www.sro.vic.gov.au/about-us/rates-and-statistics/current-rates/land-tax-current-rates" },
+  QLD: { assessmentYear: "2026–27", reviewFrom: "2027-07-01", source: "Queensland Revenue Office", url: "https://qro.qld.gov.au/land-tax/calculate/individual/" }
+};
 export var LAND_TAX_BRACKETS = {
   // Revenue NSW: $100 + 1.6% above the general threshold, then a premium rate above $6,571,000.
   // Thresholds were frozen at their 2024 values from the 2025 land tax year onward.
   NSW: [
     {from: 0, base: 0, rate: 0},
-    {from: 1075000, base: 100, rate: 0.016},
+    {from: 1075000, base: 100, rate: 0.016, exclusive: true},
     {from: 6571000, base: 88036, rate: 0.02}
   ],
   // Victorian SRO general rates. The threshold dropped to $50,000 from 1 Jan 2024 and the bottom

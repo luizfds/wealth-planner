@@ -1,6 +1,6 @@
 import { state } from "../state.js";
 import { periodsOf, isActiveOn } from "./ledger.js";
-import { incomeTaxAU, medicareLevyAU, fyOfDate, personTakeHomeParts, monthlyPayNow, personTaxSettings, helpRepaymentAnnual } from "./tax.js";
+import { incomeTaxAU, medicareLevyAU, fyOfDate, personTakeHomeParts, monthlyPayNow, personTaxSettings, helpRepaymentAnnual, superGuaranteeRate } from "./tax.js";
 import { payFrequency } from "./payslip.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 
@@ -23,9 +23,8 @@ function payRowsOn(person, date){
   return (state.income || []).filter(function(r){ return r.person === person && r.incomeType === "Gross" && !r.irregular && !r.computed && isActiveOn(r, date); });
 }
 // What a row pays in cash a year — super taken out when the amount includes it.
-function cashYearly(r){
+function cashYearly(r, sg){
   var y = periodsOf(Number(r.amount) || 0, r.freq).yearly;
-  var sg = (Number(state.tax && state.tax.sgRate) || 0) / 100;
   return r.superMode === "Included" ? y / (1 + sg) : y;
 }
 
@@ -38,7 +37,8 @@ export function payslipCheck(person, slip, opts){
   var date = slip.periodEnd || slip.payDate || opts.today;
   var fy = fyOfDate(date);
   var rows = payRowsOn(person, date);
-  var expGross = r2(rows.reduce(function(t, r){ return t + cashYearly(r); }, 0) / n);
+  var sg = superGuaranteeRate(fy) / 100;
+  var expGross = r2(rows.reduce(function(t, r){ return t + cashYearly(r, sg); }, 0) / n);
   // Withholding works a pay out as if every pay of the year were this one.
   var sacrifice = Number(slip.sacrifice) || 0;
   var annual = Math.max(0, (slip.gross - sacrifice) * n);

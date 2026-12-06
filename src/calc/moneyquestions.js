@@ -281,6 +281,33 @@ function mealLineCandidates(text,lines,categories,month){
   return labels.map(label=>findScope(tidyText(label),lines,categories,month)).filter(Boolean);
 }
 
+// Two or more named lines in one question ("headroom in Eating out and
+// Groceries?"): findScope returns null for the ambiguous name, so collect
+// every line or category whose label appears in the question, in text order.
+function multiScopeCandidates(text,lines,categories,month){
+  const singularPhrase = " "+singular(text)+" ";
+  const labels = [...new Set([...(lines || []).filter(line=>line?.what).map(line=>line.what),...(categories || [])])];
+  const found = [];
+  for(const label of labels){
+    const key = " "+singular(tidyText(label))+" ";
+    const at = singularPhrase.indexOf(key);
+    if(!key.trim() || at<0) continue;
+    const scope = findScope(tidyText(label),lines,categories,month);
+    if(scope) found.push({scope,at});
+  }
+  return found.sort((a,b)=>a.at-b.at).map(item=>item.scope);
+}
+// The span from the first named line to the last, as typed — the phrase a
+// clarification reply replaces with the chosen name.
+function multiScopePhrase(text,candidates,stem){
+  const tidy = tidyText(text);
+  const positions = candidates.map(scope=>[tidy.indexOf(tidyText(scope.label)),tidyText(scope.label).length])
+    .filter(([at])=>at>=0);
+  if(positions.length!==candidates.length) return null;
+  const span = tidy.slice(Math.min(...positions.map(([at])=>at)),Math.max(...positions.map(([at,len])=>at+len)));
+  return casedPhrase(span,stem) || span;
+}
+
 function monthlyFigures(lines, rows, month, monthlyOf, group){
   const totals = monthSplit(lines,rows,month,{monthlyOf});
   const groups = group ? [totals[group]] : [totals.lifestyle,totals.essential,totals.other];
@@ -393,14 +420,29 @@ function answerBalances(text, household, today, accountOf){
   const accounts = named ? [named] : bank;
   if(!accounts.length) return reply("No matching accounts", "Set up an account and record a balance in Accounts.",[],source);
   const estimates = rolledBalances(accounts,{ household,today,accountOf });
+  // A credit card with no recorded balance still has a ledger: what it has
+  // spent since the last repayment. That is spending since repayment, not a
+  // balance — say so, and never invent an amount owed.
+  const ledgerFallback = [];
   const rows = accounts.map((account,index)=>{
     const estimate = estimates[index];
     const recorded = accountBalance(account,household);
     const usable = !estimate.date || estimate.date<=today;
     const label = account.name + (estimate.date ? " · recorded " + fullDate(estimate.date) : "");
-    return { label, value:usable && estimate.balance!=null ? money(estimate.balance)+(recorded.owed ? " owed" : "") : "No current balance" };
+    if(usable && estimate.balance!=null) return { label, value:money(estimate.balance)+(recorded.owed ? " owed" : "") };
+    if(account.type==="credit"){
+      const since = cardSpendingSinceRepayment(account,household,today);
+      if(since){
+        ledgerFallback.push(account.name);
+        return { label, value:money(since.spent)+" spent since "+(since.repayment ? fullDate(since.repayment.date) : fullDate(since.from)) };
+      }
+    }
+    return { label, value:"No current balance" };
   });
-  return reply(named ? named.name+" balance" : "Account balances", "Balances use recorded snapshots and any later transactions logged here.",rows,source);
+  const detail = "Balances use recorded snapshots and any later transactions logged here." +
+    (ledgerFallback.length ? " " + new Intl.ListFormat("en-AU").format(ledgerFallback) + (ledgerFallback.length===1 ? " has" : " have") +
+      " no recorded balance — the figure shown is what has been spent on the card since then, not a balance." : "");
+  return reply(named ? named.name+" balance" : "Account balances", detail, rows, source);
 }
 
 function answerIncome(household, win, incomeLabels, account){
@@ -640,12 +682,21 @@ function continueDate(raw,opts,pending){
   const dateReply = !dates.rest || bareWeekday.test(text) || partialDayReply.test(text);
   if(!period && !date && !dateReply) return null;
   if(pending.monthOnly && (dates.invalid || dates.rest || dates.window || dates.months.length!==1)) return askForDate(pending,opts.today);
-  if(pending.weekday!=null && (!date || date>opts.today || weekdayOf(date)!==pending.weekday)) return askForDate(pending,opts.today);
+  if(pending.weekday!=null && date && date>opts.today) return futureDateReply(pending,dates,opts.today);
+  if(pending.weekday!=null && (!date || weekdayOf(date)!==pending.weekday)) return askForDate(pending,opts.today);
   const selected = date ? " on "+date : period;
-  if(!selected || date>opts.today || dates.window?.start>opts.today || dates.months.some(month=>month>opts.today.slice(0,7))){
-    return askForDate(pending,opts.today);
-  }
+  if(!selected) return askForDate(pending,opts.today);
+  if(date>opts.today || dates.window?.start>opts.today || dates.months.some(month=>month>opts.today.slice(0,7))) return futureDateReply(pending,dates,opts.today);
   return answerForPeriod(pending.stem,selected,opts,pending.prior);
+}
+
+// A date that hasn't happened yet is refused plainly, with the prompt kept
+// open so the original question can still be finished — silently re-asking
+// "Which dates should I use?" loops forever.
+function futureDateReply(pending,dates,today){
+  const monthOnly = !dates.window && dates.months.length===1;
+  return {answer:{...reply(monthOnly ? "That month hasn’t started" : "That date hasn’t happened yet",
+    monthOnly ? "Reply with this month or an earlier month." : "Reply with a date up to today, such as "+addDays(today,-1)+"."),clarification:pending},interpreted:""};
 }
 
 function answerForPeriod(stem,period,opts,prior){
@@ -950,8 +1001,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     // ask the user to choose; one clear near-miss is named as a suggestion.
     const fuzzy = fuzzyScopeCandidates(text,lines,categories,month,household);
     const priorScope = {intent,month,scope:null,account,previous,window:inheritedWindow};
-    const askWhich = (candidates,detail)=>({...reply("Which one did you mean?",detail),
-      clarification:{kind:"scope",candidates,stem:raw,phrase:fuzzyQuestionWords(text).join(" "),prior:priorScope}});
+    const askWhich = (candidates,detail,phrase = fuzzyQuestionWords(text).join(" "))=>({...reply("Which one did you mean?",detail),
+      clarification:{kind:"scope",candidates,stem:raw,phrase,prior:priorScope}});
     if(fuzzy.length===1 && fuzzy[0].strength==="strong") named = fuzzy[0].scope;
     else if(fuzzy.length>1) return askWhich(fuzzy,"I found "+new Intl.ListFormat("en-AU").format(fuzzy.map(candidate=>candidate.label))+". Reply with one of those names.");
     else if(fuzzy.length===1) return reply("Which budget line or category?", "Did you mean "+fuzzy[0].label+"?");
@@ -962,10 +1013,26 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
       // findScope returns null for an ambiguous name and undefined for no
       // match: only the ambiguous case asks here. With no match the flow
       // below decides — a follow-up keeps its scope, total spending has none.
-      if(named === null) return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
+      // An ambiguous name that lists two or more lines ("headroom in Eating
+      // out and Groceries?") is a resumable choice, not a dead end: the
+      // reply re-asks the original question with the chosen name.
+      if(named === null){
+        const multi = multiScopeCandidates(text,lines,categories,month);
+        if(multi.length>1){
+          const phrase = multiScopePhrase(text,multi,dates.stem) || fuzzyQuestionWords(text).join(" ");
+          return askWhich(multi,"I found "+new Intl.ListFormat("en-AU").format(multi.map(candidate=>candidate.label))+". Reply with one of those names.",phrase);
+        }
+        return reply("Which budget line or category?", "Ask about one name at a time so the figures are clear.");
+      }
     }
   }
-  const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim();
+  const wentTo = !named ? text.match(/\bwent to (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim() : null;
+  const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim() ||
+    // "How much went to Paper Boat Café?" names a shop the same way "spend
+    // at" does — but only when the ledger has no recorded name for it: a
+    // recorded shop already answers through the classifier rewrite, and a
+    // line name after "went to" ("went to Groceries") is the line, not a shop.
+    (wentTo && !recordedMerchant(wentTo,household,lines) ? wentTo : null);
   let shop = merchant && merchant !== "all shops" ? merchantScope(merchant,household,lines) : undefined;
   // A shop with no recorded name keeps the phrase as typed, not lowercased.
   if(shop && shop.label===merchant){

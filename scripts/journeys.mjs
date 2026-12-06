@@ -11154,6 +11154,15 @@ const JOURNEYS = {
     await ask('What bills are due before payday?');
     await latest().getByText('$785.00 across 2 bills',{exact:true}).waitFor();
     await latest().getByText(/before payday on 15 Dec 2026/).waitFor();
+    // "Went to" names an unrecorded shop the same way "spend at" does, and
+    // two budget lines at once ask which one, then finish the headroom
+    // question with the chosen line.
+    await ask('How much went to Paper Boat Cafe this week?');
+    await latest().getByText('No spending logged · Paper Boat Cafe',{exact:true}).waitFor();
+    await ask('Is there headroom in Eating out and Groceries?');
+    await latest().getByText('Which one did you mean?',{exact:true}).waitFor();
+    await ask('Groceries');
+    await latest().getByText('$815.66 left · Groceries',{exact:true}).waitFor();
     // A purchase name is a subject, and card spending since the last
     // repayment comes from the ledger — never an invented amount owed.
     await page.evaluate(async()=>{
@@ -11172,6 +11181,11 @@ const JOURNEYS = {
     await ask('How much do I owe on the credit card?');
     await latest().getByText('$25.00 spent on Credit Card since 5 Dec 2026',{exact:true}).waitFor();
     await latest().getByText(/can’t say what you owe/).waitFor();
+    // The balance question uses the same ledger fallback: no recorded
+    // balance, so it says so and shows spending since the last repayment.
+    await ask("What's my credit card balance?");
+    await latest().getByText('$25.00 spent since 5 Dec 2026',{exact:true}).waitFor();
+    await latest().getByText(/no recorded balance/).waitFor();
     // Closing the dialog — and reloading the page — keeps the conversation,
     // including a pending clarification that can still be answered. The reload
     // happens on a two-segment route (/expenses/spending): the shell must load
@@ -11188,6 +11202,14 @@ const JOURNEYS = {
     await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
     await ask('12 December');
     await latest().getByText(/12 Dec 2025/).waitFor();
+    // A future date is refused plainly, with the prompt kept open so the
+    // original question can still be finished.
+    await ask('What did I spend at Fern Grocer on 12?');
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await ask('12 December 2026');
+    await latest().getByText('That date hasn’t happened yet',{exact:true}).waitFor();
+    await ask('12 November 2026');
+    await latest().getByText(/12 Nov 2026/).waitFor();
   },
   async pipmerchantfilters(page){
     await quiet(page);

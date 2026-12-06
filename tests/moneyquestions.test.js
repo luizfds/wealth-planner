@@ -241,9 +241,13 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
   const first = answerPipQuestion(cases[0][0],opts).answer;
   assert.equal(first.source.merchant,"Fern Grocer");
   assert.equal(answerPipQuestion("What about last month?",opts,first.context).answer.title,"$17.00 spent · Fern Grocer");
+  // "Went to" names an unrecorded shop the same way "spend at" does: a
+  // direct answer, not a fallback.
+  const unknown = answerPipQuestion("How much went to Unknown Shop this week?",opts).answer;
+  assert.equal(unknown.title,"No spending logged · Unknown Shop");
+  assert.equal(unknown.source.kind,"transactions");
 
   for(const phrase of [
-    "How much went to Unknown Shop?",
     "How much went to Paper Boat Café or Fern Grocer?",
     "What did I shell out over at Fern Grocer the week before Christmas?",
     "What did I shell out over at Fern Grocer on 2026-02-30?",
@@ -338,6 +342,18 @@ test("Pip resolves written and bare days when answering the general date prompt"
     assert.equal(completed.source.from,from,reply);
     assert.equal(completed.source.to,to,reply);
   }
+  // A future date is refused plainly instead of silently re-asking, with
+  // the prompt kept open so the original question can still be finished.
+  for(const reply of ["12 December 2026","2026-12-12"]){
+    const refused = answerPipQuestion(reply,opts,null,prompted.clarification).answer;
+    assert.equal(refused.title,"That date hasn’t happened yet",reply);
+    assert.equal(refused.clarification?.kind,"date",reply);
+    const finished = answerPipQuestion("12 November 2026",opts,null,refused.clarification).answer;
+    assert.equal(finished.title,"$42.00 spent · Fern Grocer",reply);
+  }
+  const futureMonth = answerPipQuestion("January 2027",opts,null,prompted.clarification).answer;
+  assert.equal(futureMonth.title,"That month hasn’t started");
+  assert.equal(futureMonth.clarification?.kind,"date");
   // An unrecorded merchant gets the same resumable prompt.
   const glimmer = answerPipQuestion("What did I spend at Glimmer Café on 12?",opts).answer;
   assert.equal(glimmer.title,"Which dates should I use?");
@@ -351,6 +367,32 @@ test("Pip resolves written and bare days when answering the general date prompt"
   for(const reply of ["12 December","the 12th","on 12"]){
     assert.equal(answerPipQuestion(reply,opts,null,monday.clarification).answer.title,"Which Monday?",reply);
   }
+});
+
+test("Pip answers a 'went to' shop and two budget lines at once",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today);
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12" };
+  // "Went to" names an unrecorded shop the same way "spend at" does.
+  assert.equal(answerPipQuestion("How much went to Paper Boat Cafe this week?",opts).answer.title,"No spending logged · Paper Boat Cafe");
+  // A recorded shop still answers through the classifier rewrite.
+  const recorded = answerPipQuestion("How much went to Fern Grocer this week?",opts);
+  assert.ok(recorded.interpreted);
+  assert.equal(recorded.answer.title,"No spending logged · Fern Grocer");
+  // A line name after "went to" stays the line — and still falls back, as before.
+  assert.equal(answerPipQuestion("How much went to Groceries this week?",opts).answer.title,"Try a question about your money");
+  // Two budget lines at once ask which one, then finish the headroom question.
+  const two = answerPipQuestion("Is there headroom in Eating out and Groceries?",opts).answer;
+  assert.equal(two.title,"Which one did you mean?");
+  assert.equal(two.detail,"I found Eating out and Groceries. Reply with one of those names.");
+  assert.equal(two.clarification?.kind,"scope");
+  assert.equal(answerPipQuestion("Groceries",opts,null,two.clarification).answer.title,"$815.66 left · Groceries");
+  assert.equal(answerPipQuestion("Eating out",opts,null,two.clarification).answer.title,"$137.22 left · Eating out");
+  // The same choice works for a spending question about two lines.
+  const spent = answerPipQuestion("How much did I spend on Eating out and Groceries this month?",opts).answer;
+  assert.equal(spent.title,"Which one did you mean?");
+  assert.equal(answerPipQuestion("Groceries",opts,null,spent.clarification).answer.title,"$311.01 spent · Groceries");
 });
 
 test("Pip carries a merchant and its dates through account filters, account choices and clearing a filter",()=>{
@@ -506,7 +548,13 @@ test("general date prompts accept the suggested periods and preserve the merchan
     assert.deepEqual([answer.source.from,answer.source.to,answer.source.merchant,answer.source.account],
       [from,to,"Fern Grocer","Example Credit"],question);
   }
-  assert.equal(answerPipQuestion("12 November 2026",opts,null,prompt.clarification).answer.title,prompt.title);
+  // A future date is refused plainly instead of silently re-asking, with
+  // the prompt kept open so the original question can still be finished.
+  const future = answerPipQuestion("12 November 2026",opts,null,prompt.clarification).answer;
+  assert.equal(future.title,"That date hasn’t happened yet");
+  assert.equal(future.clarification?.kind,"date");
+  assert.equal(answerPipQuestion("12 November 2026",opts,null,future.clarification).answer.title,"That date hasn’t happened yet");
+  assert.equal(answerPipQuestion("04/11/2026",opts,null,future.clarification).answer.source.from,"2026-11-04");
   // A bare day resolves to the most recent 12th, keeping merchant and card.
   const twelfth = answerPipQuestion("the 12th",opts,null,prompt.clarification).answer;
   assert.equal(twelfth.title,"No spending logged · Fern Grocer · Example Credit");
@@ -602,6 +650,17 @@ test("Pip reports card spending since the last repayment from the ledger",()=>{
   assert.equal(owe.title,"$230.00 spent on Credit Card since 5 Dec 2026");
   assert.match(owe.detail,/I don’t have a starting balance or statement for Credit Card, so I can’t say what you owe/);
   assert.match(owe.detail,/You paid \$2,252\.73 on 5 Dec 2026/);
+  // The balance question uses the same ledger fallback: no recorded balance,
+  // so it says so and shows what the card has spent since the repayment —
+  // labelled as spending since repayment, never as a balance.
+  const balance = answerPipQuestion("What's my credit card balance?",opts).answer;
+  assert.equal(balance.title,"Credit Card balance");
+  assert.equal(balance.rows[0].value,"$230.00 spent since 5 Dec 2026");
+  assert.match(balance.detail,/Credit Card has no recorded balance — the figure shown is what has been spent on the card since then, not a balance/);
+  const plain = demoHousehold(today);
+  const plainBalance = answerPipQuestion("What's my credit card balance?",
+    {household:plain,lines:plain.shared,categories:[...new Set(plain.shared.map(line=>line.category))],today,baseMonth:"2026-12"}).answer;
+  assert.equal(plainBalance.rows[0].value,"$0.00 spent since 5 Dec 2026");
   // With a recorded balance the owe question uses that anchor instead.
   const anchored = {...household,
     debts:[{id:"card-debt",category:"Debt",amount:500,history:[{date:"2026-12-01",value:500}]}],

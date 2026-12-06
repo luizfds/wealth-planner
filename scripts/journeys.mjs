@@ -103,13 +103,14 @@
 // redraws the whole app where it shouldn't (v3.200.2's transfer save, before the fix) is well over.
 //
 // Run: npm i --no-save playwright && npx playwright install chromium && node scripts/journeys.mjs
-// JOURNEYS=transfer,csv runs some; SPEED=0 skips the budget; SPEED_ONLY=1 runs only it; SHARD=2/5 runs every fifth, from the second.
+// JOURNEYS=transfer,csv runs some; SPEED=0 skips the budget; SPEED_ONLY=1 runs only it; SHARD=2/5 runs the second of five balanced shards.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { STATEMENT_CSV, statementPdf, scannedPdf, agentStatementPdf, LOAN_STATEMENT_CSV } from "./journeys/fixtures.mjs";
+import { balanceJourneyShards } from "./journeys/shards.mjs";
 
 const root = process.env.SMOKE_ROOT ? path.resolve(process.env.SMOKE_ROOT) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
@@ -13260,21 +13261,24 @@ const JOURNEYS = {
 
 // ---------------- Journeys ----------------
 let pick = process.env.JOURNEYS ? process.env.JOURNEYS.split(",") : Object.keys(JOURNEYS);
-// SHARD=k/n (November 2026): CI runs the journeys as n parallel jobs, the k-th taking every n-th one (checks.yml) — one
-// run of all of them took 15 minutes. Locally, leave it unset: every journey runs.
+// SHARD=k/n runs one of the n balanced CI jobs. Locally, leave it unset to run every journey.
 if(process.env.SHARD){
   const [k, n] = process.env.SHARD.split("/").map(Number);
-  if(!(n >= 1 && k >= 1 && k <= n)) throw new Error("SHARD must be k/n with 1 ≤ k ≤ n, not " + process.env.SHARD);
-  pick = pick.filter((_, i) => i % n === k - 1);
+  if(!Number.isInteger(k) || !Number.isInteger(n) || k < 1 || k > n){
+    throw new Error("SHARD must be k/n with 1 ≤ k ≤ n, not " + process.env.SHARD);
+  }
+  const shard = balanceJourneyShards(pick, n)[k - 1];
+  pick = shard.names;
+  console.log("Shard " + k + "/" + n + ": " + pick.length + " journeys (~" + Math.round(shard.timeMs / 1000) + "s by baseline).");
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   const t0 = Date.now();
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));
-  console.log((failures.some(f => f.indexOf(name + ":") === 0) ? "✗ " : "✓ ") + name + " (" + (Date.now() - t0) + "ms)");
   await ctx.close();
+  console.log((failures.some(f => f.indexOf(name + ":") === 0) ? "✗ " : "✓ ") + name + " (" + (Date.now() - t0) + "ms)");
 }
 
 // ---------------- Speed budget ----------------
@@ -13286,6 +13290,7 @@ const BUDGET = { startup: 8000, transfer: 2000, scenarioChange: 1500 };
 // commit redraws only the views that read transfers and balances.
 const SHARE = { transfer: 0.6 };
 if(process.env.SPEED !== "0"){
+  const speedStart = Date.now();
   const { demoHousehold } = await import(path.join(root, "src/calc/demo.js"));
   const big = demoHousehold(TODAY.slice(0, 10));
   const tx = big.transactions.slice();
@@ -13331,6 +13336,7 @@ if(process.env.SPEED !== "0"){
     if(!ok) failures.push("speed: " + k + " took " + results[k] + "ms, over its " + BUDGET[k] + "ms budget");
   });
   await ctx.close();
+  console.log("Speed budget finished in " + (Date.now() - speedStart) + "ms.");
 }
 
 await browser.close();

@@ -4,10 +4,10 @@ import { LIQUID_CATEGORIES, MARKET_CURRENCY, IP_CATEGORY } from "../constants.js
 import { periodsOf, toWeekly, sumField, sumFieldForScenario, sumFieldActiveInYear, isActiveInYear, resolveSharedAmount } from "./ledger.js";
 import {
   recalcPurchase, ipProperties, ipExpensesMonthly, ipLoansMonthly,
-  shockedLoanRepaymentMonthly, scenarioInflatableHomeItems, calcStampDuty,
+  shockedLoanRepaymentMonthly, scenarioInflatableHomeItems,
   calcRepaymentMonthly, purchaseActiveRate, loanBalanceAfterMonths,
-  propertiesTotalEquityToday, propertiesOffsetTotal, landTaxDetailForProperty
-  , loanPaidOut, propertyCostBase, loanRepaymentMonthly, purchaseLMI, purchaseOtherTotal
+  propertiesTotalEquityToday, propertiesOffsetTotal, landTaxDetailForProperty,
+  loanPaidOut, propertyCostBase, loanRepaymentMonthly
 } from "./property.js";
 import { getTaxPeople, computePersonTax, scenarioIncomeMonthly, scenarioIncomeRows, scenarioOneOffYearly, takeHomeAdjust, personTakeHomeParts } from "./tax.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
@@ -264,7 +264,7 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // a stored reference series against real logged net worth, which is nominal by nature, so it
   // must not be silently deflated by whatever the preference happens to be today.
   var realTerms = opts && opts.realTerms != null ? !!opts.realTerms : proj.realTerms !== false;
-  var rateShock = (Number(proj.rateShockPct) || 0) / 100;
+  var rateShockPts = Number(proj.rateShockPct) || 0;
   var monthlyInvestRate = Math.pow(1 + investRate, 1 / 12) - 1;
 
   // Debts have no growth/repayment schedule of their own (see totalDebtsValue()) — folded into
@@ -272,22 +272,14 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // asset/liability that isn't a property loan or the purchase/invest leg's own math.
   var nonPropertyAssets = totalAssetsValue() - totalDebtsValue() + loggedSinceRecorded().total;
 
-  var price = purchaseEnabled ? Math.max(0, Number(cfg.price) || 0) : 0;
-  var depositAmt = purchaseEnabled ? price * (Math.max(0, Math.min(100, Number(cfg.depositPct) || 0)) / 100) : 0;
-  var loanAmount0 = Math.max(0, price - depositAmt);
-  var rate = purchaseEnabled ? purchaseActiveRate(cfg) + rateShock * 100 : 0;
+  // The purchase calculator places LMI in either the loan balance or the settlement cash.
+  var purchase = purchaseEnabled ? recalcPurchase(scenario) : null;
+  var price = purchase ? purchase.price : 0;
+  var loanBalance0 = purchase ? purchase.loanBalance : 0;
+  var rate = purchaseEnabled ? purchaseActiveRate(cfg) + rateShockPts : 0;
   var term = purchaseEnabled ? cfg.termYears : 0;
-  var repaymentMonthly = purchaseEnabled ? calcRepaymentMonthly(loanAmount0, rate, term, cfg.repaymentType) : 0;
-
-  var upfrontCash = 0;
-  if(purchaseEnabled){
-    var lvr0 = price > 0 ? loanAmount0 / price : 0;
-    var stampDuty0 = calcStampDuty(cfg.state, price, cfg.firstHomeBuyer);
-    var lmi0 = purchaseLMI(cfg, loanAmount0, lvr0);
-    var otherTotal0 = purchaseOtherTotal(cfg, price);
-    var stampDutyForTotal0 = stampDuty0 === null ? (Number(cfg.manualStampDuty) || 0) : stampDuty0;
-    upfrontCash = depositAmt + stampDutyForTotal0 + lmi0 + otherTotal0;
-  }
+  var repaymentMonthly = purchaseEnabled ? calcRepaymentMonthly(loanBalance0, rate, term, cfg.repaymentType) : 0;
+  var upfrontCash = purchase ? purchase.upfrontCash : 0;
   // The invest leg's initial lump sum is money reallocated out of today's non-property assets
   // (the same way upfrontCash above leaves the liquid portfolio to become a deposit) — subtract
   // it from portfolio's starting point so it isn't compounded in both buckets at once.
@@ -312,7 +304,6 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   var debts = spendable ? spendable.debts : 0;
   var superBalance = spendable ? spendable.superValue : 0;
 
-  var rateShockPts = Number(proj.rateShockPct) || 0;
   var ipLoansMonthlyShocked = ipProperties().reduce(function(s, p){
     return s + p.loans.reduce(function(ss, l){ return ss + shockedLoanRepaymentMonthly(l, rateShockPts); }, 0);
   }, 0);
@@ -465,7 +456,7 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
     // Item 251: bought later — at its price then (what's typed), growing from that month; owed from it.
     var heldMonths = year * 12 - buyMonth;
     if(buyMonth > 0) homeValue = heldMonths >= 0 ? homeValue / Math.pow(1 + homePropRate, buyMonth / 12) : 0;
-    var loanBal = purchaseEnabled && heldMonths >= 0 ? loanBalanceAfterMonths(loanAmount0, rate, term, heldMonths, cfg.repaymentType) : 0;
+    var loanBal = purchaseEnabled && heldMonths >= 0 ? loanBalanceAfterMonths(loanBalance0, rate, term, heldMonths, cfg.repaymentType) : 0;
     var homeEquity = purchaseEnabled ? (homeValue - loanBal) : 0;
     var propertiesEquitySum = state.properties.reduce(function(sum, p){
       if(soldFrom[p.id] && year >= soldFrom[p.id]) return sum; // sold in this scenario

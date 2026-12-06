@@ -11045,6 +11045,37 @@ const JOURNEYS = {
     await latest().getByText(/Uses logged money received/).waitFor();
     await latest().getByRole('button',{name:'See transactions',exact:true}).click();
     await page.locator('#transactionsTable').getByRole('button',{name:/^Money in/}).and(page.locator('[aria-pressed=true]')).waitFor();
+    // A slipped name still answers, a meal word names the closest line, and
+    // two similar shops ask the user to choose before finishing the question.
+    await opener.click();
+    await ask('how much did i spend on grocerie this month?');
+    await latest().getByText('$311.01 spent · Groceries',{exact:true}).waitFor();
+    await ask('what did i spend on dinner');
+    await latest().getByText('Which budget line or category?',{exact:true}).waitFor();
+    await latest().getByText('Did you mean Eating out?',{exact:true}).waitFor();
+    await ask('How much did I spend at Fern last month?');
+    await latest().getByText('Which one did you mean?',{exact:true}).waitFor();
+    await latest().getByText(/Fern Grocer and Fern Café/).waitFor();
+    await ask('Fern Grocer');
+    await latest().getByText('$571.64 spent · Fern Grocer',{exact:true}).waitFor();
+    // A purchase name is a subject, and card spending since the last
+    // repayment comes from the ledger — never an invented amount owed.
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      state.transactions = [...state.transactions,
+        {id:'pip-fuzzy-takeaway',date:'2026-12-04',what:'Friday’s takeaway',amount:42,account:'Credit Card',linkedExpenseId:'demo-eating'},
+        {id:'pip-fuzzy-late',date:'2026-12-06',what:'Corner Market',amount:25,account:'Credit Card',linkedExpenseId:'demo-groceries'}
+      ];
+      commit(['transactions']);
+    });
+    await ask('what did i spend on takeaway');
+    await latest().getByText('$42.00 spent · Friday’s takeaway',{exact:true}).waitFor();
+    await ask('How much have I spent on the credit card since I paid it?');
+    await latest().getByText('$25.00 spent on Credit Card since 5 Dec 2026',{exact:true}).waitFor();
+    await latest().getByText(/Last repayment/).waitFor();
+    await ask('How much do I owe on the credit card?');
+    await latest().getByText('$25.00 spent on Credit Card since 5 Dec 2026',{exact:true}).waitFor();
+    await latest().getByText(/can’t say what you owe/).waitFor();
   },
   async pipmerchantfilters(page){
     await quiet(page);

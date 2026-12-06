@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { incomeTaxAU, marginalRateAU, medicareLevyAU, currentTaxFy, personSuperRows, statutorySuperGuaranteeRate, superGuaranteeRate } from "../src/calc/tax.js";
+import { incomeTaxAU, marginalRateAU, medicareLevyAU, currentTaxFy, personSuperRows, statutorySuperGuaranteeRate, superGuaranteeRate, statutoryConcessionalCap } from "../src/calc/tax.js";
 
 // Expected figures pinned to the AU_TAX_BRACKETS table in src/constants.js — update alongside
 // it if the brackets are re-indexed for a new financial year.
@@ -217,7 +217,7 @@ test("repayment income adds back salary sacrifice and ignores a rental loss", fu
   // negative gearing. Both reduce taxable income, so inferring the repayment from that figure
   // understates it — which is exactly why this is computed and shown separately.
   withIncome([grossRow("Sam", 120000)], function(){
-    state.tax.settings.Sam = { superSacrificeAnnual: 20000, concessionalCap: 30000, carryForward: 0, helpBalance: 50000 };
+    state.tax.settings.Sam = { superSacrificeAnnual: 20000, concessionalCap: 30000, carryForward: 5000, helpBalance: 50000 };
     var t = computePersonTax("Sam", { fy: 2024 });
     assert.ok(t.taxable < 120000, "sacrifice reduced taxable income");
     assert.equal(t.repaymentIncome, 120000, "but not repayment income");
@@ -568,7 +568,7 @@ test("dividend cash lands in take-home once, not twice", function(){
 // ---------------- Capital gains (v2.85.0) ----------------
 
 import {
-  saleCapitalGain, qualifiesForCgtDiscount, heldDays, personCapitalGains, CGT_DISCOUNT_MIN_DAYS
+  saleCapitalGain, cgtDiscountFrom, qualifiesForCgtDiscount, heldDays, personCapitalGains
 } from "../src/calc/tax.js";
 
 test("the CGT discount needs MORE than 12 months, not 12 months to the day", function(){
@@ -576,7 +576,15 @@ test("the CGT discount needs MORE than 12 months, not 12 months to the day", fun
   assert.equal(heldDays("2025-07-01", "2026-07-01"), 365);
   assert.equal(qualifiesForCgtDiscount("2025-07-01", "2026-07-01"), false, "365 days is not enough");
   assert.equal(qualifiesForCgtDiscount("2025-07-01", "2026-07-02"), true, "366 is");
-  assert.equal(CGT_DISCOUNT_MIN_DAYS, 366);
+  assert.equal(heldDays("2023-07-01", "2024-07-01"), 366);
+  assert.equal(qualifiesForCgtDiscount("2023-07-01", "2024-07-01"), false, "366 days includes the leap day");
+  assert.equal(qualifiesForCgtDiscount("2023-07-01", "2024-07-02"), true);
+  assert.equal(cgtDiscountFrom("2023-02-28"), "2024-03-01");
+  assert.equal(cgtDiscountFrom("2024-02-28"), "2025-03-01", "the holding period starts on 29 February");
+  assert.equal(cgtDiscountFrom("2024-02-29"), "2025-03-01", "the holding period starts on 1 March");
+  assert.equal(cgtDiscountFrom("2025-02-29"), "", "an invalid acquisition cannot qualify");
+  assert.equal(qualifiesForCgtDiscount("2023-02-01", "2025-02-29"), false, "an invalid disposal cannot qualify");
+  assert.equal(cgtDiscountFrom(""), "");
 });
 
 test("a qualifying gain is halved; a short-held one is not", function(){
@@ -1128,4 +1136,107 @@ test("salary estimates use the year's super rate while preserving saved override
   } finally {
     Object.assign(state, previous);
   }
+});
+
+test("the family Medicare thresholds follow the selected year and count each eligible child", () => {
+  withIncome([grossRow("Sam", 50000)], () => {
+    assert.equal(computePersonTax("Sam", { fy: 2024 }).medicare, 1000);
+    state.tax.familyThresholds = true;
+    assert.equal(computePersonTax("Sam", { fy: 2024 }).medicare, 409.30);
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 276.20);
+    assert.equal(computePersonTax("Sam", { fy: 2026 }).medicare, 276.20);
+    state.tax.medicareDependentChildren = 1;
+    assert.equal(computePersonTax("Sam", { fy: 2024 }).medicare, 0);
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 0);
+  });
+});
+
+test("a spouse below the individual threshold leaves the full Medicare levy reduction to the other", () => {
+  withIncome([grossRow("Sam", 43000), grossRow("Alex", 12000)], () => {
+    state.tax.familyThresholds = true;
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 536.20);
+    assert.equal(computePersonTax("Alex", { fy: 2025 }).medicare, 0);
+    state.income[1].amount = 4000;
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 0, "family income is below $47,238");
+  });
+});
+
+test("when both spouses owe levy, the unused share of the family reduction can transfer", () => {
+  withIncome([grossRow("Sam", 31200), grossRow("Alex", 28800)], () => {
+    state.tax.familyThresholds = true;
+    state.tax.medicareDependentChildren = 1;
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 40.20);
+    assert.equal(computePersonTax("Alex", { fy: 2025 }).medicare, 0);
+  });
+});
+
+test("an excess is assessable, gets the 15% income tax offset and still incurs 15% in the fund", () => {
+  withIncome([grossRow("Sam", 100000)], () => {
+    state.tax.privateHospitalCover = true;
+    state.tax.settings.Sam = { superSacrificeAnnual: 25000 };
+    const r = computePersonTax("Sam", { fy: 2025 });
+    assert.equal(r.capAvailable, 30000);
+    assert.equal(r.capExceeded, 7000);
+    assert.equal(r.taxable, 82000);
+    assert.equal(r.incomeTax, 15388);
+    assert.equal(r.medicare, 1640);
+    assert.equal(r.excessSuperOffset, 1050);
+    assert.equal(r.totalTax, 15978);
+    assert.equal(r.netTakeHome, 59022);
+    assert.equal(r.contributionsTax, 5550);
+    assert.equal(r.superNet, 31450);
+    assert.equal(computePersonTax("Sam", { fy: 2026 }).capExceeded, 4500);
+    state.tax.settings.Sam.carryForward = 7000;
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).capExceeded, 0);
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).taxable, 75000);
+  });
+});
+
+test("a year's statement supplies reportable contributions without subtracting salary sacrifice twice", () => {
+  withIncome([grossRow("Sam", 100000), grossRow("Alex", 12000)], () => {
+    const prev = state.taxYears;
+    try {
+      state.taxYears = { 2025: { people: {
+        Sam: { incomeStatements: [{ gross: 75000, withheld: 16000, resc: 25000 }] },
+        Alex: { incomeStatements: [{ gross: 4000 }] }
+      }}};
+      state.tax.settings.Sam = { superSacrificeAnnual: 1000 };
+      state.tax.privateHospitalCover = true;
+      const sam = computePersonTax("Sam", { fy: 2025 });
+      assert.equal(sam.gross, 75000);
+      assert.equal(sam.taxable, 82000);
+      assert.equal(sam.excessSuperOffset, 1050);
+      assert.equal(sam.refund, 22);
+      state.taxYears[2025].people.Sam.incomeStatements[0] = { gross: 43000 };
+      state.tax.familyThresholds = true;
+      assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 0, "uses the spouse's statement, not the planned $12,000");
+    } finally {
+      state.taxYears = prev;
+    }
+  });
+});
+
+test("the excess super offset cannot refund unused income tax or reduce the Medicare levy", () => {
+  withIncome([grossRow("Sam", 37000)], () => {
+    state.tax.settings.Sam = { superSacrificeAnnual: 15000, concessionalCap: 10000 };
+    const r = computePersonTax("Sam", { fy: 2025 });
+    assert.equal(r.taxable, 31440);
+    assert.equal(Math.round(r.medicare * 100), 34290);
+    assert.equal(r.excessSuperOffset, 1416);
+    assert.equal(Math.round(r.totalTax * 100), 34530);
+    state.tax.settings.Sam.concessionalCap = 3000;
+    state.income[0].amount = 23000;
+    const low = computePersonTax("Sam", { fy: 2025 });
+    assert.equal(low.taxable, 22760);
+    assert.equal(Math.round(low.excessSuperOffset * 100), 2960);
+    assert.equal(low.totalTax, 0);
+  });
+});
+
+test("standard concessional caps follow the published financial year", () => {
+  assert.equal(statutoryConcessionalCap(2020), 25000);
+  assert.equal(statutoryConcessionalCap(2023), 27500);
+  assert.equal(statutoryConcessionalCap(2024), 30000);
+  assert.equal(statutoryConcessionalCap(2025), 30000);
+  assert.equal(statutoryConcessionalCap(2026), 32500);
 });

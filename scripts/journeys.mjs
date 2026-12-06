@@ -5236,6 +5236,13 @@ const JOURNEYS = {
     const family = await page.locator('#taxFamilyThresholds').isChecked();
     await page.locator('#taxFamilyThresholds').setChecked(!family);
     check(await stored(page,'state.tax.familyThresholds') === !family, 'family threshold toggle did not save');
+    const children = page.locator('#taxMedicareDependentChildren');
+    await fill(children, '2');
+    check(await stored(page, 'state.tax.medicareDependentChildren') === 2, 'dependent children did not save');
+    await fill(children, '1.5');
+    check(await stored(page, 'state.tax.medicareDependentChildren') === 2 && await children.getAttribute('aria-invalid') === 'true', 'fractional children accepted');
+    await fill(children, '');
+    check(await stored(page, 'state.tax.medicareDependentChildren') === 0, 'clearing children did not restore zero');
     await panel.locator('.tax-sac-fold').evaluate(d => { d.open = true; }); // folded since November 2026
     for(const [cls,key,value] of [['tax-sacrifice','superSacrificeAnnual','2000'],['tax-topup-amt','topUpAmount','1000']]){
       const input = panel.locator('.' + cls);
@@ -5344,6 +5351,9 @@ const JOURNEYS = {
     const cap = card.locator('.pp-cap');
     await cap.fill('-1'); await cap.press('Tab');
     check(await setting('concessionalCap') === 30000 && await cap.getAttribute('aria-invalid') === 'true', 'negative cap accepted');
+    await cap.fill(''); await cap.press('Tab');
+    check(await setting('concessionalCap') == null && await cap.getAttribute('aria-invalid') !== 'true', 'clearing the cap did not restore the yearly default');
+    await cap.fill('30000'); await cap.press('Tab');
     await cap.fill('30000'); await cap.press('Tab');
     const hours = card.locator('.pp-wfh').first(), fy = await hours.getAttribute('data-fy');
     await hours.fill('200'); await hours.press('Tab');

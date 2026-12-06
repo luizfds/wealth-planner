@@ -31,12 +31,12 @@ function grossRow(person, amount){
            superMode: "On top", sacrificeMode: "none" };
 }
 // Mirrors taxWaterfallValues()/taxWaterfallTotal() in components/income.js — including the
-// income-tax segment going net of the Low Income Tax Offset, so the offset isn't counted
+// income-tax segment going net of offsets, so an offset isn't counted
 // once in the tax slice and once in the take-home it raises.
 function segments(r){
   return {
     nettakehome: Math.max(0, r.netTakeHome),
-    incometax: Math.max(0, r.incomeTax - (r.litoApplied || 0)),
+    incometax: Math.max(0, r.incomeTax - (r.litoApplied || 0) - (r.excessSuperOffset || 0)),
     medicare: Math.max(0, r.medicare),
     surcharge: Math.max(0, r.medicareSurcharge || 0),
     help: Math.max(0, r.helpRepayment || 0),
@@ -95,6 +95,7 @@ test("...with salary sacrifice, a surcharge and a HELP debt at once", function()
   withPerson([grossRow("Sam", 220000)], { Sam: { superSacrificeAnnual: 15000, concessionalCap: 30000, carryForward: 0, helpBalance: 80000 } }, function(){
     var r = computePersonTax("Sam");
     assert.ok(r.sacrifice > 0 && r.medicareSurcharge > 0 && r.helpRepayment > 0);
+    assert.equal(r.excessSuperOffset, 1710);
     assert.ok(Math.abs(segmentSum(r) - total(r)) < 0.01);
   });
 });

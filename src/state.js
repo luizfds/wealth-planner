@@ -201,11 +201,8 @@ export function defaultState(){
     projection: { horizonYears: 20, investReturnRate: 7, propertyAppreciationRate: 5, inflationRate: 3, rateShockPct: 0, incomeGrowthRate: 3, realTerms: true, investVolatility: 12, propertyVolatility: 6 },
     // Age now, target retirement age, and when super unlocks — see calc/fire.js.
     fire: { planningAges: {}, retireAge: null, preservationAge: 60 },
-    // privateHospitalCover / familyThresholds are household-level, not per person: the Medicare
-    // levy surcharge is assessed on a family basis once you have a spouse, and a policy covers a
-    // household. Modelled as a family/singles switch rather than a dependants count because the
-    // app has no concept of children and the switch covers the decision people actually face.
-    tax: { sgRate: null, settings: {}, privateHospitalCover: false, familyThresholds: false },
+    // Hospital cover and family threshold settings apply to the household.
+    tax: { sgRate: null, settings: {}, privateHospitalCover: false, familyThresholds: false, medicareDependentChildren: 0 },
     // 1 USD in AUD — the only cross-currency conversion this app needs, since MARKET_CURRENCY
     // only ever produces AUD or USD. Set via the Shares page's "Paste prices" box (pasting a
     // USDAUD row alongside your holdings, same GOOGLEFINANCE("CURRENCY:USDAUD") template
@@ -1145,6 +1142,10 @@ export var MIGRATION_STEPS = [
     Object.keys(dismissed).forEach(function(key){
       if(dismissed[key] !== true || !/^.+:\d{4}-\d{2}-\d{2}$/.test(key)) delete dismissed[key];
     });
+  } },
+  { n: 57, name: "eligible dependent children for the Medicare levy", run: function(s){
+    var children = Number(s.tax.medicareDependentChildren);
+    s.tax.medicareDependentChildren = Number.isInteger(children) && children > 0 ? children : 0;
   } }
 ];
 

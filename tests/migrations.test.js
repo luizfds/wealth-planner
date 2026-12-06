@@ -612,3 +612,11 @@ test("step 56: bill reminder dismissals keep only the saved occurrence flags", (
   const saved = migrateState({ dismissedBillOccurrences: { "sample:2026-11-02": true, "sample:2026-12-02": false, bad: true } });
   assert.deepEqual(saved.dismissedBillOccurrences, { "sample:2026-11-02": true });
 });
+
+test("step 57: preserves an explicit child count and defaults older households to none", () => {
+  assert.equal(migrateState({}).tax.medicareDependentChildren, 0);
+  assert.equal(migrateState({ tax: { medicareDependentChildren: "2" } }).tax.medicareDependentChildren, 2);
+  for(const invalid of [-1, 1.5, "unknown"]){
+    assert.equal(migrateState({ tax: { medicareDependentChildren: invalid } }).tax.medicareDependentChildren, 0);
+  }
+});

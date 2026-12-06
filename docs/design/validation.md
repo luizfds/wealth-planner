@@ -107,13 +107,14 @@ to Tax → People; those branches are removed rather than validated.
 | Field | Blank | Negative | Range | Before #263 |
 |---|---|---|---|---|
 | HELP owing, carry-forward, capital losses (`.pp-help`, `.pp-carry`, `.pp-losses`) | Error: "0 if none" | Error | — | Blank saved `0`; negative clamped |
-| Concessional cap (`.pp-cap`) | Error | Error | — | Blank saved a $0 cap |
+| Concessional cap (`.pp-cap`) | Use the financial year's standard cap | Error | — | Blank saved a $0 cap |
 | Hours worked a week (`.pp-week`) | Counts as 38, as before | Error | 0–168 | 200 saved `168` |
 | Hours from home in a year (`.pp-wfh`) | None, as before | Error | — | Negative clamped |
 | Manual sacrifice (`.tax-sacrifice`) | Error: "0 for none" | Error | — | Blank saved `0`; negative saved |
 | Super top-up (`.tax-topup-amt`) | None (`0`, the cap room is shown), as before | Error | — | Negative clamped |
 | Payslip gross and withheld so far (`.tax-ytd-*`) | None (`0`), as before — shown blank | Error | — | Negative clamped |
 | Super guarantee % (`#taxSgRate`) | Use the financial year's rate | Error | 0–30 | Blank saved `0` |
+| Eligible dependent children (`#taxMedicareDependentChildren`) | 0 | Error | Whole number | — |
 | Health premiums (`#taxPhiPremiums`) | Error: "0 if none" | Error | — | Blank saved `0` |
 | A return's figures (gross, allowances, withheld, RESC, RFBA, a deduction's amount) | Error: "0 if none" | Error | — | Blank saved `0` |
 | An interest account's share (`sharePct`) | All of it (100%), as its placeholder says | Error | 0–100 | **Blank saved 0%** — the account's interest left out |

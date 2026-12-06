@@ -4770,12 +4770,12 @@ worksheets. Land-tax estimates show the assessment year, check date and official
 QLD, with a reminder for newer assessments. Tests pin the general rates and thresholds, including the
 NSW exemption at exactly $1,075,000.
 
-## 262. `[ ]` The remaining small tax corrections
-Do: the 12-month CGT discount is a day off across a leap-year 29 February (`CGT_DISCOUNT_MIN_DAYS = 366`,
-calc/tax.js) — check the calendar months, not a day count. The Medicare levy uses singles thresholds only,
-though the household can already say it uses family thresholds. Excess concessional contributions are
-reported but never added back to taxable income.
-Done when: each has a pinned-value test against the ATO rule.
+## 262. `[x]` The remaining small tax corrections
+
+The CGT discount uses a shared calendar eligibility date across sales and parcel reports. Tax estimates
+apply the family Medicare levy reduction when enabled, using assessed taxable income and eligible child
+counts. Excess concessional super is included in assessable income and its 15% non-refundable offset is
+shown. Blank cap settings use the statutory cap for the selected year. Tests pin the three calculations.
 
 ## 263. `[ ]` Automatic folder backups are encrypted, or the app says they aren't
 Do: the folder backup writes the whole household as plain JSON/ZIP (lib/safekeeping.js calls

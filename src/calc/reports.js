@@ -542,7 +542,7 @@ export function cgtReport(opts){
       { key: "disc", label: "Discount" }, { key: "taxable", label: "Taxable", num: true }],
     rows: rows, wide: true,
     note: "Parcels sold first-in, first-out unless a sale records its own. A parcel held over 12 months has half its gain taxed (individuals); losses come off undiscounted gains first. " +
-      "The net capital gain is before any loss carried in from earlier years and leaves out gains in managed funds' annual statements. Still-held parcels are sorted by when their discount starts — waiting past that date halves the tax on a gain." };
+      "The net capital gain is before any loss carried in from earlier years and leaves out gains in managed funds' annual statements. Still-held parcels are sorted by when their discount starts. Selling from the date shown can halve the taxable gain." };
 }
 
 // ---------------- Property returns, loans and debts, super (v3.122.0) ----------------

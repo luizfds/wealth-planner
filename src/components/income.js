@@ -79,7 +79,8 @@ export function personBreakdownHtml(person){
   const taxableRows = [
     ["Super sacrifice", -r.sacrifice], ["IP share", r.ipShare], ["Personal deductions", -r.deductions],
     ["Dividends incl. franking credits", r.dividendGrossedUp], ["Managed fund income", r.fundIncome],
-    ["Net capital gains", r.capitalGains], ["Interest", r.interestIncome]
+    ["Net capital gains", r.capitalGains], ["Interest", r.interestIncome],
+    ["Excess concessional super contributions", r.capExceeded]
   ];
   const beforeFloor = taxableRows.reduce((sum, entry) => sum + entry[1], r.gross);
   if(beforeFloor < 0) taxableRows.push(["Adjustment to $0 minimum", -beforeFloor]);
@@ -96,6 +97,7 @@ export function personBreakdownHtml(person){
   html += row("Taxable income", breakdownMoney(taxableCents) + "/yr");
   html += row("Income tax", "−" + fmtCurrency0.format(r.incomeTax) + "/yr", "neg");
   if(r.litoApplied) html += row("Low income tax offset", "+" + fmtCurrency0.format(r.litoApplied) + "/yr", "");
+  if(r.excessSuperOffset) html += row("Excess super contributions offset", "+" + fmtCurrency0.format(r.excessSuperOffset) + "/yr", "");
   html += row("Medicare levy", "−" + fmtCurrency0.format(r.medicare) + "/yr", "neg");
   html += row("Net take-home", fmtCurrency0.format(r.netTakeHome) + "/yr", "rb-total");
   if(Math.abs(annualDifference) > 0.5) html += row("Payslip take-home", fmtCurrency2.format(pay.regularMonthly) + "/mo", "rb-secondary");
@@ -594,7 +596,7 @@ var TAX_WATERFALL_SEGMENTS = [
 export function taxWaterfallValues(r){
   return {
     nettakehome: Math.max(0, r.netTakeHome),
-    incometax: Math.max(0, r.incomeTax - (r.litoApplied || 0)),
+    incometax: Math.max(0, r.incomeTax - (r.litoApplied || 0) - (r.excessSuperOffset || 0)),
     medicare: Math.max(0, r.medicare),
     surcharge: Math.max(0, r.medicareSurcharge || 0),
     help: Math.max(0, r.helpRepayment || 0),
@@ -687,7 +689,9 @@ export function renderTaxSuper(){
     '<div class="proj-field"><label for="taxPhiTier">Rebate tier with insurer</label><select class="field-control" id="taxPhiTier" aria-describedby="taxPhiTierHelp">' +
       [["0", "Base tier"], ["1", "Tier 1"], ["2", "Tier 2"], ["3", "Tier 3"], ["-1", "No rebate taken"]].map(function(o){ return '<option value="' + o[0] + '"' + (String(state.tax.phiTierClaimed == null ? 0 : state.tax.phiTierClaimed) === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("") +
     '</select><p class="field-help help" id="taxPhiTierHelp">The income tier you told your insurer — it sets the rebate taken off your premiums. Your return works out the right tier and adjusts the difference.</p></div>' +
-    '<div class="proj-field"><label class="m-checkbox-field"><input type="checkbox" aria-describedby="taxFamilyThresholdsHelp" id="taxFamilyThresholds"' + (state.tax.familyThresholds ? " checked" : "") + '> Family thresholds</label><p class="field-help help" id="taxFamilyThresholdsHelp">Couples and anyone with dependants are assessed against family thresholds — roughly double the singles ones (+$1,500 per child after the first, which this app doesn\'t model).</p></div>' +
+    '<div class="proj-field"><label class="m-checkbox-field"><input type="checkbox" aria-describedby="taxFamilyThresholdsHelp" id="taxFamilyThresholds"' + (state.tax.familyThresholds ? " checked" : "") + '> Family thresholds</label><p class="field-help help" id="taxFamilyThresholdsHelp">Use family thresholds for a couple or an eligible single parent. The levy estimate uses up to two tax profiles.</p></div>' +
+    '<div class="proj-field"><label for="taxMedicareDependentChildren">Eligible dependent children</label><input type="number" min="0" step="1" class="field-control" id="taxMedicareDependentChildren" value="' + (Number(state.tax.medicareDependentChildren) || 0) + '" aria-describedby="taxMedicareDependentChildrenHelp"><p class="field-help" id="taxMedicareDependentChildrenHelp">Each eligible child increases the family Medicare levy threshold.' +
+      (taxTablesFor(fy).medicare.assumed ? ' The estimate uses the latest published levy thresholds.' : '') + '</p></div>' +
     '</div>' +
     '<p class="ledger-note tax-phi-note" style="margin:0 0 8px">' + phiNoteText() + '</p>';
   var html = (taxTablesFor().assumed ? '<p class="ledger-note warn" style="margin:0 0 8px">' + householdYearWindow().label + ' rates aren\'t all published yet — this uses the latest year the app has (' + "FY" + String(taxTablesFor().borrowedFrom % 100).padStart(2, "0") + "/" + String((taxTablesFor().borrowedFrom + 1) % 100).padStart(2, "0") + ').</p>' : '');
@@ -894,7 +898,7 @@ function taxPersonFrontBodyHtml(person, r){
     '<div class="cap-bar-track"><div class="cap-bar-fill' + (r.capExceeded > 0 ? " over" : "") + '" style="width:' + Math.min(100, capPct) + '%"></div></div>' +
     '<div class="tax-cap-note tax-cap-main' + (r.capExceeded > 0 ? " warn" : "") + '">' +
       (r.capExceeded > 0
-        ? ('Over cap by ' + fmtCurrency0.format(r.capExceeded) + ' — excess concessional contributions are taxed at your marginal rate, not just 15%. Check with your accountant.')
+        ? ('Over cap by ' + fmtCurrency0.format(r.capExceeded) + '. The estimate adds this to taxable income and applies the 15% tax offset where available.')
         // v3.158.0 (item 188): shorter; what makes up the total is said only when there's sacrifice in it.
         : (fmtCurrency0.format(r.totalConcessional) + ' of ' + fmtCurrency0.format(r.capAvailable) + ' used' + (r.autoSacrifice > 0 || r.manualSacrifice > 0 ? ' (SG ' + fmtCurrency0.format(r.sg) + (r.autoSacrifice > 0 ? ' + bonus/income sacrifice ' + fmtCurrency0.format(r.autoSacrifice) : '') + (r.manualSacrifice > 0 ? ' + manual sacrifice ' + fmtCurrency0.format(r.manualSacrifice) : '') + ')' : '') + ' · ' + fmtCurrency0.format(r.superNet) + ' into super after 15% tax')
       ) +
@@ -1125,7 +1129,7 @@ export function patchAllTaxPersonOutputs(){
     if(note){
       note.classList.toggle("warn", r.capExceeded > 0);
       note.textContent = r.capExceeded > 0
-        ? ("Over cap by " + fmtCurrency0.format(r.capExceeded) + " — excess concessional contributions are taxed at your marginal rate, not just 15%. Check with your accountant.")
+        ? ("Over cap by " + fmtCurrency0.format(r.capExceeded) + ". The estimate adds this to taxable income and applies the 15% tax offset where available.")
         : (fmtCurrency0.format(r.totalConcessional) + " of " + fmtCurrency0.format(r.capAvailable) + " used" + (r.autoSacrifice > 0 || r.manualSacrifice > 0 ? " (SG " + fmtCurrency0.format(r.sg) + (r.autoSacrifice > 0 ? " + bonus/income sacrifice " + fmtCurrency0.format(r.autoSacrifice) : "") + (r.manualSacrifice > 0 ? " + manual sacrifice " + fmtCurrency0.format(r.manualSacrifice) : "") + ")" : "") + " · " + fmtCurrency0.format(r.superNet) + " into super after 15% tax");
     }
     var topUp = panel.querySelector(".tax-topup");

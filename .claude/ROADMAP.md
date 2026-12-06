@@ -6513,5 +6513,6 @@ Keep the rest of the form scrollable and restore the sheet’s usual position wh
 
 ## Improve the evidence behind Pip’s budget suggestions
 
-`[~]` Compare each budget line with its own recorded history. Require enough evidence to suggest an amount,
+`[x]` Compare each budget line with its own recorded history. Require enough evidence to suggest an amount,
 show the period or payments used, and apply repeating-charge suggestions to the original transactions.
+Pip, Trim and Checks use the same estimates and honour Keep the plan.

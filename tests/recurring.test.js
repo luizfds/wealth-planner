@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cadenceOf, unbudgetedRecurring, risingLines } from "../src/calc/recurring.js";
+import { recurringBudgetTransactions, cadenceOf, unbudgetedRecurring, risingLines } from "../src/calc/recurring.js";
 import { recurringHtml } from "../src/components/recurring.js";
 
 test("cadence from dates: monthly, fortnightly, or none when irregular", function(){
@@ -66,4 +66,20 @@ test("month-end recurring suggestions are estimates, not generated transactions"
 test("skipped and irregular calendar periods do not establish a monthly rule", function(){
   assert.equal(cadenceOf(["2024-01-31", "2024-03-31", "2024-06-30"]), null);
   assert.equal(cadenceOf(["2024-01-31", "2024-02-29"]), null);
+});
+
+test("repeating-charge suggestions keep ledger positions and exclude events and already budgeted charges", function(){
+  const transactions = [
+    { id: "event", date: "2026-07-04", what: "Example streaming", amount: 25, project: "event" },
+    { id: "jul", date: "2026-07-05", what: "Example streaming", amount: 25 },
+    { id: "split", date: "2026-07-06", what: "Example streaming", amount: 25, splitGroup: "receipt" },
+    { id: "aug", date: "2026-08-05", what: "Example streaming", amount: 25 },
+    { id: "sep", date: "2026-09-05", what: "Example streaming", amount: 25 },
+    { id: "future", date: "2026-10-05", what: "Example streaming", amount: 25 }
+  ];
+  const find = () => unbudgetedRecurring(recurringBudgetTransactions({ transactions }), "2026-09-10");
+  const [example] = find();
+  assert.deepEqual(example.indices.map(i => transactions[i].id), ["jul", "aug", "sep"]);
+  transactions[4].linkedExpenseId = "existing";
+  assert.deepEqual(find(), []);
 });

@@ -10580,6 +10580,53 @@ const JOURNEYS = {
     if(!await forecast.evaluate(el=>el.open)) await forecast.locator(':scope > summary').click();
     check(await forecast.locator('.forecast-note').filter({hasText:'Sam — tax refund at lodgement +$1,160'}).isVisible(), 'the forecast did not show the reduced refund');
   },
+  async pipsuggestionhistory(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const {state, commit} = await import('/src/state.js');
+      state.tidyOk = {};
+      const sub = (id, what, amount) => ({id, what, amount, freq:'Monthly', category:'Subscriptions', classification:'Wants'});
+      state.shared = [
+        sub('sample-new', 'Example new subscription', 35),
+        sub('sample-steady', 'Example steady subscription', 45),
+        {id:'sample-grocery', what:'Groceries', amount:200, freq:'Monthly', billKind:'spending', classification:'Needs'}
+      ];
+      const charge = (id, date, amount, line, what) => ({id, date, amount, what, linkedExpenseId:line});
+      state.transactions = [
+        {...charge('sample-event', '2026-08-05', 50, null, 'Family event'), project:'sample-event-budget'},
+        charge('sample-new-sep', '2026-09-02', 35, 'sample-new', 'Example new subscription'),
+        charge('sample-new-oct', '2026-10-02', 35, 'sample-new', 'Example new subscription'),
+        ...['08', '09', '10'].flatMap(month => [
+          charge('sample-steady-' + month, '2026-' + month + '-02', 28.75, 'sample-steady', 'Example steady subscription'),
+          charge('sample-cloud-' + month, '2026-' + month + '-05', 12, null, 'Example Cloud')
+        ]),
+        ...Array.from({length:12}, (_, i) => charge('sample-food-' + i,
+          i < 2 ? '2025-' + String(i + 11) + '-02' : '2026-' + String(i - 1).padStart(2, '0') + '-02', 200, 'sample-grocery', 'Example Market'))
+      ];
+      commit(['shared', 'transactions', 'tidyOk']);
+    });
+    await go(page,'expenses','data-expenses-sub','budget');
+    await page.locator('#moneyReviewInbox').click();
+    const section = page.locator('[data-review-section="suggestions"]');
+    check(await section.locator('[data-review-row="inbox:drift|sample-new"]').count() === 0,
+      'two matching payments on a new line produced a cut');
+    const recurring = section.locator('[data-review-row^="inbox:recurring|"]').filter({hasText:'Example Cloud'});
+    const more = recurring.locator('xpath=ancestor::details[@data-review-more]/summary');
+    if(await more.count()) await more.click();
+    await recurring.locator(':scope > summary').click();
+    await recurring.getByRole('button',{name:'Add it to Lifestyle'}).click();
+    check(await st(page,'state.transactions.filter(t => t.id.startsWith("sample-cloud-") && t.linkedExpenseId).length') === 3,
+      'recurring suggestion did not link all three original charges');
+    check(await st(page,'state.transactions.find(t => t.id==="sample-event").linkedExpenseId') == null,
+      'recurring suggestion linked an excluded event transaction');
+    const steady = section.locator('[data-review-row="inbox:drift|sample-steady"]');
+    await steady.locator(':scope > summary').click();
+    check((await steady.innerText()).includes('Recent (3 payments)'), 'Pip did not show the bill evidence');
+    await steady.getByRole('button',{name:'Make the plan $28.75 a month'}).click();
+    check(await st(page,'state.shared.find(l => l.id==="sample-steady").amount') === 28.75,'Pip saved a different amount from its button');
+    await page.getByRole('button',{name:'Undo',exact:true}).last().click();
+    check(await st(page,'state.shared.find(l => l.id==="sample-steady").amount') === 45,'Undo did not restore the plan');
+  },
   async askyourdata(page){
     await quiet(page);
     await page.setViewportSize({width:390,height:844});

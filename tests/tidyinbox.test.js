@@ -13,7 +13,7 @@ const input = (st) => ({
   lines: st.shared,
   strays: [{ id: "hardware co|pet", label: "Hardware Co", total: 103, fromLineId: "pet", toLineId: "home", txIds: ["t1"], count: 1, mainCount: 10 }],
   hints: [{ id: "hint:setaside-monthly|cafe", kind: "setaside-monthly", lineId: "cafe", what: "Cafés", text: "set aside, but spent in 12 of the last 12 months", fix: { label: "Make it every month", set: { irregular: false } } }],
-  drift: [{ id: "shop", what: "Online shopping", freq: "Monthly", planned: 3000, actual: 6360, gap: 3360, suggested: 530 }],
+  drift: [{ id: "shop", what: "Online shopping", freq: "Monthly", planned: 3000, plannedMonthly: 250, actual: 6360, actualMonthly: 530, months: 12, monthsSpent: 12, gap: 3360, suggested: 530 }],
   recurring: [{ key: "streamio", name: "Streamio", freq: "Monthly", amount: 15, count: 3, monthly: 15, category: "Subscriptions", indices: [1, 2] }],
   ok: st.tidyOk
 });
@@ -29,7 +29,7 @@ test("inboxCards: one card per thing, in order, each with two answers", () => {
   assert.deepEqual(cards[2].facts, [["Plan", "$250/mo"], ["Typical (12 months)", "$530/mo"]]);
   assert.equal(cards[2].label, "Plan too low");
   assert.equal(cards[2].no.label, "Keep it as a target");
-  assert.equal(cards[3].title, "Streamio charged $15 3 times");
+  assert.equal(cards[3].title, "Streamio charged about $15 3 times");
   assert.ok(cards.every(c => c.yes.act && c.no.act && c.no.act.type === "ok"));
 });
 

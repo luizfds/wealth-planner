@@ -15,8 +15,11 @@
 import { moveTransactions, undoChanges, markTidyOk } from "./tidy.js";
 import { linkTransaction, setLineProperty, purchaseCostChoices, shortDate } from "./propertymoney.js";
 import { periodsOf } from "./ledger.js";
+import { spendingDriftKey, spendingEvidenceText } from "./trim.js";
+import { fmtCurrency0, fmtCurrency2 } from "../lib/format.js";
 
 function money(n){ var v = Math.round(Number(n) || 0); return (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-AU"); }
+function rateMoney(n){ return (Number.isInteger(n) ? fmtCurrency0 : fmtCurrency2).format(n); }
 function plural(n, one, many){ return n + " " + (n === 1 ? one : (many || one + "s")); }
 var FREQ_WORD = { Weekly: "a week", Fortnightly: "a fortnight", Monthly: "a month", Quarterly: "a quarter", "Half-yearly": "a half-year", Yearly: "a year" };
 
@@ -72,24 +75,25 @@ export function inboxCards(input){
       no: { label: "It's right", act: { type: "ok", key: h.id } } });
   });
   (input.drift || []).forEach(function(x){
-    var key = "inbox:drift|" + x.id;
+    var key = spendingDriftKey(x.id);
     if(ok[key] || !byId[x.id]) return;
     var low = x.actual > x.planned;
+    var evidence = x.payments ? "Recent (" + plural(x.payments, "payment") + ")" : "Typical (" + plural(x.months, "month") + ")";
     out.push({ id: key, kind: "drift", label: low ? "Plan too low" : "Plan too high",
-      title: x.what + ": you spend " + money(x.actual / 12) + " a month",
-      body: "The plan says " + money(x.planned / 12) + ". " + (low ? "A plan below what you spend makes every month — and every scenario — look better than it is. Or is it a target?"
-        : "A plan above what you spend makes every scenario look worse than it is."),
-      facts: [["Plan", money(x.planned / 12) + "/mo"], ["Typical (12 months)", money(x.actual / 12) + "/mo"]],
-      yes: { label: "Make the plan " + money(x.suggested) + " " + (FREQ_WORD[x.freq] || ""), act: { type: "amount", lineId: x.id, amount: x.suggested } },
+      title: x.what + ": about " + rateMoney(x.actualMonthly) + " a month",
+      body: "Based on " + spendingEvidenceText(x) + ". " + (low ? "Update the plan if this is likely to continue, or keep it as a target."
+        : "Lower the plan if this still covers what you expect to spend."),
+      facts: [["Plan", rateMoney(x.plannedMonthly) + "/mo"], [evidence, rateMoney(x.actualMonthly) + "/mo"]],
+      yes: { label: "Make the plan " + rateMoney(x.suggested) + " " + (FREQ_WORD[x.freq] || ""), act: { type: "amount", lineId: x.id, amount: x.suggested } },
       no: { label: low ? "Keep it as a target" : "Keep the plan", act: { type: "ok", key: key } } });
   });
   (input.recurring || []).forEach(function(r){
     var key = "inbox:recurring|" + r.key;
     if(ok[key]) return;
     out.push({ id: key, kind: "recurring", label: "New repeating charge",
-      title: r.name + " charged " + money(r.amount) + " " + plural(r.count, "time"),
+      title: r.name + " charged about " + rateMoney(r.amount) + " " + plural(r.count, "time"),
       body: "It repeats " + String(r.freq || "").toLowerCase() + " and isn't in your plan yet.",
-      facts: [["Charged", money(r.amount) + " " + (FREQ_WORD[r.freq] || "")], ["About", money(r.monthly) + "/mo"]],
+      facts: [["Typical charge", rateMoney(r.amount) + " " + (FREQ_WORD[r.freq] || "")], ["About", rateMoney(r.monthly) + "/mo"]],
       yes: { label: "Add it to Lifestyle", act: { type: "addLine", line: { what: r.name, classification: "Wants", category: r.category || "", amount: r.amount, freq: r.freq }, indices: r.indices || [] } },
       no: { label: "It's a one-off", act: { type: "ok", key: key } } });
   });

@@ -193,7 +193,7 @@ function editDistance(a,b){
   return d[m][n];
 }
 // Question scaffolding, periods and intent words — never a budget line, shop or purchase name.
-const FUZZY_STOPWORDS = new Set(("how what when where which who why much many more less than compared versus vs did do does is are was were will would can could should shall i we you he she they me us him her them my our your his her their the a an and or of on in for at to from with using via by as per this that these those last next today yesterday tomorrow month months week weeks year years lately recently weekend fortnight morning afternoon evening ago past previous current please just only still yet take took spend spent spending bought buy purchases purchase paid pay money dollars dollar total all left remaining balance owe owed owing since until after before card cards account accounts monday tuesday wednesday thursday friday saturday sunday").split(" "));
+const FUZZY_STOPWORDS = new Set(("how what when where which who why much many more less than compared versus vs did do does is are was were will would can could should shall i we you he she they me us him her them my our your his her their the a an and or of on in for at to from with using via by as per about this that these those last next today yesterday tomorrow month months week weeks year years lately recently weekend fortnight morning afternoon evening ago past previous current please just only still yet take took spend spent spending bought buy purchases purchase paid pay money dollars dollar total all left remaining balance owe owed owing since until after before card cards account accounts monday tuesday wednesday thursday friday saturday sunday").split(" "));
 function fuzzyQuestionWords(text){
   return [...new Set(tidyText(text).split(" ").filter(word=>word.length>=4 && !FUZZY_STOPWORDS.has(word)))];
 }
@@ -499,6 +499,23 @@ function merchantScope(phrase,household,lines){
   return {kind:"merchant",label:phrase,value:phrase};
 }
 
+// The merchant phrase comes from the lowercased question text; when no
+// recorded name matches it, show the phrase as the person typed it
+// ("Glimmer Café", not "glimmer cafe") instead of the lowercased words.
+function casedPhrase(phrase,stem){
+  const words = String(stem || "").split(/\s+/).filter(Boolean);
+  const tidy = words.map(word=>tidyText(word));
+  for(let start=0; start<words.length; start++){
+    let joined = "";
+    for(let end=start; end<words.length; end++){
+      joined = joined ? joined+" "+tidy[end] : tidy[end];
+      if(joined===phrase) return words.slice(start,end+1).join(" ");
+      if(joined.length>=phrase.length) break;
+    }
+  }
+  return null;
+}
+
 function localPipQuestion(raw,opts){
   const { household,lines,categories,today,baseMonth,yearWindow } = opts;
   const dates = dateWords(raw,baseMonth,today,yearWindow);
@@ -513,7 +530,9 @@ function localPipQuestion(raw,opts){
     // The wording itself can specify a shop even when the ledger has no rows for it.
     const explicitShop = /^what did (?:i|we) shell out (?:over )?at /.test(text);
     if((!named && !explicitShop) || classifyPipIntent(merchant[1]+" at shop")!=="merchant") return null;
-    return "How much did I spend at "+(named || merchant[2])+(selector ? " "+marker+" "+selector : "")+questionPeriod(dates)+"?";
+    // Keep the shop name as typed when the ledger has no recorded name for it.
+    const shop = named || casedPhrase(merchant[2],raw) || merchant[2];
+    return "How much did I spend at "+shop+(selector ? " "+marker+" "+selector : "")+questionPeriod(dates)+"?";
   }
 
   const budget = text.match(/^(.+?\b(?:headroom|spare allowance|room)) (?:in|for|on) (.+)$/);
@@ -739,8 +758,8 @@ function answerCardSince(card,household,today,isOwe){
   const since = detail.repayment ? "Since the last repayment on "+fullDate(detail.repayment.date)+" ("+money(detail.repayment.amount)+"). " :
     "No repayment is recorded for "+card.name+". This counts from your first logged purchase on the card ("+fullDate(detail.from)+"). ";
   const detailText = isOwe
-    ? "I don’t have a starting balance or statement for "+card.name+", so I can’t say what you owe. "+paid+"This is what you’ve spent on the card since. Uses logged spending after refunds."
-    : since+"Uses logged spending after refunds.";
+    ? "I don’t have a starting balance or statement for "+card.name+", so I can’t say what you owe. "+paid+"This is what you’ve spent on the card since."
+    : since.trim();
   return reply(title,detailText,rows,source,context);
 }
 
@@ -766,6 +785,35 @@ function answerCardQuestion(text,household,today,raw){
   return answerCardSince(card,household,today,asksOwed && !sinceRepayment);
 }
 
+// "How am I doing this month?" — a short summary from the calculations Pip
+// already has: this month's spending against the monthly plan, the biggest
+// spending line, and the bills due in the next 7 days. The context is a plain
+// spending answer, so follow-ups ("and last month?", "only on the credit
+// card") work from it.
+function answerMonthSummary(household,lines,today,monthlyOf){
+  const month = today.slice(0,7);
+  const bounds = monthBounds(month);
+  const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
+  const rows = spendingTransactions({ ...household, transactions:budgetTransactions(household) })
+    .filter(row=>row.date>=bounds.start && row.date<=today);
+  const { planned,spent } = monthlyFigures(lines,rows,month,monthlyOf);
+  const left = Math.round((planned-spent)*100)/100;
+  const byLine = spendingByGroup(rows,{start:bounds.start,end:today},
+    row=>lineMap[row.linkedExpenseId]?.what || String(row.category || "").trim() || "Other");
+  const biggest = Object.entries(byLine).sort((a,b)=>b[1]-a[1])[0];
+  const bills = upcomingBills(lines,household.transactions || [],today,7,household).filter(bill=>!bill.overdue && bill.due>=today);
+  const billTotal = Math.round(bills.reduce((total,bill)=>total+Number(bill.amount),0)*100)/100;
+  const title = money(spent)+" spent · "+(planned ? (left<0 ? money(Math.abs(left))+" over the plan" : money(left)+" left in the plan") : "no monthly plan");
+  const detail = monthLabel(month)+" so far. "+(biggest ? "Biggest line: "+biggest[0]+" "+money(biggest[1])+". " : "")+
+    (bills.length ? "Bills due in the next 7 days: "+money(billTotal)+" across "+bills.length+(bills.length===1 ? " bill." : " bills.") : "No bills due in the next 7 days.");
+  const summaryRows = [{label:"Planned",value:money(planned)},{label:"Spent",value:money(spent)},
+    {label:left<0 ? "Over the plan" : "Left in the plan",value:money(Math.abs(left))}];
+  if(biggest) summaryRows.push({label:"Biggest line · "+biggest[0],value:money(biggest[1])});
+  if(bills.length) summaryRows.push({label:"Bills due in 7 days · "+bills.length+(bills.length===1 ? " bill" : " bills"),value:money(billTotal)});
+  return reply(title,detail,summaryRows,{kind:"budget",month},
+    {intent:"spending",month,scope:null,account:null,previous:null,window:null});
+}
+
 function filterForAccount(raw,opts,prior,pending){
   if(!prior || !["spending","largest","breakdown","compare","income"].includes(prior.intent)) return null;
   if(!pending && !followWords.test(raw.trimStart().toLowerCase())) return null;
@@ -788,7 +836,7 @@ function filterForAccount(raw,opts,prior,pending){
 }
 
 export function answerPipQuestion(raw,opts,prior = null,pending = null){
-  const correction = raw.trim().match(/^(?:(?:no|sorry)[,.]? )?(?:i meant|make that) (.+)$/i);
+  const correction = raw.trim().match(/^(?:(?:no|sorry)[,.]? )?(?:i meant|make that|not that(?: one)?)[,.]? (.+)$/i);
   const clarificationReply = correction?.[1] || raw;
   const continued = pending?.kind==="date" ? continueDate(clarificationReply,opts,pending) :
     pending?.kind==="account" ? filterForAccount(clarificationReply,opts,pending.prior,pending) :
@@ -798,7 +846,14 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
   const date = dateClarification(question,opts,prior);
   if(date) return askForDate(date,opts.today);
   const result = filterForAccount(question,opts,prior,null) || answerPipText(question,opts,prior);
-  return result.answer.needsDate ? revisitDates(question,opts,prior) || result : result;
+  const answered = result.answer.needsDate ? revisitDates(question,opts,prior) || result : result;
+  // A correction that names nothing answerable says so, rather than falling
+  // back as if the correction had never been attempted.
+  if(correction && answered.answer.title==="Try a question about your money" && answered.answer.canInterpret){
+    return {answer:reply("I couldn’t work out what you meant",
+      "Try asking the question again with the name, shop or date — for example, “How much did I spend at Fern Grocer this month?”.")};
+  }
+  return answered;
 }
 
 // The question chooses from a small set of read-only calculations. The answer describes
@@ -825,6 +880,11 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   // the invalid-date reply below.
   const cardAnswer = answerCardQuestion(text,household,today,raw);
   if(cardAnswer) return cardAnswer;
+  // "How am I doing this month?" is a summary, not a spending question — it
+  // has no line or shop to resolve, so it answers before the scope machinery.
+  if(/^(?:how (?:am i|are we) doing|how s (?:my|our) month going|how is (?:my|our|the) month going)(?: (?:this month|so far|at the moment|right now|please))*$/.test(full)){
+    return answerMonthSummary(household,lines,today,monthlyOf);
+  }
   if(dates.invalid) return {...reply("Can you restate the date range?", "Ask again with a full date or with a start and end date."),needsDate:true};
   if(/^(?:when|who|where did i (?:shop|buy))\b/.test(text)) return fallback(false);
   const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
@@ -906,7 +966,12 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     }
   }
   const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim();
-  const shop = merchant && merchant !== "all shops" ? merchantScope(merchant,household,lines) : undefined;
+  let shop = merchant && merchant !== "all shops" ? merchantScope(merchant,household,lines) : undefined;
+  // A shop with no recorded name keeps the phrase as typed, not lowercased.
+  if(shop && shop.label===merchant){
+    const cased = casedPhrase(merchant,dates.stem);
+    if(cased) shop = {...shop,label:cased};
+  }
   if(shop===null){
     const candidates = merchantCandidates(merchant,household,lines);
     if(candidates.length>1) return {...reply("Which one did you mean?", "I found "+new Intl.ListFormat("en-AU").format(candidates)+". Reply with one of those shops."),
@@ -971,8 +1036,8 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     const priorWin = context.window ? {start:addDays(win.start,-(daysUntil(end,win.start)+1)),end:addDays(win.start,-1)} : {
       start:priorBounds.start,end:month!==today.slice(0,7) && end===bounds.end ? priorBounds.end : previousMonth+"-"+String(Math.min(Number(end.slice(8)),Number(priorBounds.end.slice(8)))).padStart(2,"0") };
     const past = fromRows(priorWin.start,priorWin.end);
-    const detail = periodText(win.start,end) + " compared with " + periodText(priorWin.start,priorWin.end) + ". " +
-      (householdCosts ? "Uses your household’s share and excludes set-aside pots." : "Uses logged spending after refunds.");
+    const detail = periodText(win.start,end) + " compared with " + periodText(priorWin.start,priorWin.end) + "." +
+      (householdCosts ? " Uses your household’s share and excludes set-aside pots." : "");
     if(!current.length || !past.length) return reply("There isn’t enough logged spending to compare", detail,[],source,context);
     const filteredPast = past.filter(inScope);
     const byLine = row=>lineMap[row.linkedExpenseId]?.what || categoryOf(row);
@@ -984,7 +1049,7 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
       detail,changes.map(row=>({label:row.label,value:(row.delta>0 ? "+" : "−")+money(Math.abs(row.delta))})),source,context);
   }
 
-  const detail = periodText(win.start,end) + ". " + (householdCosts ? "Uses your household’s share and excludes set-aside pots." : "Uses logged spending after refunds.");
+  const detail = periodText(win.start,end) + "." + (householdCosts ? " Uses your household’s share and excludes set-aside pots." : "");
   if(kind === "largest"){
     const purchases = largestPurchases(rows,splits,nameOf);
     return reply((purchases.length ? "Largest purchases" : "No purchases logged")+suffix,periodText(win.start,end)+". Shows up to five purchases, with split charges grouped.",purchases,source,context);

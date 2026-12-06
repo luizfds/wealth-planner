@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { interpretPipQuestion, pipModelAvailability, pipModelQuestion } from "../src/lib/pipmodel.js";
+import { interpretPipQuestion, isDeviceLossError, pipModelAvailability, pipModelQuestion } from "../src/lib/pipmodel.js";
 
 const result = (intent,subject = "",period = "")=>JSON.stringify({intent,subject,period});
 
@@ -30,4 +30,16 @@ test("an unavailable browser or rejected model request falls back without an ans
     { question:"Where did my money go last week?",status:"interpreted" });
   const unsupported = { async prompt(){ return result("unsupported"); } };
   assert.deepEqual(await interpretPipQuestion(unsupported,"What can I cook?",new AbortController().signal),{ question:null,status:"unsupported" });
+});
+
+test("a lost GPU device is a device-loss failure; anything else may be retried",()=>{
+  assert.equal(isDeviceLossError({message:"Failed to execute 'mapAsync' on 'GPUBuffer': Buffer was unmapped before mapping was resolved"}),true);
+  assert.equal(isDeviceLossError({message:"The GPU device was lost"}),true);
+  assert.equal(isDeviceLossError({message:"Device lost"}),true);
+  assert.equal(isDeviceLossError("mapAsync failed"),true);
+  assert.equal(isDeviceLossError({message:"Out of memory"}),false);
+  assert.equal(isDeviceLossError({message:"WebLLM worker failed"}),false);
+  assert.equal(isDeviceLossError({message:"Grammar failed",stage:"inference"}),false);
+  assert.equal(isDeviceLossError(null),false);
+  assert.equal(isDeviceLossError(""),false);
 });

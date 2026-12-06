@@ -209,9 +209,9 @@ export function demoHousehold(today,{pipTrial = false} = {}){
     scenarios: ["Renting", "Buy a house", "Buy an apartment"],
     showAllPeriods: false,
     income: [
-      { id: "demo-pay-alex", what: "Alex's salary (Employer A)", classification: "", account: "Everyday Account", person: "Alex", incomeType: "Gross", amount: 9800, freq: "Monthly" },
+      { id: "demo-pay-alex", what: "Alex's salary (Employer A)", classification: "", account: "Everyday Account", person: "Alex", incomeType: "Gross", amount: 9800, freq: "Monthly", payDay: 15 },
       { id: "demo-bonus-alex", what: "Alex's bonus", classification: "", account: "Everyday Account", person: "Alex", incomeType: "Gross", amount: 6000, freq: "Yearly", irregular: true, dueMonth: 8, sacrificeMode: "none", sacrificeValue: 0 },
-      { id: "demo-pay-sam", what: "Sam's salary (Employer B)", classification: "", account: "Everyday Account", person: "Sam", incomeType: "Gross", amount: 7400, freq: "Monthly" }
+      { id: "demo-pay-sam", what: "Sam's salary (Employer B)", classification: "", account: "Everyday Account", person: "Sam", incomeType: "Gross", amount: 7400, freq: "Monthly", payDay: 16 }
     ],
     ip: [],
     // November 2026: two trips out of the Holidays line — one coming up in a few weeks, one being planned with just a

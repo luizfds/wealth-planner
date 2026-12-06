@@ -11011,10 +11011,10 @@ const JOURNEYS = {
     await ask("What amount did my records put against Harbour Noodles?");
     await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM couldn’t match/).waitFor();
     // A worker error during inference names the failure in diagnostics instead of
-    // leaving only "failed during inference".
+    // leaving only "failed during inference"; the card itself gets one plain line.
     await page.evaluate(()=>{ globalThis.testPipError = { stage:"inference", message:"Grammar failed" }; });
     await ask("What amount did my records put against Fern Grocer?");
-    await dialog.locator(".money-question-answer").last().getByText(/^Built-in fallback · WebLLM failed during inference/).waitFor();
+    await dialog.locator(".money-question-answer").last().getByText("The on-device model couldn’t run, so I used the built-in answers.",{exact:true}).waitFor();
     await dialog.getByText("Phone test details",{exact:true}).tap();
     await dialog.getByText(/inference: Grammar failed/).waitFor();
     await dialog.getByText("Phone test details",{exact:true}).tap();
@@ -11114,6 +11114,23 @@ const JOURNEYS = {
     await latest().getByText(/Fern Grocer and Fern Café/).waitFor();
     await ask('Fern Grocer');
     await latest().getByText('$571.64 spent · Fern Grocer',{exact:true}).waitFor();
+    // The refunds note lives in the dialog intro now, not on every answer.
+    await dialog.getByText(/Spending answers use logged spending after refunds/).waitFor();
+    check(!await latest().getByText(/Uses logged spending after refunds/).count(),'an answer still carries the refunds note');
+    // "How am I doing this month?" answers from the plan, the biggest line
+    // and the bills due soon; a correction names the new subject instead.
+    await ask('How am I doing this month?');
+    await latest().getByText('$1,532.43 spent · $4,837.37 left in the plan',{exact:true}).waitFor();
+    await latest().getByText('$6,369.80',{exact:true}).waitFor();
+    await latest().getByText('Biggest line · Rent',{exact:true}).waitFor();
+    await latest().getByText('Bills due in 7 days · 2 bills',{exact:true}).waitFor();
+    await ask('How much did I spend on Eating out this month?');
+    await latest().getByText('$166.11 spent · Eating out',{exact:true}).waitFor();
+    await ask('no, I meant Groceries');
+    await latest().getByText('$311.01 spent · Groceries',{exact:true}).waitFor();
+    await ask('What bills are due before payday?');
+    await latest().getByText('$785.00 across 2 bills',{exact:true}).waitFor();
+    await latest().getByText(/before payday on 15 Dec 2026/).waitFor();
     // A purchase name is a subject, and card spending since the last
     // repayment comes from the ledger — never an invented amount owed.
     await page.evaluate(async()=>{
@@ -11132,6 +11149,17 @@ const JOURNEYS = {
     await ask('How much do I owe on the credit card?');
     await latest().getByText('$25.00 spent on Credit Card since 5 Dec 2026',{exact:true}).waitFor();
     await latest().getByText(/can’t say what you owe/).waitFor();
+    // Closing the dialog — and reloading the page — keeps the conversation,
+    // including a pending clarification that can still be answered.
+    await ask('What did I spend at Fern Grocer on 12?');
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await go(page,'dashboard'); await page.reload();
+    await ready(page, 'the app after a reload');
+    await opener.click();
+    await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
+    await ask('12 December');
+    await latest().getByText(/12 Dec 2025/).waitFor();
   },
   async pipmerchantfilters(page){
     await quiet(page);
@@ -11154,9 +11182,9 @@ const JOURNEYS = {
     await opener.click();
     await latest().getByText('Which Monday?',{exact:true}).waitFor();
     await ask('last Monday.');
-    await latest().getByText(/No spending logged · glimmer cafe/i).waitFor();
+    await latest().getByText('No spending logged · Glimmer Café',{exact:true}).waitFor();
     await ask('Only on the credit card.');
-    await latest().getByText(/No spending logged · glimmer cafe · Credit Card/i).waitFor();
+    await latest().getByText('No spending logged · Glimmer Café · Credit Card',{exact:true}).waitFor();
     await latest().getByRole('button',{name:'See transactions'}).click();
     const table = page.locator('#transactionsTable');
     await table.getByRole('button',{name:/Remove filter Account: Credit Card/}).waitFor();

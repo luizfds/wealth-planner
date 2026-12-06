@@ -11,7 +11,7 @@ import { householdSummary } from "../calc/aisummary.js";
 import { proposeHouseholdBudget, applyBudgetProposals } from "../calc/budgetfromhistory.js";
 import { currentScenario, recalcComputedItems } from "../calc/engine.js";
 import { learnRule } from "../calc/import-rules.js";
-import { unbudgetedRecurring, risingLines, catchAllSuggestions } from "../calc/recurring.js";
+import { recurringBudgetTransactions, unbudgetedRecurring, risingLines, catchAllSuggestions } from "../calc/recurring.js";
 import { recurringRuleManagerHtml, validateRecurringRule, approvedOccurrences, categoryInsightsHtml, upsertRecurringRule, toggleRecurringRule, deleteRecurringRule, recordApprovedOccurrences } from "./recurringrules.js";
 import { setLeanLevel, leanLevel, trimReport, setLinesToSpending } from "../calc/trim.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
@@ -51,7 +51,7 @@ function afterTrimChange(){ recalcComputedItems(); persist(); renderAll(); }
 // ---------------- Cash flow → Budget → Recurring payments (v3.66.0) ----------------
 function currentRecurring(){
   // A property's money (a purchase's costs) isn't a bill to budget for or a line rising (calc/propertymoney.js).
-  var spending = spendingTransactions(state);
+  var spending = recurringBudgetTransactions(state);
   return { u: unbudgetedRecurring(spending, localDateStr()), r: risingLines(loggableBudgetLineItems(), spending),
     c: catchAllSuggestions(loggableBudgetLineItems(), spending, localDateStr()) };
 }

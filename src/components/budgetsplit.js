@@ -11,7 +11,7 @@ import { monthSplit, pots, budgetHints, lifestylePace, classWord, ESSENTIAL_MEAN
 import { inboxCards } from "../calc/tidyinbox.js";
 import { propertySuggestions, lineSuggestions, isPropertyMoney, propertyCache } from "../calc/propertymoney.js";
 import { trimReport, spendingDrift } from "../calc/trim.js";
-import { unbudgetedRecurring } from "../calc/recurring.js";
+import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurring.js";
 import { upcomingBills, billsForMonth } from "../calc/bills.js";
 import { incomeActuals } from "../calc/received.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
@@ -59,8 +59,8 @@ export function budgetSplitModel(today){
   var split = monthSplit(planLines, spending, ym, { monthlyOf: monthlyOf });
   var drift = [];
   try { drift = spendingDrift(trimReport({ today: today })); } catch(e){ drift = []; }
-  var cards = inboxCards({ strays: currentStrays(today), hints: budgetHints(lines, state.transactions, { today: today, ok: state.tidyOk || {} }),
-    drift: drift, recurring: unbudgetedRecurring(rawSpending, today), stopped: stoppedBills(lines, today),
+  var cards = inboxCards({ strays: currentStrays(today), hints: budgetHints(lines, spending, { today: today, ok: state.tidyOk || {} }),
+    drift: drift, recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
     property: propertySuggestions(state, today, state.tidyOk || {}), propLines: lineSuggestions(state, state.tidyOk || {}), lines: lines, ok: state.tidyOk || {} })
     .filter(function(c){ return !budgetSplitUi.later[c.id]; });
   var income = incomeActuals(ym).filter(function(t){ return !t.irregular; });

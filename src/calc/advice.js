@@ -223,8 +223,8 @@ export function adviceFor(opts){
   var trim = null;
   try { trim = trimReport({ today: today }); } catch(e){ trim = null; }
   if(trim && trim.overYearly >= 1000){
-    add({ id: "plan-padding", area: "cashflow", kind: "opportunity", title: "The plan budgets " + money(trim.overYearly) + " a year more than you spend",
-      detail: trim.over.slice(0, 3).map(function(x){ return x.what + " (" + money(x.planned) + " budgeted, " + money(x.actual) + " spent)"; }).join(", ") + (trim.over.length > 3 ? " and " + (trim.over.length - 3) + " more" : "") +
+    add({ id: "plan-padding", area: "cashflow", kind: "opportunity", title: "Recent spending is about " + money(trim.overYearly) + " a year below the plan",
+      detail: trim.over.slice(0, 3).map(function(x){ return x.what + " (" + money(x.plannedMonthly) + "/mo planned, about " + money(x.actualMonthly) + "/mo observed)"; }).join(", ") + (trim.over.length > 3 ? " and " + (trim.over.length - 3) + " more" : "") +
         ". Every scenario plans with these amounts, so each one looks about " + money(trim.overYearly / 12) + " a month worse than it is. Money → Budget → Trim sets them to what you actually spend.",
       impactYearly: null, go: { page: "expenses", sub: "budget" } });
   }

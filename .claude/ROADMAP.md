@@ -6510,3 +6510,9 @@ field when the user is typing, navigating with the keyboard or fixing a validati
 
 `[x]` Fit the open sheet and its focused field into the visible viewport when the keyboard is up.
 Keep the rest of the form scrollable and restore the sheet’s usual position when the keyboard closes.
+
+## Improve the evidence behind Pip’s budget suggestions
+
+`[x]` Compare each budget line with its own recorded history. Require enough evidence to suggest an amount,
+show the period or payments used, and apply repeating-charge suggestions to the original transactions.
+Pip, Trim and Checks use the same estimates and honour Keep the plan.

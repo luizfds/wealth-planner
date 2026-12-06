@@ -86,11 +86,11 @@ export function yearReviewSections(y, f, today){
   try { trim = trimReport({ today: today }); } catch(err){ trim = null; }
   try { subs = householdSubscriptions(state, today).filter(function(x){ return !x.stopped && !x.ignored; }); } catch(err){ subs = []; }
   var subsYearly = subscriptionsYearly(subs), bits = [];
-  if(trim && trim.overYearly >= 300) bits.push("the budget plans " + money(trim.overYearly) + " a year more than is spent");
+  if(trim && trim.overYearly >= 300) bits.push("recent spending suggests about " + money(trim.overYearly) + " a year of room against the plan");
   if(subs.length) bits.push(subs.length + " subscription" + (subs.length === 1 ? "" : "s") + " cost " + money(subsYearly) + " a year");
   if(trim && trim.duplicates && trim.duplicates.length) bits.push(trim.duplicates.length + " kind" + (trim.duplicates.length === 1 ? "" : "s") + " of subscription paid for twice");
   if(bits.length) out.push({ key: "leaks", title: "Quiet money leaks", tone: "info", verdict: "Today, " + bits.join("; ") + ".", detail: "Worth a look before the new year starts.", go: "expenses/budget", label: "Go to Trim →" });
-  else if(trim && trim.months >= 3) out.push({ key: "leaks", title: "Quiet money leaks", tone: "good", verdict: "Nothing stands out: the budget matches what's spent, and no repeating charge looks forgotten.", go: "expenses/budget", label: "Go to Trim →" });
+  else if(trim && trim.assessed > 0) out.push({ key: "leaks", title: "Quiet money leaks", tone: "good", verdict: "No large differences stood out in the budget lines with enough spending history to compare.", go: "expenses/budget", label: "Go to Trim →" });
   else out.push({ key: "leaks", title: "Quiet money leaks", tone: "empty", empty: "A few months of spending logged against the budget lets Trim find what's planned but not spent, and the subscriptions still charging.", go: "expenses/budget", label: "Go to Trim →" });
   // 4. Emergency fund — today.
   var ef = null;

@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { trimReport, isFlexible, leanLevel, setLeanLevel, leanEffect } from "../src/calc/trim.js";
+import { spendingDrift, spendingDriftKey, trimReport, isFlexible, leanLevel, setLeanLevel, leanEffect } from "../src/calc/trim.js";
 import { trimHtml } from "../src/components/trim.js";
 
 // Trim (v3.100.0), invented household.
@@ -33,7 +33,7 @@ test("budgeted above what's spent, flexible lines, similar subscriptions", funct
   withBudget(function(){
     var r = trimReport({ today: "2026-10-21" });
     assert.deepEqual(r.over.map(function(x){ return x.what; }), ["Dinners out"], "planned $3,120, spent $480");
-    assert.ok(r.months > 11.8, "a year logged");
+    assert.equal(r.over[0].months, 12, "a year logged on the line");
     assert.ok(Math.abs(r.over[0].suggested - r.over[0].actual / 26) < 0.05, "the yearly actual, per fortnight");
     assert.ok(Math.abs(r.over[0].actual - 480) < 10);
     assert.deepEqual(r.flexible.map(function(f){ return f.what; }), ["Holidays", "Dinners out"]);
@@ -66,4 +66,42 @@ test("a lean scenario: kept, halved or paused there only, and what it frees", fu
     assert.match(html, /Similar subscriptions/);
     assert.match(html, /Which lines are flexible\?/);
   });
+});
+
+test("new bills compare the cost per charge, with enough recent payments at their cadence", function(){
+  const shared = [
+    { id: "new", what: "Example service", amount: 35, freq: "Monthly" },
+    { id: "rate", what: "Example software", category: "Subscriptions", amount: 30, freq: "Monthly" },
+    { id: "annual", what: "Example insurance", amount: 1000, freq: "Yearly", billKind: "bill" }
+  ];
+  const tx = (id, dates, amount) => dates.map(date => ({ linkedExpenseId: id, date, amount }));
+  const state = { shared, transactions: [
+    ...tx("new", ["2026-09-02", "2026-10-02"], 35),
+    ...tx("rate", ["2026-08-03", "2026-09-03", "2026-10-03"], 37.25),
+    ...tx("annual", ["2026-07-01"], 840),
+    ...tx("other", ["2025-11-04", "2026-01-04", "2026-10-04"], 500)
+  ] };
+  const r = trimReport({ state, today: "2026-11-05" });
+  assert.deepEqual(r.over, [], "two new charges and one annual renewal cannot justify a cut");
+  assert.deepEqual(r.under.map(x => [x.id, x.suggested, x.payments]), [["rate", 37.25, 3]]);
+  state.tidyOk = { [spendingDriftKey("rate")]: true };
+  assert.deepEqual(spendingDrift(trimReport({ state, today: "2026-11-05" })), [], "Checks respects Keep the plan");
+});
+
+test("spending comparisons use completed months for the line and require recent, repeated spending", function(){
+  const line = (id, extra) => ({ id, what: id, amount: 100, freq: "Monthly", billKind: "spending", ...extra });
+  const state = {
+    shared: [line("started", { startDate: "2026-08-15" }), line("sparse"), line("stale"), line("refunds"), line("spike")],
+    transactions: []
+  };
+  const log = (id, dates, amount) => { state.transactions.push(...dates.map(date => ({ linkedExpenseId: id, date, amount }))); };
+  log("started", ["2026-08-05", "2026-08-20", "2026-12-02"], 1000);
+  log("started", ["2026-09-03", "2026-10-03", "2026-11-03"], 180);
+  log("spike", ["2026-09-03", "2026-10-03", "2026-11-03"], 80);
+  log("spike", ["2026-10-12"], 400);
+  log("sparse", ["2025-12-05", "2026-06-05", "2026-10-05"], 20);
+  log("stale", ["2026-06-05", "2026-07-05", "2026-08-05"], 20);
+  log("refunds", ["2026-08-05", "2026-09-05", "2026-10-05"], -50);
+  const drift = spendingDrift(trimReport({ state, today: "2026-12-05" }));
+  assert.deepEqual(drift.map(x => [x.id, x.suggested, x.months, x.monthsSpent]), [["started", 180, 3, 3]]);
 });

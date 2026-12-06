@@ -1,7 +1,7 @@
 import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
-import { getTaxPeople, personTaxSettings, todayTaxFy, wfhRateForFy, rentalTaxSaving } from "../calc/tax.js";
+import { getTaxPeople, personTaxSettings, todayTaxFy, currentTaxFy, statutoryConcessionalCap, wfhRateForFy, rentalTaxSaving } from "../calc/tax.js";
 import { fyLabel } from "../calc/property.js";
 import { personReferences, ageOn } from "../calc/people.js";
 import { fmtCurrency2, localDateStr } from "../lib/format.js";
@@ -32,7 +32,7 @@ function field(id, label, person, control, help, pre){
 // November 2026: a money field, as every other form has — "30,000", not "30000" (lib/moneyfield.js keeps the commas).
 function numInput(cls, person, value, id, described){
   return '<input type="text" inputmode="decimal" autocomplete="off" data-money class="pp-in ' + cls + ' field-control" data-pp-person="' + escapeAttr(person) + '" id="' + id + '"' +
-    (described ? ' aria-describedby="' + id + '-help"' : '') + ' value="' + escapeAttr(formatMoney(Number(value) || 0)) + '">';
+    (described ? ' aria-describedby="' + id + '-help"' : '') + ' value="' + escapeAttr(cls === "pp-cap" && value == null ? "" : formatMoney(Number(value) || 0)) + '">';
 }
 
 function usesText(ref){
@@ -72,7 +72,8 @@ export function personCardHtml(person, index, today){
         "Used for the private health rebate (higher from 65 and 70), preservation age, and comparing super and net worth with people the same age on Today → How you compare.") +
       field(ppid + "help", "HELP/HECS owing", person, numInput("pp-help", person, st.helpBalance, ppid + "help", true),
         "What's still owed on a study loan. The compulsory repayment is worked out from this and comes out of take-home.", "$") +
-      field(ppid + "cap", "Concessional cap a year", person, numInput("pp-cap", person, st.concessionalCap, ppid + "cap", false), "", "$") +
+      field(ppid + "cap", "Concessional cap a year", person, numInput("pp-cap", person, st.concessionalCap || null, ppid + "cap", true),
+        "Leave blank to use the " + fyLabel(currentTaxFy()) + " standard cap of $" + formatMoney(statutoryConcessionalCap()) + ".", "$") +
       field(ppid + "carry", "Carry-forward available", person, numInput("pp-carry", person, st.carryForward, ppid + "carry", true),
         "Unused cap from the last five years, available while the total super balance was under $500,000 on 30 June last year — myGov shows it.", "$") +
       field(ppid + "losses", "Capital losses brought forward", person, numInput("pp-losses", person, st.capitalLossCarriedForward, ppid + "losses", true),
@@ -109,7 +110,7 @@ export function setPersonField(person, cls, value, fy){
   var n = Math.max(0, parseFloat(value) || 0);
   if(cls === "pp-dob") st.dateOfBirth = value || "";
   else if(cls === "pp-help") st.helpBalance = n;
-  else if(cls === "pp-cap") st.concessionalCap = n;
+  else if(cls === "pp-cap"){ if(n > 0) st.concessionalCap = n; else delete st.concessionalCap; }
   else if(cls === "pp-carry") st.carryForward = n;
   else if(cls === "pp-losses") st.capitalLossCarriedForward = n;
   // v3.138.0: hours a week, for income per hour; empty goes back to the 38 it's read as.

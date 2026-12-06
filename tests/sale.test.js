@@ -35,3 +35,12 @@ test("saleScenario: a later sale grows today's value and pays down the loan", ()
   assert.ok(r.loanPayout < 400000 && r.loanPayout > 350000, String(r.loanPayout));
   assert.equal(saleScenario(Object.assign({}, prop, { purchasePrice: null }), { today: "2026-10-18", saleDate: "2026-10-18", owners: [] }).gain, null);
 });
+
+test("saleScenario waits until after the leap-year anniversary to discount a gain", () => {
+  const p = { ...prop, purchaseDate: "2023-07-01" };
+  const sale = { today: "2024-07-01", salePrice: 700000, owners: [{ name: "A", pct: 100, taxable: 100000 }] };
+  const anniversary = saleScenario(p, { ...sale, saleDate: "2024-07-01" });
+  const nextDay = saleScenario(p, { ...sale, saleDate: "2024-07-02" });
+  assert.equal(anniversary.owners[0].assessable, 242682);
+  assert.equal(nextDay.owners[0].assessable, 121341);
+});

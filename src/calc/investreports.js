@@ -9,7 +9,7 @@
 //   cgtParcels        — every parcel sold (with the 12-month discount) and every parcel still held
 //                      (with the date its discount starts and the gain if it were sold today)
 // Pure: assets and the benchmark come in as arguments; toAud converts a USD holding's figures.
-import { lotCost, lotRemainingUnits, qualifiesForCgtDiscount, CGT_DISCOUNT_MIN_DAYS } from "./tax.js";
+import { lotCost, lotRemainingUnits, qualifiesForCgtDiscount, cgtDiscountFrom } from "./tax.js";
 import { xirr, indexValue, benchmarkPriceOn } from "./performance.js";
 import { MARKET_CURRENCY } from "../constants.js";
 
@@ -18,7 +18,6 @@ function fyOf(iso){ var y = Number(String(iso).slice(0, 4)), m = Number(String(i
 function fyName(fy){ return "FY" + String(fy % 100).padStart(2, "0") + "/" + String((fy + 1) % 100).padStart(2, "0"); }
 function byDate(x, y){ return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; }
 function same(a, v){ return v; }
-function addDays(iso, n){ var d = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)) + n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 function isShares(a){ return a && a.category === "Shares"; }
 function nameOf(a){ return a.what || a.symbol || "Holding"; }
 
@@ -137,7 +136,7 @@ export function cgtParcels(assets, opts){
       if(!(rem > 0) || !u || !l.date) return;
       var cost = toAud(a, lotCost(l) * rem / u), value = price > 0 ? toAud(a, price * rem) : null;
       var gain = value == null ? null : value - cost;
-      var from = addDays(l.date, CGT_DISCOUNT_MIN_DAYS);
+      var from = cgtDiscountFrom(l.date);
       var disc = !!today && qualifiesForCgtDiscount(l.date, today);
       held.push({ name: nameOf(a), acquired: l.date, units: rem, cost: r2(cost), value: value == null ? null : r2(value), gain: gain == null ? null : r2(gain),
         discountFrom: from, discount: disc, taxable: gain == null ? null : r2(gain > 0 && disc ? gain / 2 : gain) });

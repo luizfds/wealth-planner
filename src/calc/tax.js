@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { MAX_SUPER_BASE, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES } from "../constants.js";
+import { MAX_SUPER_BASE, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES, CONCESSIONAL_CAPS } from "../constants.js";
 import { periodsOf, resolveSharedAmount, householdYearWindow, isActiveOn, overlapDaysInclusive, activeShareOfWindow } from "./ledger.js";
 import { ipNetResultAnnual, personIpResultAnnual, ipProperties, propertyOwnershipPct } from "./property.js";
 import { incomeStatementTotals, interestIncome, rentalSchedule, yearDeductions } from "./taxyear.js";
@@ -45,6 +45,18 @@ export function superGuaranteeRate(fy){
   return statutorySuperGuaranteeRate(fy ?? currentTaxFy());
 }
 
+export function statutoryConcessionalCap(fy = currentTaxFy()){
+  var band = CONCESSIONAL_CAPS.find(function(entry){ return Number(fy) >= entry.from; });
+  return (band || CONCESSIONAL_CAPS[CONCESSIONAL_CAPS.length - 1]).cap;
+}
+
+function concessionalContributions(sg, additional, settings, fy){
+  var total = sg + additional;
+  var available = (Math.max(0, Number(settings.concessionalCap)) || statutoryConcessionalCap(fy)) +
+    Math.max(0, Number(settings.carryForward) || 0);
+  return { total: total, available: available, excess: Math.max(0, round2(total - available)) };
+}
+
 export function incomeTaxAU(taxable, fy){
   taxable = Math.max(0, Number(taxable) || 0);
   var brackets = taxTablesFor(fy).brackets;
@@ -71,6 +83,25 @@ export function medicareLevyAU(taxable, fy){
   if(taxable <= m.upper) return (taxable - m.lower) * 0.10;
   return taxable * 0.02;
 }
+// Section 8 applies the family reduction after calculating each person's individual levy.
+// A spouse who owes no individual levy leaves the whole reduction available to the other.
+// When both owe some levy, they share it by taxable income and can use an unused share.
+function personMedicareLevy(person, taxable, fy, people, opts){
+  var levy = medicareLevyAU(taxable, fy);
+  if(!levy || !state.tax.familyThresholds || opts?._inner || people.length > 2) return levy;
+  var rates = taxTablesFor(fy).medicare;
+  var threshold = rates.familyLower + rates.perChild * (Number(state.tax.medicareDependentChildren) || 0);
+  if(taxable >= threshold * 1.25) return levy;
+  var spouse = people.find(function(name){ return name !== person; });
+  var spouseTaxable = spouse ? computePersonTax(spouse, { ...opts, _inner: true, extraIpResult: 0 }).taxable : 0;
+  var familyTaxable = taxable + spouseTaxable;
+  if(familyTaxable <= threshold) return 0;
+  var reduction = Math.max(0, threshold * 0.02 - (familyTaxable - threshold) * 0.08);
+  var spouseLevy = medicareLevyAU(spouseTaxable, fy);
+  var spouseShare = spouseLevy ? Math.min(spouseLevy, reduction * spouseTaxable / familyTaxable) : 0;
+  return round2(Math.max(0, levy - (reduction - spouseShare)));
+}
+
 // Low Income Tax Offset, from the year's table (LITO_SCHEDULE in constants.js). A
 // non-refundable offset against income tax only: it can take the income tax to zero but not
 // below it, and it never reduces the Medicare levy. Rounded to the cent, like the other
@@ -98,11 +129,17 @@ export function litoAU(taxable, fy){
 // proceeds, costBase, acquired} on `asset.sales[]`. Keeping it with the asset means a sale can't
 // be orphaned from the thing sold, and the asset already carries everything else about it.
 //
-// The discount is the whole point. Held more than 12 months, an individual's gain is halved before
-// tax. "More than", not "at least" — 12 months to the day doesn't qualify, and a sale one day early
-// costs half the discount, which is exactly the kind of thing worth being precise about.
+// The ATO excludes the acquisition and disposal days. Count twelve calendar months from the
+// day after acquisition. A missing corresponding day (29 February) runs through month end.
 export var CGT_DISCOUNT = 0.5;
-export var CGT_DISCOUNT_MIN_DAYS = 366;
+export function cgtDiscountFrom(acquired){
+  if(!acquired) return "";
+  var start = new Date(acquired + "T00:00:00Z");
+  if(!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== acquired) return "";
+  start.setUTCDate(start.getUTCDate() + 1);
+  start.setUTCFullYear(start.getUTCFullYear() + 1);
+  return start.toISOString().slice(0, 10);
+}
 
 export function heldDays(acquired, sold){
   if(!acquired || !sold) return 0;
@@ -110,7 +147,8 @@ export function heldDays(acquired, sold){
   return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 export function qualifiesForCgtDiscount(acquired, sold){
-  return heldDays(acquired, sold) >= CGT_DISCOUNT_MIN_DAYS;
+  var from = cgtDiscountFrom(acquired);
+  return !!from && /^\d{4}-\d{2}-\d{2}$/.test(sold) && sold >= from;
 }
 // ---------------- Purchase lots (parcels) ----------------
 //
@@ -698,7 +736,8 @@ function personSurchargeIncome(person, opts){
   var people = getTaxPeople();
   var sacrifice = Math.max(0, Number(settings.superSacrificeAnnual) || 0) + (inc.autoSacrifice || 0);
   var ipShare = opts?.withoutRentalFor === person ? 0 : personIpResultAnnual(person, people);
-  var taxable = Math.max(0, inc.baseGross - sacrifice + ipShare);
+  var excess = concessionalContributions(inc.sg, sacrifice, settings, currentTaxFy()).excess;
+  var taxable = Math.max(0, inc.baseGross - sacrifice + ipShare + excess);
   return Math.max(0, taxable + sacrifice);
 }
 // Combined surcharge income across everyone with a Gross row.
@@ -1146,7 +1185,7 @@ export function personIncomeBreakdown(person, opts){
 
 export function personTaxSettings(person){
   if(!state.tax.settings[person]){
-    state.tax.settings[person] = { superSacrificeAnnual: 0, concessionalCap: 30000, carryForward: 0, helpBalance: 0, capitalLossCarriedForward: 0 };
+    state.tax.settings[person] = { superSacrificeAnnual: 0, carryForward: 0, helpBalance: 0, capitalLossCarriedForward: 0 };
   }
   // Back-fill for a settings object saved before a field existed, rather than only seeding on
   // first creation — otherwise an existing person keeps `undefined` forever and every read has to
@@ -1234,10 +1273,17 @@ export function computePersonTax(person, opts){
   // one-off, and carrying last year's sale into this year's estimate would be plainly wrong.
   var cgtWindow = taxYearWindow;
   var capitalGains = personCapitalGains(person, { from: cgtWindow.start, to: cgtWindow.end, funds: funds });
+  // Gross on a statement is already net of sacrifice. Its RESC is still a super contribution.
+  var sg = inc.sg;
+  var contributions = concessionalContributions(sg, statements ? Math.max(0, statements.resc) : sacrifice, settings, fy);
+  var totalConcessional = contributions.total;
+  var capAvailable = contributions.available;
+  var capExceeded = contributions.excess;
+  // Section 291-15 includes the excess in assessable income and gives a non-refundable 15% offset.
   var taxable = Math.max(0, gross - sacrifice + ipShare - deductions + dividends.grossedUp + funds.income +
-    capitalGains.assessable + interest);
+    capitalGains.assessable + interest + capExceeded);
   var incomeTax = incomeTaxAU(taxable, fy);
-  var medicare = medicareLevyAU(taxable, fy);
+  var medicare = personMedicareLevy(person, taxable, fy, people, opts);
   // Low Income Tax Offset: non-refundable, so it can take the income tax to zero but not below
   // it, and it never touches the Medicare levy. Computed here, from taxable income and the
   // year's table, so the model and the year worksheet agree — both run this function, and the
@@ -1245,6 +1291,7 @@ export function computePersonTax(person, opts){
   // out and the difference arrives as the refund).
   var lito = litoAU(taxable, fy);
   var litoApplied = Math.min(lito, incomeTax);
+  var excessSuperOffset = Math.min(round2(capExceeded * 0.15), Math.max(0, incomeTax - litoApplied));
   var hasCover = !!state.tax.privateHospitalCover;
   var isFamily = !!state.tax.familyThresholds;
   var helpBalance = Math.max(0, Number(settings.helpBalance) || 0);
@@ -1268,25 +1315,22 @@ export function computePersonTax(person, opts){
   // Foreign income tax offset: credit for tax the fund already paid overseas. Non-refundable, so it
   // can bring the income tax and levy to zero but not below. Under $1,000 it's claimed in full with
   // no limit calculation — the case for any ordinary ETF holding.
-  var fito = Math.min(funds.fito, Math.max(0, incomeTax + medicare));
+  var fito = Math.min(funds.fito, Math.max(0, incomeTax - litoApplied - excessSuperOffset + medicare));
   // Private health rebate adjustment: the household's figure, shared evenly between the people
   // filing (the ATO splits it by each person's share of the premiums, which the app doesn't keep).
   var phi = opts && opts._inner ? null : phiRebateAdjustment({
     ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor
   });
   var phiShare = phi ? Math.round(phi.adjustment / Math.max(1, phi.family ? people.length : 1) * 100) / 100 : 0;
-  var totalTax = incomeTax - litoApplied + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;
+  var totalTax = incomeTax - litoApplied - excessSuperOffset + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;
   // Part of take-home, not of "tax": it's a repayment of a debt, not a tax, and totalTax feeds the
   // effective-rate figure where lumping it in would overstate what the ATO keeps. But it does come
   // out of the same pay, so every downstream net figure has to see it.
   // The dividend CASH is real money arriving; the credit is settled through the tax bill above, so
   // adding the grossed-up figure here would count it twice.
   var netTakeHome = gross - sacrifice - totalTax - helpRepayment + dividends.cash + funds.cash;
-  var sg = inc.sg;
-  var totalConcessional = sg + sacrifice;
-  var capAvailable = (Number(settings.concessionalCap) || 30000) + (Number(settings.carryForward) || 0);
-  var capExceeded = Math.max(0, totalConcessional - capAvailable);
-  var contributionsTax = Math.min(totalConcessional, capAvailable) * 0.15;
+  // The fund withholds 15% on all these contributions, including the excess.
+  var contributionsTax = round2(totalConcessional * 0.15);
   var superNet = totalConcessional - contributionsTax;
   // Division 293: an extra 15% on low-tax (concessional, within-cap) super contributions once
   // "income for surcharge purposes" exceeds $250k. Simplified to taxable income + those
@@ -1338,7 +1382,7 @@ export function computePersonTax(person, opts){
     helpNext: helpBalance > 0 ? helpNextThreshold(repaymentIncome, fy) : null,
     helpBalanceAfter: Math.max(0, helpBalance - helpRepayment),
     sg: sg, totalConcessional: totalConcessional, capAvailable: capAvailable, capExceeded: capExceeded,
-    contributionsTax: contributionsTax, superNet: superNet, marginalRate: marginalRateAU(taxable, fy),
+    contributionsTax: contributionsTax, superNet: superNet, excessSuperOffset: excessSuperOffset, marginalRate: marginalRateAU(taxable, fy),
     div293Income: div293Income, div293Tax: div293Tax, superOverCap: inc.superOverCap
   };
 }

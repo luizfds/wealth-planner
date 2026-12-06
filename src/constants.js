@@ -84,6 +84,14 @@ export var SUPER_GUARANTEE_RATES = [
   { from: 2002, rate: 9 }
 ];
 
+// General ATO concessional contribution cap by financial year starting 1 July.
+export var CONCESSIONAL_CAPS = [
+  { from: 2026, cap: 32500 },
+  { from: 2024, cap: 30000 },
+  { from: 2021, cap: 27500 },
+  { from: 2017, cap: 25000 }
+];
+
 export var INCOME_COL_DEFS = [
   { key: "person", label: "Person" },
   { key: "type", label: "Type" },
@@ -329,12 +337,13 @@ export var LITO_SCHEDULE = { max: 700, first: 37500, firstRate: 0.05, second: 45
 //   - phi.periods split the year where the rebate percentage is re-indexed (1 April): `share` is
 //     the part of the year each covers, `rates` the rebate % for base/tier 1/2/3 by the age of the
 //     oldest person on the policy — u65, a65 (65-69), a70 (70 and over).
-//   - medicare.lower/upper are the singles low-income shade-in thresholds (10c per $ between).
+//   - medicare.lower/upper are the individual low-income thresholds. familyLower and
+//     perChild are the general family threshold and child increment in Medicare Levy Act s 8.
 //   - lito is the Low Income Tax Offset schedule (LITO_SCHEDULE above), the same in every year.
 export var TAX_YEARS = {
   2024: {
     brackets: AU_TAX_BRACKETS,
-    medicare: { lower: 27222, upper: 34027 },
+    medicare: { lower: 27222, upper: 34027, familyLower: 45907, perChild: 4216 },
     lito: LITO_SCHEDULE,
     help: { kind: "flat", rates: HELP_REPAYMENT_RATES },
     mls: { single: [97000, 113000, 151000] },
@@ -342,7 +351,7 @@ export var TAX_YEARS = {
   },
   2025: {
     brackets: AU_TAX_BRACKETS,
-    medicare: { lower: 28011, upper: 35013 },
+    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338 },
     lito: LITO_SCHEDULE,
     help: { kind: "marginal", bands: [{ over: 67000, base: 0, rate: 0.15 }, { over: 125000, base: 8700, rate: 0.17 }], wholeAbove: 179285, wholeRate: 0.10 },
     mls: { single: [101000, 118000, 158000] },
@@ -358,7 +367,7 @@ export var TAX_YEARS = {
       { from: 190000, to: Infinity, base: 51370, rate: 0.45 }
     ],
     // FY26/27 low-income thresholds weren't on the ATO's M1 page yet; FY25/26's are carried.
-    medicare: { lower: 28011, upper: 35013, assumed: true },
+    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338, assumed: true },
     lito: LITO_SCHEDULE,
     help: { kind: "marginal", bands: [{ over: 69528, base: 0, rate: 0.15 }, { over: 129717, base: 9028, rate: 0.17 }], wholeAbove: 186050, wholeRate: 0.10 },
     mls: { single: [105000, 123000, 164000] },

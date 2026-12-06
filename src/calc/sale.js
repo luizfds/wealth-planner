@@ -6,7 +6,7 @@
 // base, s 110-45(1B)). Each owner takes their share of the gain, halves it if the property was
 // held more than twelve months, and pays tax on it at their own rates in the year of sale.
 import { propertyCostBase, capitalWorksClaimedToDate, loanBalanceAfterMonths, loanPaidOut } from "./property.js";
-import { incomeTaxAU, medicareLevyAU, fyOfDate } from "./tax.js";
+import { incomeTaxAU, medicareLevyAU, fyOfDate, qualifiesForCgtDiscount } from "./tax.js";
 
 function daysBetween(a, b){ return (Date.parse(b) - Date.parse(a)) / 86400000; }
 
@@ -28,7 +28,7 @@ export function saleScenario(p, o){
   var cwReduction = paid == null ? 0 : capitalWorksClaimedToDate(p, o.saleDate);
   var costBase = paid == null ? null : paid - cwReduction;
   var gain = costBase == null ? null : salePrice - selling - costBase;
-  var discount = !!p.purchaseDate && daysBetween(p.purchaseDate, o.saleDate) > 365;
+  var discount = qualifiesForCgtDiscount(p.purchaseDate, o.saleDate);
   var fy = fyOfDate(o.saleDate);
   var cashBeforeTax = salePrice - selling - loans;
   var owners = (o.owners || []).map(function(w){

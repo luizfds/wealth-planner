@@ -22,6 +22,7 @@
 // Pure: everything comes in as arguments; tax through taxOf(gain) so the caller's tax model decides.
 
 import { calcRepaymentMonthly } from "./property.js";
+import { qualifiesForCgtDiscount } from "./tax.js";
 
 function dayNum(iso){ var p = String(iso).split("-"); return Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000; }
 function plusYears(iso, n){ return (Number(iso.slice(0, 4)) + n) + iso.slice(4); }
@@ -44,7 +45,7 @@ export function saleCgt(inp){
     }
   }
   var gain = Math.max(0, (Number(inp.sale) || 0) - (Number(inp.sellingCosts) || 0) - base);
-  var held = !bought || dayNum(inp.sold) - dayNum(bought) > 365;
+  var held = !bought || qualifiesForCgtDiscount(bought, inp.sold);
   var taxable = gain * share * (held ? 0.5 : 1);
   var tax = taxable > 0 && inp.taxOf ? Math.max(0, inp.taxOf(taxable)) : 0;
   return { gain: r2(gain), taxedShare: share, discounted: held, taxable: r2(taxable), tax: r2(tax), marketValue: marketValue };

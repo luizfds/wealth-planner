@@ -166,7 +166,7 @@ function taxYearRule(key){
 }
 var PEOPLE_RULES = {
   "pp-help": money("Enter what's owed — 0 if nothing.", "A HELP balance"),
-  "pp-cap": money("Enter the cap.", "A cap"),
+  "pp-cap": { min: 0, range: "A cap can't be negative." },
   "pp-carry": money("Enter the carry-forward — 0 if none.", "A carry-forward"),
   "pp-losses": money("Enter the losses — 0 if none.", "Losses"),
   "pp-week": { min: 0, max: 168, range: "Enter hours from 0 to 168 — blank counts as 38." },
@@ -178,6 +178,7 @@ var TAX_RULES = {
   "tax-ytd-withheld": { min: 0, range: "Tax withheld can't be negative." },
   "tax-topup-amt": { min: 0, range: "A contribution can't be negative." },
   taxSgRate: { min: 0, max: 30, range: "Enter a rate from 0 to 30%." },
+  taxMedicareDependentChildren: { min: 0, whole: true, range: "Enter a whole number of children, 0 or more." },
   taxPhiPremiums: money("Enter the premiums — 0 if none.", "Premiums")
 };
 
@@ -342,8 +343,14 @@ export function wireTax(){  peopleTable = document.getElementById("peopleTable")
       state.tax.sgRate = sg.value;
     } else if(e.target.id === "taxPrivateCover"){
       state.tax.privateHospitalCover = e.target.checked;
-    } else if(e.target.id === "taxFamilyThresholds"){
-      state.tax.familyThresholds = e.target.checked;
+    } else if(e.target.id === "taxFamilyThresholds" || e.target.id === "taxMedicareDependentChildren"){
+      var familySwitch = e.target.id === "taxFamilyThresholds";
+      var familySetting = familySwitch ? { value: e.target.checked } : readInput(e.target, TAX_RULES.taxMedicareDependentChildren);
+      if(!familySetting) return;
+      state.tax[familySwitch ? "familyThresholds" : "medicareDependentChildren"] = familySetting.value ?? 0;
+      recalcComputedItems();
+      commit(["tax", "income"]);
+      return;
     } else if(e.target.id === "taxPhiPremiums"){
       var phi = readInput(e.target, TAX_RULES.taxPhiPremiums);
       if(!phi) return;

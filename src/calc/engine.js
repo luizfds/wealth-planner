@@ -307,6 +307,11 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // waiting on cash looks at this.
   var cashTrack = liquidAssetsValue() + loggedSinceRecorded().total - upfrontCash - investInitial;
 
+  // Cash survival shares the projection's cash flows, with separate opening debts and super.
+  var spendable = opts && opts.spendable;
+  var debts = spendable ? spendable.debts : 0;
+  var superBalance = spendable ? spendable.superValue : 0;
+
   var rateShockPts = Number(proj.rateShockPct) || 0;
   var ipLoansMonthlyShocked = ipProperties().reduce(function(s, p){
     return s + p.loans.reduce(function(ss, l){ return ss + shockedLoanRepaymentMonthly(l, rateShockPts); }, 0);
@@ -393,6 +398,10 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
     }
     var lg = legs.length && year > 0 ? legsInYear(legs, year, legCtx) : null;
     if(year > 0 && propPath) propFactor *= 1 + (propPath[year] != null ? propPath[year] : propRate);
+    // Year 1 starts at today's age. Super opening next year cannot cover a gap this year.
+    var superOpen = spendable && spendable.currentAge != null &&
+      spendable.currentAge + Math.max(0, year - 1) >= spendable.preservationAge;
+    var lowestSpendable = cashTrack + investBalance - debts + (superOpen ? superBalance : 0);
     if(year > 0){
       var yc = cache && cache[year];
       if(!yc){
@@ -439,10 +448,16 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
       var investContribThisYear = investEnabled
         ? (investCfg.contributionMode === "manual" ? (Number(investCfg.monthlyContribution) || 0) : savingsThisYear)
         : 0;
+      if(spendable) lowestSpendable = Math.min(lowestSpendable, cashTrack + investBalance - debts + (superOpen ? superBalance : 0));
       for(var m = 0; m < 12; m++){
         portfolio = portfolio * (1 + monthlyInvestRate) + (savingsThisYear - investContribThisYear);
         cashTrack = cashTrack * (1 + monthlyInvestRate) + (savingsThisYear - investContribThisYear);
         if(investEnabled) investBalance = investBalance * (1 + investGrowthMonthly) + investContribThisYear;
+        if(spendable){
+          debts *= 1 + monthlyInvestRate;
+          superBalance *= 1 + monthlyInvestRate;
+          lowestSpendable = Math.min(lowestSpendable, cashTrack + investBalance - debts + (superOpen ? superBalance : 0));
+        }
       }
     }
     var propGrowth = propPath ? propFactor : Math.pow(1 + propRate, year);
@@ -478,12 +493,14 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
         return s + Math.max(0, loanBalanceAfterMonths(l.balance, (Number(l.rate) || 0) + rateShockPts, l.termYears, year * 12, l.repaymentType) - (Number(l.offsetBalance) || 0));
       }, 0);
     }, 0);
-    points.push({
+    var point = {
       x: year, y: nominal / deflate,
       investments: (portfolio + investBalance) / deflate,
       propertyEquity: (homeEquity + propertiesEquitySum + (lg ? lg.equity : 0)) / deflate,
       debt: (loanBal + propertiesDebt + (lg ? lg.debt : 0)) / deflate
-    });
+    };
+    if(spendable) point.lowestSpendable = lowestSpendable / deflate;
+    points.push(point);
   }
   points.triggers = triggers;
   return points;

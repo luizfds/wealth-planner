@@ -4730,7 +4730,7 @@ stopping at retirement instead of all income (v3.391.0).
 
 ### From the code review
 
-## 258. `[~]` Retirement modelling counts the wrong money
+## 258. `[x]` Retirement modelling counts the wrong money
 Do: `cashLastsOdds` (calc/outcomes.js) treats the whole investments balance as spendable cash, but the
 portfolio also holds super (calc/engine.js) — split the cash bucket so super only counts from preservation
 age. The retirement drawdown (calc/agepension.js) treats investment-property equity as cash it can draw on
@@ -4738,6 +4738,11 @@ and ignores rent — components/retirement.js passes `otherIncome: 0`. Feed net 
 only count property equity when the property is sold.
 Done when: a household whose wealth is mostly super and property shows lower odds than the same amount in
 cash; the drawdown's income includes rent.
+
+Implemented in the cash survival simulation and Retirement. The simulation checks monthly spendable
+balances. Retirement uses current net rental cash flow until an active-scenario sale, adds that sale's
+net proceeds once and keeps unsold rental equity in the Age Pension assets estimate. Regression tests
+cover the preservation boundary, a cash gap before that boundary, and sale timing.
 
 ## 259. `[ ]` HELP repayment income on the same basis in both modes
 Do: in model mode the repayment income is gross plus any positive property share (calc/tax.js), leaving out

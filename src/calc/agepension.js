@@ -60,30 +60,38 @@ export function agePension(opts){
 // left. Returns { rows: [{ age, pot, superBal, outside, drawn, minimum, pension, income, short }],
 // lastsTo, pensionFrom, pensionShare }.
 export function drawdownPlan(inp){
-  var outside = Math.max(0, inp.accessible || 0), sup = Math.max(0, inp.superBalance || 0);
+  var outside = inp.accessible || 0, sup = Math.max(0, inp.superBalance || 0);
   var r = inp.realReturn || 0, rows = [], lastsTo = 95, pensionFrom = null, pensionTotal = 0, needTotal = 0;
   for(var age = inp.retireAge; age <= 95; age++){
     var need = inp.annualExpenses || 0;
+    var property = inp.propertyByAge && inp.propertyByAge[age];
+    var rent = (inp.otherIncome || 0) + (property ? property.rent : 0);
+    var assessable = (inp.otherAssets || 0) + (property ? property.equity : 0);
+    if(property) outside += property.proceeds;
     var superOpen = age >= inp.preservationAge;
     var minimum = superOpen ? sup * minDrawdownRate(age) : 0;
     var pension = 0;
     if(age >= AGE_PENSION_AGE){
-      var p = agePension({ couple: inp.couple, homeowner: inp.homeowner, assets: outside + sup + (inp.otherAssets || 0), financial: outside + sup, otherIncome: inp.otherIncome || 0 });
+      var financial = Math.max(0, outside + sup);
+      var p = agePension({ couple: inp.couple, homeowner: inp.homeowner, assets: financial + assessable, financial: financial, otherIncome: Math.max(0, rent) });
       pension = p.yearly;
       if(pension > 0 && pensionFrom == null) pensionFrom = age;
     }
-    var fromPot = Math.max(0, need - pension - (inp.otherIncome || 0));
+    var cashDeficit = Math.max(0, -outside);
+    var gap = need - pension - rent + cashDeficit;
+    outside = Math.max(0, outside);
+    var fromPot = Math.max(0, gap);
     // Super pays its minimum regardless; what it pays beyond the need goes back outside.
     var fromSuper = superOpen ? Math.max(minimum, Math.min(sup, Math.max(0, fromPot - outside))) : 0;
     fromSuper = Math.min(sup, fromSuper);
     sup -= fromSuper; outside += fromSuper;
     var fromOutside = Math.min(outside, fromPot);
-    outside -= fromOutside;
+    outside += Math.max(0, -gap) - fromOutside;
     var short = Math.max(0, fromPot - fromOutside);
     if(short > 1 && lastsTo === 95) lastsTo = age;
     pensionTotal += Math.min(pension, need); needTotal += need;
     rows.push({ age: age, superBal: Math.round(sup), outside: Math.round(outside), pot: Math.round(sup + outside), drawn: Math.round(fromSuper + fromOutside),
-      minimum: Math.round(minimum), pension: Math.round(pension), income: Math.round(pension + fromOutside + (inp.otherIncome || 0)), short: Math.round(short) });
+      minimum: Math.round(minimum), pension: Math.round(pension), income: Math.round(pension + fromOutside + rent - cashDeficit), short: Math.round(short) });
     sup *= 1 + r; outside *= 1 + r;
   }
   return { rows: rows, lastsTo: lastsTo, pensionFrom: pensionFrom, pensionShare: needTotal > 0 ? pensionTotal / needTotal : 0 };

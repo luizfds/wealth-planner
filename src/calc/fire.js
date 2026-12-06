@@ -1,8 +1,9 @@
 import { ageOn, savedPlanningAge } from "./people.js";
 import { localDateStr } from "../lib/format.js";
 import { state } from "../state.js";
-import { toAudAmount, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, scenarioTotals, currentScenario } from "./engine.js";
-import { propertyIlliquidEquityToday } from "./property.js";
+import { toAudAmount, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, scenarioTotals, currentScenario, scenarioLegChanges, scenarioLegContext } from "./engine.js";
+import { ipProperties, propertyIlliquidEquityToday, propertyLoanRepaymentMonthly } from "./property.js";
+import { sumField } from "./ledger.js";
 import { getTaxPeople, computePersonTax } from "./tax.js";
 import { projectionRatios } from "./actuals.js";
 
@@ -47,8 +48,7 @@ export function fireSettings(today){
 //
 // Three traps avoided here, all of which the old single-number version fell into:
 //   - Super is not accessible wealth before preservation age, however large it is.
-//   - The home you live in isn't either. Selling it means buying or renting another, so its
-//     equity funds nothing. Only *investment* property equity counts.
+//   - Property equity is held separately. Only scheduled investment property sales fund drawdown.
 //   - propertyEquityToday() already folds in the offset balance, and liquidAssetsValue() counts
 //     offsets too — so combining those two double-counts every offset dollar. This uses the
 //     *illiquid* equity helper for the property side, leaving offsets to the liquid side alone.
@@ -69,7 +69,7 @@ export function fireWealthSplit(){
   // money you'd be living on, not on super.
   var debts = totalDebtsValue();
   return {
-    accessible: liquidAssetsValue() + ipEquity - debts,
+    accessible: liquidAssetsValue() - debts,
     superValue: superValue,
     ipEquity: ipEquity,
     pporEquity: pporEquity,
@@ -79,6 +79,36 @@ export function fireWealthSplit(){
     // than silently restating a number the user has already read and formed expectations about.
     totalNetWorth: totalNetWorthValue()
   };
+}
+
+// Today's rental cash flow and equity, carried in real dollars until an explicit sale.
+export function retirementPropertyByAge(currentAge, scenario = currentScenario(), toAge = 95){
+  var byAge = {};
+  var properties = ipProperties();
+  if(currentAge == null || !properties.length) return byAge;
+
+  var sales = scenarioLegChanges(scenario).filter(function(c){ return c.kind === "sell"; });
+  var context = sales.length ? scenarioLegContext(scenario) : null;
+  properties.forEach(function(p){
+    var sale = sales.find(function(c){ return c.propertyId === p.id; });
+    var saleYear = sale ? Math.max(0, Math.floor(Number(sale.fromYear) || 0)) + 1 : Infinity;
+    var rent = sumField(p.income || [], "yearly") - sumField(p.expenses || [], "yearly") - propertyLoanRepaymentMonthly(p) * 12;
+    var equity = Math.max(0, propertyIlliquidEquityToday(p));
+    for(var age = currentAge; age <= toAge; age++){
+      var year = age - currentAge + 1;
+      var flow = byAge[age] || (byAge[age] = { rent: 0, equity: 0, proceeds: 0, workingAdjustment: 0 });
+      if(year < saleYear){
+        flow.rent += rent;
+        flow.equity += equity;
+        // scenarioTotals already removed this property's cash flow in its eventual monthly total.
+        if(sale) flow.workingAdjustment += context.sold[p.id].cashMonthly * 12;
+      }
+      if(year === saleYear){
+        flow.proceeds += context.sold[p.id].proceedsAt(year) / Math.pow(1 + context.inflationRate, year);
+      }
+    }
+  });
+  return byAge;
 }
 
 // Real (inflation-adjusted) return: what the portfolio actually gains in purchasing power. Using
@@ -117,6 +147,7 @@ export function simulateRetirementAt(retireAge, opts){
   var annualSavings = opts.annualSavings != null ? opts.annualSavings : fireAnnualSavings(opts.scenario);
   var superContrib = opts.superContributions != null ? opts.superContributions : annualSuperContributions();
 
+  var propertyByAge = opts.propertyByAge || retirementPropertyByAge(currentAge, opts.scenario, Math.max(95, opts.toAge || 0, retireAge));
   var accessible = split.accessible;
   var superValue = split.superValue;
   // v3.125.0: opts.returns — one real return per year from now — replaces the steady rate, for the
@@ -126,33 +157,42 @@ export function simulateRetirementAt(retireAge, opts){
 
   // Phase 1 — still working.
   for(var age = currentAge; age < retireAge; age++){
-    accessible = accessible * (1 + rAt(age)) + annualSavings;
+    var workingProperty = propertyByAge[age];
+    if(workingProperty) accessible += workingProperty.proceeds;
+    accessible = accessible * (1 + rAt(age)) + annualSavings + (workingProperty ? workingProperty.workingAdjustment : 0);
     superValue = superValue * (1 + rAt(age)) + superContrib;
   }
   var accessibleAtRetire = accessible, superAtRetire = superValue;
 
   // Phase 2 — the bridge. Living off accessible wealth alone; super keeps growing, untouched.
   var bridgeYears = Math.max(0, preservationAge - retireAge);
-  var bridgeSurvives = true;
+  var bridgeSurvives = true, bridgeNeeded = 0, bridgeOutlay = 0;
   for(var y = 0; y < bridgeYears; y++){
     var ry = rAt(retireAge + y);
-    accessible = accessible - annualExpenses;
+    var bridgeProperty = propertyByAge[retireAge + y];
+    var outlay = annualExpenses - (bridgeProperty ? bridgeProperty.rent + bridgeProperty.proceeds : 0);
+    bridgeOutlay += outlay;
+    bridgeNeeded = Math.max(bridgeNeeded, bridgeOutlay);
+    accessible -= outlay;
     if(accessible < 0){ bridgeSurvives = false; accessible = 0; }
     accessible = accessible * (1 + ry);
     superValue = superValue * (1 + ry);
   }
 
   // Phase 3 — super unlocks and the whole pot has to sustain the 4% draw.
-  var potAtPreservation = accessible + superValue;
+  var from = Math.max(retireAge, preservationAge);
+  var openingProperty = propertyByAge[from];
+  var potAtPreservation = accessible + superValue + (openingProperty ? openingProperty.proceeds : 0);
   var targetFI = annualExpenses * 25;
   // v3.125.0: with opts.toAge, also spend the pot down year by year to that age — the test a run of
   // uneven returns is judged by, since the 4% rule is itself a summary of such runs.
   var lastsTo = null;
   if(opts.toAge != null){
-    var pot = potAtPreservation, from = Math.max(retireAge, preservationAge);
+    var pot = accessible + superValue;
     lastsTo = opts.toAge;
     for(var a2 = from; a2 < opts.toAge; a2++){
-      pot -= annualExpenses;
+      var retiredProperty = propertyByAge[a2];
+      pot -= annualExpenses - (retiredProperty ? retiredProperty.rent + retiredProperty.proceeds : 0);
       if(pot < 0){ lastsTo = a2; break; }
       pot *= 1 + rAt(a2);
     }
@@ -162,7 +202,7 @@ export function simulateRetirementAt(retireAge, opts){
     bridgeYears: bridgeYears,
     accessibleAtRetire: accessibleAtRetire,
     superAtRetire: superAtRetire,
-    bridgeNeeded: annualExpenses * bridgeYears,
+    bridgeNeeded: bridgeNeeded,
     bridgeSurvives: bridgeSurvives,
     accessibleAtPreservation: accessible,
     superAtPreservation: superValue,
@@ -209,6 +249,7 @@ export function earliestWorkableRetirementAge(opts){
     annualSavings: opts.annualSavings != null ? opts.annualSavings : fireAnnualSavings(opts.scenario),
     superContributions: opts.superContributions != null ? opts.superContributions : annualSuperContributions(),
     currentAge: currentAge,
+    propertyByAge: opts.propertyByAge || retirementPropertyByAge(currentAge, opts.scenario, Math.max(95, cap)),
     preservationAge: opts.preservationAge != null ? opts.preservationAge : settings.preservationAge
   };
   for(var age = currentAge; age <= cap; age++){

@@ -1,4 +1,4 @@
-import { fireSettings, fireWealthSplit, realReturnRate, annualSuperContributions, simulateRetirementAt, fireAnnualExpenses, fireAnnualSavings, earliestWorkableRetirementAge } from "./fire.js";
+import { fireSettings, fireWealthSplit, realReturnRate, annualSuperContributions, simulateRetirementAt, retirementPropertyByAge, fireAnnualExpenses, fireAnnualSavings, earliestWorkableRetirementAge } from "./fire.js";
 
 // ---------------- The retirement plan (v3.73.0) ----------------
 //
@@ -21,6 +21,7 @@ export function retirementInputs(levers, settings){
   var s = settings || fireSettings();
   base.currentAge = s.currentAge;
   base.preservationAge = s.preservationAge;
+  base.propertyByAge = retirementPropertyByAge(s.currentAge);
   return base;
 }
 

@@ -4763,7 +4763,7 @@ Done when: a capitalised-LMI purchase shows the same loan balance in the project
 The projection now reads opening debt and settlement cash from the purchase calculator. Repayments and
 equity follow that debt, including when the purchase starts later or the projection tests a higher rate.
 
-## 261. `[ ]` The rate tables stay honest
+## 261. `[~]` The rate tables stay honest
 Do: the SG rate falls back to 11.5% when none is recorded (state.js, calc/tax.js), though it has been 12%
 since 1 July 2025 — read it from the year's table with no stale fallback. Land-tax tables carry a year
 (constants.js, `LAND_TAX_YEAR = 2025`) but nothing warns when it goes stale — say on the page when the tables

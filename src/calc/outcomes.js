@@ -13,7 +13,8 @@
 // from what computeNetWorthSeries and simulateRetirementAt read.
 import { computeNetWorthSeries, projectionFor } from "./engine.js";
 import { state } from "../state.js";
-import { simulateRetirementAt } from "./fire.js";
+import { fireSettings, fireWealthSplit, simulateRetirementAt } from "./fire.js";
+import { scenarioPlanningAge } from "./people.js";
 import { projectionRatios } from "./actuals.js";
 
 export var DEFAULT_INVEST_VOL = 12, DEFAULT_PROPERTY_VOL = 6, LIVE_TO = 95;
@@ -103,12 +104,16 @@ export function ageForOdds(inputs, target, opts){
 // they're measured on the same luck. { lasted, runs, ofTen } — ofTen rounded to a whole run in ten.
 export function cashLastsOdds(scenario, horizon, opts){
   opts = opts || {};
-  var runs = opts.runs || 60, rng = seeded(opts.seed || 20261101), rt = rates(opts.projection || state.projection);
+  var runs = opts.runs || 60, rng = seeded(opts.seed || 20261101), rt = rates(opts.projection || projectionFor(scenario));
   var cache = {}, ratios = projectionRatios(), lasted = 0;
+  var split = fireWealthSplit();
+  var settings = fireSettings();
+  var spendable = { debts: split.debts, superValue: split.superValue,
+    currentAge: scenarioPlanningAge(state) ?? settings.currentAge, preservationAge: settings.preservationAge };
   for(var i = 0; i < runs; i++){
-    var pts = computeNetWorthSeries(scenario, horizon, { realTerms: false, cache: cache, ratios: ratios,
+    var pts = computeNetWorthSeries(scenario, horizon, { realTerms: false, cache: cache, ratios: ratios, spendable: spendable,
       investReturns: returnPath(rng, horizon, rt.invest, rt.investVol), propertyReturns: returnPath(rng, horizon, rt.property, rt.propertyVol) });
-    if(pts.every(function(p){ return p.investments >= 0; })) lasted++;
+    if(pts.every(function(p){ return p.lowestSpendable >= 0; })) lasted++;
   }
   return { lasted: lasted, runs: runs, ofTen: Math.round(lasted / runs * 10) };
 }

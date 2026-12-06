@@ -41,3 +41,30 @@ test("a bad first year lowers year 10, and the steady return comes back after it
     assert.equal(c.badStart.vsUsual, Math.round(bad[10].y) - Math.round(usual[10].y));
   });
 });
+
+
+test("cash survival excludes property equity and super until funds can be accessed", function(){
+  run(function(){
+    state.income = [];
+    state.shared = [{ id: "c", what: "Living costs", amount: 1000, freq: "Monthly" }];
+    state.projection = { investReturnRate: 0, propertyAppreciationRate: 0, inflationRate: 0,
+      incomeGrowthRate: 0, investVolatility: 0, propertyVolatility: 0 };
+    state.fire = { currentAge: 59, preservationAge: 60 };
+    state.assets = [{ id: "cash", what: "Savings", category: "Cash", amount: 60000 }];
+    var odds = function(){ return cashLastsOdds("Today", 2, { runs: 4 }).lasted; };
+    assert.equal(odds(), 4);
+
+    state.assets = [{ id: "super", what: "Super", category: "Super", amount: 30000 }];
+    state.properties = [{ id: "ip", kind: "IP", value: 30000, loans: [], income: [], expenses: [] }];
+    assert.equal(computeNetWorthSeries("Today", 2)[0].y, 60000);
+    assert.equal(odds(), 0, "preservation age next year cannot repair this year's cash gap");
+
+    state.fire.currentAge = 60;
+    assert.equal(odds(), 4, "super can fund spending from preservation age");
+    state.fire = {};
+    assert.equal(odds(), 0, "super is locked without a planning age");
+
+    state.scenarioChanges.Stretched = [{ id: "sale", kind: "sell", propertyId: "ip", fromYear: 0 }];
+    assert.equal(cashLastsOdds("Stretched", 2, { runs: 4 }).lasted, 4, "explicit sale funds spending");
+  });
+});

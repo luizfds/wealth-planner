@@ -83,7 +83,7 @@ export function retirementHtml(today){
   var links = '<div class="rt-links">' +
     '<div><span>Super cap room this year</span><b>' + money(room) + '</b><small>' + (room > 0 ? "Concessional room left across " + sc.length + " " + (sc.length === 1 ? "person" : "people") + " — the “extra into super” lever, before tax." : "Caps are used.") + '</small><button type="button" class="link-btn" data-rt-go="super">Super →</button></div>' +
     '<div><span>Savings goals</span><b>' + go.goals.length + '</b><small>' + (go.neededMonthly ? money(go.neededMonthly) + "/mo going to goals comes out of what's saved for retirement." : "None taking from the monthly surplus.") + '</small><button type="button" class="link-btn" data-rt-go="goals">Goals →</button></div>' +
-    '<div><span>Progress to the 4% number</span><b>' + (plan.progress != null ? fmtPercent0.format(Math.min(1, plan.progress)) : "—") + '</b><small>' + money(inp.split.accessible + inp.split.superValue) + ' of ' + money(plan.fiNumber) + ' (super and accessible money; your home doesn\'t count).</small></div></div>';
+    '<div><span>Progress to the 4% number</span><b>' + (plan.progress != null ? fmtPercent0.format(Math.min(1, plan.progress)) : "—") + '</b><small>' + money(inp.split.accessible + inp.split.superValue) + ' of ' + money(plan.fiNumber) + ' (super and accessible money).</small></div></div>';
   return headline + ages + sliders + check + oddsHtml + dd + lev + links +
     '<p class="ledger-note" style="margin:8px 0 0">In today\'s dollars at a real return of ' + (Math.round(inp.realReturn * 1000) / 10) + '% (Plan → Projections sets the rates). A guide, not advice: the checks above assume a steady return, spending and the 4% rule; the odds draw each year\'s return around that rate, ' + (Number(state.projection.investVolatility != null ? state.projection.investVolatility : 12)) + '% up or down typically (Plan → Projections), and spend the same each year to ' + LIVE_TO + '.</p>';
 }
@@ -93,7 +93,7 @@ export function drawdownInputs(plan, run){
   var inp = plan.inputs;
   return { retireAge: run.retireAge, preservationAge: inp.preservationAge, accessible: run.accessibleAtRetire, superBalance: run.superAtRetire,
     realReturn: inp.realReturn, annualExpenses: inp.annualExpenses, couple: getTaxPeople().length > 1,
-    homeowner: (state.properties || []).some(function(p){ return p.kind === "PPOR"; }), otherAssets: inp.split.vehicleOther || 0, otherIncome: 0 };
+    homeowner: (state.properties || []).some(function(p){ return p.kind === "PPOR"; }), otherAssets: inp.split.vehicleOther || 0, propertyByAge: inp.propertyByAge };
 }
 function drawdownHtml(plan, run){
   var di = drawdownInputs(plan, run), d = drawdownPlan(di);
@@ -104,11 +104,17 @@ function drawdownHtml(plan, run){
   }).join("");
   var say = d.pensionFrom != null
     ? 'The Age Pension starts at ' + d.pensionFrom + ' and carries about ' + Math.round(d.pensionShare * 100) + '% of spending from ' + run.retireAge + ' to 95.'
-    : 'On these numbers the assets test leaves no Age Pension — the money is enough on its own' + (d.lastsTo < 95 ? ' for a while' : '') + '.';
+    : 'The estimate includes no Age Pension payments.';
   var cap = run.superAtPreservation > TRANSFER_BALANCE_CAP * (di.couple ? 2 : 1)
     ? ' Super above the transfer balance cap (' + money(TRANSFER_BALANCE_CAP) + ' a person) has to stay in accumulation, where its earnings are taxed at 15%.' : '';
+  var initialRent = di.propertyByAge?.[run.retireAge]?.rent || 0;
+  var rentNote = initialRent > 0 ? money(initialRent) + ' in net rent in the first year. '
+    : initialRent < 0 ? money(-initialRent) + ' in net rental costs in the first year. ' : '';
+  var propertyNote = Object.keys(di.propertyByAge || {}).length
+    ? '<p class="ledger-note">' + rentNote + 'Rental cash flow includes property costs and loan repayments, before tax. Rent and equity use today’s figures while held. Sale proceeds follow the active scenario.</p>'
+    : '';
   return '<div class="rt-draw"><div class="property-section-title">After you stop</div>' +
-    '<p class="rt-draw-say ' + (d.lastsTo >= 95 ? "ok" : "bad") + '">' + (d.lastsTo >= 95 ? 'Spending ' + money(di.annualExpenses) + ' a year lasts to 95. ' : 'The money runs short at ' + d.lastsTo + '. ') + say + '</p>' +
+    '<p class="rt-draw-say ' + (d.lastsTo >= 95 ? "ok" : "bad") + '">' + (d.lastsTo >= 95 ? 'Spending ' + money(di.annualExpenses) + ' a year lasts to 95. ' : 'The money runs short at ' + d.lastsTo + '. ') + say + '</p>' + propertyNote +
     '<div class="table-scroll" role="region" aria-label="Retirement income by age" tabindex="0"><table class="rp-table rt-draw-table"><thead><tr><th scope="col">Age</th><th class="num" scope="col">Super and savings</th><th class="num" scope="col">Super minimum</th><th class="num" scope="col">Age Pension</th><th class="num" scope="col">Income</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<p class="ledger-note" style="margin:6px 0 0">From ' + di.preservationAge + ' super is an account-based pension: earnings untaxed, payments tax-free, and at least the minimum paid out each year (what isn\'t needed is saved again outside super). ' +
     'The Age Pension is for ' + (di.couple ? 'a couple' : 'a single person') + (di.homeowner ? ' who own their home' : ' who rent') + ', from ' + AGE_PENSION_AGE + ', at the rates from ' + PENSION_RATES_FROM + ' held in today\'s dollars; the home isn\'t counted, everything else is, with financial assets deemed to earn the set rates.' + cap + '</p></div>';
@@ -122,6 +128,6 @@ export function goalsFireHtml(){
   if(plan.needsAge) return '<p class="ledger-note" style="margin:0">Type your age on Plan → Retirement to see when work could become optional.</p><button type="button" class="calc-hint-link" data-plan-sub-go="retirement">Retirement →</button>';
   var inp = plan.inputs;
   return '<div class="rt-links"><div><span>The 4% number</span><b>' + money(plan.fiNumber) + '</b><small>25 years of ' + money(inp.annualExpenses) + ' a year.</small></div>' +
-    '<div><span>Progress</span><b>' + (plan.progress != null ? fmtPercent0.format(Math.min(1, plan.progress)) : "—") + '</b><small>Super and accessible money; your home doesn\'t count.</small></div>' +
+    '<div><span>Progress</span><b>' + (plan.progress != null ? fmtPercent0.format(Math.min(1, plan.progress)) : "—") + '</b><small>Super and accessible money.</small></div>' +
     '<div><span>Earliest age</span><b>' + (plan.earliest != null ? plan.earliest : "—") + '</b><small>' + (plan.earliest != null ? "On these numbers." : "Not before 75 on these numbers.") + '</small><button type="button" class="calc-hint-link" data-plan-sub-go="retirement">Retirement →</button></div></div>';
 }

@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { incomeTaxAU, marginalRateAU, medicareLevyAU } from "../src/calc/tax.js";
+import { incomeTaxAU, marginalRateAU, medicareLevyAU, currentTaxFy, personSuperRows, statutorySuperGuaranteeRate, superGuaranteeRate } from "../src/calc/tax.js";
 
 // Expected figures pinned to the AU_TAX_BRACKETS table in src/constants.js — update alongside
 // it if the brackets are re-indexed for a new financial year.
@@ -1103,4 +1103,29 @@ test("a deduction can't be claimed before its line starts", function(){
   assert.ok(Math.abs(rowDeductionAnnual(row, FY2526) - 3650 * 30 / 365) < 1e-9);
   // The later of the line's start and the claim's own start wins.
   assert.equal(deductionYearFraction({ startDate: "2026-06-01", deductibleFrom: "2026-06-16" }, FY2526), 15 / 365);
+});
+
+test("the ATO's general super guarantee rate follows the financial year", () => {
+  const rates = [[2002, 9], [2012, 9], [2013, 9.25], [2014, 9.5], [2020, 9.5], [2021, 10],
+    [2022, 10.5], [2023, 11], [2024, 11.5], [2025, 12], [2026, 12], [2027, 12]];
+  for(const [fy, rate] of rates) assert.equal(statutorySuperGuaranteeRate(fy), rate, String(fy));
+});
+
+test("salary estimates use the year's super rate while preserving saved overrides, including zero", () => {
+  const previous = { tax: state.tax, income: state.income };
+  try {
+    state.tax = { ...state.tax, sgRate: null };
+    state.income = [{ person: "Sam", incomeType: "Gross", amount: 100000, freq: "Yearly", superMode: "On top" }];
+    assert.equal(personSuperRows("Sam", { fy: 2024 }).rows[0].sg, 11500);
+    assert.equal(personSuperRows("Sam", { fy: 2025 }).rows[0].sg, 12000);
+    assert.equal(superGuaranteeRate(), statutorySuperGuaranteeRate(currentTaxFy()));
+    state.tax.sgRate = 13;
+    assert.equal(personSuperRows("Sam", { fy: 2024 }).rows[0].sg, 13000);
+    state.tax.sgRate = 0;
+    assert.equal(personSuperRows("Sam", { fy: 2025 }).rows[0].sg, 0);
+    state.tax.sgRate = "";
+    assert.equal(personSuperRows("Sam", { fy: 2025 }).rows[0].sg, 12000);
+  } finally {
+    Object.assign(state, previous);
+  }
 });

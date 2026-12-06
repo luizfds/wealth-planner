@@ -113,7 +113,7 @@ to Tax → People; those branches are removed rather than validated.
 | Manual sacrifice (`.tax-sacrifice`) | Error: "0 for none" | Error | — | Blank saved `0`; negative saved |
 | Super top-up (`.tax-topup-amt`) | None (`0`, the cap room is shown), as before | Error | — | Negative clamped |
 | Payslip gross and withheld so far (`.tax-ytd-*`) | None (`0`), as before — shown blank | Error | — | Negative clamped |
-| Super guarantee % (`#taxSgRate`) | Error | Error | 0–30 | Blank saved `0` |
+| Super guarantee % (`#taxSgRate`) | Use the financial year's rate | Error | 0–30 | Blank saved `0` |
 | Health premiums (`#taxPhiPremiums`) | Error: "0 if none" | Error | — | Blank saved `0` |
 | A return's figures (gross, allowances, withheld, RESC, RFBA, a deduction's amount) | Error: "0 if none" | Error | — | Blank saved `0` |
 | An interest account's share (`sharePct`) | All of it (100%), as its placeholder says | Error | 0–100 | **Blank saved 0%** — the account's interest left out |

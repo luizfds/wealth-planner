@@ -3,7 +3,7 @@ import { FREQS, INCOME_TYPES, SUPER_MODES, SACRIFICE_MODES, MAX_SUPER_BASE, MONT
 import { formatMoney } from "../lib/field.js";
 import { periodsOf, sumField, nextPayDate, payScheduleKindFor, daysUntil, WEEKDAY_NAMES, householdYearWindow, isActiveOn } from "../calc/ledger.js";
 import { ipNetResultAnnual, ipDepreciationAnnual, ipOwnershipMismatches, propertyOwnershipTotal, fyLabel } from "../calc/property.js";
-import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts } from "../calc/tax.js";
+import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts, statutorySuperGuaranteeRate } from "../calc/tax.js";
 import { claimItems } from "../calc/claims.js";
 import { projectWithholding } from "../calc/withholding.js";
 import { renderJuneMoves } from "./junemoves.js";
@@ -677,9 +677,11 @@ export function renderTaxSuper(){
   // Household-level, not per person: a hospital policy covers a household, and once you have a
   // spouse the surcharge is assessed on family income against family thresholds.
   // v3.154.0: the household's settings fold away below the people — set once a year, read past every day.
+  var fy = currentTaxFy();
+  var sgDefault = statutorySuperGuaranteeRate(fy);
   var settingsHtml = '<details class="tax-advanced tax-household"' + (taxUi.householdOpen ? ' open' : '') + ' data-tax-household><summary>Household settings <span class="ps-summary-line">SG, hospital cover' + (ipResult ? ', the rental' : '') + '</span></summary>' +
     '<div class="tax-global">' +
-    '<div class="proj-field"><label for="taxSgRate">Super guarantee % p.a.</label><input type="number" min="0" max="30" step="0.1" class="field-control" id="taxSgRate" value="' + (Number(state.tax.sgRate) || 11.5) + '"></div>' +
+    '<div class="proj-field"><label for="taxSgRate">Super guarantee % p.a.</label><input type="number" min="0" max="30" step="0.1" class="field-control" id="taxSgRate" aria-describedby="taxSgRateHelp" placeholder="' + sgDefault + '" value="' + escapeAttr(state.tax.sgRate ?? "") + '"><p class="field-help" id="taxSgRateHelp">Leave blank to use the ' + fyLabel(fy) + ' rate of ' + sgDefault + '%.</p></div>' +
     '<div class="proj-field"><label class="m-checkbox-field"><input type="checkbox" aria-describedby="taxPrivateCoverHelp" id="taxPrivateCover"' + (state.tax.privateHospitalCover ? " checked" : "") + '> Private hospital cover</label><p class="field-help help" id="taxPrivateCoverHelp">Private hospital cover (not extras-only) exempts you from the Medicare levy surcharge at any income.</p></div>' +
     phiPremiumFieldsHtml() +
     '<div class="proj-field"><label for="taxPhiTier">Rebate tier with insurer</label><select class="field-control" id="taxPhiTier" aria-describedby="taxPhiTierHelp">' +

@@ -205,7 +205,7 @@ export function defaultState(){
     // levy surcharge is assessed on a family basis once you have a spouse, and a policy covers a
     // household. Modelled as a family/singles switch rather than a dependants count because the
     // app has no concept of children and the switch covers the decision people actually face.
-    tax: { sgRate: 12, settings: {}, privateHospitalCover: false, familyThresholds: false },
+    tax: { sgRate: null, settings: {}, privateHospitalCover: false, familyThresholds: false },
     // 1 USD in AUD — the only cross-currency conversion this app needs, since MARKET_CURRENCY
     // only ever produces AUD or USD. Set via the Shares page's "Paste prices" box (pasting a
     // USDAUD row alongside your holdings, same GOOGLEFINANCE("CURRENCY:USDAUD") template
@@ -527,9 +527,9 @@ export var MIGRATION_STEPS = [
     if(s.projection.propertyVolatility == null || s.projection.propertyVolatility === "") s.projection.propertyVolatility = 6;
   } },
   { n: 14, name: "tax settings", run: function(s){
-    if(!s.tax) s.tax = { sgRate: 12, settings: {} };
+    if(!s.tax) s.tax = { sgRate: null, settings: {} };
     if(!s.tax.settings) s.tax.settings = {};
-    if(s.tax.sgRate == null) s.tax.sgRate = 11.5;
+    if(s.tax.sgRate == null) s.tax.sgRate = null;
     // Default false for both: assuming someone holds private hospital cover would silently zero a
     // real cost, and assuming family thresholds would halve a real one. An unset save gets the
     // conservative reading, and the toggles are right there on the card.

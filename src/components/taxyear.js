@@ -3,7 +3,7 @@ import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
 import { DEDUCTION_LABELS, deductionName } from "../constants.js";
-import { getTaxPeople, computePersonTax, currentTaxFy, todayTaxFy, taxTablesFor, phiPremiumsAnnual, deductionRows } from "../calc/tax.js";
+import { getTaxPeople, computePersonTax, currentTaxFy, todayTaxFy, taxTablesFor, phiPremiumsAnnual, deductionRows, superGuaranteeRate } from "../calc/tax.js";
 import { claimItems } from "../calc/claims.js";
 import { rentalComparison, budgetComparison, householdBudgetLines } from "../calc/closeyear.js";
 import { localDateStr } from "../lib/format.js";
@@ -237,7 +237,7 @@ function personCardHtml(person, fy){
 // Under the statements: for each one linked to an income row, what the row's pay history says it
 // should have paid (v3.47.0). A gap is usually a pay change not recorded on the row — or a typo.
 function statementChecksHtml(py, grossRows, fy){
-  var sg = Number(state.tax && state.tax.sgRate) || 0;
+  var sg = superGuaranteeRate(fy);
   var notes = (py.incomeStatements || []).filter(function(st){ return st.incomeId; }).map(function(st){
     var row = grossRows.find(function(r){ return r.id === st.incomeId; });
     if(!row) return '<li>' + escapeAttr(st.payer || "Statement") + ': its income row has gone</li>';
@@ -433,7 +433,7 @@ export function taxYearSetField(kind, person, index, key, value){
 export function taxYearFillStatements(person){
   var fy = taxYearSelected();
   var py = personYear(fy, person, true);
-  var sg = Number(state.tax && state.tax.sgRate) || 0;
+  var sg = superGuaranteeRate(fy);
   (state.income || []).filter(function(i){ return i.person === person && i.incomeType === "Gross" && i.id; }).forEach(function(row){
     py.incomeStatements.push({ payer: row.what || "", incomeId: row.id, gross: Math.round(expectedGrossForYear(row, fy, sg)), allowances: 0, withheld: 0, resc: 0, rfba: 0 });
   });

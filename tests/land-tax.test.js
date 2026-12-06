@@ -4,13 +4,15 @@ import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { calcLandTax, landTaxByState, landTaxForProperty, landTaxDetailForProperty, totalLandTax, landTaxableProperties } from "../src/calc/property.js";
 
-// Rates as at the 2025 land tax year — see LAND_TAX_BRACKETS. These assertions are worked from the
+// Rates checked for the 2026 NSW and VIC assessments and 2026–27 QLD assessment — see LAND_TAX_BRACKETS. These assertions are worked from the
 // published scales by hand, so they double as the record of what the table is supposed to say: if
 // a state revises its rates, these fail and name the bracket that moved.
 
 test("below the threshold is nil in every state", () => {
   assert.equal(calcLandTax("NSW", 1000000), 0);
-  assert.equal(calcLandTax("NSW", 1075000), 100);   // exactly at the threshold: base only
+  assert.equal(calcLandTax("NSW", 1074999), 0);
+  assert.equal(calcLandTax("NSW", 1075000), 0);
+  assert.equal(calcLandTax("NSW", 1075001), 100.016);
   assert.equal(calcLandTax("VIC", 49999), 0);
   assert.equal(calcLandTax("QLD", 599999), 0);
 });
@@ -22,6 +24,7 @@ test("NSW: $100 + 1.6% above the general threshold", () => {
 
 test("NSW: the premium bracket takes over above $6,571,000", () => {
   // $7,571,000 is $1,000,000 over -> 88,036 + 2%
+  assert.equal(calcLandTax("NSW", 6571000), 88036);
   assert.equal(calcLandTax("NSW", 7571000), 88036 + 20000);
   // Just under the premium threshold still uses the general rate.
   assert.equal(Math.round(calcLandTax("NSW", 6570000)), Math.round(100 + 0.016 * (6570000 - 1075000)));
@@ -35,15 +38,29 @@ test("VIC: the bottom brackets are flat amounts, not marginal", () => {
 });
 
 test("VIC: marginal brackets start at $300,000", () => {
-  assert.equal(calcLandTax("VIC", 400000), 1350 + 0.003 * 100000);
+  assert.equal(calcLandTax("VIC", 300000), 1350);
+  assert.equal(calcLandTax("VIC", 400000), 1650);
+  assert.equal(calcLandTax("VIC", 600000), 2250);
+  assert.equal(calcLandTax("VIC", 700000), 2850);
+  assert.equal(calcLandTax("VIC", 1000000), 4650);
   assert.equal(calcLandTax("VIC", 1500000), 4650 + 0.009 * 500000);
-  assert.equal(calcLandTax("VIC", 4000000), 31650 + 0.0265 * 1000000);
+  assert.equal(calcLandTax("VIC", 1800000), 11850);
+  assert.equal(calcLandTax("VIC", 2000000), 15150);
+  assert.equal(calcLandTax("VIC", 3000000), 31650);
+  assert.equal(calcLandTax("VIC", 4000000), 58150);
 });
 
 test("QLD: individual scale", () => {
-  assert.equal(calcLandTax("QLD", 800000), 500 + 0.01 * 200000);
+  assert.equal(calcLandTax("QLD", 600000), 500);
+  assert.equal(calcLandTax("QLD", 800000), 2500);
+  assert.equal(calcLandTax("QLD", 1000000), 4500);
   assert.equal(calcLandTax("QLD", 2000000), 4500 + 0.0165 * 1000000);
-  assert.equal(calcLandTax("QLD", 4000000), 37500 + 0.0125 * 1000000);
+  assert.equal(calcLandTax("QLD", 3000000), 37500);
+  assert.equal(calcLandTax("QLD", 4000000), 50000);
+  assert.equal(calcLandTax("QLD", 5000000), 62500);
+  assert.equal(calcLandTax("QLD", 6000000), 80000);
+  assert.equal(calcLandTax("QLD", 10000000), 150000);
+  assert.equal(calcLandTax("QLD", 11000000), 172500);
 });
 
 test("a state with no table returns null, not zero", () => {

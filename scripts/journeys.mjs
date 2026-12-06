@@ -44,8 +44,8 @@
 //                 share outside 0–100 is said beside the field and nothing is saved; closing the editor cancels it
 //   propvalidation — Property's number fields (#263): a cleared value, land value or loan balance, a negative price, an
 //                 ownership or investment share outside 0–100 is said beside the field and nothing is saved
-//   taxvalidation — Tax's number fields (#263): a cleared HELP balance, SG rate, sacrifice or statement figure isn't
-//                 saved as 0; hours over 168 aren't clamped; an interest account's share left blank is 100%, not 0%
+//   taxvalidation — Tax's number fields (#263): a cleared HELP balance, sacrifice or statement figure isn't
+//                 saved as 0; clearing SG uses the year's rate; an interest account's share left blank is 100%
 //   calcvalidation — the purchase and invest calculators (#263): a cleared price, rate or initial amount isn't 0, and a
 //                 deposit over 100% or a term of 0 years is said, not clamped
 //   scenariocalcfields — the purchase and invest calculators on the shared field (#254): skin, 44px, 16px text and
@@ -4083,8 +4083,8 @@ const JOURNEYS = {
       check(await page.evaluate(s => !document.querySelector(s).hasAttribute("aria-invalid"), sel), key + " still marked once it reads");
     }
   },
-  // #263: Tax's number fields — a cleared figure is said beside the field and nothing is saved (before, a cleared SG rate
-  // saved 0 and an interest account's share left blank saved 0%, though its placeholder says 100).
+  // #263: Tax's required fields show errors for invalid figures. Optional SG and interest share
+  // fields use their documented defaults when cleared.
   async taxvalidation(page){
     await quiet(page);
     const marked = sel => page.evaluate(s => { const el = document.querySelector(s); const msg = el && document.getElementById(el.id + "-error");
@@ -4110,9 +4110,14 @@ const JOURNEYS = {
     await go(page, "tax", "data-tax-sub", "year");
     await page.evaluate(() => document.querySelectorAll("#taxSuperBody details").forEach(d => { d.open = true; }));
     const sg = await stored(page, "state.tax.sgRate");
+    await page.fill("#taxSgRate", "-1");
+    check(await stored(page, "state.tax.sgRate") === sg, "a negative SG rate saved");
+    check(await marked("#taxSgRate"), "a negative SG rate isn't marked with a message");
     await page.fill("#taxSgRate", "");
-    check(await stored(page, "state.tax.sgRate") === sg, "clearing the SG rate saved " + await stored(page, "state.tax.sgRate"));
-    check(await marked("#taxSgRate"), "a cleared SG rate isn't marked with a message");
+    check(await stored(page, "state.tax.sgRate") === null, "clearing SG should select the financial year's rate");
+    check(!(await marked("#taxSgRate")), "clearing SG left an error");
+    const rate = await page.locator("#taxSgRate").getAttribute("placeholder");
+    check((await page.locator("#taxSgRateHelp").innerText()).includes(rate + "%"), "automatic SG rate isn't explained");
     const sac = '#taxSuperBody [data-tax-person="' + person + '"] .tax-sacrifice';
     await page.locator('#taxSuperBody [data-tax-person="' + person + '"] .tax-sac-fold').evaluate(d => { d.open = true; }); // folded since November 2026
     const sacWas = await setting("superSacrificeAnnual");
@@ -5212,7 +5217,7 @@ const JOURNEYS = {
     await fill(page.locator('#taxSgRate'),'13');
     check(await stored(page,'state.tax.sgRate') === 13, 'SG rate did not save');
     await fill(page.locator('#taxSgRate'),'');
-    check(await stored(page,'state.tax.sgRate') === 13 && await page.locator('#taxSgRate').getAttribute('aria-invalid') === 'true', 'blank SG rate accepted');
+    check(await stored(page,'state.tax.sgRate') === null && await page.locator('#taxSgRate').getAttribute('aria-invalid') !== 'true', 'blank SG did not restore the automatic rate');
     await fill(page.locator('#taxSgRate'),'13');
     await page.locator('#taxPhiLine').selectOption('');
     await fill(page.locator('#taxPhiPremiums'),'2000');
@@ -5581,6 +5586,12 @@ const JOURNEYS = {
     await date.fill('2020-01-01'); await date.press('Tab');
     check(await saved('purchaseDate') === '2020-01-01', "purchase date did not save");
     const region = page.locator(panel + '.prop-state');
+    await region.selectOption('NSW');
+    const rateNote = page.locator(panel + '.vp-landtax-note');
+    check((await rateNote.innerText()).includes('2026 assessment. Checked 6 Dec 2026'), 'NSW land tax verification date is missing');
+    check(await rateNote.getByRole('link', { name: 'Revenue NSW' }).count() === 1, 'NSW rates source is missing');
+    await region.selectOption('QLD');
+    check((await rateNote.innerText()).includes('2026–27 assessment. Checked 6 Dec 2026'), 'QLD assessment year is missing');
     await region.selectOption('Other');
     check(await saved('state') === 'Other', "land-tax state did not save");
     await region.focus();

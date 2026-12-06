@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion } from "../calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
 import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
@@ -50,7 +50,7 @@ const limitLabel = {
 function openSource(source){
   if(source.kind === "transactions"){
     return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
-      line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "" });
+      line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "", merchant:source.merchant || "" });
   }
   if(source.kind === "accounts") return showPage("accounts");
   if(source.month) applyPeriod(yearStartOf(householdYearBasis(),source.month),source.month);
@@ -59,6 +59,13 @@ function openSource(source){
   const target = document.getElementById("expensesSub-"+source.kind);
   target?.setAttribute("tabindex","-1");
   target?.focus({preventScroll:true});
+}
+
+// Conversation state belongs to this app session, including while the dialog is closed.
+const PIP_HISTORY_LIMIT = 12;
+let conversation = null;
+function newConversation(){
+  return { household:state, scenario:currentScenario(), messages:[], context:null, budgetContext:null, clarification:null, lastSource:null };
 }
 
 function openMoneyQuestions(opener){
@@ -99,7 +106,8 @@ function openMoneyQuestions(opener){
   modelButton.textContent = enableLabel;
   const alive = new AbortController();
   let model = null, download = null, busy = false;
-  let nextSource = null, lastSource = null, context = null, budgetContext = null, clarification = null, household = state;
+  let nextSource = null;
+  if(conversation?.household!==state || conversation.scenario!==currentScenario()) conversation = newConversation();
   const close = ()=>requestCloseActiveOverlay();
   if(useWebLLM) window.addEventListener("storage",event=>{
     if((event.key === PIP_WEBLLM_KEY || event.key === null) && !pipWebLLMEnabled()) close();
@@ -183,8 +191,8 @@ function openMoneyQuestions(opener){
   });
 
   function resetConversation(){
-    log.replaceChildren();
-    context = null; budgetContext = null; clarification = null; lastSource = null; household = state;
+    log.querySelectorAll(".money-questions-exchange").forEach(exchange=>exchange.remove());
+    conversation = newConversation();
   }
 
   async function ask(value){
@@ -196,24 +204,17 @@ function openMoneyQuestions(opener){
       return;
     }
     menu.close();
-    if(household !== state) resetConversation();
     const scenario = currentScenario();
+    if(conversation.household!==state || conversation.scenario!==scenario) resetConversation();
+    const thread = conversation;
     const today = localDateStr();
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
-    const conversational = slash ? null : pipConversationReply(question,lastSource);
-    const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,budgetContext) : null;
-    const builtIn = conversational || budget || (slash && answerPipCommand(slash.command,slash.args,opts,context));
-    let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,context,clarification);
-    const exchange = append(log,"div",null,"money-questions-exchange");
-    const bubble = append(exchange,"p",null,"money-question-text");
-    append(bubble,"span","You: ","visually-hidden");
-    bubble.append(document.createTextNode(question));
-    const card = append(exchange,"div",null,"money-question-answer");
-    const speaker = append(card,"div",null,"money-question-speaker");
-    append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
-    append(speaker,"span","Pip");
-    if(log.children.length > 12) log.firstElementChild.remove();
+    const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
+    const budget = useWebLLM && !slash && !conversational ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
+    const builtIn = conversational || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
+    let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
+    const card = addExchange(question);
     input.value = "";
 
     let followAnswer = true;
@@ -237,10 +238,11 @@ function openMoneyQuestions(opener){
         modelStatus.textContent = "WebLLM couldn’t finish. Enable it again to retry.";
         testDetail?.("Setup","Enable again to retry");
       }else modelStatus.textContent = readyLabel;
-      if(household !== state){ resetConversation(); return; }
-      if(result.question){
-        const candidate = answerMoneyQuestion(result.question,opts,context);
-        if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = result.question; }
+      if(thread.household!==state || thread.scenario!==currentScenario()){ resetConversation(); return; }
+      const grounded = result.question && groundPipInterpretation(question,result.question,opts);
+      if(grounded){
+        const candidate = answerMoneyQuestion(grounded,opts,thread.context);
+        if(candidate.source && !candidate.canInterpret){ answer = candidate; interpreted = grounded; }
       }
       const outcome = {timeout:"timed out",failed:"failed during inference"};
       answerMethod = interpreted ? "Interpreted by WebLLM · "+elapsed :
@@ -257,15 +259,37 @@ function openMoneyQuestions(opener){
     }
     testDetail?.("Last answer",answerDetail || answerMethod);
     if(!conversational){
-      budgetContext = budget?.budgetContext || null;
-      clarification = answer.clarification || null;
-      if(!clarification){
-        context = answer.context || null;
-        lastSource = answer.source;
+      thread.budgetContext = budget?.budgetContext || null;
+      thread.clarification = answer.clarification || null;
+      if(!thread.clarification){
+        thread.context = answer.context || null;
+        thread.lastSource = answer.source;
       }
     }
+    const turn = {question,answer,interpreted,method:useWebLLM && !conversational ? answerMethod : ""};
+    thread.messages.push(turn);
+    if(thread.messages.length>PIP_HISTORY_LIMIT) thread.messages.shift();
+    renderAnswer(card,turn);
+    if(followAnswer) log.scrollTop = log.scrollHeight;
+  }
+
+  function addExchange(question){
+    const exchange = append(log,"div",null,"money-questions-exchange");
+    const bubble = append(exchange,"p",null,"money-question-text");
+    append(bubble,"span","You: ","visually-hidden");
+    bubble.append(document.createTextNode(question));
+    const card = append(exchange,"div",null,"money-question-answer");
+    const speaker = append(card,"div",null,"money-question-speaker");
+    append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
+    append(speaker,"span","Pip");
+    const exchanges = log.querySelectorAll(".money-questions-exchange");
+    if(exchanges.length > PIP_HISTORY_LIMIT) exchanges[0].remove();
+    return card;
+  }
+
+  function renderAnswer(card,{answer,interpreted,method}){
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
-    if(useWebLLM && !conversational) append(card,"p",answerMethod);
+    if(method) append(card,"p",method);
     if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows?.length){
@@ -286,8 +310,9 @@ function openMoneyQuestions(opener){
       button.type = "button";
       button.addEventListener("click",()=>{ menu.show(); input.focus({preventScroll:true}); });
     }
-    if(followAnswer) log.scrollTop = log.scrollHeight;
   }
+
+  for(const turn of conversation.messages) renderAnswer(addExchange(turn.question),turn);
 
   form.addEventListener("submit",event=>{ event.preventDefault(); ask(input.value); });
   dialog.addEventListener("keydown",event=>{
@@ -306,6 +331,7 @@ function openMoneyQuestions(opener){
     else opener.focus({preventScroll:true});
   });
   dialog.showModal();
+  log.scrollTop = log.scrollHeight;
   dialog.querySelector("[data-money-question-close]").focus();
 }
 

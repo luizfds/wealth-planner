@@ -1,8 +1,9 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion } from "../src/calc/moneyquestions.js";
+import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../src/calc/moneyquestions.js";
 import { demoHousehold } from "../src/calc/demo.js";
+import { filterEntries } from "../src/calc/cashflowlist.js";
 import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
 
 const lines = [
@@ -104,7 +105,7 @@ test("understands short follow-ups, merchants, weeks, rolling dates and explicit
   const opts = {...options,household};
   const merchant = ask("How much at Example Cafe this week?",null,opts);
   assert.match(merchant.title,/^\$20\.00 spent/);
-  assert.equal(merchant.source.text,"example cafe");
+  assert.equal(merchant.source.merchant,"Example Café");
   assert.equal(merchant.source.from,"2026-11-02");
   assert.equal(merchant.source.to,"2026-11-05");
   assert.equal(ask("Groceries last month?").title,"$50.00 spent · Groceries");
@@ -112,9 +113,9 @@ test("understands short follow-ups, merchants, weeks, rolling dates and explicit
   assert.equal(ask("Spent from 2026-11-02 to 2026-11-04?",null,opts).title,"$190.00 spent");
   assert.equal(ask("How much have I spent in the past 2 days?",null,opts).title,"$20.00 spent");
   assert.equal(ask("How much did I spend at Example Cafe in the last 30 days?",null,opts).title,"$20.00 spent · Example Café");
-  assert.equal(ask("How much did I spend at Example Cafe during this month?",null,opts).source.text,"example cafe");
+  assert.equal(ask("How much did I spend at Example Cafe during this month?",null,opts).source.merchant,"Example Café");
   assert.equal(ask("How much did I spend on 2026-02-30?").source,null);
-  assert.equal(ask("What about last week?",merchant.context,opts).source.text,"example cafe");
+  assert.equal(ask("What about last week?",merchant.context,opts).source.merchant,"Example Café");
 });
 
 test("ranks complete split purchases once and groups recorded spending by category",()=>{
@@ -211,11 +212,11 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
     assert.deepEqual(result.answer,ask(result.interpreted,null,opts),phrase);
   }
   const first = answerPipQuestion(cases[0][0],opts).answer;
-  assert.equal(first.source.text,"fern grocer");
+  assert.equal(first.source.merchant,"Fern Grocer");
   assert.equal(answerPipQuestion("What about last month?",opts,first.context).answer.title,"$17.00 spent · Fern Grocer");
 
   for(const phrase of [
-    "What did I shell out over at Unknown Shop?",
+    "How much went to Unknown Shop?",
     "How much went to Paper Boat Café or Fern Grocer?",
     "What did I shell out over at Fern Grocer the week before Christmas?",
     "What did I shell out over at Fern Grocer on 2026-02-30?",
@@ -264,7 +265,7 @@ test("Pip asks which Monday, then answers the original merchant and keeps the or
   const older = answerPipQuestion("2026-10-26",opts,null,first.clarification).answer;
   assert.equal(older.title,"$17.00 spent · Fern Grocer");
   assert.equal(older.source.from,"2026-10-26");
-  assert.equal(older.source.text,"fern grocer");
+  assert.equal(older.source.merchant,"Fern Grocer");
   const month = answerPipQuestion("What about this month?",opts,older.context).answer;
   assert.equal(month.title,"$62.00 spent · Fern Grocer");
 
@@ -301,7 +302,7 @@ test("Pip carries a merchant and its dates through account filters, account choi
   assert.equal(card.title,"$30.00 spent · Fern Grocer · Example Credit");
   assert.equal(card.source.account,"Example Credit");
   assert.equal(card.source.from,"2026-11-01");
-  assert.equal(card.source.text,"fern grocer");
+  assert.equal(card.source.merchant,"Fern Grocer");
   const priorMonth = answerPipQuestion("Last month?",opts,card.context).answer;
   assert.equal(priorMonth.title,"$25.00 spent · Fern Grocer · Example Credit");
   assert.equal(answerPipQuestion("And all accounts?",opts,priorMonth.context).answer.title,"$37.00 spent · Fern Grocer");
@@ -326,4 +327,68 @@ test("Pip carries a merchant and its dates through account filters, account choi
   const resolved = answerPipQuestion("Example Credit",multiple,second.context,needAccount.clarification).answer;
   assert.equal(resolved.title,"$30.00 spent · Fern Grocer · Example Credit");
   assert.equal(resolved.source.from,"2026-11-02");
+});
+
+test("Pip resumes a weekday clarification for a shop without recorded transactions",()=>{
+  const opts = {...options,household:{...options.household,accounts:[{id:"card",name:"Example Credit",type:"credit"}]}};
+  const clarification = answerPipQuestion("What did I shell out at Glimmer Café on Monday?",opts).answer;
+  assert.equal(clarification.title,"Which Monday?");
+  const completed = answerPipQuestion("last Monday.",opts,null,clarification.clarification).answer;
+  assert.equal(completed.title,"No spending logged · glimmer cafe");
+  assert.equal(completed.source.from,"2026-11-02");
+  assert.equal(completed.source.to,"2026-11-02");
+  assert.equal(completed.source.merchant,"glimmer cafe");
+  const filtered = answerPipQuestion("Only on the credit card.",opts,completed.context).answer;
+  assert.deepEqual(filtered.source,{...completed.source,account:"Example Credit"});
+});
+
+test("Pip extracts one date range, one shop and one card without broadening the source filters",()=>{
+  const accounts = [{id:"card",name:"Example Credit",type:"credit"},{id:"bank",name:"Example Debit",type:"everyday"}];
+  const transactions = [
+    {date:"2026-11-02",what:"Fern Grocer",amount:42,account:"Example Credit"},
+    {date:"2026-11-03",what:"Fern Grocer",amount:15,account:"Example Credit"},
+    {date:"2026-11-03",what:"Fern Grocer",amount:77,account:"Example Debit"},
+    {date:"2026-11-02",what:"Fern Grocer Express",amount:110,account:"Example Credit"},
+    {date:"2026-11-04",what:"Fern Grocer",amount:99,account:"Example Credit"},
+    {date:"2026-11-02",what:"Sample shop",amount:90,account:"Fern Grocer"},
+    {date:"2026-10-02",what:"Fern Grocer",amount:35,account:"Example Credit"}
+  ];
+  const opts = {...options,household:{...options.household,accounts,transactions}};
+  for(const question of [
+    "How much did I spend at Fern Grocer between 2 Nov 2026 and 03/11/2026 on the credit card?",
+    "How much did I spend on the credit card at Fern Grocer from 02/11/2026 to 2026-11-03?",
+    "What did I shell out at Fern Grocer from 02/11/2026 to 3 November 2026 using Example Credit?"
+  ]){
+    const {answer} = answerPipQuestion(question,opts);
+    assert.equal(answer.title,"$57.00 spent · Fern Grocer · Example Credit",question);
+    assert.deepEqual(answer.source,{kind:"transactions",merchant:"Fern Grocer",account:"Example Credit",
+      from:"2026-11-02",to:"2026-11-03",category:"",line:""});
+    const matching = filterEntries(transactions.map(({what,...row})=>({...row,label:what,kind:"out"})),{...answer.source,direction:"out"});
+    assert.deepEqual(matching.map(row=>row.amount),[42,15],question);
+  }
+  assert.equal(answerPipQuestion("How much did I spend at Fern Grocer last month on my credit card?",opts).answer.title,
+    "$35.00 spent · Fern Grocer · Example Credit");
+  assert.equal(answerPipQuestion("How much did I spend at Fern this month?",opts).answer.title,"Which merchant should I use?");
+  for(const question of [
+    "How much did I spend at Fern Grocer on 31/11/2026?",
+    "How much did I spend at Fern Grocer from 3 Nov 2026 to 2 Nov 2026?",
+    "How much did I spend at Fern Grocer before 3 Nov 2026?",
+    "How much did I spend at Fern Grocer on 2/11?",
+    "How much did I shell out at Fern Grocer using cash?"
+  ]) assert.equal(answerPipQuestion(question,opts).answer.source,null,question);
+
+  const more = {...opts,household:{...opts.household,accounts:[...accounts,{id:"travel",name:"Travel Card",type:"credit"}]}};
+  const first = answerPipQuestion("How much did I spend at Fern Grocer on 2 November 2026 on the credit card?",more).answer;
+  assert.equal(first.title,"Which account should I use?");
+  assert.equal(first.source,null);
+  assert.equal(answerPipQuestion("Example Credit",more,null,first.clarification).answer.title,
+    "$42.00 spent · Fern Grocer · Example Credit");
+});
+
+test("Pip keeps the user's dates when an optional model supplies a different period",()=>{
+  const question = "What amount did my records put against Glimmer Café last month?";
+  assert.equal(groundPipInterpretation(question,"How much did I spend at Glimmer Café this month?",options),
+    "How much did I spend at Glimmer Café 2026-10?");
+  assert.equal(groundPipInterpretation(question+" On my credit card","How much did I spend at Glimmer Café this month?",options),null);
+  assert.equal(groundPipInterpretation("What amount did I use on 12/4?","How much did I spend this month?",options),null);
 });

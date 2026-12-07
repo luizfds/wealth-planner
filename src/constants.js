@@ -65,10 +65,22 @@ export var INVEST_LEG_TYPES = [
   { key: "Other", label: "Other investment", defaultGrowthRate: 6 }
 ];
 
-// ATO Maximum Super Contribution Base — the annual ordinary-time-earnings ceiling above which
-// employer SG isn't compulsory. A single annual figure under the "Payday Super" reform effective
-// 1 July 2026; indexed each financial year, so revisit this each July.
-export var MAX_SUPER_BASE = 270830;
+// ATO Maximum Super Contribution Base — the ordinary-time-earnings ceiling above which
+// employer SG isn't compulsory, by the financial year starting 1 July. Up to 30 June 2026 it
+// was a quarterly figure (the annual equivalent below assumes earnings spread evenly across the
+// four quarters, which is what this app's annual model does); from 1 July 2026, under the
+// "Payday Super" reform, it is a single annual figure: the concessional cap × 100 ÷ SG rate,
+// rounded down to the nearest $10 ($32,500 × 100 ÷ 12 = $270,830). Indexed each financial year,
+// so revisit this each July.
+// https://www.ato.gov.au/tax-rates-and-codes/key-superannuation-rates-and-thresholds/super-guarantee
+export var MAX_SUPER_BASES = [
+  { from: 2026, base: 270830 },
+  { from: 2025, base: 250000 },  // 4 × $62,500 per quarter
+  { from: 2024, base: 260280 },  // 4 × $65,070 per quarter
+  { from: 2023, base: 249080 },  // 4 × $62,270 per quarter
+  { from: 2022, base: 240880 },  // 4 × $60,220 per quarter
+  { from: 2021, base: 235680 }   // 4 × $58,920 per quarter
+];
 
 // ATO general Super Guarantee percentages, by the financial year starting 1 July when
 // each rate took effect. The latest rate applies from 2025–26 onwards.
@@ -169,7 +181,11 @@ export var STAMP_DUTY_BRACKETS = {
     {from:38000, to:103000, base:525, rate:0.0175},
     {from:103000, to:387000, base:1662, rate:0.035},
     {from:387000, to:1290000, base:11602, rate:0.045},
-    {from:1290000, to:Infinity, base:52237, rate:0.055}
+    {from:1290000, to:3870000, base:52237, rate:0.055},
+    // Item 280: premium transfer duty on residential property over $3,870,000 — $194,137 + 7% on
+    // the excess (Revenue NSW, 2026–27). $194,137 is the general duty at the threshold itself
+    // ($52,237 + $2,580,000 × 5.5%), so the scale stays continuous across it.
+    {from:3870000, to:Infinity, base:194137, rate:0.07}
   ],
   VIC: [
     {from:0, to:25000, base:0, rate:0.014},

@@ -4,7 +4,7 @@ import { state } from "../state.js";
 import { toAudAmount, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, scenarioTotals, currentScenario, scenarioLegChanges, scenarioLegContext } from "./engine.js";
 import { ipProperties, propertyIlliquidEquityToday, propertyLoanRepaymentMonthly } from "./property.js";
 import { sumField } from "./ledger.js";
-import { getTaxPeople, computePersonTax } from "./tax.js";
+import { getTaxPeople, annualSuperContributions } from "./tax.js";
 import { projectionRatios } from "./actuals.js";
 
 // ---------------- Financial independence, the Australian way ----------------
@@ -118,15 +118,6 @@ export function realReturnRate(){
   var nominal = (Number(state.projection.investReturnRate) || 0) / 100;
   var inflation = (Number(state.projection.inflationRate) || 0) / 100;
   return (1 + nominal) / (1 + inflation) - 1;
-}
-
-// Net annual super contributions across everyone with income — employer SG plus salary sacrifice,
-// after the 15% contributions tax, which is what actually lands in the account.
-export function annualSuperContributions(){
-  return getTaxPeople().reduce(function(sum, person){
-    var t = computePersonTax(person);
-    return sum + (t.superNet || 0);
-  }, 0);
 }
 
 // One run of the plan at a given retirement age, in today's dollars.

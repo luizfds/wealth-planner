@@ -3,10 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { state, defaultInvestConfig, defaultPurchaseConfig } from "../src/state.js";
 import {
-  computeNetWorthSeries, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, runwayMonths,
+  computeNetWorthSeries, scenarioTotals, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, runwayMonths,
   actualAssetGrowthLastMonth, staleAssets
 } from "../src/calc/engine.js";
-import { computePersonTax } from "../src/calc/tax.js";
+import { computePersonTax, annualSuperContributions } from "../src/calc/tax.js";
+import { simulateRetirementAt } from "../src/calc/fire.js";
 
 // computeNetWorthSeries() is a module-level singleton consumer (imports { state } directly),
 // so these tests reset every field it touches before each one rather than constructing a fresh
@@ -57,6 +58,33 @@ test("invest leg 'manual' mode splits the surplus between the leg and the generi
   // compounds in the generic portfolio as before — the combined total must be identical to the
   // single-bucket case, only the split between the two changes.
   assert.ok(Math.abs(series[1].y - 72000) < 1e-6);
+});
+
+// Item 277 (M1): the projection used to compound only today's super balance, while the FIRE
+// page added each working year's contributions — the two disagreed by six figures over a
+// working life. The projection must now add the same yearly contribution, and agree with FIRE.
+test("the projection adds future super contributions, agreeing with the FIRE page", function(){
+  resetState();
+  // One $120,000 salary, super on top; the only asset is super, so the portfolio is super only.
+  state.income = [{ what: "Salary", classification: "", account: "", incomeType: "Gross", person: "Alex", amount: 10000, freq: "Monthly", superMode: "On top" }];
+  state.assets = [{ what: "Super", category: "Super", amount: 50000 }];
+  state.projection = { horizonYears: 10, investReturnRate: 5, propertyAppreciationRate: 0, inflationRate: 0, rateShockPct: 0 };
+  // Spend exactly the take-home, so the monthly surplus is $0 and nothing but super moves.
+  var netMonthly = scenarioTotals("Test").netMonthly;
+  state.shared = [{ what: "Living costs", classification: "", account: "", amount: netMonthly, freq: "Monthly" }];
+  var contrib = annualSuperContributions();
+  // $120,000 at 12% SG, after 15% contributions tax: $12,240/yr (and $122,400 over the 10 years
+  // this test spans — the figure the old projection was missing, before any growth).
+  assert.ok(Math.abs(contrib - 12240) < 1e-6, "yearly net contribution: " + contrib);
+  var series = computeNetWorthSeries("Test", 10);
+  var expected = 50000 * Math.pow(1.05, 10) + contrib * ((Math.pow(1.05, 10) - 1) / 0.05);
+  assert.ok(Math.abs(series[0].y - 50000) < 1e-6, "year 0 is today's super only");
+  assert.ok(Math.abs(series[10].y - expected) < 5, "projection super at year 10: " + series[10].y + " vs " + expected);
+  // The FIRE page's super at the same retirement age, on the same return, must agree.
+  var run = simulateRetirementAt(50, { currentAge: 40, preservationAge: 60, realReturn: 0.05,
+    split: { accessible: 0, superValue: 50000 }, superContributions: contrib,
+    annualSavings: 0, annualExpenses: 0, propertyByAge: {} });
+  assert.ok(Math.abs(run.superAtRetire - expected) < 1e-6, "FIRE super at retirement: " + run.superAtRetire + " vs " + expected);
 });
 
 test("invest leg's initial lump sum is reallocated out of the generic portfolio, not duplicated", function(){
@@ -112,10 +140,12 @@ test("retirement stops pay but rent keeps flowing", function(){
   state.projection.incomeGrowthRate = 0;
   var series = computeNetWorthSeries("Test", 4, { retireYear: 2 });
   var inc = yearlyIncrements(series);
-  // Year 1 (working): take-home plus $24,000/yr rent. Years 2–4 (retired): rent alone —
-  // the drop from year 1 to year 2 is exactly the year's take-home, nothing else.
+  // Year 1 (working): take-home plus $24,000/yr rent plus the year's super contributions.
+  // Years 2–4 (retired): rent alone — the drop from year 1 to year 2 is the year's take-home
+  // plus the super contributions that stop with the pay (item 277).
   var takeHome = computePersonTax("Sam").netTakeHome;
-  assert.ok(Math.abs((inc[0] - inc[1]) - takeHome) < 1, "only the pay stops: drop " + (inc[0] - inc[1]) + " vs take-home " + takeHome);
+  var contrib = annualSuperContributions();
+  assert.ok(Math.abs((inc[0] - inc[1]) - (takeHome + contrib)) < 1, "only the pay stops: drop " + (inc[0] - inc[1]) + " vs take-home + super " + (takeHome + contrib));
   assert.ok(Math.abs(inc[1] - 24000) < 1, "rent in the first retired year: " + inc[1]);
   assert.ok(Math.abs(inc[2] - 24000) < 1, "rent in the second retired year: " + inc[2]);
   assert.ok(Math.abs(inc[3] - 24000) < 1, "rent in the third retired year: " + inc[3]);

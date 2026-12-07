@@ -43,8 +43,10 @@ test("first-home exemptions and the ends of the concession ranges use each state
 });
 
 test("the planner's first-home estimate phases in general duty between published thresholds", () => {
-  // Halfway through each range, the estimate uses 50% of general duty.
-  assert.deepEqual(stampDutyFigures("NSW", 900000, true), { duty: 17343.50, saving: 17343.50 });
+  // NSW follows Duties Act 1997 s78A(2) — the concession tapers, so halfway through the range
+  // the duty is $19,593.50 (saving $15,093.50), not half the general duty. VIC tapers the duty
+  // itself, so its midpoint is half the general duty.
+  assert.deepEqual(stampDutyFigures("NSW", 900000, true), { duty: 19593.50, saving: 15093.50 });
   assert.deepEqual(stampDutyFigures("VIC", 675000, true), { duty: 17785, saving: 17785 });
 });
 

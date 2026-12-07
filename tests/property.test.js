@@ -53,15 +53,33 @@ test("standardStampDuty returns null for an unmodelled state (caller lets the us
   assert.equal(standardStampDuty("Other", 500000), null);
 });
 
-test("calcStampDuty applies the NSW first-home-buyer exemption/taper", function(){
+test("calcStampDuty applies the NSW first-home-buyer concession (Duties Act 1997 s78A(2))", function(){
   var rule = FHB_RULES.NSW;
   assert.equal(calcStampDuty("NSW", rule.exemptUpTo, true), 0);
   var standardAtConcessionCap = standardStampDuty("NSW", rule.concessionUpTo);
   assert.ok(Math.abs(calcStampDuty("NSW", rule.concessionUpTo, true) - standardAtConcessionCap) < 1e-9);
-  // Halfway through the taper band should be roughly half the standard duty.
-  var mid = (rule.exemptUpTo + rule.concessionUpTo) / 2;
-  var standardAtMid = standardStampDuty("NSW", mid);
-  assert.ok(Math.abs(calcStampDuty("NSW", mid, true) - standardAtMid / 2) < 1);
+  // Revenue NSW worked examples (2026–27 rates): the *concession* tapers, not the duty —
+  // Duty = N − [(1,000,000 − V) / 200,000 × D]. The old formula tapered the duty itself and
+  // understated each of these (by $2,250 at $900k).
+  assert.ok(Math.abs(calcStampDuty("NSW", 850000, true) - 9796.75) < 1e-9);
+  assert.ok(Math.abs(calcStampDuty("NSW", 900000, true) - 19593.50) < 1e-9);
+  assert.ok(Math.abs(calcStampDuty("NSW", 950000, true) - 29390.25) < 1e-9);
+});
+
+test("calcStampDuty keeps the VIC first-home-buyer taper (duty × (value − 600,000) ÷ 150,000)", function(){
+  // Duties Act 2000 (Vic) s57JA(3) tapers the duty itself, unlike NSW — $700,000 is
+  // $37,070 × 100/150 = $24,713.33 (the SRO's $24,713 is the same figure rounded to the dollar).
+  assert.equal(calcStampDuty("VIC", 600000, true), 0);
+  assert.ok(Math.abs(calcStampDuty("VIC", 700000, true) - 37070 * 100 / 150) < 0.01);
+  assert.ok(Math.abs(calcStampDuty("VIC", 750000, true) - standardStampDuty("VIC", 750000)) < 1e-9);
+});
+
+// Item 280: NSW premium transfer duty (Revenue NSW, 2026–27) — $194,137 + 7% over $3,870,000.
+test("standardStampDuty NSW applies the premium band above $3,870,000", function(){
+  assert.ok(Math.abs(standardStampDuty("NSW", 3870000) - 194137) < 1e-9, "the scale stays continuous across the threshold");
+  assert.ok(Math.abs(standardStampDuty("NSW", 4000000) - 203237) < 1e-9, "Revenue NSW's own example");
+  assert.ok(Math.abs(standardStampDuty("NSW", 5000000) - 273237) < 1e-9);
+  assert.ok(Math.abs(calcStampDuty("NSW", 5000000, false) - 273237) < 1e-9);
 });
 
 test("calcLMI is $0 at or under 80% LVR, and scales up with the loan amount above it", function(){

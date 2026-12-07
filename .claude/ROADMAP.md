@@ -4894,19 +4894,19 @@ expected amount in the received form and flag it when the actual differs.
 Done when: logging a pay offers the expected take-home; a short rent month names the reason from the
 statement.
 
-## 277. `[ ]` M1 — Projections never add future super contributions
+## 277. `[~]` M1 — Projections never add future super contributions
 Do: High — the projection in `src/calc/engine.js` only compounds today's super balance (`superBalance`, lines 305/449) and has no `superNet` reference, while `src/calc/fire.js:163` adds `superContrib` yearly, so the two calculators disagree. A $120k salary over 10 years leaves $122,400 missing from the projection, ~$300k+ over 20 years, and the Plan/retirement projection understates super at retirement by six figures while the FIRE page shows a larger number for the same household. Thread the yearly concessional contribution (SG on salary, capped) into the projection loop the way `fire.js` already does, and add a test asserting the two paths agree.
 Done when: the projection and the FIRE page agree on super at retirement, and a test pins it.
 
-## 278. `[ ]` M2 — Maximum Super Contribution Base is year-blind
+## 278. `[~]` M2 — Maximum Super Contribution Base is year-blind
 Do: High — `MAX_SUPER_BASE = 270830` (`src/constants.js:71`) is used unconditionally in `src/calc/tax.js:1144–1145`, but that value is correct only from 1 Jul 2026. For FY2025 at a $300k salary the code scales SG to $32,499.60 instead of the correct $30,000, fabricating a $2,499.60 concessional-cap excess the user never incurred — a phantom excess-contributions warning/tax figure for any high earner in an earlier financial year. Make the base year-dependent (a per-year table like `SUPER_GUARANTEE_RATES`) and test FY2025 vs FY2027.
 Done when: FY2025 and FY2027 each use their own base, with tests at both.
 
-## 279. `[ ]` M3 — NSW first-home-buyer concession uses the wrong formula
+## 279. `[~]` M3 — NSW first-home-buyer concession uses the wrong formula
 Do: High — `src/calc/property.js:44–56` tapers the duty itself: `standard × (price − 800,000) / 200,000`. Duties Act 1997 (NSW) s78A(2) is `Duty = N − [(1,000,000 − V) / 200,000 × D]` — the concession tapers, not the duty. Verified against published Revenue NSW examples: at $900k the code gives $17,343.50 vs the correct $19,593.50 (understates by $2,250); $850k and $950k each understate by $1,687.50. The test pins the wrong formula, so the suite is green while the figure is wrong. Implement the s78A(2) formula and correct the test to the Revenue NSW worked examples.
 Done when: the NSW first-home-buyer duty matches Revenue NSW's worked examples at $850k, $900k and $950k.
 
-## 280. `[ ]` M4 — NSW premium transfer duty missing entirely
+## 280. `[~]` M4 — NSW premium transfer duty missing entirely
 Do: High — residential property over $3,870,000 attracts $194,137 + 7% on the excess, but the code has no premium band. At $5m the duty is understated by $16,950. Add the premium band to the NSW table with a test at $5m.
 Done when: a $5m NSW purchase quotes the premium duty correctly.
 

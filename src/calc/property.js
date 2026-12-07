@@ -39,6 +39,16 @@ export function calcStampDuty(stateCode, price, isFHB){
   if(!rule) return standard;
   if(price <= rule.exemptUpTo) return 0;
   if(price >= rule.concessionUpTo) return standard;
+  if(stateCode === "NSW"){
+    // Item 279: Duties Act 1997 (NSW) s78A(2) — the *concession* tapers, not the duty:
+    // Duty = N − [(1,000,000 − V) / 200,000 × D], where N is the standard duty on the property
+    // and D is the standard duty on an $800,000 property. Tapering the duty itself (the old
+    // formula) understated a $900,000 purchase by $2,250 against Revenue NSW's worked examples.
+    var dutyAtExempt = standardStampDuty(stateCode, rule.exemptUpTo);
+    return standard - ((rule.concessionUpTo - price) / (rule.concessionUpTo - rule.exemptUpTo)) * dutyAtExempt;
+  }
+  // Victoria's concession (Duties Act 2000 s57JA(3)) tapers the duty itself: duty ×
+  // (value − $600,000) ÷ $150,000 — the formula below, unchanged.
   var frac = (price - rule.exemptUpTo) / (rule.concessionUpTo - rule.exemptUpTo);
   return standard * frac;
 }

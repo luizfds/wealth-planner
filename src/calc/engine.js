@@ -9,7 +9,7 @@ import {
   propertiesTotalEquityToday, propertiesOffsetTotal, landTaxDetailForProperty,
   loanPaidOut, propertyCostBase, loanRepaymentMonthly
 } from "./property.js";
-import { getTaxPeople, computePersonTax, scenarioIncomeMonthly, scenarioIncomeRows, scenarioOneOffYearly, takeHomeAdjust, personTakeHomeParts } from "./tax.js";
+import { getTaxPeople, computePersonTax, annualSuperContributions, scenarioIncomeMonthly, scenarioIncomeRows, scenarioOneOffYearly, takeHomeAdjust, personTakeHomeParts } from "./tax.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
 import { dueAfterDays } from "./estimates.js";
 import { projectionRatios } from "./actuals.js";
@@ -377,6 +377,17 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   pending.forEach(function(c){ triggers[c.id] = null; });
   var soldFrom = {};
   var retireYear = (opts && opts.retireYear != null) ? opts.retireYear : retireYearFor(scenario, opts && opts.currentAge != null ? opts.currentAge : scenarioPlanningAge(state));
+  // Item 277 (M1): the yearly concessional contributions that land in super — employer SG plus
+  // salary sacrifice, after 15% contributions tax — the same figure the FIRE simulation adds to
+  // super each working year (calc/fire.js, now calc/tax.js: annualSuperContributions). The
+  // projection used to compound only today's super balance, so the two calculators disagreed by
+  // six figures over a working life. Cached in opts.cache alongside the per-year income/costs:
+  // the range-of-outcomes runs call this hundreds of times with a shared cache, and the
+  // contribution is scenario-independent, so recomputing the tax chain per run would be pure
+  // waste. Not part of the liquid cash track — super isn't spendable cash — only of the
+  // portfolio, which already holds today's super balance.
+  var superContribYearly = cache && cache.superContribYearly != null ? cache.superContribYearly : annualSuperContributions();
+  if(cache) cache.superContribYearly = superContribYearly;
   legs.forEach(function(c){ if(c.kind === "sell" && legCtx.sold[c.propertyId]) soldFrom[c.propertyId] = Math.max(0, Math.floor(Number(c.fromYear) || 0)) + 1; });
   for(var year = 0; year <= horizonYears; year++){
     if(year > 0 && pending.length){
@@ -450,6 +461,11 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
           lowestSpendable = Math.min(lowestSpendable, cashTrack + investBalance - debts + (superOpen ? superBalance : 0));
         }
       }
+      // Item 277 (M1): contributions land at the end of the working year, after that year's
+      // growth — the same timing as simulateRetirementAt (fire.js). They stop when pay stops
+      // (the retirement year); the "cash lasts" odds path's separate superBalance is untouched
+      // here — that split is item 282 (M6), not this one.
+      if(!(retireYear && year >= retireYear)) portfolio += superContribYearly;
     }
     var propGrowth = propPath ? propFactor : Math.pow(1 + propRate, year);
     var homeValue = price * (propPath ? propFactor * Math.pow((1 + homePropRate) / (1 + propRate), year) : Math.pow(1 + homePropRate, year));

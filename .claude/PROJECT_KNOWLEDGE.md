@@ -209,8 +209,8 @@ on it, and `reserveYearWindowFor()` falls back to it when a line has no basis of
   progress), the shares YTD/FYTD timeframe, and the tax estimate's heading. The handler in `app.js`
   re-renders all of them.
 
-`calc/ledger.js` imports `state.js` for this. Leaf-ward, not a cycle — `state.js` imports only
-`constants.js` and `lib/toast.js`.
+`calc/ledger.js` reads the preference from `state.js`. Household loading uses helpers that take
+the saved copy as an argument, keeping the state and ledger dependencies one-way.
 
 ### Per-scenario amounts: which arrays, and what the active scenario re-renders (v2.79.0)
 

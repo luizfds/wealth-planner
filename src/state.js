@@ -5,9 +5,8 @@ import { showToast } from "./lib/toast.js";
 // no cycle back into this module (item 272).
 import { migrateScenarios } from "./calc/scenariochanges.js";
 import { linkAllByName } from "./calc/accountlinks.js";
-import { normalisePurchaseInstalments, paymentDate, syncLinkedPurchaseDeposits } from "./calc/purchase.js";
-import { normalizeInvoiceReceipts } from "./calc/receipts.js";
-import { normalizeReceiptInbox } from "./calc/receiptinbox.js";
+import { normalisePurchaseInstalments, paymentDate, syncLinkedPurchaseDeposits } from "./calc/purchasepayments.js";
+import { normalizeInvoiceReceipts, normalizeReceiptInbox } from "./calc/receipts.js";
 import { purchaseInvoiceMatchDetails } from "./calc/purchaseinvoice.js";
 import { localDateStr } from "./lib/format.js";
 

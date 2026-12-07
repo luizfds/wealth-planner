@@ -4838,7 +4838,7 @@ The app has a native main landmark and ledger dialogs that keep keyboard focus i
 the opener. Transaction rows have visible Edit, Split or Merge, and Delete actions alongside swipe.
 Today names urgent items in its navigation control and the Needs you heading and rows.
 
-## 271. `[ ]` Tests that would catch a wrong table
+## 271. `[~]` Tests that would catch a wrong table
 Do: the stamp-duty test asserts the calculator against the function it wraps (`calcStampDuty`,
 tests/calculators.test.js), so a wrong table passes. Six calc modules have no test file at all (aisummary,
 fire, nwhistory, projects, splitpurchases, taxpack); crypto, Dropbox and receipt tests are thin; no test

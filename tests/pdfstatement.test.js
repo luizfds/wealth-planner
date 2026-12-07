@@ -215,7 +215,12 @@ test("a date printed with its year is never an assumed one", function(){
   assert.equal(r.assumedYear, null);
 });
 
-test("the bundled PDF decoder reads bank statement bytes into dated debits and credits", async () => {
+test("the bundled PDF decoder reads bank statement bytes into dated debits and credits", async t => {
+  // PDF.js constructs a matrix when loading its renderer. Extracting text never uses it.
+  if(typeof globalThis.DOMMatrix === "undefined"){
+    globalThis.DOMMatrix = class DOMMatrix {};
+    t.after(() => { delete globalThis.DOMMatrix; });
+  }
   const bytes = new Uint8Array(statementPdf());
   const { rows } = statementFromLines(await pdfLines(bytes));
   assert.deepEqual(rows.map(({ date, description, debit, credit, balance }) => [date, description, debit, credit, balance]), [

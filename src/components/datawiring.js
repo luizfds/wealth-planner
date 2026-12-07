@@ -265,7 +265,7 @@ export function wireData(){
     if(busy || invalidRow || firstRun.open) return true;
     // Row editors save each edit immediately; their unsaved inputs are tracked above.
     // Naming an idle row as a dialog must not stop it adopting another tab's save.
-    return Array.prototype.some.call(document.querySelectorAll("dialog[open], [role=dialog]:not([hidden]):not(.m-row)"), function(d){ return d.getClientRects().length > 0; });
+    return Array.prototype.some.call(document.querySelectorAll("dialog[open]:not(.row-dialog), [role=dialog]:not([hidden])"), function(d){ return d.getClientRects().length > 0; });
   });
   window.addEventListener("storage", function(e){
     if(e.key !== STORAGE_KEY && e.key !== null) return;

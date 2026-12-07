@@ -292,7 +292,8 @@ export function modernRowShellHtml(section, idx, openState, summaryHtml, editHtm
     return '<div class="m-row computed' + extra + '"' + lineIdAttr(opts.lineId) + ' data-section="' + escapeAttr(section) + '" data-index="' + idx + '">' + summaryHtml + '</div>';
   }
   var isOpen = !!openState[section + ":" + idx];
-  return '<div class="m-row' + (isOpen ? " open" : "") + extra + '"' + lineIdAttr(opts.lineId) + ' data-section="' + escapeAttr(section) + '" data-index="' + idx + '">' + summaryHtml + rowEditSlot(isOpen, editHtml) + '</div>';
+  return '<div class="m-row' + (isOpen ? " open" : "") + extra + '"' + lineIdAttr(opts.lineId) + ' data-section="' + escapeAttr(section) + '" data-index="' + idx + '">' + summaryHtml +
+    (opts.accessoryHtml || "") + rowEditSlot(isOpen, editHtml) + '</div>';
 }
 
 // Generic "name + amount, expands to a small field grid" row — used everywhere a ledger-table

@@ -76,9 +76,10 @@ function transactionRowHtml(t, idx, allocationName = ""){
   var plannedItem = eventItem(event, t.eventItemId);
   var share = sharedPurchaseFor(state, t);
   var propSub = propertySubHtml(t, state, propertyCacheFor());
+  var displayName = allocationName || transactionDisplayName(t, state.shared);
   var summary = modernRowSummaryHtml({
     leadHtml: propSub ? '<span class="pm-icon' + (/is-ip/.test(propSub) ? ' is-ip' : '') + '" aria-hidden="true">⌂</span>' : categoryIconHtml(transactionCategory(t)),
-    name: allocationName || transactionDisplayName(t, state.shared),
+    name: displayName,
     // v3.111.0: the bank's own text, when the name shown is a cleaned-up version of it.
     nameTitle: (t.what || "").trim() && transactionDisplayName(t, state.shared) !== t.what.trim() ? t.what.trim() : "",
     // November 2026: a property's money says which property and what for (calc/propertymoney.js).
@@ -119,7 +120,11 @@ function transactionRowHtml(t, idx, allocationName = ""){
       escapeAttr(t.id) + '">' + (share ? "Edit shared split" : "Split with friends") + '</button>' : '') +
     '<button type="button" class="btn btn-danger btn-sm row-del" data-tx-del="' + idx + '">Delete</button>';
   var edit = modernRowEditHtml(fieldsHtml, actionsHtml);
-  return modernRowShellHtml("tx", idx, modernTransactionRowOpen, summary, edit, { extraClass: "tx-row" + (t.splitGroup ? " is-split" : "") });
+  var actions = '<button type="button" class="icon-btn tx-actions-toggle" data-tx-actions aria-expanded="false" aria-label="Actions for ' +
+    escapeAttr(displayName) + '">⋯</button>';
+  return modernRowShellHtml("tx", idx, modernTransactionRowOpen, summary, edit, {
+    extraClass: "tx-row" + (t.splitGroup ? " is-split" : ""), accessoryHtml: actions
+  });
 }
 
 function splitPurchaseRowHtml(purchase, selectedRefs, lines, inTable){

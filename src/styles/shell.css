@@ -319,20 +319,6 @@
   @media (max-width: 880px){ .header-add{ display:none; } }
   @media (min-width: 881px){ .quick-fab-wrap{ display:none; } }
 
-  /* ---------------- Modern-row edit modal backdrop ---------------- */
-  /* Editing (or adding — see app.js's add handlers) any Modern-mode row used to expand its fields
-     inline in the scrolling list, accordion-style — closer to a web form than how a mobile finance
-     app actually handles data entry (a focused modal, cursor already in the first field). Every
-     such row already funnels through one shared toggle mechanism (wireModernRowToggle in app.js),
-     so this one shared backdrop plus a `.m-row.open` → fixed-position centered card (ledger.css)
-     is enough to turn every one of them into that same modal pattern app-wide — Income, Expenses,
-     Transactions, Assets, Properties, Scenarios — without changing any page's own field-building
-     or state-mutation code, only where that same content visually renders. */
-  #mRowBackdrop{
-    position:fixed; inset:0; z-index:99; background: rgba(0,0,0,0.45);
-  }
-  #mRowBackdrop[hidden]{ display:none; }
-
   /* ---------------- Very narrow phones (≤420px) ---------------- */
   /* Below ~375px two separate things pushed content past the right edge of the screen, and both
      got *worse* as the user's numbers got bigger — so the breakpoint wasn't fixed, it moved as
@@ -382,8 +368,8 @@
   .nav-badge{ display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 5px; margin-left:6px; border-radius:9px;
     background: var(--bad); color:#fff; font-size:var(--fs-xs); font-weight:600; vertical-align:middle; font-variant-numeric: tabular-nums; }
   .nav-badge[hidden]{ display:none; }
-  .nav-badge-mark{ min-width:8px; width:8px; height:8px; padding:0; }
-  .nav-badge-dot{ position:absolute; top:4px; right:calc(50% - 16px); min-width:8px; width:8px; height:8px; padding:0; margin:0; }
+  .nav-badge[data-checks-badge]{ background:var(--bad-ink); color:var(--paper); }
+  .nav-badge-dot{ position:absolute; top:2px; right:calc(50% - 18px); min-width:13px; width:13px; height:13px; padding:0; margin:0; }
   .mobile-tab-pill{ position:relative; }
   /* Safekeeping and the lock screen (v3.63.0) */
   .sk-block{ padding:10px 0; border-bottom:1px dashed var(--border); }

@@ -1,81 +1,96 @@
-import { focusOnOpen } from "./formfocus.js";
+import { showFormDialog } from "./formfocus.js";
 
-// A row stays in its list so delegated edits still work. Isolate siblings on the
-// path to body instead of disabling an ancestor that also contains the editor.
-export function rowModal(getRow, returnTarget, missing){
-  var root = null, owned = new Set(), stopped = false;
-  var summaryToggle = ".m-row-summary[data-row-toggle], .m-row-summary > button[data-row-toggle]";
-  var questionOpen = function(){ return !!document.querySelector("dialog[open]"); };
-  function stops(row){
-    return Array.from(row.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')).filter(function(el){
-      return el.tabIndex >= 0 && !el.disabled && !el.closest("[inert]") && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+const HEADER = ".m-row-summary[data-row-toggle], .m-row-summary > button[data-row-toggle]";
+
+// Keep the row in its own ledger so the page's delegated edit handlers still receive events.
+export function rowModal(getRow, returnTarget, close){
+  let dialog = null, root = null, stopped = false;
+  const otherDialogOpen = () => !!document.querySelector("dialog[open]:not(.row-dialog)");
+
+  function tabStops(row){
+    return [...row.querySelectorAll("a[href],button,input,select,textarea,summary,[tabindex]")]
+      .filter(el => el.tabIndex >= 0 && !el.disabled && !el.closest("[inert]") && el.getClientRects().length && getComputedStyle(el).visibility !== "hidden");
+  }
+
+  function unname(row){
+    const header = row?.querySelector(HEADER);
+    if(!header) return;
+    header.removeAttribute("aria-label");
+    if(header.tagName === "BUTTON") header.setAttribute("aria-haspopup", "dialog");
+  }
+
+  function label(){
+    const name = root.querySelector(".m-row-name")?.textContent.trim() || "item";
+    const header = root.querySelector(HEADER);
+    const title = "Edit " + name;
+    if(dialog.getAttribute("aria-label") !== title) dialog.setAttribute("aria-label", title);
+    if(header){
+      const label = header.tagName === "BUTTON" ? "Close editor" : header.textContent.trim() + " — Close editor";
+      if(header.getAttribute("aria-label") !== label) header.setAttribute("aria-label", label);
+      header.removeAttribute("aria-haspopup");
+    }
+    return header;
+  }
+
+  function unmount(){
+    if(!dialog) return;
+    unname(root);
+    if(dialog.open) dialog.close();
+    if(root.parentNode === dialog && dialog.isConnected) dialog.before(root);
+    dialog.remove();
+    dialog = root = null;
+  }
+
+  function mount(row){
+    const previous = row.contains(document.activeElement) ? document.activeElement : null;
+    root = row;
+    dialog = document.createElement("dialog");
+    dialog.className = "row-dialog";
+    row.before(dialog);
+    dialog.append(row);
+    const header = label();
+    const target = previous || header || tabStops(row)[0] || row;
+    if(target === row) row.setAttribute("tabindex", "-1");
+    showFormDialog(dialog, target, target);
+    if(target === row) row.removeAttribute("tabindex");
+    const current = dialog;
+    let outside;
+    dialog.addEventListener("pointerdown", e => { outside = e.target === dialog; });
+    dialog.addEventListener("click", e => { if(e.target === dialog && outside) close(); });
+    dialog.addEventListener("cancel", e => { e.preventDefault(); close(); });
+    dialog.addEventListener("close", () => { if(!stopped && dialog === current) close(); });
+    dialog.addEventListener("keydown", e => {
+      if(e.key !== "Tab") return;
+      const stops = tabStops(root), first = stops[0], last = stops.at(-1);
+      const next = e.shiftKey ? (document.activeElement === first && last) : (document.activeElement === last && first);
+      if(next){ e.preventDefault(); next.focus(); }
     });
   }
-  function focusInside(row){
-    var target = stops(row)[0] || row;
-    focusOnOpen(target, row.querySelector(summaryToggle) || row, { preventScroll:true });
-  }
-  function unname(row){
-    if(!row) return;
-    var header = row.querySelector(summaryToggle);
-    if(header){
-      header.removeAttribute("aria-label");
-      if(header.tagName === "BUTTON") header.setAttribute("aria-haspopup", "dialog");
-    }
-    row.removeAttribute("role"); row.removeAttribute("aria-modal"); row.removeAttribute("aria-label"); row.removeAttribute("tabindex");
-  }
+
   function update(){
     if(stopped) return;
-    var row = getRow();
-    if(!row || !row.isConnected || !row.classList.contains("open")){
-      release(); missing(); return;
-    }
-    if(root !== row){ unname(root); root = row; }
-    row.setAttribute("role", "dialog"); row.setAttribute("aria-modal", "true"); row.setAttribute("tabindex", "-1");
-    var name = row.querySelector(".m-row-name");
-    row.setAttribute("aria-label", "Edit " + (name && name.textContent.trim() || "item"));
-    var header = row.querySelector(summaryToggle);
-    if(header){
-      if(header.tagName === "BUTTON") header.removeAttribute("aria-haspopup");
-      header.setAttribute("aria-label", header.tagName === "BUTTON" ? "Close editor" : header.textContent.trim() + " — Close editor");
-    }
-    var desired = new Set();
-    for(var branch = row; branch && branch !== document.body; branch = branch.parentElement){
-      Array.from(branch.parentElement.children).forEach(function(el){
-        // Native questions own the top layer; the backdrop still supports click-to-close.
-        if(el !== branch && el.id !== "mRowBackdrop" && !el.matches("dialog[open]")) desired.add(el);
-      });
-    }
-    owned.forEach(function(el){ if(!desired.has(el)){ el.inert = false; owned.delete(el); } });
-    desired.forEach(function(el){ if(!el.inert){ el.inert = true; owned.add(el); } });
-    if(!questionOpen() && !row.contains(document.activeElement)) focusInside(row);
+    const row = getRow();
+    if(!row || !row.isConnected || !row.classList.contains("open")){ release(); close(); return; }
+    if(root === row && dialog?.isConnected){ label(); return; }
+    // A nested question must remain on top if the ledger redraws underneath it.
+    // Wait for that question to restore focus to its replacement opener before mounting.
+    if(otherDialogOpen()) return;
+    unmount();
+    mount(row);
   }
-  function keys(e){
-    if(e.key !== "Tab" || questionOpen()) return;
-    var row = getRow(); if(!row) return;
-    var targets = stops(row), first = targets[0], last = targets[targets.length - 1];
-    if(!first){ e.preventDefault(); row.focus(); return; }
-    if(e.shiftKey && (document.activeElement === first || !row.contains(document.activeElement))){ e.preventDefault(); last.focus(); }
-    else if(!e.shiftKey && (document.activeElement === last || !row.contains(document.activeElement))){ e.preventDefault(); first.focus(); }
-  }
-  function focus(e){
-    if(questionOpen()) return;
-    var row = getRow();
-    if(row && !row.contains(e.target)) focusInside(row);
-  }
-  var observer = new MutationObserver(update);
+
+  const observer = new MutationObserver(update);
   function release(){
     if(stopped) return;
-    stopped = true; observer.disconnect();
-    document.removeEventListener("keydown", keys, true); document.removeEventListener("focusin", focus, true);
-    unname(root); owned.forEach(function(el){ el.inert = false; }); owned.clear();
+    stopped = true;
+    observer.disconnect();
+    unmount();
   }
-  document.addEventListener("keydown", keys, true); document.addEventListener("focusin", focus, true);
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, { childList:true, subtree:true, characterData:true, attributes:true, attributeFilter:["open"] });
   update();
-  return { release: release, restoreFocus: function(){
-    if(questionOpen()) return;
-    var target = returnTarget();
-    if(target && target.isConnected && !target.closest("[inert], [hidden]") && target.getClientRects().length) target.focus({ preventScroll: true });
+  return { release, restoreFocus(){
+    if(otherDialogOpen()) return;
+    const target = returnTarget();
+    if(target?.isConnected && !target.closest("[inert], [hidden]") && target.getClientRects().length) target.focus({ preventScroll:true });
   } };
 }

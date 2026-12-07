@@ -1095,7 +1095,7 @@ test("Today gives purchase bills their own actions and counts the bills beyond t
   ]};
   const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
   const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
-  assert.match(html, /home-needs attn-bad[^>]*><span class="home-k">Needs you <span class="home-count">5/);
+  assert.match(html, /home-needs attn-bad[^>]*><h2 class="home-k">Needs you <span class="home-count">5/);
   assert.match(html, /Property purchase bills[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
   assert.equal((html.match(/data-notif-action="purchasebill"/g) || []).length, 4);
   assert.match(html, /data-open-bell>All 5 to-dos/);

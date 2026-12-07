@@ -99,6 +99,7 @@ function groupedBillKeys(todos){ return new Set(todos.flatMap(t => t.entries || 
 function todoRow(t){
   return '<li><button type="button" class="home-todo-btn ' + (t.severity === "bad" ? "bad" : t.severity === "warn" ? "warn" : "") + '"' + todoAttrs(t) +
     '>' + attentionIconHtml(t) + '<span class="home-todo-title">' + escapeAttr(t.title) +
+    (t.severity === "bad" ? '<small class="home-todo-urgent">Urgent</small>' : '') +
     (t.actionLabel ? '<small class="home-todo-detail">' + escapeAttr(t.detail) + '</small>' : '') + '</span>' +
     (t.actionLabel ? '<span class="home-todo-action">' + escapeAttr(t.actionLabel) + '</span>' : '<span aria-hidden="true">›</span>') + '</button></li>';
 }
@@ -181,7 +182,7 @@ export function homeSummaryHtml(today, opts){
   // that can't wait. An urgent to-do wears its own red mark (.home-todo-btn.bad); one item no longer turns the whole
   // card red, and a count alone is the badge's to say.
   var needsTone = soon.some(b => b.days < 0) || purchaseBills.some(b => b.severity === "bad") ? " attn-bad" : "";
-  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><span class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</span>' +
+  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</h2>' +
     (billRows.length ? '<div class="home-sub">Bills this week</div><ul class="home-list home-bill-list">' + billRows.join("") + '</ul>' : '') +
     (purchaseRows.length ? '<div class="home-sub">Property purchase bills</div><ul class="home-list">' + purchaseRows.join("") + '</ul>' : '') +
     (autoRows.length ? '<div class="home-sub">Automatic payments</div><ul class="home-list">' + autoRows.join("") + '</ul>' : '') +

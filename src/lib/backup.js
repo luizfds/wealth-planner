@@ -11,6 +11,9 @@ import { backfillStart } from "../calc/pricesheet.js";
 import { receiptIds, withReceiptFiles } from "../calc/receipts.js";
 import { backupReceiptFiles, packReceipts } from "./receipts.js";
 import { readBackupArchive, writeBackupArchive } from "./backuparchive.js";
+import { base64ToBuf, bufToBase64 } from "./base64.js";
+
+export { base64ToBuf, bufToBase64 };
 
 function isoDateStamp(){
   var d = new Date();
@@ -30,16 +33,6 @@ function isoDateStamp(){
 // v3.170.0 (item 201): a backup carries the receipts' files with it (calc/receipts.js withReceiptFiles).
 export function backupText(pretty){
   return packReceipts(state).then(function(files){ return JSON.stringify(withReceiptFiles(state, files), null, pretty ? 2 : 0); });
-}
-export function bufToBase64(buf){
-  var bytes = new Uint8Array(buf), binary = "";
-  for(var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
-}
-export function base64ToBuf(b64){
-  var binary = atob(b64), bytes = new Uint8Array(binary.length);
-  for(var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer;
 }
 export function deriveBackupKey(passphrase, saltBytes){
   var enc = new TextEncoder();

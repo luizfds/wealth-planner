@@ -5,7 +5,7 @@
 // packReceipts / unpackReceipts turn the store into the `receiptFiles` a backup or sync file carries.
 
 import { receiptAccepts, shrunkSize, receiptIds, receiptRefsById, receiptPreviewType, IMAGE_MAX_SIDE } from "../calc/receipts.js";
-import { bufToBase64, base64ToBuf } from "./backup.js";
+import { bufToBase64, base64ToBuf } from "./base64.js";
 
 var DB = "wealthPlanner.receipts", STORE = "files";
 

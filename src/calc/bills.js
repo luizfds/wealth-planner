@@ -1,5 +1,9 @@
-import { freqStepMonths, periodsOf, isActiveOn, isoDayNumber } from "./ledger.js";
+import { periodsOf, isActiveOn } from "./ledger.js";
+import { daysBetween, freqStepMonths, isoDayNumber, occurrencesBetween, parseCalendarDate } from "../lib/calendar.js";
+import { localDateStr } from "../lib/format.js";
 import { autoPayLineIds } from "./autopay.js";
+
+export { occurrencesBetween };
 
 export function billOccurrenceKey(b){ return b.id + ":" + b.due; }
 
@@ -19,46 +23,11 @@ export function setBillOccurrenceDismissed(household, key, dismissed){
 // the month reads as a checklist. Lines never logged have no day to put them on — they're listed
 // separately rather than guessed. Pure: everything comes in as arguments.
 var PAID_WINDOW_DAYS = 6;
-function iso(d){ return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-function parse(s){ var p = String(s).split("-"); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
-// Whole days from b to a. Day numbers, not Dates: this runs for every bill date against every payment (v3.298).
-function daysBetween(a, b){ return isoDayNumber(a) - isoDayNumber(b); }
 // Whether any of the sorted day numbers is within `w` days of `day`: a binary search, not a scan of years of history.
 function anyWithin(sortedDays, day, w){
   var lo = 0, hi = sortedDays.length;
   while(lo < hi){ var mid = (lo + hi) >> 1; if(sortedDays[mid] < day - w) lo = mid + 1; else hi = mid; }
   return lo < sortedDays.length && sortedDays[lo] <= day + w;
-}
-
-// Every date the line falls on within [start, end], stepping from `anchor` in both directions.
-// Month steps keep the anchor's day, clamped to short months (31 Jan → 28 Feb → 31 Mar, not 3 Mar).
-export function occurrencesBetween(anchor, freq, start, end){
-  var out = [];
-  var a = parse(anchor);
-  if(isNaN(a.getTime())) return out;
-  if(freq === "Weekly" || freq === "Fortnightly"){
-    var step = freq === "Weekly" ? 7 : 14;
-    var k = Math.floor(daysBetween(start, anchor) / step) - 1;
-    for(var guard = 0; guard < 80; guard++, k++){
-      var d = new Date(a.getFullYear(), a.getMonth(), a.getDate() + k * step);
-      var s = iso(d);
-      if(s > end) break;
-      if(s >= start) out.push(s);
-    }
-    return out;
-  }
-  var months = freqStepMonths(freq);
-  var startD = parse(start);
-  var diff = (startD.getFullYear() - a.getFullYear()) * 12 + (startD.getMonth() - a.getMonth());
-  var m = Math.floor(diff / months) * months - months;
-  for(var g = 0; g < 40; g++, m += months){
-    var y = a.getFullYear(), mo = a.getMonth() + m;
-    var last = new Date(y, mo + 1, 0).getDate();
-    var dd = iso(new Date(y, mo, Math.min(a.getDate(), last)));
-    if(dd > end) break;
-    if(dd >= start) out.push(dd);
-  }
-  return out;
 }
 
 // ---------------- A bill, or a spending budget? (v3.83.0) ----------------
@@ -113,7 +82,7 @@ function clampDay(ym, day){
   return ym + "-" + String(Math.min(day, dim)).padStart(2, "0");
 }
 function addMonths(ym, n){ var d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
-function addDays(isoStr, n){ var d = parse(isoStr); d.setDate(d.getDate() + n); return iso(d); }
+function addDays(isoStr, n){ var d = parseCalendarDate(isoStr); d.setDate(d.getDate() + n); return localDateStr(d); }
 // v3.139.0: a card can carry its repayment day (`payDay`) — needed when it's paid by direct debit and
 // nothing is logged to read the day from. Set, it wins over the logged repayments' day.
 export function cardRepaymentDay(card, transfers){

@@ -1,11 +1,11 @@
 import { localDateStr } from "../lib/format.js";
+import { freqStepMonths, isoDayNumber } from "../lib/calendar.js";
 import { MONTH_NAMES } from "../constants.js";
-// state.js imports only constants.js and lib/toast.js, so this is a leaf-ward import, not a cycle.
-// Needed for householdYearBasis() below — the one thing in this module that reads a preference
-// rather than taking everything it needs as an argument.
 import { state } from "../state.js";
 import { cleanMerchantName } from "./merchantbook.js";
 import { amountChangeFor } from "./scenariochanges.js";
+
+export { freqStepMonths, isoDayNumber };
 
 export function toWeekly(amount, freq){
   amount = Number(amount) || 0;
@@ -74,19 +74,6 @@ export function sumFieldForScenario(items, scenarioName, field){
 // Advances a date by one occurrence of the given ledger frequency. Month/year steps use
 // setMonth/setFullYear rather than a fixed day count, so e.g. a Monthly bill last paid on the
 // 31st correctly rolls to the last day of shorter months instead of drifting.
-// How many months one cycle of a frequency spans — the single place that knows this, so adding a
-// frequency (Half-yearly was the third) is one line here rather than a hunt through every
-// "is it lumpy", "when's the next one" and "which months does it land in" test in the app.
-// Sub-monthly frequencies collapse to 1: they're handled in days where the distinction matters
-// (addFreqStep below), and everywhere else "at least monthly" is the only property that counts.
-export function freqStepMonths(freq){
-  switch(freq){
-    case "Quarterly": return 3;
-    case "Half-yearly": return 6;
-    case "Yearly": return 12;
-    default: return 1;
-  }
-}
 function addFreqStep(d, freq){
   var next = new Date(d.getTime());
   if(freq === "Weekly"){ next.setDate(next.getDate() + 7); return next; }
@@ -592,33 +579,6 @@ export function budgetCycleFor(item, transactions, todayStr){
 // Deliberately a plain inclusive date comparison on ISO strings rather than Date arithmetic: the
 // dates involved are whole days, and string comparison can't drift on a DST boundary the way
 // parsing to a Date and comparing timestamps can.
-// Whole-day arithmetic on ISO dates, done in UTC so a daylight-saving change inside the range can't
-// shave an hour off and round a day away. Tax apportionment (a deduction that stopped partway
-// through the year, borrowing costs spread over five years) is counted in days, and the ATO's own
-// calculators count them exactly — so these have to as well.
-// Performance (v3.298): every bills calendar, notice and forecast turns the same few thousand date strings into day
-// numbers, over and over — on a household with years of spending it was the largest cost of a page change. Worked out
-// with integer arithmetic (days from civil, proleptic Gregorian: the same day count Date.UTC gives) and remembered.
-var dayCache = new Map();
-export function isoDayNumber(iso){
-  var key = typeof iso === "string" ? iso : String(iso || "");
-  var hit = dayCache.get(key);
-  if(hit !== undefined) return hit;
-  var p = key.split("-"), out;
-  if(p.length !== 3) out = NaN;
-  else {
-    var y = Number(p[0]), m = Number(p[1]), d = Number(p[2]);
-    if(!isFinite(y) || !isFinite(m) || !isFinite(d)) out = NaN;
-    else if(y >= 100 && m >= 1 && m <= 12 && d >= 1 && d <= 31 && Math.floor(y) === y && Math.floor(m) === m && Math.floor(d) === d){
-      y -= m <= 2 ? 1 : 0;
-      var era = Math.floor(y / 400), yoe = y - era * 400, mp = (m + 9) % 12, doy = Math.floor((153 * mp + 2) / 5) + d - 1;
-      out = era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy - 719468;
-    } else out = Math.round(Date.UTC(y, m - 1, d) / 86400000);   // out-of-range parts roll over, and years 0–99 mean 19xx, as Date does
-  }
-  if(dayCache.size > 50000) dayCache.clear();
-  dayCache.set(key, out);
-  return out;
-}
 // Days shared by two inclusive date ranges, 0 when they don't meet. A blank bound means open-ended.
 export function overlapDaysInclusive(aStart, aEnd, bStart, bEnd){
   var lo = Math.max(aStart ? isoDayNumber(aStart) : -Infinity, bStart ? isoDayNumber(bStart) : -Infinity);

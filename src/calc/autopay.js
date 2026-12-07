@@ -14,7 +14,7 @@
 // A transfer logged another way (a statement import) within three days of the date answers it too.
 //
 // Pure: every function takes the state (or its parts) and today.
-import { occurrencesBetween } from "./bills.js";
+import { occurrencesBetween } from "../lib/calendar.js";
 
 export var AUTOPAY_FREQS = ["Weekly", "Fortnightly", "Monthly", "Quarterly", "Yearly"];
 // How far back an unanswered payment is still asked about.

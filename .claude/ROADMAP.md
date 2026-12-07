@@ -4845,10 +4845,11 @@ have dedicated tests. The suite also checks crypto quote mapping, Dropbox confli
 references, PDF statements decoded from bytes and Excel workbooks with shared strings and multiple sheets.
 
 ## 272. `[~]` Untangle the calc layer's coupling
-Do: state.js and calc/scenariochanges.js import each other (the comment calls it safe because neither uses
-the other while loading); thirty calc modules read `state` directly; components/expenses.js is 2,415 lines.
-Break the cycle first by passing state in, then split the biggest components along their sections.
-Done when: the import graph has no cycle; expenses.js is split into its sections.
+PR #604 removed the scenario/state cycle and split the Money page into eight modules. Bills and automatic
+payments now share calendar helpers, receipts and backups share byte conversion, and Reports owns year-end
+printing. The two remaining groups of circular imports are centred on household state and UI redraw wiring.
+
+Done when those two groups no longer contain circular imports.
 
 ### From Luiz, 5 December 2026
 

@@ -5,7 +5,7 @@
 import { state } from "../state.js";
 import { scenarioOnAccount } from "../calc/scenarioaccount.js";
 import { scenarioLegContext } from "../calc/engine.js";
-import { transactionAccount } from "./expenses.js";
+import { transactionAccount } from "./expenses-lines.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { renderLineChart, dateAxisFormat } from "../lib/charts.js";

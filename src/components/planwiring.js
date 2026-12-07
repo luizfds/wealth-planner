@@ -21,7 +21,7 @@ import { retirementHtml, retireLevers } from "./retirement.js";
 import { whatIfValues, resetWhatIf, wiFromSlider, wiValueText } from "./whatif.js";
 import { defineSection } from "../lib/sections.js";
 import { renderHomeListModern, modernHomeRowOpen } from "./scenarios.js";
-import { renderSharedGroups } from "./expenses.js";
+import { renderSharedGroups } from "./expenses-budget.js";
 import { scenarioActions } from "./scenariowiring.js";
 import { readInput } from "../lib/validate.js";
 

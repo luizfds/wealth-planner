@@ -131,8 +131,8 @@ export function lenderCheck(scenario, base){
   });
   // Living costs: the budget as this scenario has it, less lines that are loan repayments (the loans above
   // are assessed instead), plus its own home's running costs.
-  living += sumField(scenarioSharedItems(scenario).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly");
-  if(livesElsewhere(scenario)) living += sumField((state.home[scenario] || []).filter(function(r){ return r.id !== "homeLoanRow"; }), "monthly");
+  living += sumField(scenarioSharedItems(scenario, state).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly");
+  if(livesElsewhere(scenario, state)) living += sumField((state.home[scenario] || []).filter(function(r){ return r.id !== "homeLoanRow"; }), "monthly");
   // v3.198.0 (item 229): the household's own living costs, or the lenders'-style floor for a household like
   // it where that's higher; a property's running costs come on top either way.
   var income = scenarioIncomeMonthly({ scenario: base });

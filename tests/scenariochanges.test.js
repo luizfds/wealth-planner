@@ -52,8 +52,8 @@ test("converting to sealed scenarios leaves every scenario's month and projectio
     assert.ok(!state.shared.concat(state.income).some(function(r){ return r.scenarioOverrides; }));
     assert.deepEqual(state.home.Renting, []);
     assert.ok(state.shared.some(function(l){ return l.homeCost && /rent/i.test(l.what); }));
-    assert.ok(livesElsewhere("Buy a house") && livesElsewhere("Buy an apartment") && !livesElsewhere("Renting"));
-    assert.equal(changesFor("Buy a house").filter(function(c){ return c.kind === "amount"; }).length, 1);
+    assert.ok(livesElsewhere("Buy a house", state) && livesElsewhere("Buy an apartment", state) && !livesElsewhere("Renting", state));
+    assert.equal(changesFor("Buy a house", state).filter(function(c){ return c.kind === "amount"; }).length, 1);
     // Converting twice changes nothing.
     var again = JSON.parse(JSON.stringify(converted));
     assert.deepEqual(migrateScenarios(again), { amounts: 0, homeLines: 0, homeChanges: 0 });

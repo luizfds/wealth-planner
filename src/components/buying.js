@@ -22,7 +22,7 @@ import { keepUi } from "../lib/keepui.js";
 import { purchaseFromTransactions, propertySuggestions, shortDate } from "../calc/propertymoney.js";
 import { costTransactionsHtml, purchaseInstalmentsHtml, purchasePaymentAmountText } from "./propertymoney.js";
 import { purchaseInvoiceFieldHtml } from "./receipts.js";
-import { transactionAccount } from "./expenses.js";
+import { transactionAccount } from "./expenses-lines.js";
 
 var STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "ACT", "NT"];
 function money(n){ return fmtCurrency0.format(Math.round(Number(n) || 0)); }

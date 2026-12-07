@@ -14,7 +14,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { markField, readInput } from "../lib/validate.js";
 import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { openQuickLogSheet } from "./cashflowwiring.js";
-import { budgetLineItems } from "./expenses.js";
+import { budgetLineItems } from "./expenses-lines.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
 import { receiptPurchaseCostHtml, receiptReviewHtml } from "./receipts.js";
 

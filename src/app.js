@@ -13,7 +13,7 @@ import { setAccountOfProvider } from "./calc/accounts.js";
 import { renderHealth } from "./components/health.js";
 import { renderMonthReview } from "./components/monthreview.js";
 import { RENT_EXPENSE_LINES, rentLineFor } from "./calc/taxyear.js";
-import { budgetLineItems, transactionAccount } from "./components/expenses.js";
+import { budgetLineItems, transactionAccount } from "./components/expenses-lines.js";
 import { wireScenarioEditor } from "./components/scenariowiring.js";
 import { netWorthOn } from "./calc/nwhistory.js";
 import { backfillNetWorth } from "./calc/nwauto.js";

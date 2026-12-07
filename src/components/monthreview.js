@@ -2,7 +2,7 @@ import { bankBalanceReview, monthReview, reviewMonth, shiftMonth, monthBounds } 
 import { accountBalance } from "../calc/accounts.js";
 import { state } from "../state.js";
 import { periodSelection, isPeriodToday, selectedMonth } from "../calc/ledger.js";
-import { transactionAccount, transactionCategory } from "./expenses.js";
+import { transactionAccount, transactionCategory } from "./expenses-lines.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { fieldHtml } from "../lib/field.js";
 import { keepUi } from "../lib/keepui.js";

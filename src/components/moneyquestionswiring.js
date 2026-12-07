@@ -9,7 +9,7 @@ import { createPipModel, interpretPipQuestion, isDeviceLossError, pipModelAvaila
 import { clearPipConversation, loadPipConversation, pipConversationFingerprint, savePipConversation } from "../lib/pipconversation.js";
 import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
-import { budgetLineItems } from "./expenses.js";
+import { budgetLineItems } from "./expenses-lines.js";
 import { showExpensesSubpage, showPage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";

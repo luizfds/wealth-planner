@@ -139,7 +139,7 @@ export function setLinesToSpending(st, list){
 // The level a flexible line is set to in a scenario: "keep", "half", "pause" (or "custom").
 // v3.172.0 (item 207): the level is a change kept in the scenario (calc/scenariochanges.js), not on the line.
 export function leanLevel(line, scenario){
-  var own = line && line.id != null ? amountChangeFor(scenario, line.id) : null;
+  var own = line && line.id != null ? amountChangeFor(scenario, line.id, state) : null;
   if(own == null) return "keep";
   var base = Number(line.amount) || 0, v = Number(own);
   if(v === 0) return "pause";
@@ -151,8 +151,8 @@ export function setLeanLevel(line, scenario, level){
   if(!line) return;
   var base = Number(line.amount) || 0;
   if(line.id == null) return;
-  if(level === "keep"){ setAmountChange(scenario, line.id, null); return; }
-  setAmountChange(scenario, line.id, level === "pause" ? 0 : Math.round(base / 2 * 100) / 100, function(){ return "chg" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); });
+  if(level === "keep"){ setAmountChange(scenario, line.id, null, undefined, state); return; }
+  setAmountChange(scenario, line.id, level === "pause" ? 0 : Math.round(base / 2 * 100) / 100, function(){ return "chg" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }, state);
 }
 // What the lean settings change in a scenario: what a normal month leaves with and without them.
 export function leanEffect(scenario, opts){

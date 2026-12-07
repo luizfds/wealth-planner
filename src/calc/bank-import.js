@@ -2,7 +2,7 @@
 //
 // No DOM, no state writes — parseBankCsv() is pure and returns what it found, including what it
 // couldn't read and why. The caller previews that and decides what to commit, same shape as
-// components/expenses.js's parseExpensesImportCsv flow.
+// components/expenses-lines.js's parseExpensesImportCsv flow.
 //
 // The problem this solves is that a bank export is not a document format. Every Australian bank
 // exports something different, several of them export no header row at all, and the one thing they

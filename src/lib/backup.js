@@ -432,7 +432,7 @@ var INCOME_CSV_HEADERS = ["What", "Person", "Type", "Amount", "Frequency", "Supe
 // The category is *resolved*, not raw: a transaction usually has none of its own and inherits its
 // linked budget line's, so exporting t.category alone would produce a column that's mostly empty
 // on exactly the rows a category matters for. The resolver is passed in by the caller because the
-// walk lives in components/expenses.js (lib/ can't import a component).
+// walk lives in components/expenses-lines.js (lib/ can't import a component).
 var TRANSACTIONS_CSV_HEADERS = ["Date", "Description", "Amount", "Category", "Budget line", "Account", "Deductible", "Work-related %", "Claimed by", "Return label"];
 export function exportYearTransactionsCsv(opts){
   opts = opts || {};

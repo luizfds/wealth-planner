@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseAmount, parseImportDate, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote } from "../src/calc/importparse.js";
 import { csvCell, buildCsv, parseCsv } from "../src/lib/backup.js";
-import { parseExpensesImportCsv } from "../src/components/expenses.js";
+import { parseExpensesImportCsv } from "../src/components/expenses-lines.js";
 
 // One shared number/date parser for every import (roadmap item 268). The cases that
 // used to read wrong, silently, in one import or another.

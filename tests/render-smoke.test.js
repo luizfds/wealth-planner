@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { categoryIconHtml, categoryColorClass } from "../src/lib/caticons.js";
 import { modernPlainRowHtml, modernRowShellHtml, optionsHtml, historyTrendHtml } from "../src/lib/ledger-table.js";
-import { categoryChartHtml, categoryLookPickerHtml, transactionAccountOptionsHtml, budgetLineOptgroupsHtml, lineMatchesFilter, quickLogChipOrder, sortedCategories } from "../src/components/expenses.js";
+import { transactionAccountOptionsHtml, budgetLineOptgroupsHtml, quickLogChipOrder, sortedCategories } from "../src/components/expenses-lines.js";
+import { categoryChartHtml, categoryLookPickerHtml } from "../src/components/expenses-categories.js";
+import { lineMatchesFilter } from "../src/components/expenses-quicklog.js";
 import { todaysMixHtml } from "../src/components/assets.js";
 import { sparklineHtml, sparklinePlaceholderHtml, dateAxisFormat } from "../src/lib/charts.js";
 import { parseAmountInput, localDateStr } from "../src/lib/format.js";
-import { openQuickLog, closeQuickLog, setQuickLogLink, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogRefundChipsHtml, transactionSummaryText, quickLog } from "../src/components/expenses.js";
+import { transactionSummaryText } from "../src/components/expenses-lines.js";
+import { openQuickLog, closeQuickLog, setQuickLogLink, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogRefundChipsHtml, quickLog } from "../src/components/expenses-quicklog.js";
 import { rangeByKey, rangeLabel, rangeStartDate, withinRange, bestFitRange, timeRangeControlHtml } from "../src/lib/timerange.js";
 import { listToolbarHtml, listActionsHtml } from "../src/lib/listtoolbar.js";
 
@@ -1572,7 +1575,7 @@ test("a closed row's edit form is text until the row opens", () => {
 });
 
 // v3.109.0: long lists put what's over plan first and stop at a handful.
-import { capList } from "../src/components/expenses.js";
+import { capList } from "../src/components/expenses-lines.js";
 import { rulesShown } from "../src/components/rules.js";
 test("capList: over-plan first, most over first, then by size; capped unless shown in full", () => {
   const e = [{ k: "a", size: 50, over: 0 }, { k: "b", size: 10, over: 30 }, { k: "c", size: 90, over: -5 }, { k: "d", size: 20, over: 80 }];
@@ -1954,7 +1957,7 @@ test("the savings breakdown lists each line, a normal month, then the year's ave
   assert.match(withNotes, /<ul class="savings-why-notes"><li>Loan A pays down about \$9,000 a year slower &lt;b&gt;<\/li><\/ul>/);
 });
 test("the Budget lists each investment loan's repayment, read-only, with the group's total", async function(){
-  const { propertyLoansGroupHtml } = await import("../src/components/expenses.js");
+  const { propertyLoansGroupHtml } = await import("../src/components/expenses-bills.js");
   assert.equal(propertyLoansGroupHtml([]), "");
   const html = propertyLoansGroupHtml([
     { property: { what: "1 Example St" }, loan: { what: "Loan <A>" }, monthly: 2500 },
@@ -2134,7 +2137,7 @@ test("the review queue: one card, keep and change, then the rule question (item 
 });
 
 test("Budget grouped Flexible: three totals, what's left, a Roll over per category (item 194)", async function(){
-  const { flexSummaryHtml } = await import("../src/components/expenses.js");
+  const { flexSummaryHtml } = await import("../src/components/expenses-categories.js");
   var keep = { shared: state.shared, transactions: state.transactions, rollover: state.rollover };
   try {
     state.shared = [{ id: "g", what: "Groceries", category: "Groceries", classification: "Needs", freq: "Weekly", amount: 150 },
@@ -2856,7 +2859,7 @@ test('projection reading preserves milestones, short horizons and safe scenario 
 
 
 test('spending month numbers retain refunds, zeroes, totals and partial-month context', async () => {
-  const {trendNumbersTableHtml,trendDisplay}=await import('../src/components/expenses.js');
+  const {trendNumbersTableHtml,trendDisplay}=await import('../src/components/expenses-trends.js');
   const before=trendDisplay.month;
   try{
     trendDisplay.month='Removed';
@@ -2992,7 +2995,7 @@ test("long forms reserve a polite announcement before their first error", async 
 
 
 test("bill confirmation separates controls and identifies each due payment", async () => {
-  const {expenseReviewRowsHtml}=await import('../src/components/expenses.js');
+  const {expenseReviewRowsHtml}=await import('../src/components/expenses-bills.js');
   const html=expenseReviewRowsHtml([{key:0,id:'bill-example',what:'Spending',due:'2026-09-01',amount:100,checked:true},
     {key:1,id:'bill-example',what:'Spending',due:'2026-10-01',amount:100,checked:true},
     {key:2,id:'card-bill',what:'Streaming',due:'2026-10-06',amount:20,checked:true,card:'Credit Card',payOn:'2026-10-27'}],

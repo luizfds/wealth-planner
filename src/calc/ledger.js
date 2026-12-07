@@ -58,7 +58,7 @@ export function safeDiv(a, b){ return b ? a / b : 0; }
 // moved there on load.
 export function resolveSharedAmount(item, scenarioName){
   if(scenarioName && item && item.id != null){
-    var own = amountChangeFor(scenarioName, item.id);
+    var own = amountChangeFor(scenarioName, item.id, state);
     if(own != null) return own;
   }
   var overrides = item.scenarioOverrides;

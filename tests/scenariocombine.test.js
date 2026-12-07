@@ -36,8 +36,8 @@ test("a combination counts exactly what the same changes made by hand do — the
   withState(household(), function(){
     assert.deepEqual(figures("Both"), figures("By hand"));
     assert.notDeepEqual(figures("Both"), figures("Rentvest"));
-    assert.ok(livesElsewhere("Both"), "the rent somewhere new comes with it");
-    assert.deepEqual(includedNames("Both"), ["Rentvest", "Second car"]);
+    assert.ok(livesElsewhere("Both", state), "the rent somewhere new comes with it");
+    assert.deepEqual(includedNames("Both", state), ["Rentvest", "Second car"]);
   });
 });
 
@@ -54,20 +54,20 @@ test("its own change wins over an included one about the same line; once each, a
   withState(household(), function(){
     var groceries = state.shared.find(function(l){ return /grocer/i.test(l.what); });
     state.scenarioChanges.Both.push({ id: "b3", kind: "amount", rowId: groceries.id, amount: 1 });
-    var amounts = effectiveChanges("Both").filter(function(c){ return c.kind === "amount"; });
+    var amounts = effectiveChanges("Both", state).filter(function(c){ return c.kind === "amount"; });
     assert.equal(amounts.length, 1); assert.equal(amounts[0].amount, 1);
     // Rentvest includes Second car too: still counted once.
     state.scenarioChanges.Rentvest.push({ id: "r3", kind: "include", scenario: "Second car" });
-    assert.equal(effectiveChanges("Both").filter(function(c){ return c.id === "c1"; }).length, 1);
+    assert.equal(effectiveChanges("Both", state).filter(function(c){ return c.id === "c1"; }).length, 1);
     // A loop: Second car includes Both. Each is reached once, and nothing includes itself.
     state.scenarioChanges["Second car"].push({ id: "c3", kind: "include", scenario: "Both" });
-    assert.deepEqual(includedNames("Second car").sort(), ["Both", "Rentvest"]);
+    assert.deepEqual(includedNames("Second car", state).sort(), ["Both", "Rentvest"]);
     assert.ok(isFinite(scenarioTotals("Both").netMonthly));
     // What can be included: not itself, not the household, not one that already includes it.
-    assert.equal(includeCandidates("Rentvest").indexOf("Rentvest"), -1);
-    assert.equal(includeCandidates("Rentvest").indexOf(state.baselineScenario), -1);
-    assert.equal(includeCandidates("Rentvest").indexOf("Both"), -1);
-    assert.equal(includeCandidates("Draft · Rentvest").indexOf("Rentvest"), -1);
+    assert.equal(includeCandidates("Rentvest", state).indexOf("Rentvest"), -1);
+    assert.equal(includeCandidates("Rentvest", state).indexOf(state.baselineScenario), -1);
+    assert.equal(includeCandidates("Rentvest", state).indexOf("Both"), -1);
+    assert.equal(includeCandidates("Draft · Rentvest", state).indexOf("Rentvest"), -1);
   });
 });
 

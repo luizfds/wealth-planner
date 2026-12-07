@@ -30,7 +30,7 @@ import { propertyEstimate } from "../calc/estimates.js";
 import { showToast } from "../lib/toast.js";
 import { appendHistorySnapshot } from "../calc/ledger.js";
 import { renderLineChart, dateAxisFormat, sparklineHtml, sparklinePlaceholderHtml } from "../lib/charts.js";
-import { renderPropertyExpensesSummary } from "./expenses.js";
+import { renderPropertyExpensesSummary } from "./expenses-bills.js";
 import { renderProjectionOutputs } from "./projections.js";
 import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
 import { loanInterestCharged, loanFeesCharged, bankRepaymentNudge } from "../calc/loancharges.js";

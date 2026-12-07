@@ -7,7 +7,7 @@
 import { state } from "../state.js";
 import { strays, strayCountByLine, lineMerchants, mixedLines, TIDY_MONTHS } from "../calc/tidy.js";
 import { transactionClass } from "../calc/ledger.js";
-import { loggableBudgetLineItems, transactionAccount } from "./expenses.js";
+import { loggableBudgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { classWord } from "../constants.js";

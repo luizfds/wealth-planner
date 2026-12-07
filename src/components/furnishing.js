@@ -12,7 +12,7 @@ import { fieldHtml, switchHtml } from "../lib/field.js";
 import { showToast } from "../lib/toast.js";
 
 import { addTrip, updateTrip } from "../calc/trips.js";
-import { budgetLineOptgroupsHtml, transactionAccount } from "./expenses.js";
+import { budgetLineOptgroupsHtml, transactionAccount } from "./expenses-lines.js";
 
 var editing = null;
 var money = function(n){ return fmtCurrency2.format(n); };

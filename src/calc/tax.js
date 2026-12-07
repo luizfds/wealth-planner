@@ -501,7 +501,7 @@ export function personDividends(person, win, opts){
 // HELP rate. That cascade is the reason this is computed inside the tax chain rather than presented
 // as a standalone "you could claim $X" note.
 // The list of budget lines that might be flagged deductible has to come from
-// components/expenses.js's budgetLineItems() — it walks state.shared, the active scenario's housing
+// components/expenses-lines.js's budgetLineItems() — it walks state.shared, the active scenario's housing
 // and every investment property — and calc/ can't import a component. Rather than making every
 // caller of computePersonTax pass it (there are callers in four files, and a deduction silently
 // vanishing wherever one forgot would be the worst possible failure mode for a tax figure),
@@ -1224,7 +1224,7 @@ export function computePersonTax(person, opts){
   var sacrifice = manualSacrifice + autoSacrifice;
   // Work-related deductions from budget lines flagged on the Expenses page (see deductionRows).
   // The caller supplies the lines because assembling them walks state.shared, the active scenario's
-  // housing and every investment property — that's components/expenses.js's budgetLineItems(), and
+  // housing and every investment property — that's components/expenses-lines.js's budgetLineItems(), and
   // calc/ can't import a component.
   var deductibleItems = deductibleItemsFor(opts);
   // The same year the capital gains below are bounded to, so a claim that stopped partway through

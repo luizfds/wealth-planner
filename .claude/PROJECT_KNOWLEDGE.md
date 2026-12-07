@@ -65,8 +65,8 @@ stored reference series against real logged net worth, which is nominal by natur
 
 ### The budget list is three arrays, not one
 
-The Expenses page's "Household budget" is assembled by `budgetLineSources()` in
-`components/expenses.js` from three places that are deliberately *not* merged in state:
+The Expenses page's "Household budget" is assembled by `budgetLineItems()` in
+`components/expenses-lines.js` (over `budgetLineSources()` in `calc/budgetsplit.js`) from three places that are deliberately *not* merged in state:
 
 | Source | `section` key | Array |
 |---|---|---|
@@ -216,7 +216,7 @@ on it, and `reserveYearWindowFor()` falls back to it when a line has no basis of
 
 Two arrays hold rows that can carry a `scenarioOverrides` map — **`state.shared` and
 `state.income`**. Housing rows already belong to one scenario and property costs are global, so
-neither is overridable, and `OVERRIDE_SECTIONS` in `components/expenses.js` names the two
+neither is overridable, and `OVERRIDE_SECTIONS` in `components/expenses-budget.js` names the two
 explicitly rather than routing through `getArrayForSection()`.
 
 **Income is not just another overridable list.** A Gross row's amount is an *input to the tax
@@ -373,7 +373,7 @@ learned by running it against a test backup rather than by reasoning about the c
 3. **The app cannot tell "spent more" from "logged more thoroughly."** Nothing short of a bank
    feed can. On a test backup August was logged mostly in its last week and September
    mostly in its first, so even a same-days comparison read "515% more". Hence
-   `TRENDS_MIN_MONTHS_FOR_COMPARISON = 3` in `components/expenses.js`: below three logged months
+   `TRENDS_MIN_MONTHS_FOR_COMPARISON = 3` in `components/expenses-trends.js`: below three logged months
    the panel renders bars and numbers but **no deltas and no streak alerts**, and says why. Two
    points can't distinguish a trend from a difference. Don't loosen this without a better signal
    than transaction counts.
@@ -535,13 +535,17 @@ assets,projections}.css`. The whole ES-modules migration described in this secti
   (see gotcha below). `renameTaxPerson`/`removeTaxPerson` stay in `app.js` — same reason as
   scenario CRUD: they also call `updatePersonSuggestions`/`renderProjectionOutputs`, not extracted
   yet.
-- `src/components/expenses.js` — the Shared living expenses ledger (grouped by
+- `src/components/expenses-*.js` — the Shared living expenses ledger (grouped by
   Needs/Wants/Savings/N/A) and the read-only "Investment property costs" mirror on the same page
   (each IP property's expenses + loan repayment, summed — never written into `state.shared`, since
   those costs are already counted via `ipExpenseItemsForClassification`/`ipExpensesMonthly`
-  elsewhere; adding a real row here would double-count). Exports: `renderSharedGroups`,
-  `patchSharedGroupTotals`, `renderPropertyExpensesSummary`, and the mutable `modernSharedRowOpen`
-  map.
+  elsewhere; adding a real row here would double-count). Split by section in item 272 (was one
+  2,456-line `expenses.js`): `expenses-lines.js` (line data, groups, optgroups, transaction
+  identity), `expenses-budget.js` (the Budget page + scenario overrides), `expenses-bills.js`
+  (calendar + review), `expenses-quicklog.js`, `expenses-transactions.js`,
+  `expenses-categories.js`, `expenses-trends.js`, `expenses-accounts.js`. Exports of note:
+  `renderSharedGroups`, `patchSharedGroupTotals`, `renderPropertyExpensesSummary`, and the mutable
+  `modernSharedRowOpen` map.
 - `src/lib/charts.js` — `renderLineChart` (+ private `svgEl`), the hand-rolled SVG line chart with
   crosshair/tooltip, used by Assets' "Net worth over time" and Projections' net-worth-series chart.
   Extracted as a prerequisite for the Assets extraction below rather than waiting for its own

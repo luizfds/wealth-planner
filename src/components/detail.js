@@ -4,7 +4,7 @@ import { ASSET_PAGE_TITLES } from "../constants.js";
 import { supportsDailyForecast } from "../calc/dailyforecast.js";
 import { balanceForecastHtml, renderBalanceForecastChart } from "./dailyforecast.js";
 import { state } from "../state.js";
-import { budgetLineItems, transactionCategory, transactionAccount, lineStatus } from "./expenses.js";
+import { budgetLineItems, transactionCategory, transactionAccount, lineStatus } from "./expenses-lines.js";
 import { transactionDisplayName, periodsOf, resolveSharedAmount } from "../calc/ledger.js";
 import { accountBalance, rolledBalance, accountTypeLabel } from "../calc/accounts.js";
 import { holdingReturns, distributionYears, cgtParcels } from "../calc/investreports.js";

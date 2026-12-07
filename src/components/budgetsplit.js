@@ -16,7 +16,7 @@ import { upcomingBills, billsForMonth } from "../calc/bills.js";
 import { incomeActuals } from "../calc/received.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
-import { loggableBudgetLineItems, budgetLineItems } from "./expenses.js";
+import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { currentStrays } from "./tidy.js";
 import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";

@@ -145,7 +145,7 @@ var LEG_KINDS = { rent: 1, ip: 1, cost: 1, sell: 1, extra: 1, once: 1 };
 export function scenarioLegChanges(scenario){
   var age = scenarioPlanningAge(state);
   var today = localDateStr();
-  return effectiveChanges(scenario).filter(function(c){ return c && LEG_KINDS[c.kind]; }).map(function(c){
+  return effectiveChanges(scenario, state).filter(function(c){ return c && LEG_KINDS[c.kind]; }).map(function(c){
     // Item 251: a month becomes months from now (and the year it falls in); rent or a cost can stop in one.
     var endMonth = (c.kind === "rent" || c.kind === "cost") ? monthsFromNow(c.untilMonth, today) : null;
     if(c.when === "month" || endMonth != null){
@@ -165,7 +165,7 @@ export function isCashTriggered(c){ return !!(c && c.when === "cash" && c.kind !
 // through this, so a what-if kept as a scenario draws exactly what the sliders showed.
 export function projectionFor(scenario){
   var base = state.projection || {};
-  var a = effectiveChanges(scenario).find(function(c){ return c && c.kind === "assume"; });
+  var a = effectiveChanges(scenario, state).find(function(c){ return c && c.kind === "assume"; });
   if(!a) return base;
   var out = Object.assign({}, base);
   ["investReturnRate", "inflationRate", "rateShockPct"].forEach(function(k){ if(a[k] != null && a[k] !== "" && isFinite(Number(a[k]))) out[k] = Number(a[k]); });
@@ -173,7 +173,7 @@ export function projectionFor(scenario){
 }
 // The projection year a "retire" change stops pay from (1 = the coming twelve months), or null.
 export function retireYearFor(scenario, currentAge){
-  var r = effectiveChanges(scenario).find(function(c){ return c && c.kind === "retire"; });
+  var r = effectiveChanges(scenario, state).find(function(c){ return c && c.kind === "retire"; });
   if(!r || currentAge == null || !isFinite(Number(r.age))) return null;
   return Math.max(1, Math.round(Number(r.age) - currentAge) + 1);
 }
@@ -210,7 +210,7 @@ export function scenarioLegContext(scenario){
   // The owner a sale's gain is taxed to: the one who owns it all, else shared evenly.
   var saleOwner = function(p){ var o = p.ownership || {}, names = Object.keys(o).filter(function(k){ return Number(o[k]) >= 100; }); return names.length === 1 ? names[0] : ""; };
   var sold = {};
-  effectiveChanges(scenario).forEach(function(c){
+  effectiveChanges(scenario, state).forEach(function(c){
     if(!c || c.kind !== "sell") return;
     var p = (state.properties || []).find(function(x){ return x.id === c.propertyId; });
     if(!p) return;
@@ -344,7 +344,7 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // lines that have been logged (calc/actuals.js); everything else stays as planned.
   var ratios = (opts && opts.ratios) || projectionRatios();
   function activeInflatableMonthlyAt(year){
-    return (sumFieldActiveInYear(scenarioSharedItems(scenario), "monthly", year, todayStr, function(item){
+    return (sumFieldActiveInYear(scenarioSharedItems(scenario, state), "monthly", year, todayStr, function(item){
         return resolveSharedAmount(item, scenario);
       }) + (ratios.spendDelta || 0)) +
       ipProperties().reduce(function(sum, p){
@@ -365,7 +365,7 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   /** @type {any} */
   var points = [];
   // The rows whose dates decide whether they count in a year; a year's key is which of them do.
-  var datedRows = [].concat(state.income || [], scenarioSharedItems(scenario), scenarioInflatableHomeItems(scenario),
+  var datedRows = [].concat(state.income || [], scenarioSharedItems(scenario, state), scenarioInflatableHomeItems(scenario),
     ipProperties().reduce(function(a, p){ return a.concat(p.expenses || [], p.income || []); }, [])).filter(function(r){ return r && (r.startDate || r.endDate); });
   var yearKey = function(y){ return datedRows.map(function(r){ return isActiveInYear(r, y, todayStr) ? "1" : "0"; }).join(""); };
   var lastYearKey = null, lastYc = null;
@@ -694,7 +694,7 @@ export function scenarioTotals(scenario){
   // v3.195.0 (item 226): today's home lines (Budget, homeCost) count as the home's cost, not as other
   // spending — the total's the same, but the card's "Home cost" and Benchmarks' housing read $0 for the
   // household itself after its home moved into Budget (v3.172.0).
-  var sharedItems = scenarioSharedItems(scenario);
+  var sharedItems = scenarioSharedItems(scenario, state);
   var sharedMonthly = sumFieldForScenario(sharedItems.filter(function(l){ return !(l && l.homeCost); }), scenario, "monthly");
   var homeMonthly = sumField(state.home[scenario], "monthly") + sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly");
   var expensesMonthly = ipMonthly + sharedMonthly + homeMonthly;
@@ -767,7 +767,7 @@ export function savingsBreakdown(scenario){
   var income = scenarioIncomeRows({ scenario: scenario }).map(function(r){
     return { label: r.what || "Income", monthly: periodsOf(Number(r.amount) || 0, r.freq).monthly, oneOff: !!(r.oneOff || r.irregular), go: r.syntheticRentForProperty ? "property" : "income" };
   });
-  var sharedItems = scenarioSharedItems(scenario);
+  var sharedItems = scenarioSharedItems(scenario, state);
   var homeShared = sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly");
   var out = [
     { label: "Everyday spending", monthly: t.sharedMonthly, go: "budget" },
@@ -809,7 +809,7 @@ export function scenarioBudgetComposition(scenario){
     else if(item.classification === "Wants") wants += amount;
     else other += amount;
   };
-  scenarioSharedItems(scenario).forEach(function(item){ add(item, sumFieldForScenario([item],scenario,"monthly"), item.homeCost && (!item.classification || item.classification === "N/A")); });
+  scenarioSharedItems(scenario, state).forEach(function(item){ add(item, sumFieldForScenario([item],scenario,"monthly"), item.homeCost && (!item.classification || item.classification === "N/A")); });
   (state.home[scenario] || []).forEach(function(item){ add(item, sumField([item],"monthly"), !item.classification || item.classification === "N/A"); });
   ipProperties().forEach(function(p){
     (p.expenses || []).forEach(function(item){ add(item,sumField([item],"monthly"),false); });

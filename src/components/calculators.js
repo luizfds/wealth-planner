@@ -32,7 +32,7 @@ function householdDefaults(){
   try { calcQ.bp.income = Math.round(scenarioIncomeMonthly({ scenario: cs })); } catch(e){ calcQ.bp.income = 0; }
   calcQ.bp.adults = Math.min(2, Math.max(1, getTaxPeople().length));
   calcQ.bp.dependants = Number(state.dependants) || 0;
-  calcQ.bp.living = Math.round(sumField(scenarioSharedItems(cs).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly"));
+  calcQ.bp.living = Math.round(sumField(scenarioSharedItems(cs, state).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly"));
 }
 function field(path, label, type, opts){
   opts = opts || {};

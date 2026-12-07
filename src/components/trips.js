@@ -9,7 +9,7 @@ import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format
 import { keepUi } from "../lib/keepui.js";
 import { periodsOf, householdYearWindow } from "../calc/ledger.js";
 import { tripRefilePlan, tripSpend, tripStatus, tripLeft, tripPending, tripLineSplit } from "../calc/trips.js";
-import { budgetLineItems } from "./expenses.js";
+import { budgetLineItems } from "./expenses-lines.js";
 
 // ---------------- Money → Trips (November 2026; a fold under Transactions since v3.78.0) ----------------
 //

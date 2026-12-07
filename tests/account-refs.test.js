@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { renameAccountEverywhere } from "../src/components/expenses.js";
+import { renameAccountEverywhere } from "../src/components/expenses-lines.js";
 
 // v3.204.0 (item 235b): rows link accounts by id now (calc/accountlinks.js) and a rename reaches them
 // through that link. These tests began when an account was a name only and a rename walked every array

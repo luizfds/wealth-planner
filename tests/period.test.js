@@ -2,7 +2,7 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { periodHeaderLabel } from "../src/components/period.js";
-import { transactionDatesLabel } from "../src/components/expenses.js";
+import { transactionDatesLabel } from "../src/components/expenses-transactions.js";
 import { effectiveFilter } from "../src/calc/txviews.js";
 import { state } from "../src/state.js";
 import { setPeriod, periodSelection, selectedYearWindow, selectedMonth, monthAnchorDate, periodAnchorDate, periodLabel,

@@ -6,7 +6,8 @@ import { planningReadiness, reportDisclosure, reportDisclosureRows } from "../ca
 import { partOn } from "../calc/parts.js";
 import { REPORTS, REPORT_GROUPS, REPORT_FAMILIES, reportFamily, buildReport, reportCsvRows } from "../calc/reports.js";
 import { getTaxPeople } from "../calc/tax.js";
-import { transactionCategory, transactionAccount, budgetLineItems, loggableBudgetLineItems, spendingHistoryHtml } from "./expenses.js";
+import { transactionCategory, transactionAccount, budgetLineItems, loggableBudgetLineItems } from "./expenses-lines.js";
+import { spendingHistoryHtml } from "./expenses-trends.js";
 import { RANGES, COMPARES, GROUPS, rangeWindow, compareWindow, monthsIn } from "../calc/reportframe.js";
 import { classWord } from "../constants.js";
 import { selectedYearWindow, periodsOf, transactionDisplayName, transactionClass, plannedToDateByCategory, resolveSharedAmount } from "../calc/ledger.js";

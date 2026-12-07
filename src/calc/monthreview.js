@@ -20,7 +20,7 @@ import { spendingTransactions } from "./propertymoney.js";
 //   4. the month against the plan: income, spending by category, and what was saved
 //
 // state.monthReviews[ym] = { statements: {accountName: amount}, done: "YYYY-MM-DD" }.
-// `accountOf` / `categoryOf` resolve a transaction through its linked line (components/expenses.js
+// `accountOf` / `categoryOf` resolve a transaction through its linked line (components/expenses-lines.js
 // owns that), passed in so this stays a calc module.
 export var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export function monthLabel(ym){ return MONTH_NAMES[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4); }

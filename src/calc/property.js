@@ -690,7 +690,7 @@ export function scenarioInflatableHomeItems(scenario){
   return homeItems.filter(function(i){ return i.id !== "homeLoanRow"; });
 }
 export function scenarioInflatableMonthly(scenario){
-  return sumFieldForScenario(scenarioSharedItems(scenario), scenario, "monthly") + sumField(scenarioInflatableHomeItems(scenario), "monthly");
+  return sumFieldForScenario(scenarioSharedItems(scenario, state), scenario, "monthly") + sumField(scenarioInflatableHomeItems(scenario), "monthly");
 }
 
 // Property equity is split into two pieces with very different liquidity:

@@ -44,16 +44,16 @@ export function scenarioMonthlyChange(scenario){
     added.push(line(isLoan ? "Loan repayment" : (r.what || "Home cost"), m, costKind(r.what, isLoan), r));
   });
   // …and today's home lines (rent, its water) are gone when it lives somewhere else.
-  if(livesElsewhere(scenario)){
-    scenarioSharedItems(base).filter(function(l){ return l && l.homeCost; }).forEach(function(l){
+  if(livesElsewhere(scenario, state)){
+    scenarioSharedItems(base, state).filter(function(l){ return l && l.homeCost; }).forEach(function(l){
       var m = sumFieldForScenario([l], base, "monthly");
       if(Math.abs(m) >= 0.005) gone.push(line(l.what || "Home cost", -m, costKind(l.what), l));
     });
   }
   // A budget line it costs differently.
   var mine = {};
-  scenarioSharedItems(scenario).forEach(function(l){ if(l && l.id) mine[l.id] = l; });
-  scenarioSharedItems(base).forEach(function(l){
+  scenarioSharedItems(scenario, state).forEach(function(l){ if(l && l.id) mine[l.id] = l; });
+  scenarioSharedItems(base, state).forEach(function(l){
     if(!l || !l.id || l.homeCost || !mine[l.id]) return;
     var d = sumFieldForScenario([l], scenario, "monthly") - sumFieldForScenario([l], base, "monthly");
     if(Math.abs(d) < 0.005) return;

@@ -16,11 +16,11 @@ import { syncOn, inspectSyncCopy, unlockSync, syncNow, pulled, merged as syncMer
 import { localDateStr, fmtDateTime } from "../lib/format.js";
 import { attachmentCheck, inlineReceiptBlob, restoreReceiptRecords, unpackReceipts } from "../lib/receipts.js";
 import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder,
-  folderBackupStatus, folderBackupDue, configureFolderBackups, unlockFolderBackups, lockFolderBackups } from "../lib/safekeeping.js";
+  folderBackupStatus, folderBackupDue, configureFolderBackups, unlockFolderBackups, lockFolderBackups, archivedHousehold, clearArchivedHousehold } from "../lib/safekeeping.js";
 import { showToast, showPersistentToast } from "../lib/toast.js";
-import { state, setState, persist, migrateState, onSaved } from "../state.js";
+import { state, setState, persist, migrateState, onSaved, storageWriteProblem } from "../state.js";
 import { importBackup } from "./datawiring.js";
-import { missingBackupFilesText, readBackupSource } from "../lib/backup.js";
+import { downloadDamagedHousehold, missingBackupFilesText, readBackupSource } from "../lib/backup.js";
 import { renderHomeSummary } from "./home.js";
 import { checkInbox } from "./importwiring.js";
 import { showAccountsSubpage } from "./nav.js";
@@ -109,7 +109,7 @@ async function unlockFolderBackup(){
 
 let offeredFolderCopy = "";
 async function checkFolderBackups(interactive = false, onOpen = false){
-  if(syncOn() || document.documentElement.classList.contains("is-locked")) return;
+  if(storageWriteProblem || syncOn() || document.documentElement.classList.contains("is-locked")) return;
   if(!onOpen && !folderBackupDue()) return;
   const r = await newestFolderBackup(false);
   if(r && r.newerThanHere && !r.fromThisDevice && !r.none && r.permission !== false){
@@ -167,6 +167,7 @@ async function dropboxPassphrase(){
 function whenText(iso){ try{ return fmtDateTime(iso); }catch(e){ return iso || ""; } }
 function runSync(opts){
   opts = opts || {};
+  if(storageWriteProblem) return Promise.resolve();
   // Network work (especially a hidden-tab push) starts immediately with the original options.
   // Only applying its result waits for a question; never discard a requested pull or permission.
   if(syncInFlight) return syncInFlight.then(function(){ return runSync(opts); }, function(){ return runSync(opts); });
@@ -174,6 +175,7 @@ function runSync(opts){
   syncInFlight = flight;
   return flight.finally(function(){ if(syncInFlight === flight) syncInFlight = null; }).then(async function(r){
     await whenDialogsClosed();
+    if(storageWriteProblem) return r;
     if(r.status === "pull"){
       try { var pulledObj = JSON.parse(r.text); unpackReceipts(takeReceiptFiles(pulledObj)).catch(function(){}); setState(migrateState(pulledObj)); } catch(e){ showToast("The synced copy couldn't be read"); return r; }
       pulled(r.rev);
@@ -207,6 +209,7 @@ function mergeSync(r){
   // This device's copy as it is when combined — edits made while the question waited included.
   var ours = function(){ return JSON.parse(JSON.stringify(state)); };
   var apply = function(res){
+    if(storageWriteProblem){ showToast("Save the changes in this tab before combining copies"); return; }
     mergeAskedAt = 0;
     try { setState(migrateState(res.merged)); } catch(e){ showToast("Couldn't combine the two copies"); return; }
     recalcComputedItems(); renderAll(); persist();
@@ -334,8 +337,7 @@ async function recoverAttachments(file){
   }
 }
 
-export function wireSafekeeping(){
-  // ---------------- Safekeeping (v3.63.0): folder backups and the passcode ----------------
+export function wireDevicePasscode(){
   lockScreen = document.getElementById("lockScreen");
   document.getElementById("lockForm").addEventListener("submit", function(e){
     e.preventDefault();
@@ -344,6 +346,10 @@ export function wireSafekeeping(){
     });
   });
   if(document.documentElement.classList.contains("is-locked")) showLock();
+}
+
+export function wireSafekeeping(){
+  wireDevicePasscode();
   const recoveryInput = document.getElementById("attachmentRecoveryFile");
   recoveryInput.addEventListener("change", function(){
     const file = recoveryInput.files[0];
@@ -354,6 +360,22 @@ export function wireSafekeeping(){
     var b = e.target.closest("[data-sk]");
     if(!b) return;
     var act = b.getAttribute("data-sk");
+    if(act === "download-recovery"){
+      try {
+        const copy = await archivedHousehold();
+        if(typeof copy === "string") await downloadDamagedHousehold(copy);
+        else showToast("The recovery copy is no longer available");
+      } catch { showToast("Couldn’t open the recovery copy"); }
+      return;
+    }
+    if(act === "remove-recovery"){
+      if(!await confirmDialog("Remove the original copy kept during recovery? Attachments used only by that copy may also be cleared.", {
+        title:"Remove recovery copy", accept:"Remove copy", danger:true
+      })) return;
+      try { await clearArchivedHousehold(); await renderSafekeeping(); }
+      catch { showToast("Couldn’t remove the recovery copy"); }
+      return;
+    }
     if(act === "export"){ document.getElementById("exportBtn").click(); setTimeout(renderSafekeeping, 400); return; }
     if(act === "folder-pick" || act === "folder-change"){
       try{

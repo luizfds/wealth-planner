@@ -23,7 +23,7 @@ import { takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
-import { state, persist, commit, genId, onPendingWork } from "../state.js";
+import { state, persist, commit, genId, onPendingWork, storageWriteProblem } from "../state.js";
 import { billsView } from "./cashflow.js";
 import { renderAssets } from "./assets.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
@@ -377,7 +377,7 @@ function performQuickLog(full = false){
   // planned-budget side, so the actual-vs-planned bars need their own refresh to include the
   // transaction that was just recorded.
   renderActualVsPlannedPanel();
-  showToast(t.amount < 0
+  if(!storageWriteProblem) showToast(t.amount < 0
     ? "Logged a " + fmtCurrency2.format(Math.abs(t.amount)) + " refund against " + transactionDisplayName(t, budgetLineItems())
     : "Logged " + fmtCurrency2.format(t.amount) + " to " + transactionDisplayName(t, budgetLineItems()) + (t.trip ? " · part of " + tripName(t.trip) : ""));
   if(t.project || t.trip || t.tripNo) renderTrips();

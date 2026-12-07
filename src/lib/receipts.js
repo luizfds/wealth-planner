@@ -159,7 +159,9 @@ export function pruneReceipts(readState){
     const keys = s.getAllKeys();
     keys.onsuccess = function(){
       // A restore can have replaced the household just before cleanup got its turn.
-      const keep = new Set(receiptIds(readState()));
+      const current = readState();
+      if(!current) return;
+      const keep = new Set(receiptIds(current));
       for(const id of keys.result) if(!keep.has(id)) s.delete(id);
     };
     return keys;

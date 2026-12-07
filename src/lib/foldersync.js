@@ -92,6 +92,37 @@ export async function recoverDropboxAttachments(refs){
   }
 }
 
+// A recovery reads a cloud copy even when the saved sync cursor says both copies match.
+export async function readDropboxRecovery(passphrase){
+  if(!dropboxConnected()) return { status:"not-connected" };
+  try {
+    const { env } = await DROPBOX.read();
+    if(!env) return { status:"no-copy" };
+    const salt = new Uint8Array(base64ToBuf(env.salt));
+    const key = passphrase === undefined ? await getKey()
+      : { salt:env.salt, key:await deriveBackupKey(passphrase, salt) };
+    if(!key || key.salt !== env.salt) return { status:"passphrase" };
+    let text;
+    try { text = await decrypt(key, env); }
+    catch { return { status:"passphrase" }; }
+    const parsed = JSON.parse(text);
+    if(parsed && typeof parsed === "object") delete parsed.dropboxReceiptIds;
+    return { status:"ok", parsed, restoreAttachments:() => unpackDropboxState(text, key) };
+  } catch(e){
+    return { status:e.message === "not-connected" ? "not-connected" : "failed" };
+  }
+}
+
+// Before restoring a household, pause automatic sync so neither copy replaces the other on reload.
+// Keep the connection and key. If the local restore fails, put the old sync settings back.
+export function pauseSyncForRecovery(){
+  const raw = localStorage.getItem(LOCAL);
+  const local = syncLocal();
+  if(!local.on) return () => {};
+  localStorage.setItem(LOCAL, JSON.stringify({ ...local, on:false, base:0, dirty:false, hash:null }));
+  return () => localStorage.setItem(LOCAL, raw);
+}
+
 // Read whether a copy already exists without changing keys or enabling sync.
 export function inspectSyncCopy(interactive, via){
   var t = transport(via);

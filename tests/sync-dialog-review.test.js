@@ -14,7 +14,7 @@ function run(code){
  {get:(o,k)=>k in o?o[k]:()=>{throw new Error('Unexpected boundary '+String(k));}});
  globalThis.reviewStubs=stubs;
  registerHooks({load(url,context,next){const r=next(url,context);if(!url.endsWith('/components/safekeepingwiring.js'))return r;
- const source=String(r.source).replace(/import\\s*\\{([^}]+)\\}\\s*from\\s*"[^"]+";/g,(_,names)=>names.split(',').map(part=>{const [key,alias]=part.trim().split(/\\s+as\\s+/);const name=alias||key;return key==='state'?'const state=globalThis.reviewStubs.state;':'function '+name+'(...args){return globalThis.reviewStubs.'+key+'(...args);}';}).join('\\n'));
+ const source=String(r.source).replace(/import\\s*\\{([^}]+)\\}\\s*from\\s*"[^"]+";/g,(_,names)=>names.split(',').map(part=>{const [key,alias]=part.trim().split(/\\s+as\\s+/);const name=alias||key;if(key==='state')return 'const state=globalThis.reviewStubs.state;';if(key==='storageWriteProblem')return 'const storageWriteProblem=null;';return 'function '+name+'(...args){return globalThis.reviewStubs.'+key+'(...args);}';}).join('\\n'));
 
  return {...r,source,shortCircuit:true};}});
  const m=await import('./src/components/safekeepingwiring.js');

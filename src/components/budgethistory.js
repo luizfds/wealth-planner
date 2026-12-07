@@ -1,5 +1,9 @@
-import { escapeAttr } from "../lib/html.js";
+import { proposeHouseholdBudget } from "../calc/budgetfromhistory.js";
+import { currentScenario } from "../calc/engine.js";
+import { localDateStr } from "../lib/format.js";
 import { fmtCurrency0, fmtCurrency2 } from "../lib/format.js";
+import { escapeAttr } from "../lib/html.js";
+import { state } from "../state.js";
 
 // ---------------- Budget → Build from what you've spent (v3.115.0) ----------------
 // calc/budgetfromhistory.js proposes the lines; this lists them, ticked, to add in one go.
@@ -21,4 +25,15 @@ export function budgetFromHistoryHtml(r){
     (r.leftover.count ? '<p class="ledger-note" style="margin:8px 0 0">Left out: ' + r.leftover.count + ' smaller one-off' + (r.leftover.count === 1 ? '' : 's') + ' (about ' + fmtCurrency0.format(r.leftover.yearly) + ' a year).</p>' : '') +
     '<div class="bh-actions"><button type="button" class="btn btn-primary btn-sm" data-bh-apply' + (on.length ? '' : ' disabled') + '>Add ' + on.length + ' line' + (on.length === 1 ? '' : 's') + '</button>' +
     '<span class="ledger-note">' + fmtCurrency0.format(yearly) + ' a year</span></div>';
+}
+
+// v3.115.0: Budget → Build from what you've spent.
+export function currentHistoryBudget(){ return proposeHouseholdBudget(state, currentScenario(), localDateStr()); }
+export function renderBudgetFromHistory(){
+  var el = document.getElementById("historyBudgetBody");
+  if(!el) return;
+  var r = currentHistoryBudget();
+  el.innerHTML = budgetFromHistoryHtml(r);
+  var cnt = document.getElementById("historyBudgetCount");
+  if(cnt) cnt.textContent = r.ready && r.proposals.length ? r.proposals.length + " to add" : "";
 }

@@ -9247,7 +9247,7 @@ const JOURNEYS = {
     await page.locator('#recurringCard').evaluate(el => { el.open = true; });
     await page.locator('#recurringRuleForm').evaluate(el => el.closest('details').open = true);
     await page.locator('#recurringRuleForm [name="what"]').fill('Synthetic service');
-    await page.evaluate(async () => (await import('/src/components/budgettoolswiring.js')).renderRecurring());
+    await page.evaluate(async () => (await import('/src/components/recurring.js')).renderRecurring());
     check(await page.locator('#recurringRuleForm [name="what"]').inputValue() === 'Synthetic service', 'background redraw discarded the open rule draft');
     await page.locator('#recurringRuleForm [name="amount"]').fill('25');
     await page.locator('#recurringRuleForm [name="startDate"]').fill('2026-10-01');

@@ -37,3 +37,6 @@ export function setLifeEventField(id, field, value){
   return true;
 }
 export function removeLifeEvent(id){ state.lifeEvents = state.lifeEvents.filter(function(e){ return e.id !== id; }); }
+
+// v3.126.0: life events under the projection's assumptions.
+export function renderLifeEvents(){ var el = document.getElementById("lifeEventsBody"); if(el) el.innerHTML = lifeEventsHtml(); }

@@ -20,16 +20,14 @@ import { redraw } from "../lib/views.js";
 import { state, commit, persist, hasTabSaveConflict, onPendingWork, onStateReplaced, storageWriteProblem } from "../state.js";
 import { modernAssetRowOpen } from "./assets.js";
 import { renderCards, renderDetail } from "./dashboard.js";
-import { patchSharedGroupTotals, modernSharedRowOpen, transactionSummaryText, budgetLineItems, revealBudgetLine } from "./expenses-lines.js";
+import { patchSharedGroupTotals, modernSharedRowOpen, transactionSummaryText, budgetLineItems, revealBudgetLine, syncClaimFields } from "./expenses-lines.js";
 import { renderActualVsPlannedPanel } from "./expenses-transactions.js";
-import { renderSharedGroups } from "./expenses-budget.js";
+import { renderSharedGroups, renderBudgetGroupByToggle } from "./expenses-budget.js";
 import { patchIncomeGroupTotals, patchSyntheticIncomeRows, renderTaxSuper, modernIncomeRowOpen } from "./income.js";
 import { renderProjectionOutputs, renderProjectionsWhenSeen } from "./projections.js";
 import { modernPropRowOpen } from "./properties.js";
 import { renderTotals } from "./redraw.js";
 import { renderHomeBodyTotalsOnly, modernHomeRowOpen } from "./scenarios.js";
-import { patchCategoryCharts } from "./settingswiring.js";
-import { syncClaimFields } from "./taxwiring.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { openAddFlow } from "./addflowwiring.js";
 
@@ -293,7 +291,12 @@ function finishLedgerEdit({ e, sec, section, item, structural, taxDeductionsChan
     if(e.target.classList.contains("f-what")) patchLinkedTransactionNames(item);
     if(e.target.classList.contains("f-category")){
       budgetRegroupPending = true;
-      patchCategoryCharts();
+      // Recategorising a line from the row editor can change which groups exist and what the
+      // composition bar shows — but only when the list is grouped by category, and a full
+      // renderSharedGroups() there would rebuild the very row the <select> lives in, closing the open
+      // modal mid-edit. So the list is left alone until the row is closed; the Spending tab's chart
+      // (rendered separately) still updates immediately.
+      renderBudgetGroupByToggle();
       renderActualVsPlannedPanel();
     }
     // Toggling "irregular" moves this item between the regular monthly rows and the

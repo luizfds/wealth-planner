@@ -131,3 +131,9 @@ export function peopleSummaryText(){
   var missing = people.filter(function(p){ return !(state.tax.settings[p] && state.tax.settings[p].dateOfBirth); });
   return people.length + " " + (people.length === 1 ? "person" : "people") + (missing.length ? " · " + missing.length + " without a date of birth" : "");
 }
+
+export function renderPeopleTab(){
+  renderPeople();
+  var sum = document.getElementById("peopleSummary");
+  if(sum) sum.textContent = peopleSummaryText();
+}

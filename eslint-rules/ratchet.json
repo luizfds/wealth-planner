@@ -32,7 +32,7 @@
   "stateWrites": 2
  },
  "src/components/cashflowwiring.js": {
-  "persist": 8,
+  "persist": 7,
   "stateWrites": 8
  },
  "src/components/chromewiring.js": {
@@ -100,7 +100,7 @@
   "stateWrites": 2
  },
  "src/components/redraw.js": {
-  "persist": 3,
+  "persist": 4,
   "stateWrites": 0
  },
  "src/components/reports.js": {

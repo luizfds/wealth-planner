@@ -1,9 +1,13 @@
-import { state } from "../state.js";
+import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { goalsOverview } from "../calc/savegoals.js";
+import { emptyStateHtml } from "../lib/empty.js";
+import { fieldHtml } from "../lib/field.js";
 import { fmtCurrency0, fmtPercent0, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
-import { fieldHtml } from "../lib/field.js";
-import { emptyStateHtml } from "../lib/empty.js";
+import { state, commit } from "../state.js";
+import { renderCanBuy } from "./canbuy.js";
+import { renderEmergencyFund } from "./emergency.js";
+import { goalsFireHtml } from "./retirement.js";
 
 // ---------------- Accounts → Savings goals (v3.65.0) ----------------
 export var goalOpen = {};
@@ -73,4 +77,52 @@ export function goalsSectionHtml(today, surplusMonthly){
       (ov.covered ? ' — enough.' : ' — ' + money(ov.neededMonthly - ov.surplusMonthly) + '/mo short. Push a date out, lower a target, or find it in the budget.') + '</p>';
   return cover + '<div class="sgl-list">' + ov.goals.map(function(g, i){ return goalCardHtml(g, i); }).join("") + '</div>' +
     '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-goal-add>+ Add goal</button></div>';
+}
+
+// v3.129.0: Plan → Goals — the emergency fund and savings goals (from Accounts), Can we buy? and
+// where financial independence stands.
+export function renderGoalsTab(){ renderSavingsGoals(); renderCanBuy(); var f = document.getElementById("goalsFireBody"); if(f) f.innerHTML = goalsFireHtml(); }
+// ---------------- Accounts → Savings goals (v3.65.0) ----------------
+var savingFrom = null; // the goal card whose field change is being saved (renderSavingsGoals keeps its editor)
+export function renderSavingsGoals(){
+  var el = document.getElementById("savingsGoalsBody");
+  if(el){
+    var html = goalsSectionHtml(localDateStr(), scenarioTotals(currentScenario()).netMonthly);
+    // An editor someone is working in stays in the page through the redraw (#261). Tab picks the next field before the
+    // change that saves (and so redraws) fires; replacing the editor — even detaching it for a moment — dropped focus to
+    // the page body. So the redraw is built aside and swapped in around that card: its header and note, the other cards
+    // and the totals are new; its editor's elements never leave the page.
+    // The card being worked in: the one with focus — or, while a change is saving, the one it came from (the browser has
+    // already taken focus off the field and not yet given it to the next, so activeElement is the body then).
+    var working = Array.prototype.find.call(el.querySelectorAll(".sgl.is-open"), function(c){ return c.contains(document.activeElement) || c === savingFrom; });
+    var keepId = working && working.querySelector("[data-goal-toggle]") ? working.querySelector("[data-goal-toggle]").getAttribute("data-goal-toggle") : null;
+    var aside = document.createElement("div");
+    aside.innerHTML = html;
+    var freshCard = keepId ? Array.prototype.find.call(aside.querySelectorAll(".sgl.is-open"), function(c){ var t = c.querySelector("[data-goal-toggle]"); return t && t.getAttribute("data-goal-toggle") === keepId; }) : null;
+    var liveList = working && working.parentNode, freshList = freshCard && freshCard.parentNode;
+    if(!freshCard || !liveList || liveList.parentNode !== el || !freshList || freshList.parentNode !== aside) el.innerHTML = html;
+    else {
+      var editor = working.querySelector(".sgl-edit");
+      Array.prototype.slice.call(working.children).forEach(function(c){ if(c !== editor) c.remove(); });
+      Array.prototype.slice.call(freshCard.children).forEach(function(c){ if(!c.classList.contains("sgl-edit")) working.insertBefore(c, editor); });
+      working.className = freshCard.className;
+      swapAround(liveList, working, freshList, freshCard);
+      swapAround(el, liveList, aside, freshList);
+    }
+  }
+  renderEmergencyFund();
+}
+// Replaces everything in live except `keep` with everything in fresh except its counterpart, in the same order.
+function swapAround(live, keep, fresh, counterpart){
+  Array.prototype.slice.call(live.children).forEach(function(c){ if(c !== keep) c.remove(); });
+  var before = true;
+  Array.prototype.slice.call(fresh.children).forEach(function(c){
+    if(c === counterpart){ before = false; return; }
+    if(before) live.insertBefore(c, keep); else live.appendChild(c);
+  });
+}
+
+export function saveSavingsGoalEdit(card){
+  savingFrom = card;
+  try { commit(["savingsGoals"]); } finally { savingFrom = null; }
 }

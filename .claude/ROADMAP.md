@@ -4844,13 +4844,16 @@ thresholds. AI summaries, retirement, net-worth history, event budgets, split pu
 have dedicated tests. The suite also checks crypto quote mapping, Dropbox conflicts and expiry, receipt
 references, PDF statements decoded from bytes and Excel workbooks with shared strings and multiple sheets.
 
-## 272. `[~]` Untangle the calc layer's coupling
+## 272. `[x]` Untangle the calc layer's coupling
 PR #604 removed the scenario/state cycle and split the Money page into eight modules. Bills and automatic
 payments now share calendar helpers, receipts and backups share byte conversion, and Reports owns year-end
 printing. Household loading and saving use purchase payment and receipt helpers that operate on the supplied
 copy. Merchant naming supplies keys to import rules through a one-way dependency.
 
-Done when the remaining group of circular imports in UI redraw wiring is removed.
+PR #609 separated household state from loading, archiving and receipt storage in v3.416.3.
+The final refactor puts renderers in their view modules and routes notification actions through app setup.
+The redraw coordinator can refresh views without importing their edit handlers. The static import graph
+under `src/` has no circular dependencies.
 
 ### From Luiz, 5 December 2026
 

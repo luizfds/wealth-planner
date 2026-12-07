@@ -728,3 +728,10 @@ export function renameAccountEverywhere(account, newName){
   if(!account || account.name === newName) return;
   renameAccount(state, account, newName);
 }
+
+// A line claimed against a property shows its rental schedule line; one claimed by a person, its
+// return label (v3.45.0). Both are in the DOM; this picks which is visible.
+export function syncClaimFields(tr, item){
+  tr.querySelectorAll(".f-claim-prop").forEach(function(el){ el.hidden = !(item.deductible && item.claimProperty); });
+  tr.querySelectorAll(".f-claim-person").forEach(function(el){ el.hidden = !(item.deductible && !item.claimProperty); });
+}

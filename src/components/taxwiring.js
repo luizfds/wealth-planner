@@ -30,7 +30,7 @@ import { renderHealth } from "./health.js";
 import { renderHomeSummary } from "./home.js";
 import { patchOpenRowBreakdowns, patchIncomeGroupTotals, patchSyntheticIncomeRows, patchIncomeSuperNotes, renderTaxSuper, withholdingCheckText, flipTaxCard, patchAllTaxPersonOutputs, patchPhiNote, modernIncomeRowOpen, taxSacOpen } from "./income.js";
 import { showPage, showAssetsSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage } from "./nav.js";
-import { renderPeople, setPersonField, peopleSummaryText } from "./people.js";
+import { renderPeopleTab, setPersonField } from "./people.js";
 import { renderProjectionOutputs } from "./projections.js";
 import { renderTotals, renderAll, renderChecksBadge } from "./redraw.js";
 import { findProperty, openNewRowModal } from "./rows.js";
@@ -45,22 +45,11 @@ import { strays, moveTransactions } from "../calc/tidy.js";
 var peopleTable, taxYearBody, taxDocsBody;
 
 // ---------------- Tax & super ----------------
-// A line claimed against a property shows its rental schedule line; one claimed by a person, its
-// return label (v3.45.0). Both are in the DOM; this picks which is visible.
-function syncClaimFields(tr, item){
-  tr.querySelectorAll(".f-claim-prop").forEach(function(el){ el.hidden = !(item.deductible && item.claimProperty); });
-  tr.querySelectorAll(".f-claim-person").forEach(function(el){ el.hidden = !(item.deductible && !item.claimProperty); });
-}
 // People (v3.44.0): the rename and remove themselves live in calc/people.js, which walks every
 // row and record that names a person; this is the refresh after either.
 function afterPeopleChange(){
   recalcComputedItems();
   commit(["income", "assets", "shared", "home", "properties", "tax", "taxYears", "fire"]);
-}
-function renderPeopleTab(){
-  renderPeople();
-  var sum = document.getElementById("peopleSummary");
-  if(sum) sum.textContent = peopleSummaryText();
 }
 function renameTaxPerson(oldName, newName){
   var res = renamePersonEverywhere(oldName, newName);
@@ -533,4 +522,4 @@ export function wireTax(){  peopleTable = document.getElementById("peopleTable")
   });
 }
 
-export { printStatic, recordLoanSnapshot, renderPeopleTab, syncClaimFields };
+export { printStatic, recordLoanSnapshot };

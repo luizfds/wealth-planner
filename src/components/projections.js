@@ -333,3 +333,25 @@ if(typeof document !== "undefined"){
     renderProjectionOutputs();
   });
 }
+
+// Both halves of the basis control in one place: the segmented button's pressed state, and the
+// sentence next to it that says what the choice actually means. Called on load and on every
+// change, rather than rebuilt inside renderProjectionOutputs(), because the control is static
+// markup in index.html — only its state moves.
+export function syncProjBasisControl(){
+  var real = state.projection.realTerms !== false;
+  var group = document.getElementById("projBasis");
+  if(group){
+    group.querySelectorAll("[data-proj-basis]").forEach(function(btn){
+      var on = (btn.getAttribute("data-proj-basis") === "real") === real;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  }
+  var note = document.getElementById("projBasisNote");
+  if(note){
+    note.textContent = real
+      ? "Deflated " + (Number(state.projection.inflationRate) || 0) + "% a year."
+      : "Not adjusted for inflation.";
+  }
+}

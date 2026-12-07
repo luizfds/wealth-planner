@@ -23,7 +23,8 @@ import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBa
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
 import { keepUi } from "../lib/keepui.js";
-import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
+import { currentHistoryBudget, renderBudgetFromHistory } from "./budgethistory.js";
+import { renderRecurring } from "./recurring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { renderSharedGroups } from "./expenses-budget.js";
@@ -33,7 +34,7 @@ import { showPage, showExpensesSubpage, showTaxSubpage, appAssetUrl } from "./na
 import { renderProjectionOutputs } from "./projections.js";
 import { renderReceived } from "./received.js";
 import { renderTotals, renderAll } from "./redraw.js";
-import { renderTxReviewBanner } from "./spendingwiring.js";
+import { renderTxReviewBanner } from "./reviewqueue.js";
 import { renderTrips } from "./trips.js";
 import { wireRowImports } from "./rowimport.js";
 import { chooseInvestmentProperty, openStatementForm, investmentProperties } from "./rentstatement.js";

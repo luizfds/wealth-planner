@@ -116,3 +116,20 @@ test("a broker's Excel report with serial dates reads as trades, not raw numbers
   assert.equal(r.trades.length, 1);
   assert.deepEqual(r.trades[0], { date: "2025-01-01", code: "ABC", side: "buy", units: 10, price: 12.5, brokerage: 0 });
 });
+
+test("Excel bytes resolve shared strings and the right worksheet in workbook order", async () => {
+  const bytes = zip({
+    "xl/workbook.xml": '<workbook><sheets><sheet name="Cash &amp; fees" sheetId="8" r:id="rId9"/>' +
+      '<sheet name="Trades" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId2" Target="worksheets/trades.xml"/>' +
+      '<Relationship Id="rId9" Target="/xl/worksheets/cash.xml"/></Relationships>',
+    "xl/sharedStrings.xml": '<sst><si><t>Transfer</t></si><si><r><t>Broker &amp; </t></r><r><t>fees</t></r></si></sst>',
+    "xl/worksheets/cash.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c>' +
+      '<c r="C1" t="s"><v>1</v></c></row></sheetData></worksheet>',
+    "xl/worksheets/trades.xml": sheetXml([[{ v: "Trade Date" }, { v: "Symbol" }]])
+  });
+  assert.deepEqual(await readXlsx(bytes), [
+    { name: "Cash & fees", grid: [["Transfer", "", "Broker & fees"]] },
+    { name: "Trades", grid: [["Trade Date", "Symbol"]] }
+  ]);
+});

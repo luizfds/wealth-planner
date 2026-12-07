@@ -4838,12 +4838,11 @@ The app has a native main landmark and ledger dialogs that keep keyboard focus i
 the opener. Transaction rows have visible Edit, Split or Merge, and Delete actions alongside swipe.
 Today names urgent items in its navigation control and the Needs you heading and rows.
 
-## 271. `[~]` Tests that would catch a wrong table
-Do: the stamp-duty test asserts the calculator against the function it wraps (`calcStampDuty`,
-tests/calculators.test.js), so a wrong table passes. Six calc modules have no test file at all (aisummary,
-fire, nwhistory, projects, splitpurchases, taxpack); crypto, Dropbox and receipt tests are thin; no test
-feeds real PDF or XLSX bytes.
-Done when: changing a rate table breaks a test; the six modules have one.
+## 271. `[x]` Tests that would catch a wrong table
+Independent expected amounts exercise the NSW and Victorian general stamp-duty schedules and first-home
+thresholds. AI summaries, retirement, net-worth history, event budgets, split purchases and the rental tax pack
+have dedicated tests. The suite also checks crypto quote mapping, Dropbox conflicts and expiry, receipt
+references, PDF statements decoded from bytes and Excel workbooks with shared strings and multiple sheets.
 
 ## 272. `[~]` Untangle the calc layer's coupling
 Do: state.js and calc/scenariochanges.js import each other (the comment calls it safe because neither uses

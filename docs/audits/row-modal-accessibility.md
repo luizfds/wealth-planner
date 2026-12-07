@@ -35,5 +35,48 @@ Expanded timing/personal-claim/property-claim/invalid-amount axe checks now scan
 the coverage that exposed #278. The original page states also remain full-document scans. A 320px light pass
 supplements 390/1280px in both themes. Browser emulation is not actual screen-reader verification.
 
-Pending manual task: VoiceOver/Safari and NVDA/Firefox, including a physical phone. Verify announced dialog name,
-background isolation, field descriptions/errors, focus order and return, and native questions nested above the editor.
+## Real-device screen reader checks
+
+Use the sample household in a fresh private browser session. Enable the screen reader before opening the app.
+Start with Groceries in Money → Budget and Alex’s salary in Money → Income. Use the same steps for the other
+editors below. Switch to Advanced if a page is hidden. [Open the sample household](https://luizfds.github.io/wealth-planner/?mock=1)
+
+| Editor | Field to try |
+| --- | --- |
+| Money → Budget → Groceries | Amount |
+| Money → Income → Alex’s salary | Amount |
+| Shares → Holding and its lots | Holding units and a lot’s Brokerage |
+| Property → Property and its loans | Property value and one loan’s balance |
+| Tax → People | Super cap. Enter a negative value to trigger the error. |
+| Tax → Returns → Income statements | Gross on a sample income statement. Enter a negative value to trigger the error. |
+| Plan → Goals | Target |
+| Plan → Scenarios → Buying scenario → Calculators | Price |
+
+1. Activate the editor’s opener. Record the name announced and where the screen-reader cursor lands.
+   If the editor opens as a dialog, swipe or navigate forward and backward to check that the background cannot be reached.
+2. Move to the field. Record its label and any help. On a phone, try reaching the help through touch exploration.
+3. Clear the required amount, leave the field and return to it. Record the error as spoken, including whether it is
+   announced automatically or on return. Re-enter the sample value and check that the error clears.
+4. Close the editor or collapse the fold. Record whether focus returns to the control used to open it and what is
+   announced. For an editor with a confirmation dialog, cancel that question and check that focus returns to its trigger.
+
+### Physical-device results
+
+| Device and browser | Screen reader | Results |
+| --- | --- | --- |
+| Android phone, Chrome | TalkBack | Pending |
+| iPhone, Safari | VoiceOver | Pending |
+| Windows desktop, Firefox or Chrome | NVDA or JAWS | Pending |
+| Mac, Safari | VoiceOver | Pending |
+
+Record the app, browser, OS and screen-reader versions, the editor and field, the observed announcement and
+focus position, and the exact reproduction steps for each failure. Use the sample household in any recordings.
+Attach observations to the issue and file a separate issue for each reproducible failure. [Issue #299](https://github.com/luizfds/wealth-planner/issues/299)
+
+### Chromium baseline
+
+In v3.416.4, Chromium at a 390px touch viewport exposed the Groceries and salary rows as named edit dialogs.
+The accessibility tree showed the Amount label and its budget or income help. After clearing Amount, the field
+was marked invalid and its description also included “Enter an amount — 0 if there isn't one.” Closing either
+editor returned browser focus to its row opener. These observations come from Chromium’s accessibility tree and
+browser focus. The table records physical-device announcements and screen-reader cursor behavior separately.

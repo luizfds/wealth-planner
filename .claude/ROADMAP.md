@@ -4827,11 +4827,11 @@ formula in a spreadsheet.
 Done when: the same file parses identically in every import; a round-tripped export reads back; a
 `=SUM(...)` cell opens as text.
 
-## 269. `[~]` The remaining import rough edges
-Do: semicolon CSVs fail without saying the delimiter is the problem; there is no encoding detection; a
-near-duplicate import is not suppressed; a PDF statement's year is guessed; Excel serial dates read as raw
-numbers (lib/xlsx.js has no node test).
-Done when: each is fixed, or the import says plainly what it can't read.
+## 269. `[x]` The remaining import rough edges — shipped v3.416.0
+Bank, broker and row imports detect semicolon and tab separators and explain when the file's encoding was
+guessed. Confident near-duplicate rows can be reviewed during import. When a PDF statement omits the year
+from dates and the preview inferred one year for those rows, the preview shows the year and lets the user
+change it. Date-styled Excel serials read as dates, with workbook tests covering the import. [PR #605](https://github.com/luizfds/wealth-planner/pull/605)
 
 ## 270. `[x]` Accessibility follow-ups
 The app has a native main landmark and ledger dialogs that keep keyboard focus inside and return it to
@@ -6248,7 +6248,7 @@ that folds or moves something is mocked up first and keeps every control reachab
 
 **4. Carried over**
 - `[ ]` The errorsummarybounds journey's "context destroyed" — find the cause if it recurs after its one re-run.
-- `[ ]` #299, a screen reader on a real device (the owner's checklist).
+- `[~]` #299, screen-reader verification on real devices. Follow the [editor checklist](../docs/audits/row-modal-accessibility.md#real-device-screen-reader-checks).
 - `[x]` `firstimporttiming` measures landing → setup → a saved first statement with sample data.
 
 ## Trips planned, each with its own budget (November 2026)

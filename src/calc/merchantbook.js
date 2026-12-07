@@ -8,7 +8,71 @@
 //
 // Pure: no state. `name` is how the brand is shown once a statement's text is cleaned up.
 import { normaliseDescription } from "./bank-import.js";
-import { merchantKey } from "./import-rules.js";
+
+// The part of a bank's description that identifies *who you paid*, with the noise dropped.
+//
+// "GROCERMART 1234 EXAMPLETON NS" is one merchant wearing a store number and a suburb; matching on the
+// whole string would make every store its own rule and the learning worthless. Tokens are taken
+// from the start and stop at the first one containing a digit, because that is reliably where the
+// merchant name ends and the reference/store/location noise begins. Three tokens is the cap: past
+// that a string is describing the transaction, not naming the payee.
+//
+// Deliberately not a token *frequency* analysis across the file. That would handle a few more
+// cases and would also silently regroup a merchant the moment you import a different month.
+var TRAILING_NOISE = ["ref", "reference", "no", "num", "id", "inv", "invoice", "receipt", "au", "aus", "nsw", "vic", "qld", "wa", "sa", "tas", "nt", "act"];
+var NOISE_LEADERS = ["eftpos", "visa", "mastercard", "debit", "credit", "card", "purchase", "payment", "pos", "direct", "dd", "osko", "payid", "bpay", "tfr", "transfer", "withdrawal", "value", "date",
+  // v3.77.0: the rails some banks spell out ("BPAY Bill Payment - Receipt 100001 …", "Pay Anyone -
+  // Receipt 100002 123 …"), which put every bill under one key and filed council rates with the card.
+  "bill", "pay", "anyone", "internal", "deposit",
+  // v3.110.0: card-payment processors in front of the shop's own name ("SQ *FERN CAFE", "PAYPAL
+  // *STREAMBOX", "SP SHOP NAME") — the shop is who you paid, the processor is how. Keyed on the
+  // processor, every café on Square was one rule, filed wherever the first one went.
+  "sq", "square", "paypal", "pypl", "sumup", "zettle", "izettle", "lsp", "tst", "sp", "smp", "ezi", "stripe", "tyro"];
+export function merchantKey(description){
+  var norm = normaliseDescription(description);
+  if(!norm) return "";
+  var tokens = norm.split(" ");
+  // A leading "EFTPOS DEBIT GROCERMART..." names the rail, not the shop. Dropped only from the
+  // front, and never all of them: "DIRECT DEBIT" on its own is the best name that row has.
+  var moved = true;
+  while(moved){
+    moved = false;
+    while(tokens.length > 1 && NOISE_LEADERS.indexOf(tokens[0]) !== -1){ tokens.shift(); moved = true; }
+    // "Receipt 100001" and a bare branch number are bookkeeping, not the payee.
+    if(tokens.length > 2 && tokens[0] === "receipt" && /^\d+$/.test(tokens[1])){ tokens.splice(0, 2); moved = true; }
+    while(tokens.length > 1 && /^\d+$/.test(tokens[0])){ tokens.shift(); moved = true; }
+  }
+  var out = [];
+  for(var i = 0; i < tokens.length && out.length < 3; i++){
+    if(/\d/.test(tokens[i])) break;
+    out.push(tokens[i]);
+  }
+  // Trailing bookkeeping words, dropped from the end for the same reason the rails are dropped from
+  // the front: "RENT PAYMENT REF 88213" should key on — and create a budget line called — "Rent
+  // Payment", not "Rent Payment Ref". Never the last one standing.
+  while(out.length > 1 && TRAILING_NOISE.indexOf(out[out.length - 1]) !== -1) out.pop();
+  // Everything after the first token had a digit in it (a pure reference line) — fall back to the
+  // first token so the row still has something to be keyed on.
+  if(!out.length) out.push(tokens[0]);
+  return out.join(" ");
+}
+
+// ---------------- Generalising (v3.110.0) ----------------
+// A key keeps up to three words, and the third is very often the suburb: one chain in two suburbs
+// was two rules, and on a real backup most learnt rules had matched exactly once. When two rules of
+// the same kind file to the same place and start with the same words, those shared words are the
+// merchant — one rule for both, and for the next branch too. Never a bare common word: "the" on
+// its own would claim every "The …" shop.
+var GENERIC = ["the", "a", "an", "and", "of", "at", "in", "on", "st", "mr", "mrs", "ms", "my", "new", "big", "best", "city", "north", "south", "east", "west",
+  "shop", "store", "cafe", "market", "online", "service", "services", "group", "pty", "ltd", "co"];
+export function commonMerchant(a, b){
+  var x = String(a || "").split(" "), y = String(b || "").split(" ");
+  var out = [];
+  for(var i = 0; i < x.length && i < y.length && x[i] === y[i]; i++) out.push(x[i]);
+  if(!out.length) return "";
+  if(out.length === 1 && (GENERIC.indexOf(out[0]) !== -1 || NOISE_LEADERS.indexOf(out[0]) !== -1 || out[0].length < 5)) return "";
+  return out.join(" ");
+}
 
 export var KNOWN_MERCHANTS = [
   // Groceries

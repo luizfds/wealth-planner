@@ -4847,9 +4847,10 @@ references, PDF statements decoded from bytes and Excel workbooks with shared st
 ## 272. `[~]` Untangle the calc layer's coupling
 PR #604 removed the scenario/state cycle and split the Money page into eight modules. Bills and automatic
 payments now share calendar helpers, receipts and backups share byte conversion, and Reports owns year-end
-printing. The two remaining groups of circular imports are centred on household state and UI redraw wiring.
+printing. Household loading and saving use purchase payment and receipt helpers that operate on the supplied
+copy. Merchant naming supplies keys to import rules through a one-way dependency.
 
-Done when those two groups no longer contain circular imports.
+Done when the remaining group of circular imports in UI redraw wiring is removed.
 
 ### From Luiz, 5 December 2026
 

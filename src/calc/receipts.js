@@ -61,6 +61,35 @@ export function normalizeInvoiceReceipts(holder){
   if(refs.length) holder.receipts = refs;
   else delete holder.receipts;
 }
+export function receiptHints(merchant, date, amount){
+  const parsed = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : NaN;
+  return {
+    merchant:typeof merchant === "string" ? merchant.trim().slice(0, 160) : "",
+    date:Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === date ? date : "",
+    amount:Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * 100)) && amount > 0 ? Math.round(amount * 100) / 100 : null
+  };
+}
+
+export function normalizeReceiptInbox(st){
+  const rows = Array.isArray(st.receiptInbox) ? st.receiptInbox : [];
+  const seen = new Set();
+  // A file already filed on a synced copy has finished its trip through the inbox.
+  if(rows.length){
+    for(const owner of receiptOwners(st)){
+      if(owner.kind === "receipt-inbox") continue;
+      for(const ref of owner.refs) if(ref?.id) seen.add(ref.id);
+    }
+  }
+  st.receiptInbox = rows.flatMap(row => {
+    const holder = { receipts:row?.receipts };
+    normalizeInvoiceReceipts(holder);
+    const ref = holder.receipts?.[0];
+    if(!ref || seen.has(ref.id)) return [];
+    seen.add(ref.id);
+    return [{ id:ref.id, name:ref.name, receipts:[ref], ...receiptHints(row.merchant, row.date, row.amount) }];
+  });
+}
+
 export function receiptIds(st){
   return [...new Set(receiptRefs(st).map(ref => String(ref.id)))];
 }

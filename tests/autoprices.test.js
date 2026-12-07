@@ -46,3 +46,18 @@ test("backfill is only asked for when a holding has weeks to fill; due once a da
   assert.equal(autoPricesDue({ on: true, lastRead: "2026-10-27" }, "2026-10-27"), false);
   assert.equal(autoPricesDue({ on: false, lastRead: "" }, "2026-10-27"), false);
 });
+
+test("crypto aliases share a USD quote without duplicating the request or adding an unrelated coin", () => {
+  const { ids, bySymbol } = coinIdsFor([
+    { category: "Shares", market: "Crypto", symbol: " rndr " },
+    { category: "Shares", market: "Crypto", symbol: "RENDER" },
+    { category: "Shares", market: "Crypto", symbol: "SOL" },
+    { category: "Shares", market: "ASX", symbol: "ETH" }
+  ]);
+  assert.deepEqual(ids, ["render-token", "solana"]);
+  assert.deepEqual(parseCoinGecko({
+    "render-token": { usd: 4.20, aud: 6.30 },
+    solana: { usd: -1 },
+    ethereum: { usd: 2500 }
+  }, bySymbol), [{ symbol: "RNDR", price: 4.20 }, { symbol: "RENDER", price: 4.20 }]);
+});

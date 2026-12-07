@@ -2,8 +2,9 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { statementFromLines, statementCsv, leadingDate, moneyOf, agentStatementFromLines, isAgentStatement, propertyNamedIn } from "../src/calc/pdfstatement.js";
-import { linesOf } from "../src/lib/pdftext.js";
+import { linesOf, pdfLines } from "../src/lib/pdftext.js";
 import { parseCsvGrid as parseCsv } from "../src/calc/pricesheet.js";
+import { statementPdf } from "../scripts/journeys/fixtures.mjs";
 
 // PDF statements (v3.92.0). Invented lines, laid out the way pdf.js reports them.
 function L(page, y, cells, raw){ return { page: page, y: y, cells: cells.map(function(c){ return { x: c[0], x2: c[1], s: c[2] }; }), raw: raw && raw.map(function(c){ return { x: c[0], x2: c[1], s: c[2] }; }) }; }
@@ -212,4 +213,20 @@ test("a date printed with its year is never an assumed one", function(){
   assert.equal(r.rows[0].assumedYear, null);
   assert.equal(r.assumedYears, null);
   assert.equal(r.assumedYear, null);
+});
+
+test("the bundled PDF decoder reads bank statement bytes into dated debits and credits", async t => {
+  // PDF.js constructs a matrix when loading its renderer. Extracting text never uses it.
+  if(typeof globalThis.DOMMatrix === "undefined"){
+    globalThis.DOMMatrix = class DOMMatrix {};
+    t.after(() => { delete globalThis.DOMMatrix; });
+  }
+  const bytes = new Uint8Array(statementPdf());
+  const { rows } = statementFromLines(await pdfLines(bytes));
+  assert.deepEqual(rows.map(({ date, description, debit, credit, balance }) => [date, description, debit, credit, balance]), [
+    ["2026-10-03", "FERN CAFE", 18.40, 0, 1981.60],
+    ["2026-10-09", "CITY WATER", 92.15, 0, 1889.45],
+    ["2026-10-15", "EMPLOYER A PAY", 0, 1250, 3139.45],
+    ["2026-10-20", "GREEN GROCER", 61.30, 0, 3078.15]
+  ]);
 });

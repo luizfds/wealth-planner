@@ -1,7 +1,7 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { receiptRefs, receiptIds, attachReceipt, detachReceipt, receiptAccepts, shrunkSize, withReceiptFiles, takeReceiptFiles, deductionReceipts, MAX_FILE_BYTES } from "../src/calc/receipts.js";
+import { receiptRefs, receiptIds, receiptPreviewType, normalizeInvoiceReceipts, attachReceipt, detachReceipt, receiptAccepts, shrunkSize, withReceiptFiles, takeReceiptFiles, deductionReceipts, MAX_FILE_BYTES } from "../src/calc/receipts.js";
 import { receiptsLineText } from "../src/lib/storageuse.js";
 
 // Invented household: two deductible lines, a few transactions, one worksheet deduction.
@@ -91,4 +91,31 @@ test("a receipt attached on each of two devices survives a sync merge, files and
 test("storage use names the receipts separately", function(){
   assert.equal(receiptsLineText({ count: 0, bytes: 0 }), "");
   assert.equal(receiptsLineText({ count: 3, bytes: 2.5 * 1048576 }), "3 receipts take 2.5 MB of the browser's file storage.");
+});
+
+test("purchase cost, bill, invoice and inbox attachments remain referenced for export", () => {
+  const ref = id => ({ id, name: id + ".pdf", type: "application/pdf", size: 4 });
+  const st = {
+    purchases: [{ costs: [{ receipts: [ref("settlement")] }] }],
+    properties: [{
+      purchaseBills: [{ receipts: [ref("bill")] }],
+      purchaseInvoices: [{ receipts: [ref("bill"), ref("invoice")] }]
+    }],
+    receiptInbox: [{ receipts: [ref("inbox")] }]
+  };
+  assert.deepEqual(receiptIds(st), ["inbox", "settlement", "bill", "invoice"]);
+  const files = Object.fromEntries(["bill", "invoice", "inbox", "settlement", "orphan"].map(id =>
+    [id, { ...ref(id), data: "AAECAw==" }]));
+  assert.deepEqual(Object.keys(withReceiptFiles(st, files).receiptFiles).sort(), ["bill", "inbox", "invoice", "settlement"]);
+});
+
+test("old invoice references are normalised and active content is served as a download", () => {
+  const invoice = { receipts: [
+    null, { id: "stored", type: "text/html", size: -8, added: 10 }, { id: "stored", name: "duplicate.pdf" }, { name: "no-id.pdf" }
+  ] };
+  normalizeInvoiceReceipts(invoice);
+  assert.deepEqual(invoice.receipts, [{ id: "stored", name: "Invoice", type: "text/html", size: 0, added: "" }]);
+  assert.equal(receiptPreviewType(invoice.receipts[0].type), "application/octet-stream");
+  assert.equal(receiptPreviewType("image/svg+xml"), "application/octet-stream");
+  assert.equal(receiptPreviewType("application/pdf"), "application/pdf");
 });

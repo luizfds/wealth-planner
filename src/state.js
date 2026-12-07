@@ -1150,6 +1150,7 @@ export var MIGRATION_STEPS = [
 ];
 
 export function migrateState(s){
+  delete s._tabWrite;
   for(const step of MIGRATION_STEPS){
     try { step.run(s); }
     catch(cause){ throw new Error("Household upgrade step " + step.n + " failed", { cause }); }
@@ -1177,7 +1178,22 @@ function parseHousehold(raw){
   if(!Array.isArray(parsed?.income) || !parsed.home || typeof parsed.home !== "object" || Array.isArray(parsed.home)){
     throw new Error("Invalid saved household");
   }
+  delete parsed._tabWrite;
   return parsed;
+}
+
+// Put the ancestry in the browser's saved record only. Backups and sync still use the household.
+const TAB_WRITE = /^\{"_tabWrite":\{"id":"([a-z0-9-]+)","parent":"([a-z0-9-]*)"\},/;
+function tabWrite(raw){ return typeof raw === "string" ? TAB_WRITE.exec(raw) : null; }
+function savedBody(raw){
+  const marker = tabWrite(raw);
+  return marker ? "{" + raw.slice(marker[0].length) : raw;
+}
+let tabWriter, tabWriteCount = 0;
+function localSaveText(body, parent){
+  tabWriter ||= globalThis.crypto?.randomUUID?.() || genId("tab");
+  const marker = { id:tabWriter + "-" + (++tabWriteCount).toString(36), parent:tabWrite(parent)?.[1] || "" };
+  return '{"_tabWrite":' + JSON.stringify(marker) + "," + body.slice(1);
 }
 
 let original = null;
@@ -1200,10 +1216,13 @@ if(startupStorageRecovery){
   storageRevision = original;
   // A failed write-back leaves the valid household in memory and the prior bytes on disk.
   const loaded = JSON.stringify(state);
-  if(loaded !== original){
+  if(loaded !== savedBody(original)){
     try {
-      localStorage.setItem(STORAGE_KEY, loaded);
-      storageRevision = loaded;
+      const record = localSaveText(loaded, original);
+      if(localStorage.getItem(STORAGE_KEY) === original){
+        localStorage.setItem(STORAGE_KEY, record);
+        storageRevision = record;
+      }
     } catch(e){ setWriteProblem(writeProblem(e)); }
   }
   original = null;
@@ -1238,9 +1257,13 @@ export function setState(newState, source = "replace"){
 // write anywhere (a startup save, a price refresh) stopping this tab saving. The guard stays the backstop:
 // a storage event tells tabs about each other, but localStorage can't make two writes atomic.
 var ownRevision = null; // the copy this tab last wrote itself (not one it loaded or adopted)
+let ownParentRevision = null;
+let lastUserWriteId = "", lastUserBase = null;
+let mergeBaseRevision;
 var lastSeen = storageRevision; // the newest saved copy this tab knows of: its own, adopted, or another tab's
 var ownWasBackground = false; // whether that own write was a background one (nothing anyone typed rides on it)
 var storageConflict = false;
+export function hasTabSaveConflict(){ return storageConflict; }
 var conflictListeners = [];
 export function onStorageConflict(fn){ conflictListeners.push(fn); }
 function flagConflict(reason){
@@ -1252,7 +1275,9 @@ function flagConflict(reason){
 function readStored(){ try { return localStorage.getItem(STORAGE_KEY); } catch(e){ return storageRevision; } }
 export function checkStorageRevision(){
   if(storageConflict) return false;
-  if(readStored() === storageRevision) return true;
+  const stored = readStored();
+  if(stored === storageRevision) return true;
+  if(diverged(stored)){ markDivergence(stored); return false; }
   flagConflict("stale");
   return false;
 }
@@ -1275,23 +1300,50 @@ export function adoptStoredCopy(){
   storageRevision = stored;
   lastSeen = stored;
   ownRevision = null;
+  ownParentRevision = null;
+  lastUserWriteId = "";
+  lastUserBase = null;
+  mergeBaseRevision = undefined;
   storageConflict = false;
   setState(parsed, "adopted");
   adoptedListeners.forEach(function(fn){ try { fn(); } catch(e){} });
   return true;
 }
-// Another tab saved (a storage event: oldValue is the copy that tab replaced, newValue its own). "same", "adopted",
-// "pending" (this tab is mid-edit and keeps its work) or "overwritten": this tab's own save was the newest it knew
-// of, and that tab's save started from something older — it never saw it, so the change now exists only here.
-// It's kept, and saving stops until someone chooses. (Started from anything this tab had seen, it's just newer.)
+// StorageEvent.oldValue is what the browser replaced. The save's parent tells us what the
+// writer actually read, even if both tabs read the same base and then wrote at the same time.
+function diverged(incoming){
+  if(ownRevision === null || lastSeen !== ownRevision) return false;
+  const theirs = tabWrite(incoming), ours = tabWrite(ownRevision);
+  if(!theirs || !ours || theirs[1] === ours[1] || theirs[2] === ours[1]) return false;
+  if(!ownWasBackground) return true;
+  // A background refresh can follow a real edit. If that refresh loses a race,
+  // discard its bookkeeping only when the other tab saw the user's edit.
+  return !!lastUserWriteId && theirs[2] !== lastUserWriteId && theirs[2] !== tabWrite(ownParentRevision)?.[1];
+}
+function markDivergence(incoming, oldValue){
+  const theirs = tabWrite(incoming), parent = tabWrite(ownParentRevision);
+  // Keep the first known common base when the other tab makes more edits before review.
+  if(mergeBaseRevision === undefined){
+    if((parent && theirs?.[2] === parent[1]) || (typeof oldValue === "string" && oldValue === ownParentRevision)){
+      mergeBaseRevision = ownParentRevision;
+    }else if(lastUserBase && theirs?.[2] === tabWrite(lastUserBase)?.[1]){
+      mergeBaseRevision = lastUserBase;
+    }else mergeBaseRevision = null;
+  }
+  flagConflict("overwritten");
+}
+
 export function takeOtherTabsSave(oldValue, newValue){
   var stored = readStored();
+  if(stored === storageRevision) return "same";
   // A lost background write (a price, the cash rate, the activity log) is fetched or recorded again; only a lost
   // save someone made stops this tab. Otherwise it's simply an older copy than the other tab's.
-  var lost = ownRevision !== null && !ownWasBackground && lastSeen === ownRevision && typeof oldValue === "string" && oldValue !== ownRevision;
+  const incoming = typeof newValue === "string" ? newValue : stored;
+  const hasNewMarker = tabWrite(incoming)?.[1] !== tabWrite(ownRevision)?.[1];
+  const lost = diverged(incoming) || (!hasNewMarker && ownRevision !== null && !ownWasBackground &&
+    lastSeen === ownRevision && typeof oldValue === "string" && oldValue !== ownRevision);
+  if(lost){ markDivergence(incoming, oldValue); lastSeen = incoming; return "overwritten"; }
   lastSeen = typeof newValue === "string" ? newValue : stored;
-  if(lost){ flagConflict("overwritten"); return "overwritten"; }
-  if(stored === storageRevision) return "same";
   if(hasPendingWork()) return "pending";
   return adoptStoredCopy() ? "adopted" : "pending";
 }
@@ -1304,11 +1356,18 @@ export function freshForBackground(){
   if(!storageChangedElsewhere()) return true;
   return adoptStoredCopy();
 }
-// Someone chose this tab's version over the saved one.
-export function keepThisTabsCopy(){
-  storageRevision = readStored();
-  storageConflict = false;
-  return persist();
+export function reviewTabChanges(){
+  const latest = readStored();
+  if(latest === null || latest === storageRevision) return null;
+  if(diverged(latest)) markDivergence(latest);
+  const base = mergeBaseRevision === undefined ? storageRevision : mergeBaseRevision;
+  if(base === null) return null;
+  try { return { latest, local:JSON.stringify(state), base:parseHousehold(base), theirs:parseHousehold(latest) }; }
+  catch { return null; }
+}
+export function saveTabMerge(review, merged){
+  if(readStored() !== review.latest || JSON.stringify(state) !== review.local) return "changed";
+  return writeHousehold(merged, review.latest, false, false) ? "saved" : "blocked";
 }
 // A random id for this browser, kept in its own storage (never in a backup's meaning of "who").
 export function deviceId(){
@@ -1336,33 +1395,50 @@ export function persist(opts, committing = false){
       }
     }
     if(!checkStorageRevision()) return false;
-    var depositChanged = syncLinkedPurchaseDeposits(state, genId, localDateStr());
+    return writeHousehold(state, storageRevision, !!opts?.background, committing);
+  }catch(e){ return reportSaveProblem(e); }
+}
+function writeHousehold(copy, expected, background, committing){
+  try{
+    var depositChanged = syncLinkedPurchaseDeposits(copy, genId, localDateStr());
     if(depositChanged) depositAssetRevision++;
     // #269: a background save that changes nothing isn't written — a new savedAt alone is a change to every tab.
-    if(opts?.background && !storageConflict && JSON.stringify(state) === storageRevision) return true;
+    if(background && !storageConflict && JSON.stringify(copy) === savedBody(storageRevision)) return true;
     // Save before returning: a reload or a closed tab cannot discard a delayed write.
-    state.savedAt = new Date().toISOString();
-    state.savedBy = deviceId();
+    copy.savedAt = new Date().toISOString();
+    copy.savedBy = deviceId();
     var who = localStorage.getItem("wealthPlanner.devicePerson");
-    if(who) state.savedByName = who; else delete state.savedByName;
-    var next = JSON.stringify(state);
+    if(who) copy.savedByName = who; else delete copy.savedByName;
+    var next = localSaveText(JSON.stringify(copy), expected);
+    // Check again after assembling the record. The ancestry catches an intervening write
+    // if the two tabs still reach setItem from the same parent.
+    if(readStored() !== expected){ checkStorageRevision(); return false; }
     localStorage.setItem(STORAGE_KEY, next);
+    ownParentRevision = expected;
     storageRevision = next;
     ownRevision = next;
-    ownWasBackground = !!(opts && opts.background);
+    ownWasBackground = background;
+    if(!background){
+      lastUserWriteId = tabWrite(next)[1];
+      lastUserBase = expected;
+    }
     lastSeen = next;
+    storageConflict = false;
+    mergeBaseRevision = undefined;
     setWriteProblem(null);
+    if(copy !== state) setState(copy, "tab-merge");
     setStatus(true, "Saved " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
     var saved = { background: ownWasBackground };
     afterSave.forEach(function(fn){ try { fn(saved); } catch(err){} });
     if(depositChanged && !committing) notifyCommit(["assets", "purchases", "transactions"]);
     return true;
-  }catch(e){
-    const problem = writeProblem(e);
-    setWriteProblem(problem);
-    setStatus(false, problem === "full" ? "Not saved — browser storage is full" : "Not saved — storage unavailable");
-    return false;
-  }
+  }catch(e){ return reportSaveProblem(e); }
+}
+function reportSaveProblem(error){
+  const problem = writeProblem(error);
+  setWriteProblem(problem);
+  setStatus(false, problem === "full" ? "Not saved — browser storage is full" : "Not saved — storage unavailable");
+  return false;
 }
 export function retryHouseholdSave(){ return !!storageWriteProblem && persist(); }
 // ---------------- Commits (v3.204.1, item 235c) ----------------
@@ -1373,8 +1449,8 @@ export function retryHouseholdSave(){ return !!storageWriteProblem && persist();
 // the bare persist() calls left in each file and fails if a file gains one (eslint-rules/ratchet.json).
 var commitListeners = [];
 export function onCommit(fn){ commitListeners.push(fn); }
-function notifyCommit(keys){
-  commitListeners.forEach(function(fn){ try { fn(keys); } catch(err){} });
+function notifyCommit(keys, viewOptions){
+  commitListeners.forEach(function(fn){ try { fn(keys, viewOptions); } catch(err){} });
 }
 export function commit(touched, opts){
   var depositBefore = depositAssetRevision;
@@ -1384,7 +1460,7 @@ export function commit(touched, opts){
     if(!t.includes("assets")) t.push("assets");
     if(!t.includes("purchases")) t.push("purchases");
   }
-  notifyCommit(t);
+  notifyCommit(t, opts?.views);
   return t;
 }
 export function setStatus(ok, text){

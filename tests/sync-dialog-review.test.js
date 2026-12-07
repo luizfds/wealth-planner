@@ -10,7 +10,8 @@ function run(code){
  const gate=new Promise(r=>release=r);
  const stubs=new Proxy({state:{},syncNow:async opts=>{calls.push(opts);return {status:'pull',text:'{"income":[],"home":{},"example":true}',rev:7};},
  whenDialogsClosed:()=>gate,setState:v=>applied=v,migrateState:v=>v,takeReceiptFiles:()=>[],unpackReceipts:async()=>{},
- pulled:noop,recalcComputedItems:noop,renderAll:noop,persist:noop,showToast:noop,renderSafekeeping:noop},
+ pulled:noop,recalcComputedItems:noop,renderAll:noop,persist:noop,showToast:noop,renderSafekeeping:noop,
+ hasTabSaveConflict:()=>false,storageChangedElsewhere:()=>false},
  {get:(o,k)=>k in o?o[k]:()=>{throw new Error('Unexpected boundary '+String(k));}});
  globalThis.reviewStubs=stubs;
  registerHooks({load(url,context,next){const r=next(url,context);if(!url.endsWith('/components/safekeepingwiring.js'))return r;

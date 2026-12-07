@@ -9,6 +9,7 @@
 //
 // What a kind can say, every hook optional (arg is what follows the colon):
 //   rows(arg)                  the array its rows live in
+//   ledgerKey                  top-level state key for those rows when it differs from the section kind
 //   redraw(arg)                rebuild its list(s) after rows were added, removed or restructured
 //   inBudget(arg)              its rows show in Cash flow → Budget's list (so an edit keeps that in step)
 //   editor                     { container, openState } — where "+ Add" opens the new row

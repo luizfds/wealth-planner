@@ -389,8 +389,9 @@ export function wirePayslip(){  document.addEventListener("change", function(e){
 
 export function wireImports(){
   onStateReplaced(source => {
+    if(source === "tab-merge" && bankImport?.saveFailed) return;
     cancelBankRead();
-    if(source !== "adopted") discardBankReviewDraft();
+    if(source !== "adopted" && source !== "tab-merge") discardBankReviewDraft();
   });
   document.getElementById("expenseDownloadTemplateBtn").addEventListener("click", exportExpensesImportTemplateCsv);
   // The Budget, Income and Assets CSV imports: rowimport.js.

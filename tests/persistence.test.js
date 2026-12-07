@@ -126,7 +126,74 @@ test("a save that never saw this tab's own last save is flagged, never silently 
   assert.equal(m.takeOtherTabsSave(base),'overwritten'); assert.deepEqual(reasons,['overwritten']);
   assert.equal(m.state.shared[0].id,'mine','this tab\\'s change is kept');
   assert.equal(m.persist(),false,'and it stops saving until someone chooses');
-  assert.equal(m.keepThisTabsCopy(),true); assert.equal(JSON.parse(entries.get(key)).shared[0].id,'mine');
+  const merge = await import('./src/calc/syncmerge.js');
+  const review = m.reviewTabChanges();
+  const result = merge.mergeStates(review.base,JSON.parse(review.local),review.theirs);
+  assert.deepEqual(result.conflicts,[]);
+  assert.equal(m.saveTabMerge(review,result.merged),'saved');
+  assert.deepEqual(JSON.parse(entries.get(key)).shared.map(r=>r.id).sort(),['mine','other']);
+`));
+
+test("two writers from the same base are recognised when the browser reports the actual replaced bytes", () => device(`
+  m.state.shared = [{id:'a',what:'Example bill',amount:100},{id:'b',what:'Other bill',amount:50}];
+  m.persist();
+  const base = JSON.parse(entries.get(key));
+  m.state.shared[0].amount = 140;
+  m.persist();
+  const replaced = entries.get(key);
+  base._tabWrite = {id:'example-other-1',parent:base._tabWrite.id};
+  base.shared[1].what = 'Renamed bill';
+  entries.set(key,JSON.stringify(base));
+  assert.equal(m.takeOtherTabsSave(replaced,entries.get(key)),'overwritten');
+  const review = m.reviewTabChanges();
+  assert.equal(review.base.shared[0].amount,100);
+  const { mergeStates } = await import('./src/calc/syncmerge.js');
+  const combined = mergeStates(review.base,JSON.parse(review.local),review.theirs);
+  assert.deepEqual(combined.conflicts,[]);
+  assert.equal(m.saveTabMerge(review,combined.merged),'saved');
+  assert.equal(m.state.shared[0].amount,140);
+  assert.equal(m.state.shared[1].what,'Renamed bill');
+  assert.ok(!Object.hasOwn(m.state,'_tabWrite'));
+`));
+
+test("the winning tab ignores a delayed event for a save that is already gone", () => device(`
+  const base = entries.get(key);
+  const earlier = JSON.parse(base);
+  earlier._tabWrite = {id:'earlier-tab',parent:earlier._tabWrite.id};
+  m.state.shared = [{id:'own',what:'Example bill',amount:50}];
+  m.persist();
+  assert.equal(m.takeOtherTabsSave(base,JSON.stringify(earlier)),'same');
+  assert.equal(m.hasTabSaveConflict(),false);
+  assert.equal(JSON.parse(entries.get(key)).shared[0].amount,50);
+`));
+
+test("a racing background save retains the last user edit for comparison", () => device(`
+  const base = JSON.parse(entries.get(key));
+  m.state.shared = [{id:'own',what:'Example bill',amount:50}];
+  m.persist();
+  m.state.fx = {AUD:1};
+  m.persist({background:true});
+  const replaced = entries.get(key);
+  base._tabWrite = {id:'second-writer',parent:base._tabWrite.id};
+  base.shared = [{id:'other',what:'Other bill',amount:90}];
+  entries.set(key,JSON.stringify(base));
+  assert.equal(m.takeOtherTabsSave(replaced,entries.get(key)),'overwritten');
+  const review = m.reviewTabChanges();
+  assert.equal(JSON.parse(review.local).shared[0].id,'own');
+  assert.equal(review.theirs.shared[0].id,'other');
+`));
+
+test("a merge review cannot replace a saved copy that changed while the question was open", () => device(otherTab + `
+  otherTabSaves(125);
+  m.state.shared.push({id:'mine',what:'Example edit',amount:95});
+  assert.equal(m.persist(),false);
+  const review = m.reviewTabChanges();
+  const { mergeStates } = await import('./src/calc/syncmerge.js');
+  const combined = mergeStates(review.base,JSON.parse(review.local),review.theirs);
+  otherTabSaves(150);
+  assert.equal(m.saveTabMerge(review,combined.merged),'changed');
+  assert.equal(JSON.parse(entries.get(key)).shared[0].amount,150);
+  assert.equal(m.state.shared[0].id,'mine');
 `));
 
 test("a background save never overwrites another tab's save, never raises the conflict, and catches up", () => device(otherTab + `

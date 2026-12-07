@@ -18,7 +18,7 @@ import { attachmentCheck, inlineReceiptBlob, restoreReceiptRecords, unpackReceip
 import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder,
   folderBackupStatus, folderBackupDue, configureFolderBackups, unlockFolderBackups, lockFolderBackups, archivedHousehold, clearArchivedHousehold } from "../lib/safekeeping.js";
 import { showToast, showPersistentToast } from "../lib/toast.js";
-import { state, setState, persist, migrateState, onSaved, storageWriteProblem } from "../state.js";
+import { state, setState, persist, migrateState, onSaved, hasTabSaveConflict, storageChangedElsewhere, storageWriteProblem } from "../state.js";
 import { importBackup } from "./datawiring.js";
 import { downloadDamagedHousehold, missingBackupFilesText, readBackupSource } from "../lib/backup.js";
 import { renderHomeSummary } from "./home.js";
@@ -26,7 +26,7 @@ import { checkInbox } from "./importwiring.js";
 import { showAccountsSubpage } from "./nav.js";
 import { renderAll } from "./redraw.js";
 import { attachmentRecoveryUi, renderSafekeeping } from "./safekeeping.js";
-import { mergeDialogHtml } from "./syncmerge.js";
+import { showMergeDialog } from "./syncmerge.js";
 
 var lockScreen, syncTimer, mergeAskedAt, initialSync;
 var syncInFlight = null;
@@ -167,7 +167,7 @@ async function dropboxPassphrase(){
 function whenText(iso){ try{ return fmtDateTime(iso); }catch(e){ return iso || ""; } }
 function runSync(opts){
   opts = opts || {};
-  if(storageWriteProblem) return Promise.resolve();
+  if(storageWriteProblem || hasTabSaveConflict() || storageChangedElsewhere()) return Promise.resolve();
   // Network work (especially a hidden-tab push) starts immediately with the original options.
   // Only applying its result waits for a question; never discard a requested pull or permission.
   if(syncInFlight) return syncInFlight.then(function(){ return runSync(opts); }, function(){ return runSync(opts); });
@@ -175,7 +175,7 @@ function runSync(opts){
   syncInFlight = flight;
   return flight.finally(function(){ if(syncInFlight === flight) syncInFlight = null; }).then(async function(r){
     await whenDialogsClosed();
-    if(storageWriteProblem) return r;
+    if(storageWriteProblem || hasTabSaveConflict() || storageChangedElsewhere()) return r;
     if(r.status === "pull"){
       try { var pulledObj = JSON.parse(r.text); unpackReceipts(takeReceiptFiles(pulledObj)).catch(function(){}); setState(migrateState(pulledObj)); } catch(e){ showToast("The synced copy couldn't be read"); return r; }
       pulled(r.rev);
@@ -209,7 +209,10 @@ function mergeSync(r){
   // This device's copy as it is when combined — edits made while the question waited included.
   var ours = function(){ return JSON.parse(JSON.stringify(state)); };
   var apply = function(res){
-    if(storageWriteProblem){ showToast("Save the changes in this tab before combining copies"); return; }
+    if(storageWriteProblem || hasTabSaveConflict() || storageChangedElsewhere()){
+      showToast("Save the changes in this tab before combining copies");
+      return;
+    }
     mergeAskedAt = 0;
     try { setState(migrateState(res.merged)); } catch(e){ showToast("Couldn't combine the two copies"); return; }
     recalcComputedItems(); renderAll(); persist();
@@ -231,29 +234,8 @@ function mergeSync(r){
     });
   });
 }
-// The question itself: one choice per thing changed on both sides, and a way to keep one side for all of them.
-// `onChoose(choices)` runs on Combine, with { id: "ours"|"theirs" }.
 export function openMergeDialog(conflicts, folder, savedAt, who, onChoose){
-  var d = document.getElementById("mergeDialog");
-  if(!d){
-    d = document.createElement("dialog"); d.id = "mergeDialog"; d.className = "shortcuts-dialog merge-dialog"; d.setAttribute("aria-label", "Combine two copies"); document.body.appendChild(d);
-    // Keep all from one side: ticks that side for every choice, which can still be changed one by one.
-    d.addEventListener("click", function(e){
-      var all = e.target.closest("[data-merge-all]");
-      if(!all) return;
-      var side = all.getAttribute("data-merge-all");
-      d.querySelectorAll('input[data-merge-id][value="' + side + '"]').forEach(function(i){ i.checked = true; });
-      d.querySelectorAll("[data-merge-all]").forEach(function(btn){ btn.setAttribute("aria-pressed", String(btn === all)); });
-    });
-  }
-  d.innerHTML = mergeDialogHtml(conflicts, folder, savedAt, who);
-  d.onclose = function(){
-    if(d.returnValue !== "ok") return;
-    var choices = {};
-    d.querySelectorAll("input[data-merge-id]:checked").forEach(function(i){ choices[i.getAttribute("data-merge-id")] = i.value; });
-    onChoose(choices);
-  };
-  d.showModal();
+  showMergeDialog(conflicts, { where:folder, savedAt, who }, onChoose);
 }
 // v3.139.0 (item 171): net worth keeps its own history — the day's figure as the app saves,
 // thinned as it ages. Recorded after a save, so it rides along with the next one.

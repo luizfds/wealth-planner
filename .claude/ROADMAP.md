@@ -4806,14 +4806,16 @@ replacement saves. Recovery keeps a copy of the original and pauses automatic sy
 copies can be compared when sync is re-enabled. A failed save keeps the last saved copy and offers to download
 in-memory changes and retry. Browser journeys cover a damaged load, a failed upgrade, and a full browser store.
 
-## 267. `[ ]` The keystroke path and the state writes
-Do: typing in a ledger row still goes through `onLedgerInput` (components/rows.js) with a bare `persist()`
-and a manual redraw list, bypassing `commit()` — route it through `commit()` and debounce it. The ratchet
-(eslint-rules/ratchet.json) still counts direct state writes outside state.js; keep driving it down.
-`keepThisTabsCopy()` still lets one tab silently overwrite the other's save — replace it with the merge, or
-keep it behind an explicit warning and a backup.
-Done when: the ratchet counts fall; typing in a large household stays responsive; no tab can silently
-overwrite another's save.
+## 267. `[x]` Faster ledger edits and safer saves across tabs
+
+Ledger typing validates immediately and commits one batch after a pause or when leaving the field.
+Navigation, reload and closing the editor flush valid edits. The editing row stays in place while
+other views update through the commit. The bare saves allowed by the lint rule fall by one.
+
+The tab conflict banner offers a three-way review. Changes to different fields combine, and fields
+changed in both tabs require a choice. If the app cannot identify the shared starting copy, the current
+tab's edits can be downloaded and the saved household can be reloaded. Browser journeys cover large
+household typing, immediate reload, conflicting and independent edits, and a full browser store.
 
 ## 268. `[ ]` One shared number/date parser for every import
 Do: every import parses numbers and dates its own way, and each has a quiet failure: a decimal-comma amount

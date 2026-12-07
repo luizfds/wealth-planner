@@ -72,7 +72,7 @@ function keyer(lists){
 }
 function rowsAreObjects(l){ return Array.isArray(l) && l.every(function(r){ return isObj(r); }); }
 
-export function mergeStates(base, ours, theirs, choices){
+export function mergeStates(base, ours, theirs, choices, options){
   choices = choices || {};
   var conflicts = [], stats = { fromTheirs: 0, fromOurs: 0 };
 
@@ -81,7 +81,7 @@ export function mergeStates(base, ours, theirs, choices){
     var top = ctx.path[0], field = ctx.field;
     if(DEVICE_KEYS[top]) return o;
     if(AUTO_KEYS[top] || isAutoRow(ctx.row) || isAutoRow(o) || isAutoRow(t)) return o !== undefined ? o : t;
-    if(field && isLastDone(field) && typeof o === "string" && typeof t === "string") return o > t ? o : t;
+    if(!options?.reviewDates && field && isLastDone(field) && typeof o === "string" && typeof t === "string") return o > t ? o : t;
     conflicts.push({ id: id, top: top, row: ctx.row || null, field: field || null, base: b, ours: o, theirs: t });
     if(choices[id] === "theirs"){ stats.fromTheirs++; return t; }
     return o;

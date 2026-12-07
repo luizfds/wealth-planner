@@ -1618,8 +1618,8 @@ const JOURNEYS = {
       await conflict.page.locator('#bankImportConfirmBtn').click();
       await conflict.page.locator('[data-bank-save-status]').waitFor();
       check(await saved(conflict.page)===theirs&&!await conflict.page.evaluate(()=>window.__bankInboxMarked),'save conflict overwrote the newer household or completed the source');
-      await conflict.page.locator('[data-storage-keep]').click();await answerDialog(conflict.page,true);
-      await waited(conflict.page,()=>document.querySelector('[data-bank-save-status]')?.textContent.startsWith('Save warning resolved'),'recovery after explicitly keeping this tab’s version');
+      await conflict.page.locator('[data-storage-review]').click();
+      await waited(conflict.page,()=>document.querySelector('[data-bank-save-status]')?.textContent.startsWith('Save warning resolved'),'recovery after combining both tabs');
       check(await stored(conflict.page,'state.transactions.length')===count+2&&!await conflict.page.evaluate(()=>window.__bankInboxMarked),'later save did not persist the chosen household or prematurely completed source');
       if(process.env.BANK_SAVE_A11Y){
         const axe=await import('axe-core');await conflict.page.evaluate(axe.default.source);
@@ -4540,6 +4540,7 @@ const JOURNEYS = {
     check(close(after.totals.netMonthly,initial.totals.netMonthly-100) && close(after.forecast,initial.forecast-1200),'signed adjustments did not flow into surplus/projections');
     r=await open('income','example-gross-offset');
     await r.getByLabel('Amount',{exact:true}).fill('-12000');
+    await r.getByLabel('Amount',{exact:true}).press('Tab');
     after=await snapshot();
     check(close(after.gross.baseGross,108000) && close(after.gross.sg,12960),'negative Gross did not adjust combined pay and employer super');
     check(after.totals.incomeMonthly<initial.totals.incomeMonthly-200,'negative Gross did not reduce computed take-home income');
@@ -6279,6 +6280,7 @@ const JOURNEYS = {
     check(e1.border !== okBorder, "an invalid amount looks the same as a valid one");
     // Retyped: saved, and the message goes.
     await page.fill(amt, "275");
+    await page.press(amt, "Tab");
     check(await saved("amount") === 275, "a retyped amount didn't save");
     e1 = await err(amt);
     check(!e1.invalid && !e1.text, "the message stayed after a valid amount");
@@ -6288,7 +6290,7 @@ const JOURNEYS = {
     await page.fill(amt, "275"); await page.locator(row + " .f-what").focus();
     check(!await page.locator(row + " [data-comma-note]").count(), "the comma note stayed after leaving the field");
     // Zero and a negative are saved as themselves (a rule, not an error).
-    await page.fill(amt, "0"); check(await saved("amount") === 0, "0 wasn't saved");
+    await page.fill(amt, "0"); await page.press(amt, "Tab"); check(await saved("amount") === 0, "0 wasn't saved");
     await page.fill(amt, "275");
     // The claimable share: out of range or blank is said, and the saved share doesn't move.
     // Open the row's more options and tick deductible until the share shows — a redraw can close them again.
@@ -6300,7 +6302,7 @@ const JOURNEYS = {
     // ...and a full redraw keeps the section open, rather than hiding the field being filled in (lib/keepui.js).
     await page.evaluate(async () => (await import("/src/components/redraw.js")).renderAll());
     check(await page.locator(pct).isVisible(), "a full redraw closed the row's More options");
-    await page.fill(pct, "60"); check(await saved("deductiblePct") === 60, "a share of 60 wasn't saved");
+    await page.fill(pct, "60"); await page.press(pct, "Tab"); check(await saved("deductiblePct") === 60, "a share of 60 wasn't saved");
     for(const bad of ["150", "-10", ""]){
       await page.fill(pct, bad);
       check(await saved("deductiblePct") === 60, "a share of '" + bad + "' saved " + await saved("deductiblePct"));
@@ -6467,6 +6469,7 @@ const JOURNEYS = {
     const error=await row.locator('.f-amount').evaluate(el=>({invalid:el.getAttribute('aria-invalid'),count:document.querySelectorAll('[id="'+el.id+'-error"]').length,text:document.getElementById(el.id+'-error')?.textContent}));
     check(error.invalid==='true' && error.count===1 && /Enter an amount/.test(error.text),'Income error association failed: '+JSON.stringify(error));
     await row.getByLabel('Amount',{exact:true}).fill('-40');
+    await row.getByLabel('Amount',{exact:true}).press('Tab');
     check(await saved('amount')===-40 && await row.locator('.f-amount').evaluate(el=>el.validity.valid),'Supported negative income was rejected');
     await row.getByLabel('Amount',{exact:true}).fill(String(initial));
     const type=row.getByLabel('Income type',{exact:true});
@@ -6476,12 +6479,14 @@ const JOURNEYS = {
     await mode.selectOption('Sacrifice %');
     check(await page.evaluate(id=>document.activeElement.id===id,modeId),'Changing sacrifice mode lost focus');
     await row.getByLabel('Sacrifice percentage',{exact:true}).fill('5');
+    await row.getByLabel('Sacrifice percentage',{exact:true}).press('Tab');
     check(await saved('sacrificeValue')===5 && await saved('sacrificeMode')==='percent','Percentage sacrifice did not save');
     await row.getByLabel('Sacrifice percentage',{exact:true}).fill('');
     check(await saved('sacrificeValue')===5 && await row.locator('.f-sacrificevalue').getAttribute('aria-invalid')==='true','Blank sacrifice saved or lost its error');
     await row.getByLabel('Sacrifice percentage',{exact:true}).fill('5');
     await mode.selectOption('Sacrifice $');
     await row.getByLabel('Sacrifice amount',{exact:true}).fill('500');
+    await row.getByLabel('Sacrifice amount',{exact:true}).press('Tab');
     check(await saved('sacrificeValue')===500 && await saved('sacrificeMode')==='amount','Cash sacrifice did not save');
     await mode.selectOption('Cash out');
     check(!await row.locator('.f-sacrificevalue').count(),'No-sacrifice mode left its conditional value visible');
@@ -6647,6 +6652,7 @@ const JOURNEYS = {
       check(layout.doc<=width && layout.fields.every(f=>f.width>0 && f.height>=(width<880?44:36) && (f.box?(f.radius==='14px'&&f.height+0.01>=(width<=880?58:52)):(f.radius==='6px' && f.padding==='6px 8px')) && (width>640 || f.type!=='date' || f.width>=layout.fullWidth-1)), 'Shared field sizing/reflow failed at '+width+': '+JSON.stringify(layout));
     }
     await row.getByLabel('Amount',{exact:true}).fill('-40');
+    await row.getByLabel('Amount',{exact:true}).press('Tab');
     check(await stored(page, "state.shared.find(x=>x.id==='demo-groceries').amount")===-40 && await row.locator('.f-amount').evaluate(el=>el.validity.valid), 'A supported negative amount was rejected by the shared control');
     await row.getByLabel('Amount',{exact:true}).fill('');
     const invalid=await row.locator('.f-amount').evaluate(el=>({invalid:el.getAttribute('aria-invalid'),messages:document.querySelectorAll('[id="'+el.id+'-error"]').length,help:document.getElementById(el.id+'-error')?.textContent}));
@@ -6835,6 +6841,126 @@ const JOURNEYS = {
     check(native.length===0,'a migrated flow opened a native browser dialog');
   },
 
+  async ledgersaves(page){
+    await quiet(page);
+    const lineId = 'demo-groceries';
+    const selector = '[data-line-id="'+lineId+'"]';
+    const row = page.locator(selector);
+    const name = row.locator('.f-what');
+    const amount = row.locator('.f-amount');
+    const savedAmount = () => stored(page,"state.shared.find(line=>line.id==='demo-groceries').amount");
+    const photos = process.env.LEDGER_SAVE_SHOTS;
+    if(photos) fs.mkdirSync(photos,{recursive:true});
+    const shot = async file => {
+      if(photos) await page.screenshot({path:path.join(photos,file+'.png'),animations:'disabled',style:'#toastWrap{visibility:hidden}'});
+    };
+
+    const transactionCount = await page.evaluate(async () => {
+      const { state, commit } = await import('/src/state.js');
+      const sample = state.transactions.slice();
+      state.transactions = Array.from({length:8}, (_, i) => sample.map(t=>({...t,id:t.id+'-example-'+i}))).flat();
+      commit(['transactions']);
+      return state.transactions.length;
+    });
+    await typeLineName(page,lineId,await stored(page,"state.shared.find(line=>line.id==='demo-groceries').what"),false);
+    await name.focus();
+    const typing = await name.evaluate(el => {
+      const write = Storage.prototype.setItem;
+      window.__ledgerWrites = 0;
+      Storage.prototype.setItem = function(key,value){
+        if(this===localStorage && key==='wealthPlanner.v1') window.__ledgerWrites++;
+        return write.call(this,key,value);
+      };
+      const start = performance.now();
+      for(let i=1;i<=12;i++){
+        el.value = 'Example ledger '+i;
+        el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+      }
+      return {writes:window.__ledgerWrites,time:performance.now()-start,focused:document.activeElement===el};
+    });
+    console.log('Ledger probe: '+transactionCount+' transactions, 12 input events in '+typing.time.toFixed(1)+'ms, '+typing.writes+' synchronous writes.');
+    check(typing.writes===0 && typing.focused,'typing did synchronous writes or lost focus');
+    await waited(page,()=>window.__ledgerWrites===1,'one save after a burst of ledger edits');
+    check(await name.inputValue()==='Example ledger 12' && await name.evaluate(el=>document.activeElement===el),'the delayed update rebuilt the focused field');
+    await shot('02-ledger-editor');
+
+    // A direct reload before the timer fires still commits the latest valid value.
+    await name.evaluate(el=>{
+      window.__beforeLedgerReload = true;
+      el.value = 'Example kept on reload';
+      el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+      location.reload();
+    });
+    await waited(page,()=>!window.__beforeLedgerReload && document.documentElement.hasAttribute('data-wp-ready'),'the ledger page to reload');
+    await ready(page,'the reloaded household');
+    check(await stored(page,"state.shared.find(line=>line.id==='demo-groceries').what")==='Example kept on reload','immediate reload lost the last valid edit');
+
+    const other = await secondTab(page);
+    try {
+      const openBudgetRow = async () => {
+        await typeLineName(page,lineId,await stored(page,"state.shared.find(line=>line.id==='demo-groceries').what"),false);
+        await amount.waitFor();
+      };
+      const staleSave = async (otherEdit, value) => {
+        await openBudgetRow();
+        await amount.fill(''); // an unfinished value keeps this tab's draft open through the other save
+        await other.evaluate(otherEdit);
+        await page.locator('#storageConflict[data-kind="updated"]').waitFor();
+        await amount.fill(String(value));
+        await amount.press('Tab');
+        await page.locator('#storageConflict[data-kind="stale"]').waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('.m-row.open').waitFor({state:'hidden'});
+      };
+      await staleSave(async () => {
+        const {state, commit} = await import('/src/state.js');
+        state.shared[1].what = 'Example other tab rename';
+        commit(['shared']);
+      }, 425);
+      await page.locator('[data-storage-review]').click();
+      await page.locator('#storageConflict').waitFor({state:'hidden'});
+      check(await savedAmount()===425 && await stored(page,'state.shared[1].what')==='Example other tab rename','combining different fields lost a tab’s edit');
+      await other.waitForFunction(()=>import('/src/state.js').then(m=>m.state.shared[0].amount===425));
+
+      await staleSave(async () => {
+        const {state, commit} = await import('/src/state.js');
+        state.shared[0].amount = 475;
+        commit(['shared']);
+      }, 450);
+      await page.locator('[data-storage-review]').click();
+      const dialog = page.getByRole('dialog',{name:'Combine two copies'});
+      await dialog.waitFor();
+      const ours = dialog.getByRole('radio',{name:/This tab\s*450/});
+      const theirs = dialog.getByRole('radio',{name:/Saved copy\s*475/});
+      check(await ours.isVisible() && await theirs.isVisible(),'the conflicting values were not shown: '+await dialog.innerText());
+      await shot('01-review-tab-changes');
+      await dialog.getByRole('button',{name:'Combine',exact:true}).click();
+      check(await dialog.isVisible() && await savedAmount()===475,'the dialog picked a value without an explicit choice');
+      await ours.check();
+      await dialog.getByRole('button',{name:'Combine',exact:true}).click();
+      await page.locator('#storageConflict').waitFor({state:'hidden'});
+      check(await savedAmount()===450,'the chosen amount did not save');
+    } finally { await other.close(); }
+
+    await typeLineName(page,lineId,'Example kept on reload',false);
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      window.__ledgerQuota = true;
+      Storage.prototype.setItem = function(key,value){
+        if(window.__ledgerQuota && this===localStorage && key==='wealthPlanner.v1') throw new DOMException('Example storage limit','QuotaExceededError');
+        return write.call(this,key,value);
+      };
+    });
+    await amount.fill('490');
+    await amount.press('Tab');
+    await page.locator('#storageWriteRecovery').waitFor();
+    check(await savedAmount()===450 && await st(page,'state.shared[0].amount')===490,'a failed ledger save lost the new edit or changed the last saved copy');
+    await page.keyboard.press('Escape');
+    await page.locator('.m-row.open').waitFor({state:'hidden'});
+    await page.evaluate(()=>{ window.__ledgerQuota=false; });
+    await page.locator('#retryHouseholdSave').click();
+    check(await savedAmount()===490,'retry lost the edited amount');
+  },
   // #269: two tabs on one household — each check reads storage as well as the screen.
   async twotabs(page){
     const banner = p => p.evaluate(() => { const b = document.getElementById("storageConflict"); return b ? b.getAttribute("data-kind") : null; });
@@ -6870,8 +6996,9 @@ const JOURNEYS = {
     await click(page, "[data-sc-save]"); await until(page, () => !!document.querySelector('#storageConflict[data-kind="stale"]'));
     check(await stored(page, "state.shared[0].amount") === 444, "3: a stale tab wrote over the other tab's save");
     check(await banner(page) === "stale", "3: a refused save didn't say so");
-    await click(page, "[data-storage-keep]"); await answerDialog(page, true); await until(page, () => !document.getElementById("storageConflict"));
-    check(await stored(page, "((state.scenarioChanges || {})[" + JSON.stringify(name) + "] || []).length") === savedBefore + 1, "3: keeping this tab's version didn't save the scenario");
+    await click(page, "[data-storage-review]"); await until(page, () => !document.getElementById("storageConflict"));
+    check(await stored(page, "((state.scenarioChanges || {})[" + JSON.stringify(name) + "] || []).length") === savedBefore + 1, "3: combining the copies didn't save the scenario");
+    check(await stored(page, "state.shared[0].amount") === 444, "3: combining the copies lost the other tab's amount");
     check(await banner(page) === null, "3: the banner stayed after choosing");
     // B was idle: it takes A's chosen version.
     await other.waitForFunction(n => import("/src/state.js").then(m => ((m.state.scenarioChanges || {})[n] || []).length), name, { timeout: 5000 });
@@ -7078,6 +7205,7 @@ const JOURNEYS = {
     const file = await recovery;
     const copy = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
     check(copy.shared[0].amount === 280, 'recovery download omitted unsaved changes');
+    check(!Object.hasOwn(copy,'_tabWrite'), 'browser save metadata leaked into a backup');
     check(await page.evaluate(() => JSON.parse(localStorage.getItem('wealthPlanner.v1')).shared[0].amount) === 320, 'recovery export changed the saved copy');
     await other.close();
     await page.locator('[data-storage-reload]').click(); await answerDialog(page, false);

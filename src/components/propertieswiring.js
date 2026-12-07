@@ -40,6 +40,7 @@ import { onTabKey, selectTab } from "../lib/tabs.js";
 function propertyCardFigures(id){ var p = findProperty(id); if(p) patchPropertyCardComputed(p); }
 defineSection("propinc", {
   qualified: true,
+  ledgerKey: "properties",
   rows: function(id){ var p = findProperty(id); return p ? p.income : null; },
   redraw: function(id){ var p = findProperty(id); if(p) renderPropListModern(p.id, "propinc:" + id, p.income, false); },
   editor: { container: "propertiesBody", openState: modernPropRowOpen },
@@ -52,6 +53,7 @@ defineSection("propinc", {
 });
 defineSection("propexp", {
   qualified: true,
+  ledgerKey: "properties",
   rows: function(id){ var p = findProperty(id); return p ? p.expenses : null; },
   redraw: function(id){
     var p = findProperty(id);

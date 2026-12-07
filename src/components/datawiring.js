@@ -20,8 +20,10 @@ import { localDateStr, fmtDateTime } from "../lib/format.js";
 import { restoreReceiptRecords, unpackReceipts } from "../lib/receipts.js";
 import { compareCopies } from "../lib/safekeeping.js";
 import { readBackup, restoreQuestion } from "../calc/restore.js";
+import { mergeStates } from "../calc/syncmerge.js";
+import { showMergeDialog } from "./syncmerge.js";
 import { showToast, showPersistentToast, showUndoToast } from "../lib/toast.js";
-import { state, setState, persist, defaultState, migrateState, genId, onStorageConflict, onPendingWork, onAdopted, onSaved, onCommit, takeOtherTabsSave, adoptStoredCopy, keepThisTabsCopy, hasPendingWork, setStatus } from "../state.js";
+import { state, setState, persist, defaultState, migrateState, genId, onStorageConflict, onPendingWork, onAdopted, onSaved, onCommit, takeOtherTabsSave, adoptStoredCopy, reviewTabChanges, saveTabMerge, hasPendingWork, setStatus } from "../state.js";
 import { renderDashboardStats } from "./dashboard.js";
 import { firstRun, startFirstRun } from "./firstrun.js";
 import { offerTour } from "./tourwiring.js";
@@ -185,10 +187,30 @@ export function wireData(){
   // #269: two tabs. Another tab's save is adopted here when this tab has nothing in progress; when it has, the work
   // stays and this banner offers the choice. A save the guard refused, or one another tab wrote over, says so too.
   var BANNERS = {
-    updated: ["Another tab updated this household.", "You have changes in progress here, so this tab hasn’t loaded it. Finish or download them, then load the latest — or keep this tab’s version instead."],
-    stale: ["Another tab saved a newer household.", "Changes in this tab are not being saved. Download this tab’s copy to keep your edits, then reload the latest saved household — or keep this tab’s version instead."],
-    overwritten: ["Another tab saved over this tab’s last change.", "It’s still here, and this tab has stopped saving until you choose: keep this tab’s version, or download it and reload the latest."]
+    updated: ["Another tab updated this household.", "Finish editing, then review the changes to combine both copies."],
+    stale: ["Another tab saved a newer household.", "Your changes are still in this tab. Review them alongside the saved copy, or download this tab’s copy before reloading."],
+    overwritten: ["Two tabs saved changes at the same time.", "Both copies are available. Review the changes or download this tab’s copy before reloading."]
   };
+  function reviewChanges(banner){
+    const review = reviewTabChanges();
+    if(!review){ showToast("These copies couldn’t be combined. Download this tab’s copy before reloading the latest."); return; }
+    const ours = JSON.parse(review.local);
+    const options = { reviewDates:true };
+    const first = mergeStates(review.base, ours, review.theirs, undefined, options);
+    function apply(merged){
+      const outcome = saveTabMerge(review, merged);
+      if(outcome === "changed") showToast("A copy changed during review. Open Review changes again.");
+      else if(outcome === "blocked") showToast("Couldn’t save the combined household. Both copies are still available.");
+      else {
+        banner.remove();
+        typed.clear();
+        renderAll();
+        showToast("Combined changes from both tabs");
+      }
+    }
+    if(!first.conflicts.length){ apply(first.merged); return; }
+    showMergeDialog(first.conflicts, { tabs:true }, choices => apply(mergeStates(review.base, ours, review.theirs, choices, options).merged));
+  }
   function showStorageBanner(kind){
     var banner = document.getElementById("storageConflict");
     if(banner && kind === "updated") return; // never soften a stronger message
@@ -201,16 +223,14 @@ export function wireData(){
       banner.addEventListener("click", async function(e){
         if(e.target.closest("[data-storage-copy]")) downloadBackupCopy();
         if(e.target.closest("[data-storage-reload]") && (await confirmDialog("Reload the saved household? Changes made in this tab will be replaced. Download this tab’s copy first if you need them.", {"title":"Reload latest household","accept":"Reload latest"}))) location.reload();
-        if(e.target.closest("[data-storage-keep]") && (await confirmDialog("Save this tab’s version over the household another tab saved? That tab’s changes since will be lost.", {"title":"Replace saved household","accept":"Keep this version","danger":true}))){
-          if(keepThisTabsCopy()){ banner.remove(); showToast("Saved this tab’s version"); }
-        }
+        if(e.target.closest("[data-storage-review]")) reviewChanges(banner);
       });
     }
     banner.setAttribute("data-kind", kind);
     banner.innerHTML = '<b>' + BANNERS[kind][0] + '</b><p>' + BANNERS[kind][1] + '</p>' +
+      '<button type="button" class="btn btn-sm btn-primary" data-storage-review>Review changes</button> ' +
       '<button type="button" class="btn btn-sm" data-storage-copy>Download this tab’s copy</button> ' +
-      '<button type="button" class="btn btn-sm btn-primary" data-storage-reload>Reload latest</button> ' +
-      '<button type="button" class="btn btn-sm" data-storage-keep>Keep this tab’s version</button>';
+      '<button type="button" class="btn btn-sm" data-storage-reload>Reload latest</button>';
   }
   onStorageConflict(function(reason){ showStorageBanner(reason === "overwritten" ? "overwritten" : "stale"); });
   onAdopted(function(){

@@ -1,5 +1,5 @@
 import { receiptRefsById, receiptPreviewType, takeReceiptFiles } from "../calc/receipts.js";
-import { base64ToBuf } from "./backup.js";
+import { base64ToBuf } from "./base64.js";
 import { downloadDropboxFile, ensureDropboxReceiptFolder, writeDropboxReceipt } from "./dropbox.js";
 import { getReceiptFile, inlineReceiptBlob, localReceiptIds, putReceiptFile, unpackReceipts } from "./receipts.js";
 

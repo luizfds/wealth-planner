@@ -13,7 +13,7 @@ import { monthDetailUi, shownMonth as mdShownMonth } from "./monthdetail.js";
 import { renderMonthReview } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showTaxSubpage, syncReportRoute } from "./nav.js";
 import { startPlan, addDraft, cancelPlan, moveDraft, removeDraft, setDraftField, savePlanGoals } from "./nextyearplan.js";
-import { renderReports, reportShown, reportChooserAll, reportPrintHtml, reportCsv, reportFrame, pinReport, openSavedReport, unpinReport, reportChooserResultsHtml, rememberReport, reportDisplay, reportOpts, useReportFrame } from "./reports.js";
+import { renderReports, reportShown, reportChooserAll, reportPrintHtml, yearEndPrintHtml, reportCsv, reportFrame, pinReport, openSavedReport, unpinReport, reportChooserResultsHtml, rememberReport, reportDisplay, reportOpts, useReportFrame } from "./reports.js";
 import { reviewMonth } from "../calc/monthreview.js";
 import { trendDisplay } from "./expenses-trends.js";
 import { transactionScopeWindow, transactionsRange, exportHouseholdTransactions } from "./expenses-transactions.js";
@@ -21,7 +21,7 @@ import { currentTxFilter } from "./cashflow.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { printStatic } from "./taxwiring.js";
 import { renderTaxYear } from "./taxyear.js";
-import { yearEndPrintHtml, yearEndDocumentsCsv } from "./yearend.js";
+import { yearEndDocumentsCsv } from "./yearend.js";
 
 var reportChooser = null;
 export function openReportChooser(){

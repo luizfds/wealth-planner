@@ -5,7 +5,8 @@ import { state } from "../state.js";
 import { planningReadiness, reportDisclosure, reportDisclosureRows } from "../calc/planningreadiness.js";
 import { partOn } from "../calc/parts.js";
 import { REPORTS, REPORT_GROUPS, REPORT_FAMILIES, reportFamily, buildReport, reportCsvRows } from "../calc/reports.js";
-import { getTaxPeople } from "../calc/tax.js";
+import { currentTaxFy, getTaxPeople } from "../calc/tax.js";
+import { fyLabel } from "../calc/property.js";
 import { transactionCategory, transactionAccount, budgetLineItems, loggableBudgetLineItems } from "./expenses-lines.js";
 import { spendingHistoryHtml } from "./expenses-trends.js";
 import { RANGES, COMPARES, GROUPS, rangeWindow, compareWindow, monthsIn } from "../calc/reportframe.js";
@@ -544,6 +545,15 @@ export function reportPrintHtml(){
   var opts = reportOpts();
   var rep = buildReport(reportShown.key, opts);
   return '<div class="pr-page pr-report">' + printTitleHtml(rep, opts) + (rep.sections ? yearReviewSectionsHtml(rep.sections, true) : "") + storyHtml(rep) + reportChartHtml(chartOf(rep)) + reportTableHtml(rep) + drillHtml(rep, opts) + reportDisclosureHtml(reportDisclosure(state, localDateStr(), rep), true) + (rep.note ? '<p>' + escapeAttr(rep.note) + '</p>' : '') + '</div>';
+}
+// The year-end print action combines five reports for the selected financial year.
+export function yearEndPrintHtml(){
+  var opts = { categoryOf: transactionCategory };
+  var fy = currentTaxFy();
+  return ["tax", "property", "cashflow", "categories", "networth"].map(function(k){
+    var rep = buildReport(k, opts);
+    return '<div class="pr-page"><p>' + escapeAttr(fyLabel(fy)) + ' year-end pack</p><h2>' + escapeAttr(rep.title) + '</h2><p>' + escapeAttr(rep.subtitle) + '</p>' + reportTableHtml(rep) + (rep.note ? '<p>' + escapeAttr(rep.note) + '</p>' : '') + '</div>';
+  }).join("");
 }
 export function reportCsv(){
   var rep = buildReport(reportShown.key, reportOpts());

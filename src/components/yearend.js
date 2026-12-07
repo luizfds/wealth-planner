@@ -2,10 +2,7 @@ import { state } from "../state.js";
 import { currentTaxFy, todayTaxFy, getTaxPeople } from "../calc/tax.js";
 import { taxYearRecord } from "../calc/taxyear.js";
 import { fyLabel } from "../calc/property.js";
-import { buildReport } from "../calc/reports.js";
 import { evidenceItems } from "./taxyear.js";
-import { reportTableHtml } from "./reports.js";
-import { transactionCategory } from "./expenses-lines.js";
 import { localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 
@@ -52,14 +49,6 @@ export function yearEndHtml(today){
   return '<section class="rp-sheet ye"><div class="rp-head"><div><h2>Year-end pack</h2><span>' + escapeAttr(s.label) + ' — change the year with the period beside the page title</span></div></div>' + steps + handoff + '</section>';
 }
 
-export function yearEndPrintHtml(){
-  var opts = { categoryOf: transactionCategory };
-  var fy = currentTaxFy();
-  return ["tax", "property", "cashflow", "categories", "networth"].map(function(k){
-    var rep = buildReport(k, opts);
-    return '<div class="pr-page"><p>' + escapeAttr(fyLabel(fy)) + ' year-end pack</p><h2>' + escapeAttr(rep.title) + '</h2><p>' + escapeAttr(rep.subtitle) + '</p>' + reportTableHtml(rep) + (rep.note ? '<p>' + escapeAttr(rep.note) + '</p>' : '') + '</div>';
-  }).join("");
-}
 export function yearEndDocumentsCsv(){
   var fy = currentTaxFy();
   var s = yearEndStatus(fy);

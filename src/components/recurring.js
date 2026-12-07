@@ -1,11 +1,17 @@
-import { fmtCurrency0, fmtCurrency2 } from "../lib/format.js";
-import { escapeAttr } from "../lib/html.js";
+import { spendingTransactions } from "../calc/propertymoney.js";
+import { recurringBudgetTransactions, unbudgetedRecurring, risingLines, catchAllSuggestions } from "../calc/recurring.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
+import { escapeAttr } from "../lib/html.js";
+import { state } from "../state.js";
+import { loggableBudgetLineItems } from "./expenses-lines.js";
+import { recurringRuleManagerHtml, categoryInsightsHtml } from "./recurringrules.js";
 
 // ---------------- Cash flow → Budget → Recurring payments (v3.66.0) ----------------
 export var recurringDismissed = { keys: {} };
 // v3.95.0: which rows have their transactions showing (session-only; closed by default).
 export var recurringOpen = { keys: {} };
+export var recurringRuleUi = { editing: null };
 var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // The transactions behind a row, newest first, in a collapsed list.
 export function recurringTxHtml(key, indices, transactions){
@@ -57,3 +63,23 @@ export function recurringHtml(unbudgeted, rising, catchAll, transactions){
 }
 // The c-section's count, for the header — same filter as above.
 export function catchAllShown(catchAll){ return (catchAll || []).filter(function(x){ return !recurringDismissed.keys["c:" + x.id]; }).length; }
+
+// ---------------- Cash flow → Budget → Recurring payments (v3.66.0) ----------------
+export function currentRecurring(){
+  // A property's money (a purchase's costs) isn't a bill to budget for or a line rising (calc/propertymoney.js).
+  var spending = recurringBudgetTransactions(state);
+  return { u: unbudgetedRecurring(spending, localDateStr()), r: risingLines(loggableBudgetLineItems(), spending),
+    c: catchAllSuggestions(loggableBudgetLineItems(), spending, localDateStr()) };
+}
+export function renderRecurring(force){
+  var el = document.getElementById("recurringBody");
+  if(!el) return;
+  // Background redraws must not discard a rule while its form is being edited.
+  var form = el.querySelector("#recurringRuleForm");
+  if(!force && form && form.closest("details").open) return;
+  var c = currentRecurring();
+  el.innerHTML = recurringHtml(c.u, c.r, c.c, state.transactions) + recurringRuleManagerHtml(state.recurringRules || [], state.transactions, state.incomeLog, localDateStr(), recurringRuleUi.editing) + categoryInsightsHtml(spendingTransactions(state), localDateStr());
+  var n = c.u.filter(function(x){ return !recurringDismissed.keys["u:" + x.key]; }).length + c.r.filter(function(x){ return !recurringDismissed.keys["r:" + x.id + ":" + x.recent]; }).length + catchAllShown(c.c);
+  var cnt = document.getElementById("recurringCount");
+  if(cnt) cnt.textContent = n ? n + " to look at" : "";
+}

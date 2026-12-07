@@ -25,7 +25,6 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId, onPendingWork, storageWriteProblem } from "../state.js";
 import { billsView } from "./cashflow.js";
-import { renderAssets } from "./assets.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
@@ -37,7 +36,6 @@ import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOve
 import { renderAccounts } from "./expenses-accounts.js";
 import { renderHomeSummary } from "./home.js";
 import { renderTaxSuper } from "./income.js";
-import { renderMonthReview } from "./monthreview.js";
 import { renderReceived, toggleReceivedRow, receivedSheet, openReceivedSheet, closeReceivedSheet, setReceivedTarget, receivedSheetHtml } from "./received.js";
 import { renderAll } from "./redraw.js";
 import { addExpenseByFlow, refreshAfterLedgerChange, rerenderTableFor } from "./rows.js";
@@ -50,7 +48,7 @@ import { modernSharedRowOpen } from "./expenses-lines.js";
 import { renderSharedGroups, openScenarioOverridePanel } from "./expenses-budget.js";
 import { personBreakdownHtml, renderIncomeGroups, patchOpenRowBreakdowns, patchIncomeGroupTotals, patchSyntheticIncomeRows, patchIncomeAfterTax, patchIncomeSuperNotes, modernIncomeRowOpen } from "./income.js";
 import { renderProjectionsWhenSeen } from "./projections.js";
-import { renderTotals, updatePersonSuggestions } from "./redraw.js";
+import { renderTotals, updatePersonSuggestions, afterReceivedChange } from "./redraw.js";
 import { pushActiveOverlay, pushModalOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 
 var quickLogBtn;
@@ -404,16 +402,6 @@ function openReceivedSheetFor(target, date){
   openReceivedSheet(target, date);
   renderReceivedSheet();
   pushActiveOverlay(closeReceivedSheetDom);
-}
-// A logged distribution is a holding's payout too, which moves its return and the year's tax.
-function afterReceivedChange(){
-  renderReceived();
-  renderTransactions();
-  renderHomeSummary();
-  renderMonthReview();
-  renderAssets();
-  renderTaxSuper();
-  persist();
 }
 function submitReceived(){
   if(!receivedSheet) return;
@@ -863,4 +851,4 @@ export function wireAutoPay(){  document.addEventListener("click", function(e){
   });
 }
 
-export { afterReceivedChange, openQuickLogSheet, openReceivedSheetFor };
+export { openQuickLogSheet, openReceivedSheetFor };

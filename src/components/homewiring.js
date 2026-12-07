@@ -4,7 +4,8 @@
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
 import { focusOnOpen } from "../lib/formfocus.js";
-import { renderNotifBadge, followNotification } from "./notifpanel.js";
+import { renderNotifBadge } from "./notifpanel.js";
+import { followNotification } from "./notificationactions.js";
 import { markNotificationRead } from "../lib/notifications.js";
 import { canReviewBankBalance, markReviewed, setBankStatement, setStatementAmount, monthLabel, monthBounds } from "../calc/monthreview.js";
 import { dismissWeekRecap } from "../calc/weekrecap.js";
@@ -21,10 +22,10 @@ import { renderDashboardStats, savingsWhyOpen, setSavingsWhyOpen } from "./dashb
 import { renderHomeSummary, weekView } from "./home.js";
 import { renderMonthReview, stepReviewMonth, reviewMonthShown, setReviewMonth, setReviewStep, dismissReviewIntro } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage } from "./nav.js";
-import { renderGoalsTab } from "./accountswiring.js";
+import { renderGoalsTab } from "./savegoals.js";
 import { chooseScenario, withUndo } from "./redraw.js";
 import { renameScenario, cloneScenario, deleteScenario, renderHomeBody, homeBlockCollapsed } from "./scenarios.js";
-import { renderPeopleTab } from "./taxwiring.js";
+import { renderPeopleTab } from "./people.js";
 import { renderTaxYear, setTaxYearSelected } from "./taxyear.js";
 import { pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { scenarioActions } from "./scenariowiring.js";

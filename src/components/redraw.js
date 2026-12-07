@@ -1,7 +1,8 @@
 // ---------------- Drawing the app (v3.206.1, item 237) ----------------
 //
 // The full redraw (renderAll, the views it's made of — lib/views.js), the header's figures, the badges, the
-// suggestion lists and Undo's snapshot.
+// suggestion lists and Undo's snapshot. Draw functions come from the view components so the
+// handlers can request a redraw without becoming dependencies of this module.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
 import { renderNotifBadge } from "./notifpanel.js";
@@ -14,14 +15,15 @@ import { escapeAttr } from "../lib/html.js";
 import { showUndoToast } from "../lib/toast.js";
 import { defineView, drawViews, redrawTouched } from "../lib/views.js";
 import { state, setState, persist, onCommit } from "../state.js";
-import { renderSavingsGoals } from "./accountswiring.js";
+import { renderSavingsGoals } from "./savegoals.js";
 import { renderActivity } from "./activity.js";
 import { renderAdvice } from "./advice.js";
 import { renderAttentionLine } from "./attentionline.js";
 import { renderAssets, renderAssetsSummary, renderNetWorthPanel, renderPortfolioHistoryChart, renderAllocationChart, renderDebts } from "./assets.js";
 import { renderBankImportHelp } from "./bank-import.js";
 import { renderBenchmarks } from "./benchmarks.js";
-import { renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
+import { renderBudgetFromHistory } from "./budgethistory.js";
+import { renderRecurring } from "./recurring.js";
 import { renderCompare } from "./compare.js";
 import { renderCards, renderDetail, renderCashFlowForecastPanel } from "./dashboard.js";
 import { renderCategories } from "./expenses-categories.js";
@@ -36,19 +38,20 @@ import { renderIncomeGroups, renderTaxSuper, incomeHeaderTotal } from "./income.
 import { renderMonthReview } from "./monthreview.js";
 import { applyParts, renderPartsSettings } from "./parts.js";
 import { renderPeriodButton } from "./period.js";
-import { renderLifeEvents, syncProjBasisControl, renderRetirement } from "./planwiring.js";
+import { renderLifeEvents } from "./lifeevents.js";
+import { syncProjBasisControl } from "./projections.js";
 import { renderProperties } from "./properties.js";
 import { renderBuying } from "./buying.js";
 import { renderReceived } from "./received.js";
 import { renderReports } from "./reports.js";
-import { goalsFireHtml } from "./retirement.js";
+import { goalsFireHtml, renderRetirement } from "./retirement.js";
 import { renderSafekeeping } from "./safekeeping.js";
 import { selectScenario, renderHomeBody, renderScenarioEditorSummary } from "./scenarios.js";
 import { renderNeedsTargetPref } from "./needstarget.js";
 import { renderPlanCheckInPref } from "./planprogress.js";
-import { renderTxReviewBanner } from "./spendingwiring.js";
+import { renderTxReviewBanner } from "./reviewqueue.js";
 import { renderTrips } from "./trips.js";
-import { renderPeopleTab } from "./taxwiring.js";
+import { renderPeopleTab } from "./people.js";
 import { renderTaxYear } from "./taxyear.js";
 import { renderTrim } from "./trim.js";
 import { renderTidy } from "./tidy.js";
@@ -234,6 +237,17 @@ function renderAll(){
   if(JSON.stringify(state.income) + JSON.stringify(state.assets) !== beforeRecalc) persist();
   drawViews();
 }
+// A logged distribution is a holding's payout too, which moves its return and the year's tax.
+export function afterReceivedChange(){
+  renderReceived();
+  renderTransactions();
+  renderHomeSummary();
+  renderMonthReview();
+  renderAssets();
+  renderTaxSuper();
+  persist();
+}
+
 // The Today tab's mark (v3.63.0 counted Checks to fix; the follow-up review, November 2026): a dot when something in
 // Needs you is urgent — a late bill, a red to-do. Needs you's own badge is the one count.
 function renderChecksBadge(){

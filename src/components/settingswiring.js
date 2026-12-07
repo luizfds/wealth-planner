@@ -32,7 +32,7 @@ import { applyPeriod } from "./period.js";
 import { renderAll } from "./redraw.js";
 import { rulesPageHtml, setRuleField, ruleIsEmpty, ruleTest, ruleView, RULES_PAGE } from "./rules.js";
 import { renderSafekeeping } from "./safekeeping.js";
-import { renderPeopleTab } from "./taxwiring.js";
+import { renderPeopleTab } from "./people.js";
 
 var rulesBody, rulesTestTimer;
 
@@ -59,15 +59,6 @@ function refreshCategoryUi(){
   renderSharedGroups();
   renderActualVsPlannedPanel();
 }
-// Recategorising a line from the row editor can change which groups exist and what the
-// composition bar shows — but only when the list is grouped by category, and a full
-// renderSharedGroups() there would rebuild the very row the <select> lives in, closing the open
-// modal mid-edit. So the list is left alone until the row is closed; the Spending tab's chart
-// (rendered separately) still updates immediately.
-function patchCategoryCharts(){
-  renderBudgetGroupByToggle();
-}
-
 export function wireSettings(){
   var pipWebLLMToggle = document.getElementById("pipWebLLMToggle");
   pipWebLLMToggle.checked = pipWebLLMEnabled();
@@ -271,4 +262,4 @@ export function wireErrorLog(){
   });
 }
 
-export { patchCategoryCharts, renderSettingsTab };
+export { renderSettingsTab };

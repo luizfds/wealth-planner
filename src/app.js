@@ -27,7 +27,8 @@ import { wireSuggestions, renderGlobalMetrics, renderAll } from "./components/re
 import { wirePhoneSheets, wireOverflowMenus, wireModalHistory } from "./components/overlays.js";
 import { wireCalculators } from "./components/calcwiring.js";
 import { wireProjections, wireProjectionCsv, wireWhatIfs, wireRetirement } from "./components/planwiring.js";
-import { wireTax, renderPeopleTab } from "./components/taxwiring.js";
+import { wireTax } from "./components/taxwiring.js";
+import { renderPeopleTab } from "./components/people.js";
 import { wireAssets, wireAssetPersonSheet, wireFxRate, wirePrices, wireMarket, wireTrades } from "./components/assetswiring.js";
 import { wireProperties, wirePropertyExtras } from "./components/propertieswiring.js";
 import { wireBuying, wireSettlement } from "./components/buyingwiring.js";
@@ -37,7 +38,8 @@ import { wireSearch } from "./components/searchwiring.js";
 import { watchSearchBlurOnScroll } from "./lib/formfocus.js";
 import { wireSpending, wireReviewQueue, wireReceipts } from "./components/spendingwiring.js";
 import { wireTrips } from "./components/tripswiring.js";
-import { wireAccounts, wireGoals, renderGoalsTab } from "./components/accountswiring.js";
+import { wireAccounts, wireGoals } from "./components/accountswiring.js";
+import { renderGoalsTab } from "./components/savegoals.js";
 import { wirePayslip, wireImports, pickUpSharedFiles } from "./components/importwiring.js";
 import { wireReceiptInbox } from "./components/receiptinboxwiring.js";
 import { wireSettings, wireActivity, wireErrorLog, renderSettingsTab } from "./components/settingswiring.js";
@@ -50,6 +52,7 @@ import { wireDevicePasscode, wireSafekeeping, keepNetWorthHistory } from "./comp
 import { wireStartupStorageRecovery, wireStorageWriteRecovery } from "./components/storagewiring.js";
 import { wireReports } from "./components/reportswiring.js";
 import { wireNotifications } from "./components/notifpanel.js";
+import { followNotificationItem } from "./components/notificationactions.js";
 import { wireAttentionLine } from "./components/attentionline.js";
 import { wireUpdates } from "./components/updates.js";
 import { wireTour, offerTour } from "./components/tourwiring.js";
@@ -303,7 +306,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
 })();
 
 if(!startupStorageRecovery){
-  wireNotifications();
+  wireNotifications(followNotificationItem);
   wireAttentionLine();
   wireUpdates();
   wireTour();

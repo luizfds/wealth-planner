@@ -8,31 +8,29 @@ import { requestCloseActiveOverlay } from "../lib/overlaystack.js";
 // added, so they're added in the same order.
 import { adviceFor } from "../calc/advice.js";
 import { householdSummary } from "../calc/aisummary.js";
-import { proposeHouseholdBudget, applyBudgetProposals } from "../calc/budgetfromhistory.js";
-import { currentScenario, recalcComputedItems } from "../calc/engine.js";
+import { applyBudgetProposals } from "../calc/budgetfromhistory.js";
+import { recalcComputedItems } from "../calc/engine.js";
 import { learnRule } from "../calc/import-rules.js";
-import { recurringBudgetTransactions, unbudgetedRecurring, risingLines, catchAllSuggestions } from "../calc/recurring.js";
-import { recurringRuleManagerHtml, validateRecurringRule, approvedOccurrences, categoryInsightsHtml, upsertRecurringRule, toggleRecurringRule, deleteRecurringRule, recordApprovedOccurrences } from "./recurringrules.js";
+import { validateRecurringRule, approvedOccurrences, upsertRecurringRule, toggleRecurringRule, deleteRecurringRule, recordApprovedOccurrences } from "./recurringrules.js";
 import { setLeanLevel, leanLevel, trimReport, setLinesToSpending } from "../calc/trim.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { setCostPaid } from "../calc/purchase.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, commit, genId } from "../state.js";
-import { spendingTransactions } from "../calc/propertymoney.js";
 import { setNoticeDismissed } from "../lib/attention.js";
 import { markNotificationRead } from "../lib/notifications.js";
 import { refreshNotifPanel, renderNotifBadge } from "./notifpanel.js";
 import { renderAdvice, adviceUi } from "./advice.js";
 import { askUi, cancelAiApproval, setAiKey, setAiModel, askClaude, setLastReview, copyPrompt, askBody } from "./askclaude.js";
-import { budgetFromHistoryHtml, historyBudgetUi } from "./budgethistory.js";
+import { currentHistoryBudget, renderBudgetFromHistory, historyBudgetUi } from "./budgethistory.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { openQuickLog, setQuickLogLink, renderQuickLogSheet } from "./expenses-quicklog.js";
 import { taxUi } from "./income.js";
 import { showPage, showAssetsSubpage, showDashboardSubpage, showExpensesSubpage, showTaxSubpage, showPlanSubpage } from "./nav.js";
-import { recurringHtml, recurringDismissed, recurringOpen, catchAllShown } from "./recurring.js";
+import { currentRecurring, renderRecurring, recurringDismissed, recurringOpen, recurringRuleUi } from "./recurring.js";
 import { renderAll } from "./redraw.js";
 import { refreshAfterLedgerChange } from "./rows.js";
-import { renderPeopleTab } from "./taxwiring.js";
+import { renderPeopleTab } from "./people.js";
 import { renderTrim, trimUi, trimScenario } from "./trim.js";
 import { renderTidy, tidyUi, currentStrays } from "./tidy.js";
 import { renderBudgetSplit, budgetSplitUi, budgetSplitModel } from "./budgetsplit.js";
@@ -46,39 +44,8 @@ import { classWord } from "../constants.js";
 import { lineMerchants, moveTransactions, setTransactionsClass, undoChanges, markTidyOk, tidyMove, TIDY_MONTHS } from "../calc/tidy.js";
 
 var trimBody;
-var editingRecurringRule = null;
 
 function afterTrimChange(){ recalcComputedItems(); persist(); renderAll(); }
-// ---------------- Cash flow → Budget → Recurring payments (v3.66.0) ----------------
-function currentRecurring(){
-  // A property's money (a purchase's costs) isn't a bill to budget for or a line rising (calc/propertymoney.js).
-  var spending = recurringBudgetTransactions(state);
-  return { u: unbudgetedRecurring(spending, localDateStr()), r: risingLines(loggableBudgetLineItems(), spending),
-    c: catchAllSuggestions(loggableBudgetLineItems(), spending, localDateStr()) };
-}
-// v3.115.0: Budget → Build from what you've spent.
-function currentHistoryBudget(){ return proposeHouseholdBudget(state, currentScenario(), localDateStr()); }
-function renderBudgetFromHistory(){
-  var el = document.getElementById("historyBudgetBody");
-  if(!el) return;
-  var r = currentHistoryBudget();
-  el.innerHTML = budgetFromHistoryHtml(r);
-  var cnt = document.getElementById("historyBudgetCount");
-  if(cnt) cnt.textContent = r.ready && r.proposals.length ? r.proposals.length + " to add" : "";
-}
-function renderRecurring(force){
-  var el = document.getElementById("recurringBody");
-  if(!el) return;
-  // Background redraws must not discard a rule while its form is being edited.
-  var form = el.querySelector("#recurringRuleForm");
-  if(!force && form && form.closest("details").open) return;
-  var c = currentRecurring();
-  el.innerHTML = recurringHtml(c.u, c.r, c.c, state.transactions) + recurringRuleManagerHtml(state.recurringRules || [], state.transactions, state.incomeLog, localDateStr(), editingRecurringRule) + categoryInsightsHtml(spendingTransactions(state), localDateStr());
-  var n = c.u.filter(function(x){ return !recurringDismissed.keys["u:" + x.key]; }).length + c.r.filter(function(x){ return !recurringDismissed.keys["r:" + x.id + ":" + x.recent]; }).length + catchAllShown(c.c);
-  var cnt = document.getElementById("recurringCount");
-  if(cnt) cnt.textContent = n ? n + " to look at" : "";
-}
-
 export function wireAdvice(){
   // ---------------- What the app notices + Ask Claude (v3.98.0) ----------------
   document.addEventListener("toggle", function(e){
@@ -334,7 +301,7 @@ export function wireBudgetHistory(){  document.getElementById("historyBudgetBody
     e.preventDefault();
     var form = e.target;
     var fields = new FormData(form);
-    var original = (state.recurringRules || []).find(function(r){ return r.id === editingRecurringRule; });
+    var original = (state.recurringRules || []).find(function(r){ return r.id === recurringRuleUi.editing; });
     var rule = validateRecurringRule({
       id: original ? original.id : genId("rec"),
       what: fields.get("what"), kind: fields.get("kind"), amount: fields.get("amount"),
@@ -344,7 +311,7 @@ export function wireBudgetHistory(){  document.getElementById("historyBudgetBody
     });
     if(!rule){ showToast("Check the recurrence dates, amount and frequency."); return; }
     upsertRecurringRule(state, rule);
-    editingRecurringRule = null;
+    recurringRuleUi.editing = null;
     commit(["recurringRules"]); renderRecurring(true);
     showToast("Recurring rule saved locally. No transactions have been created.");
   });
@@ -355,7 +322,7 @@ export function wireBudgetHistory(){  document.getElementById("historyBudgetBody
       action.getAttribute("data-rr-toggle") || action.getAttribute("data-rr-delete");
     var rule = (state.recurringRules || []).find(function(r){ return r.id === id; });
     if(!rule) return;
-    if(action.hasAttribute("data-rr-edit")){ editingRecurringRule = id; renderRecurring(true); return; }
+    if(action.hasAttribute("data-rr-edit")){ recurringRuleUi.editing = id; renderRecurring(true); return; }
     if(action.hasAttribute("data-rr-toggle")){
       toggleRecurringRule(state, id);
       commit(["recurringRules"]); renderRecurring(true); return;
@@ -363,7 +330,7 @@ export function wireBudgetHistory(){  document.getElementById("historyBudgetBody
     if(action.hasAttribute("data-rr-delete")){
       if(!(await confirmDialog("Delete this recurring rule? Previously recorded transactions will remain.", {"title":"Delete recurring rule","accept":"Delete rule","danger":true}))) return;
       deleteRecurringRule(state, id);
-      if(editingRecurringRule === id) editingRecurringRule = null;
+      if(recurringRuleUi.editing === id) recurringRuleUi.editing = null;
       commit(["recurringRules"]); renderRecurring(true); return;
     }
     if(rule.enabled === false){ showToast("Resume the rule before previewing occurrences."); return; }
@@ -381,8 +348,6 @@ export function wireBudgetHistory(){  document.getElementById("historyBudgetBody
     showToast("Recorded " + count + " approved occurrence(s).");
   });
 }
-
-export { currentHistoryBudget, renderBudgetFromHistory, renderRecurring };
 
 // ---------------- Money → Budget → Tidy up (November 2026) ----------------
 // Every change is one commit with an undo; a move can also create a line and teach the import, and the undo takes

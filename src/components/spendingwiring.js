@@ -24,7 +24,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId, storageWriteProblem } from "../state.js";
 import { txFilters, txSelect, transferForm, splitEditing, resetTxFilters, setTxGrid, txFilterPanel, transferHint, txViewForm } from "./cashflow.js";
-import { afterReceivedChange } from "./cashflowwiring.js";
+import { afterReceivedChange } from "./redraw.js";
 import { transactionSummaryText, budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { renderTransactions, addTransaction, deleteTransaction, renderActualVsPlannedPanel, setTransactionsShowAll, setTransactionsRange, modernTransactionRowOpen, visibleSpendingIndices } from "./expenses-transactions.js";
 import { firstRun, firstRunHtml } from "./firstrun.js";
@@ -32,7 +32,7 @@ import { offerTour } from "./tourwiring.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
 import { receiptHolder } from "./receipts.js";
 import { reviewPurchaseInvoice } from "./purchaseinvoicewiring.js";
-import { txReview, txReviewHtml, reviewBannerHtml } from "./reviewqueue.js";
+import { txReview, txReviewHtml } from "./reviewqueue.js";
 import { rerenderTableFor, closeActiveModernRow, wireModernRowToggle, openNewRowModal, defineSavedValue } from "./rows.js";
 import { renderTaxYear } from "./taxyear.js";
 import { defineSection } from "../lib/sections.js";
@@ -361,7 +361,6 @@ function renderFirstRun(){
     }, 0);
   }
 }
-function renderTxReviewBanner(){ var b = document.getElementById("txReviewBanner"); if(b) b.innerHTML = reviewBannerHtml(); }
 function renderTxReview(){
   txReviewRoot.innerHTML = txReview.open ? txReviewHtml() : "";
   var card = txReviewRoot.querySelector("[data-txr-card]");
@@ -898,4 +897,4 @@ export function wireReceipts(){
   }, 4000);
 }
 
-export { firstRunRoot, renderFirstRun, renderTxReviewBanner, saveTransfer };
+export { firstRunRoot, renderFirstRun, saveTransfer };

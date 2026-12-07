@@ -76,3 +76,5 @@ export function reviewBannerHtml(){
     '<button type="button" class="btn btn-sm btn-primary" data-txr-open>Review</button></div>';
 }
 export { ruleOfferFor };
+
+export function renderTxReviewBanner(){ var b = document.getElementById("txReviewBanner"); if(b) b.innerHTML = reviewBannerHtml(); }

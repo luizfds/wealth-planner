@@ -11,13 +11,13 @@ import { exportProjectionCsv } from "../lib/backup.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
 import { state, persist, genId, commit } from "../state.js";
-import { renderGoalsTab } from "./accountswiring.js";
+import { renderGoalsTab } from "./savegoals.js";
 import { renderDetail } from "./dashboard.js";
-import { lifeEventsHtml, addLifeEvent, setLifeEventField, removeLifeEvent } from "./lifeevents.js";
+import { renderLifeEvents, addLifeEvent, setLifeEventField, removeLifeEvent } from "./lifeevents.js";
 import { showPage, showAssetsSubpage, showPlanSubpage } from "./nav.js";
-import { renderProjectionOutputs, renderWhatIfDrag, projectionSeriesShown, projectionDisplay } from "./projections.js";
+import { renderProjectionOutputs, renderWhatIfDrag, projectionSeriesShown, projectionDisplay, syncProjBasisControl } from "./projections.js";
 import { renderAll } from "./redraw.js";
-import { retirementHtml, retireLevers } from "./retirement.js";
+import { renderRetirement, retireLevers } from "./retirement.js";
 import { whatIfValues, resetWhatIf, wiFromSlider, wiValueText } from "./whatif.js";
 import { defineSection } from "../lib/sections.js";
 import { renderHomeListModern, modernHomeRowOpen } from "./scenarios.js";
@@ -83,35 +83,6 @@ function pairSlider(numberId, sliderId){
     if(numberInput.getAttribute("aria-invalid") !== "true") slider.value = numberInput.value;
   });
 }
-// v3.126.0: life events under the projection's assumptions.
-function renderLifeEvents(){ var el = document.getElementById("lifeEventsBody"); if(el) el.innerHTML = lifeEventsHtml(); }
-// Both halves of the basis control in one place: the segmented button's pressed state, and the
-// sentence next to it that says what the choice actually means. Called on load and on every
-// change, rather than rebuilt inside renderProjectionOutputs(), because the control is static
-// markup in index.html — only its state moves.
-function syncProjBasisControl(){
-  var real = state.projection.realTerms !== false;
-  var group = document.getElementById("projBasis");
-  if(group){
-    group.querySelectorAll("[data-proj-basis]").forEach(function(btn){
-      var on = (btn.getAttribute("data-proj-basis") === "real") === real;
-      btn.classList.toggle("active", on);
-      btn.setAttribute("aria-pressed", String(on));
-    });
-  }
-  var note = document.getElementById("projBasisNote");
-  if(note){
-    note.textContent = real
-      ? "Deflated " + (Number(state.projection.inflationRate) || 0) + "% a year."
-      : "Not adjusted for inflation.";
-  }
-}
-// ---------------- Plan → Retirement (v3.73.0) ----------------
-function renderRetirement(){
-  var el = document.getElementById("retirementBody");
-  if(el) el.innerHTML = retirementHtml();
-}
-
 export function wireProjections(){
   document.getElementById('projOutputs').addEventListener('change', function(e){
     if(e.target.matches('[data-proj-reading-scenario]')){
@@ -296,5 +267,3 @@ export function wireRetirement(){  retireBody = document.getElementById("retirem
     else { showPage("plan"); showPlanSubpage("goals", { replace: true }); renderGoalsTab(); }
   });
 }
-
-export { renderLifeEvents, renderRetirement, syncProjBasisControl };

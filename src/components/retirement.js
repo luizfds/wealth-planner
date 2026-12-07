@@ -131,3 +131,9 @@ export function goalsFireHtml(){
     '<div><span>Progress</span><b>' + (plan.progress != null ? fmtPercent0.format(Math.min(1, plan.progress)) : "—") + '</b><small>Super and accessible money.</small></div>' +
     '<div><span>Earliest age</span><b>' + (plan.earliest != null ? plan.earliest : "—") + '</b><small>' + (plan.earliest != null ? "On these numbers." : "Not before 75 on these numbers.") + '</small><button type="button" class="calc-hint-link" data-plan-sub-go="retirement">Retirement →</button></div></div>';
 }
+
+// ---------------- Plan → Retirement (v3.73.0) ----------------
+export function renderRetirement(){
+  var el = document.getElementById("retirementBody");
+  if(el) el.innerHTML = retirementHtml();
+}

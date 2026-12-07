@@ -4833,11 +4833,10 @@ near-duplicate import is not suppressed; a PDF statement's year is guessed; Exce
 numbers (lib/xlsx.js has no node test).
 Done when: each is fixed, or the import says plainly what it can't read.
 
-## 270. `[~]` Accessibility follow-ups
-Do: index.html has no `<main>` landmark; the row modal is a `<div role="dialog">`, not a native dialog; some
-statuses are colour-only; the checks badge and the swipe-only row actions have no visible control; heading
-order depends on JavaScript.
-Done when: the accessibility job passes and a keyboard-only walkthrough of the row modal works.
+## 270. `[x]` Accessibility follow-ups
+The app has a native main landmark and ledger dialogs that keep keyboard focus inside and return it to
+the opener. Transaction rows have visible Edit, Split or Merge, and Delete actions alongside swipe.
+Today names urgent items in its navigation control and the Needs you heading and rows.
 
 ## 271. `[ ]` Tests that would catch a wrong table
 Do: the stamp-duty test asserts the calculator against the function it wraps (`calcStampDuty`,

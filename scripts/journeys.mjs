@@ -3172,7 +3172,7 @@ const JOURNEYS = {
     await loan.locator('[data-row-toggle]').click();await loan.locator('details').evaluateAll(ds=>ds.forEach(d=>d.open=true));
     await audit('rates',loan.locator('.rh-wrap'),'1 Jul 2025');
     check(await loan.locator('.loan-rate-date').inputValue()==='2026-11-03','rate date input stopped using ISO');
-    await page.keyboard.press('Escape');await waited(page,()=>!document.querySelector('.m-row.open[role="dialog"]'),'loan editor closes');
+    await page.keyboard.press('Escape');await waited(page,()=>!document.querySelector('.row-dialog:modal'),'loan editor closes');
     await go(page,'tax','data-tax-sub','documents');
     await audit('documents',page.locator('#taxSub-documents'),'sold 1 Oct 2026');
     await go(page,'expenses','data-expenses-sub','spending');
@@ -6203,7 +6203,7 @@ const JOURNEYS = {
     }
     // Clicking a visible label reaches its field; fields still save through the tied markup. A row the sweep above left
     // open (its sheet's backdrop covers the page) is put away first.
-    for(let k = 0; k < 3 && await page.locator('#mRowBackdrop').isVisible(); k++){ await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
+    for(let k = 0; k < 3 && await page.locator('.row-dialog:modal').isVisible(); k++){ await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
     await page.evaluate(() => document.querySelector('[data-prop-tab][data-tab="overview"]').click());
     await page.locator('.prop-tab-panel:not([hidden]) .prop-land-value').waitFor({ state: "visible" });
     const landLabel = await page.evaluate(() => document.querySelector(".prop-tab-panel:not([hidden]) .prop-land-value").labels[0].htmlFor);
@@ -6484,7 +6484,7 @@ const JOURNEYS = {
     await superRow.locator('[data-row-toggle]').first().click();
     check(await superRow.locator('.a-amount').evaluate(el=>{const ids=el.getAttribute('aria-describedby').split(' ');return ids.some(id=>/last snapshot.*employer super/.test(document.getElementById(id)?.textContent || ''));}),'Super estimate assumptions are not described visibly');
     await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
-    await page.locator('[data-add="assets:Super"]').click();await page.locator('.m-row.open[role="dialog"]').waitFor();
+    await page.locator('[data-add="assets:Super"]').click();await page.locator('.row-dialog:modal').waitFor();
     await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     check(await page.evaluate(()=>document.activeElement.matches('[data-add="assets:Super"]')),'Super discard did not return focus to Add');
     // The shared open-key correction must also retain existing holding editors.
@@ -6545,7 +6545,7 @@ const JOURNEYS = {
     check(await page.evaluate(()=>document.activeElement.matches('[data-asset-log]')),'Vehicle recording lost focus: '+JSON.stringify(await page.evaluate(()=>({focus:document.activeElement.outerHTML.slice(0,350),open:!!document.querySelector('.m-row.open')}))));
     await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     const before=await stored(page,'state.assets.length');
-    await page.locator('[data-add="vehicle"]').click();await page.locator('.m-row.open[role="dialog"]').waitFor();
+    await page.locator('[data-add="vehicle"]').click();await page.locator('.row-dialog:modal').waitFor();
     await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     check(await stored(page,'state.assets.length')===before,'An untouched vehicle was not discarded');
   },
@@ -6624,16 +6624,90 @@ const JOURNEYS = {
     check(tree.nodes.some(n=>!n.ignored && n.name?.value==='Super treatment' && /employer super/.test(n.description?.value || '')),'Super help is missing from the native accessibility tree');
     await cdp.detach();
   },
+  async rowactions(page){
+    await quiet(page);
+    await go(page,'expenses','data-expenses-sub','spending');
+    await page.evaluate(async()=>{
+      const {state, commit} = await import('/src/state.js');
+      const {localDateStr} = await import('/src/lib/format.js');
+      state.transactions.unshift({id:'example-row-actions',what:'Example market purchase',date:localDateStr(),amount:45});
+      commit(['transactions']);
+    });
+    const row = page.locator('.tx-row').filter({has:page.getByText('Example market purchase',{exact:true})});
+    const toggle = row.getByRole('button',{name:'Actions for Example market purchase'});
+    const actions = row.locator('.tx-action-list');
+    const shots = process.env.ROW_ACCESS_SHOTS;
+    if(shots) fs.mkdirSync(shots,{recursive:true});
+    const capture = async name => {
+      if(shots) await page.screenshot({path:path.join(shots,name+'.png'),animations:'disabled',style:'#toastWrap{visibility:hidden}'});
+    };
+    for(const width of [1280,320,390]){
+      const previous = await row.elementHandle();
+      const crossesTableBreakpoint = (page.viewportSize().width > 720) !== (width > 720);
+      await page.setViewportSize({width,height:844});
+      if(crossesTableBreakpoint) await page.waitForFunction(el=>!el.isConnected,previous);
+      await previous.dispose();
+      check(await toggle.evaluate(el=>{
+        const r=el.getBoundingClientRect(), summary=el.previousElementSibling.getBoundingClientRect();
+        return r.width>=44 && r.height>=44 && r.top>=summary.top && r.bottom<=summary.bottom+1;
+      }),'Actions did not fit inside the row at '+width);
+      await toggle.focus(); await page.keyboard.press('Enter');
+      check(await toggle.getAttribute('aria-expanded')==='true','the visible actions button did not expand');
+      check(await row.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1),'transaction actions overflow at '+width);
+      await page.keyboard.press('Tab');
+      check(await actions.getByRole('button',{name:'Edit',exact:true}).evaluate(el=>el===document.activeElement),'Tab did not reach Edit');
+      if(width===390) await capture('01-transaction-actions');
+      await page.keyboard.press('Escape');
+      check(await toggle.getAttribute('aria-expanded')==='false' && await toggle.evaluate(el=>el===document.activeElement),'Escape did not return focus to Actions');
+    }
+    await toggle.click();
+    await actions.getByRole('button',{name:'Edit',exact:true}).click();
+    const dialog = page.getByRole('dialog',{name:'Edit Example market purchase'});
+    await dialog.waitFor();
+    check(await dialog.evaluate(el=>el instanceof HTMLDialogElement && el.matches(':modal')),'Edit did not open a native modal');
+    check(!await dialog.locator('[data-tx-actions]').isVisible(),'the collapsed-row button is still visible inside the editor');
+    await capture('02-transaction-editor');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    check(await toggle.evaluate(el=>el===document.activeElement),'the editor did not return focus to Actions');
+
+    await toggle.click();
+    await actions.getByRole('button',{name:'Split',exact:true}).click();
+    await page.locator('#transactionsTable .cf-split').waitFor();
+    await page.locator('[data-cf-split-cancel]').click();
+    await row.locator('.m-row-summary').evaluate(el=>{
+      const start = new Touch({identifier:1,target:el,clientX:270,clientY:240});
+      const end = new Touch({identifier:1,target:el,clientX:100,clientY:243});
+      el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start]}));
+      el.dispatchEvent(new TouchEvent('touchmove',{bubbles:true,touches:[end]}));
+      el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[end]}));
+    });
+    check(await row.locator('.row-swipe-tray').getByRole('button',{name:'Delete',exact:true}).isVisible(),'the swipe tray lost Delete');
+    await page.locator('#pageTitle').click();
+    await toggle.click();
+    await actions.getByRole('button',{name:'Delete',exact:true}).click();
+    check(!await stored(page,"state.transactions.some(tx=>tx.id==='example-row-actions')"),'the visible Delete did not remove the transaction');
+    await page.locator('.toast-undo-btn').last().click();
+    check(await stored(page,"state.transactions.some(tx=>tx.id==='example-row-actions')"),'undo no longer restores a deleted transaction');
+    check(await page.locator('main#appContent').count()===1,'the app content has no native main landmark');
+  },
   async rowmodals(page){
     await typeLineName(page,'demo-groceries',await stored(page,"state.shared.find(x=>x.id==='demo-groceries').what"),false);
     const row=page.locator('[data-line-id="demo-groceries"]');
     await row.getByRole('button',{name:/Close editor$/}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.row-dialog').waitFor({state:'detached'});
+    await page.keyboard.press('Enter');
+    await row.getByRole('button',{name:/Close editor$/}).waitFor();
     async function isolated(){
       const result=await page.evaluate(()=>{
-        const row=document.querySelector('.m-row.open[role="dialog"]');
-        return {modal:row?.getAttribute('aria-modal'),editorInert:!!row?.closest('[inert]'),backgroundInert:!!document.querySelector('#recurringRuleForm')?.closest('[inert]')};
+        const dialog=document.querySelector('.row-dialog:modal');
+        const before=document.activeElement;
+        const background=[...document.querySelectorAll('button[data-page="dashboard"]')].find(el=>el.getClientRects().length);
+        background?.focus();
+        return {native:dialog instanceof HTMLDialogElement,inside:!!dialog?.contains(before),blocked:document.activeElement===before};
       });
-      check(result.modal==='true' && !result.editorInert && result.backgroundInert,'Row modal isolation failed: '+JSON.stringify(result));
+      check(result.native && result.inside && result.blocked,'Row modal isolation failed: '+JSON.stringify(result));
       const cdp=await page.context().newCDPSession(page), tree=await cdp.send('Accessibility.getFullAXTree');
       check(tree.nodes.some(n=>!n.ignored && n.role?.value==='dialog' && /^Edit /.test(n.name?.value || '')),'Row missing from native accessibility tree');
       check(!tree.nodes.some(n=>!n.ignored && n.role?.value==='button' && n.name?.value==='Add recurring rule'),'Background still in the accessibility tree');
@@ -6668,14 +6742,14 @@ const JOURNEYS = {
     });
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
-    check(await page.evaluate(()=>!document.querySelector('#recurringRuleForm').closest('[inert]')),'Closing left the background inert');
+    check(await page.evaluate(()=>!document.querySelector('.row-dialog:modal')),'Closing left the background inert');
     check(await page.evaluate(()=>document.activeElement.closest('[data-line-id]')?.dataset.lineId==='demo-groceries'),'Close did not restore focus to the row opener');
     await row.locator('[data-row-toggle]').first().click(); await row.locator('[role="button"][aria-label$="Close editor"]').waitFor();
     await row.locator('.m-row-edit [data-row-toggle]').click(); await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     await row.locator('[data-row-toggle]').first().click(); await row.getByRole('button',{name:/Close editor$/}).waitFor();
     await page.goBack(); await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     await row.locator('[data-row-toggle]').first().click(); await row.getByRole('button',{name:/Close editor$/}).waitFor();
-    await page.locator('#mRowBackdrop').click({position:{x:2,y:2}}); await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
+    await page.locator('.row-dialog:modal').click({position:{x:2,y:2}}); await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     const before=await stored(page,'state.shared.length');
     // November 2026: a budget line is added one question at a time; closed with nothing answered, nothing is added.
     await page.locator('[data-add="shared"]:visible').first().click();
@@ -6687,13 +6761,13 @@ const JOURNEYS = {
     await row.locator('[data-row-toggle]').first().click(); await row.getByRole('button',{name:/Close editor$/}).waitFor();
     await row.locator('.row-del').click(); await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
     check(!await stored(page,"state.shared.some(x=>x.id==='demo-groceries')"),'Delete did not remove the edited row');
-    check(await page.evaluate(()=>!document.querySelector('#recurringRuleForm').closest('[inert]')),'Deleting stranded the modal boundary');
+    check(await page.evaluate(()=>!document.querySelector('.row-dialog:modal')),'Deleting stranded the modal boundary');
     await page.locator('.toast-undo-btn').last().click();
     check(await stored(page,"state.shared.some(x=>x.id==='demo-groceries')"),'Undo was unavailable after deleting the modal row');
     await go(page,'assets','data-assets-sub','Cash');
     const assets=await stored(page,'state.assets.length');
     await page.locator('[data-add="assets:Cash"]').click();
-    await page.locator('.m-row.open[role="dialog"]').waitFor();
+    await page.locator('.row-dialog:modal').waitFor();
     check(await page.evaluate(async()=> (await import('/src/state.js')).hasPendingWork()), 'An untouched new row was considered safe to replace');
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.querySelector('.m-row.open'));

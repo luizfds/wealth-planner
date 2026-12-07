@@ -381,6 +381,9 @@
   .m-rows{ background: var(--paper-raised); border-top:1px solid var(--border); }
   .m-row{ border-bottom:1px solid var(--border); }
   .m-row:last-child{ border-bottom:none; }
+  .tx-row:not(.open){ position:relative; }
+  .tx-row:not(.open) > .m-row-summary{ padding-inline-end:54px; }
+  .tx-action-list{ display:flex; flex-wrap:wrap; gap:8px; padding:0 16px 10px; }
   .m-row-summary{
     all:unset; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:10px;
     padding:10px 16px; cursor:pointer; text-align:left;
@@ -416,10 +419,7 @@
      modal's own dismiss action, and an arrow implied a hierarchy that isn't actually there. */
   .m-row-chev{ display:none; flex:none; font-size:var(--fs-md); line-height:1; color: var(--ink-soft); }
   .m-row.open .m-row-chev{ display:block; }
-  /* grid-template-rows 0fr→1fr animates height without knowing the content's height up front —
-     the inner wrapper clips the overflow while the row is collapsed or mid-animation. Still used
-     inside the modal below, just no longer for an inline accordion — see #mRowBackdrop's comment
-     in shell.css for why editing moved to a modal at all. */
+  /* The inner grid clips the editor while the row is collapsed or animating. */
   .m-row-edit{ display:grid; grid-template-rows:0fr; transition: grid-template-rows .22s ease; }
   .m-row.open .m-row-edit{ grid-template-rows:1fr; }
   /* `visibility:hidden` is doing accessibility work here, not visual work — the 0fr grid row and
@@ -437,12 +437,12 @@
   .m-row-edit-inner{ overflow:hidden; min-height:0; visibility:hidden; transition: visibility 0s linear .22s; }
   .m-row.open .m-row-edit-inner{ visibility:visible; transition-delay:0s; }
   .m-row-edit-pad{ padding:2px 16px 16px 40px; }
-  /* An "open" row becomes its own centered modal card via position:fixed — real browsers render
-     position:fixed relative to the viewport regardless of DOM nesting, so this works correctly no
-     matter which list/page the row actually lives in. #mRowBackdrop (shell.css) is a single shared
-     backdrop shown/hidden by app.js's wireModernRowToggle whenever any row opens/closes, rather
-     than a separate backdrop per row. Only one row can be .open at a time (enforced in JS) or
-     these would visually stack. */
+  /* Native modal boundary, with the existing row card inside it. */
+  .row-dialog{
+    position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none;
+    margin:0; border:0; padding:0; background:transparent; color:var(--ink);
+  }
+  .row-dialog::backdrop{ background:rgba(0,0,0,0.45); }
   .m-row.open{
     position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:100;
     width:calc(100% - 32px); max-width:420px; max-height:calc(100vh - 64px); overflow-y:auto; overscroll-behavior:contain;

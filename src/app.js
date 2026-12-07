@@ -77,13 +77,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireLedgerEdits();
 
   // Every Modern-mode row (Income, Expenses, Transactions, Assets, Properties, Scenarios) used to
-  // expand its edit fields in place, accordion-style, within the scrolling list — closer to a web
-  // form than how a mobile finance app actually handles data entry (tap +, a focused sheet takes
-  // over with the cursor already in the first field). Since every one of these rows already
-  // funnels through this one shared toggle mechanism, turning `.open` into a real modal (see
-  // `.m-row.open` in ledger.css — position:fixed, centered, backed by the single shared
-  // #mRowBackdrop) fixes all of them at once, without touching any page's own field-building or
-  // state-mutation code — only where that same already-correct content visually renders.
+  // open the row in the shared native dialog. The row stays in its ledger for delegated edits.
   //
   // The overlay Back closes: lib/overlaystack.js.
   wirePhoneSheets();

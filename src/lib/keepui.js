@@ -19,6 +19,7 @@ function uiKey(el){
   if(draftKey) return el.tagName.toLowerCase() + "[error-key=" + draftKey + "]";
   var parts = [];
   for(var n = el, depth = 0; n && n.nodeType === 1 && n !== document.body && depth < 8; n = n.parentElement, depth++){
+    if(n.classList.contains("row-dialog")){ depth--; continue; }
     var seg = n.tagName.toLowerCase();
     if(n.id && !n.hasAttribute("data-validation-generated-id")){ parts.push(seg + "#" + n.id); break; }
     var data = [];

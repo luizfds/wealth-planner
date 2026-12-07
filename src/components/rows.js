@@ -463,7 +463,6 @@ function closeActiveModernRowUI(){
     discardItem = activeModernRow.freshItem;
   }
   activeModernRow = null;
-  document.getElementById("mRowBackdrop").hidden = true;
   if(discardSection){ discardUneditedRow(discardSection, discardIdx, discardItem); if(modal) modal.restoreFocus(); return; }
   // Recategorising is the one edit whose effect can't be patched in place: grouped by category
   // it moves the row into a different card, which means rebuilding the list — and doing that
@@ -472,9 +471,7 @@ function closeActiveModernRowUI(){
   if(wasBudgetRow && budgetRegroupPending){ budgetRegroupPending = false; renderSharedGroups(); }
   if(modal) modal.restoreFocus();
 }
-// The close entry point for every on-screen affordance (tap the row/header, Escape, tap the
-// backdrop) — see wireModernRowToggle, the Escape listener, and #mRowBackdrop's click listener
-// below.
+// The row controls and native dialog share the editor's history close path.
 function closeActiveModernRow(){
   if(!activeModernRow) return;
   requestCloseActiveOverlay();
@@ -494,6 +491,7 @@ function closeActiveModernRow(){
 // array, so closeActiveModernRowUI can tell an abandoned add from an ordinary look-and-close on
 // a row that already had real data in it (see discardUneditedRow).
 function openModernRow(row, openState, key, autoFocus, freshItem){
+  var opener = document.activeElement;
   // Swapping directly from one open row to another re-uses the same history entry (replaceState)
   // rather than stacking a second one — the back button should undo "a row was open" once, not
   // once per row visited on the way to this one.
@@ -524,9 +522,8 @@ function openModernRow(row, openState, key, autoFocus, freshItem){
     // it was created with, or that stamp alone would read as "touched" on every unedited close.
     freshSnapshot: freshItem ? JSON.stringify(freshItem) : null
   };
-  document.getElementById("mRowBackdrop").hidden = false;
   pushActiveOverlay(closeActiveModernRowUI, switchingRow);
-  var opened = activeModernRow, opener = document.activeElement, restoreOpener = lastRowOpener;
+  var opened = activeModernRow, restoreOpener = lastRowOpener;
   var lineId = row.getAttribute("data-line-id");
   function recordAtIndex(){
     var sec = sectionOf(opened.section);
@@ -550,6 +547,7 @@ function openModernRow(row, openState, key, autoFocus, freshItem){
     }
     var container = document.getElementById(opened.containerId);
     var current = container && lineId ? container.querySelector('[data-line-id="' + CSS.escape(lineId) + '"]') : findModernRowElement(opened.section, opened.idx, opened.containerId);
+    if(opener?.matches("[data-tx-actions]") && current) return current.querySelector("[data-tx-actions]");
     return current && current.querySelector("[data-row-toggle]") || container && container.querySelector("[data-add], [data-row-toggle]");
   }, closeActiveModernRow);
   if(!autoFocus) return;
@@ -582,7 +580,6 @@ function wireModernRowToggle(containerId, openState){
     if(!activeModernRow){
       row.classList.remove("open");
       openState[key] = false;
-      document.getElementById("mRowBackdrop").hidden = true;
       return;
     }
     closeActiveModernRow();
@@ -663,10 +660,6 @@ export function wireRowEditors(){
     var target = e.target.closest("button,[role=button],a[href]");
     if(target && !target.closest(".m-row.open")) lastRowOpener = rememberRowOpener(target);
   }, true);
-  document.getElementById("mRowBackdrop").addEventListener("click", closeActiveModernRow);
-  document.addEventListener("keydown", function(e){
-    if(e.key === "Escape" && activeModernRow && !document.querySelector("dialog[open]")) closeActiveModernRow();
-  });
   wireModernRowToggle("incomeGroups", modernIncomeRowOpen);
   wireModernRowToggle("sharedGroups", modernSharedRowOpen);
 }

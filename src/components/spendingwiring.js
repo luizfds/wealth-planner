@@ -463,9 +463,9 @@ export function wireSpending(){
   // same data-tx-* attributes as the editor's, so the document's handlers do the work.
   (function(){
     var phone = window.matchMedia("(max-width: 880px)"), sw = null, shown = null, TRAY = 216;
-    function trayHtml(idx){
+    function trayHtml(idx, disclosure = false){
       var t = state.transactions[idx] || {};
-      return '<div class="row-swipe-tray">' +
+      return (disclosure ? '<div class="tx-action-list">' : '<div class="row-swipe-tray" inert>') +
         '<button type="button" class="btn btn-sm" data-swipe-edit>Edit</button>' +
         (t.splitGroup ? '<button type="button" class="btn btn-sm" data-tx-unsplit="' + escapeAttr(t.splitGroup) + '">Merge</button>'
           : '<button type="button" class="btn btn-sm" data-tx-split="' + idx + '">Split</button>') +
@@ -474,14 +474,17 @@ export function wireSpending(){
     function putAway(){
       if(!shown) return;
       var row = shown; shown = null;
+      row.querySelector("[data-tx-actions]")?.setAttribute("aria-expanded", "false");
+      row.querySelector(":scope > .tx-action-list")?.remove();
       row.classList.remove("swiped");
+      row.querySelector(":scope > .row-swipe-tray")?.setAttribute("inert", "");
       setTimeout(function(){ if(!row.classList.contains("swiped")){ var t = row.querySelector(":scope > .row-swipe-tray"); if(t) t.remove(); } }, 200);
     }
     txTable.addEventListener("touchstart", function(e){
       sw = null;
-      if(!phone.matches || e.touches.length !== 1 || e.target.closest(".row-swipe-tray")) return;
+      if(!phone.matches || e.touches.length !== 1 || e.target.closest(".row-swipe-tray, .tx-action-list, [data-tx-actions]")) return;
       var row = e.target.closest(".m-row.tx-row:not(.open)");
-      if(!row) return;
+      if(!row || row.querySelector(":scope > .tx-action-list")) return;
       sw = { row: row, x0: e.touches[0].clientX, y0: e.touches[0].clientY, dx: 0, horiz: null, base: row === shown ? -TRAY : 0 };
     }, { passive: true });
     txTable.addEventListener("touchmove", function(e){
@@ -501,16 +504,44 @@ export function wireSpending(){
       var row = sw.row, at = sw.base + sw.dx, s = row.querySelector(":scope > .m-row-summary");
       sw = null;
       s.style.transition = s.style.transform = "";
-      if(at < -TRAY / 3){ row.classList.add("swiped"); shown = row; }
+      if(at < -TRAY / 3){
+        row.classList.add("swiped");
+        row.querySelector(":scope > .row-swipe-tray")?.removeAttribute("inert");
+        shown = row;
+      }
       else { shown = row; putAway(); }
     });
-    // A tap outside the open tray puts it away; Edit opens the row's editor.
+    // The disclosure and swipe tray offer the same actions and can be dismissed independently.
     document.addEventListener("click", function(e){
+      var toggle = e.target.closest("[data-tx-actions]");
+      if(toggle){
+        const row = toggle.closest(".tx-row");
+        const expanded = toggle.getAttribute("aria-expanded") === "true";
+        putAway();
+        if(!expanded){
+          row.insertAdjacentHTML("beforeend", trayHtml(Number(row.getAttribute("data-index")), true));
+          toggle.setAttribute("aria-expanded", "true");
+          shown = row;
+        }
+        return;
+      }
       if(!shown) return;
       var edit = e.target.closest("[data-swipe-edit]");
-      if(edit){ var row = shown; putAway(); var s = row.querySelector(":scope > .m-row-summary"); if(s) s.click(); return; }
-      if(!e.target.closest(".row-swipe-tray")) putAway();
+      if(edit){
+        const row = shown;
+        putAway();
+        row.querySelector("[data-tx-actions]")?.focus({ preventScroll:true });
+        row.querySelector(":scope > .m-row-summary")?.click();
+        return;
+      }
+      if(!e.target.closest(".row-swipe-tray, .tx-action-list")) putAway();
     }, true);
+    txTable.addEventListener("keydown", function(e){
+      if(e.key !== "Escape" || !shown?.contains(e.target)) return;
+      var toggle = shown.querySelector("[data-tx-actions]");
+      putAway();
+      toggle?.focus();
+    });
   })();
   txTable.addEventListener("keydown", function(e){
     if(e.key === 'Escape' && e.target.closest('#cfFilterRow') && !e.target.hasAttribute('data-cf-view-name')){ txFilterPanel.open = false; renderTransactions(); document.querySelector('#transactionsTable .record-toolbar [data-cf-panel]').focus(); return; }

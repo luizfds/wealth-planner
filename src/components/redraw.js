@@ -241,9 +241,11 @@ function renderChecksBadge(){
   try { n = needsYouUrgent(); } catch(e){ n = 0; }
   document.querySelectorAll("[data-checks-badge]").forEach(function(el){
     el.hidden = !n;
-    el.textContent = "";
-    el.classList.add("nav-badge-mark");
-    el.setAttribute("aria-label", n + " urgent in Needs you");
+    el.textContent = n ? "!" : "";
+    el.setAttribute("aria-hidden", "true");
+    const today = el.closest("button");
+    if(n) today?.setAttribute("aria-label", "Today, " + n + " urgent " + (n === 1 ? "item" : "items") + " in Needs you");
+    else today?.removeAttribute("aria-label");
   });
 }
 // A few generic starting points, plus whatever the user has actually named in the Accounts

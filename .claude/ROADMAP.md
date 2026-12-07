@@ -4785,13 +4785,13 @@ folder backups require an explicit confirmation and show their protection status
 the same restore flow. The browser journey verifies both modes and restores an encrypted folder copy
 with the original attachments.
 
-## 264. `[~]` Small hardening fixes
-Do: Dropbox tokens sit in plain localStorage (lib/dropbox.js; item 163 shipped it that way — per device,
-revoked on Turn off) — decide whether they move to encrypted storage. The device passcode is one round of
-SHA-256 with a four-character minimum and a plain `===` compare (lib/safekeeping.js) — use a slow KDF and a
-constant-time compare. The share-target cache never expires a shared file (sw.js). `escapeAttr` (lib/html.js)
-misses `>` and `'`, and welcome.html has no content-security policy while index.html does.
-Done when: each is fixed, or the trade-off is stated where the user sets it; covered by a test where one fits.
+## 264. `[x]` Small hardening fixes
+
+Device passcodes use salted PBKDF2 and Web Crypto verification. Old passcodes upgrade after a
+successful unlock. Pending shared files expire after seven days, with an initial grace period for
+files already waiting. The welcome page restricts scripts with a Content Security Policy, and
+`escapeAttr` covers all five HTML special characters. Safekeeping explains that Dropbox keeps
+connection credentials in unencrypted browser storage to persist the connection across restarts.
 
 ## 265. `[ ]` The local store, encrypted at rest — or the trade-off stated
 Do: the household lives in plain localStorage; the device passcode only gates the screen, and its own dialog

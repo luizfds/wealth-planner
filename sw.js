@@ -5,6 +5,10 @@
 var CACHE_NAME = "wealth-planner-cache-v1";
 // Pending shared files are user input, kept separately from disposable app resources.
 var SHARE_CACHE = "wealth-planner-share";
+const SHARE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SHARE_PREFIX = new URL("shared-files/", self.registration.scope).href;
+const LEGACY_SHARE = new URL("shared-statement", self.registration.scope).href;
+const LEGACY_SHARE_EXPIRY = new URL("shared-files-legacy-expiry", self.registration.scope).href;
 
 self.addEventListener("install", function(event){
   self.skipWaiting();
@@ -15,7 +19,7 @@ self.addEventListener("activate", function(event){
   event.waitUntil(
     caches.keys().then(function(names){
       return Promise.all(names.filter(function(n){ return n !== CACHE_NAME && n !== SHARE_CACHE; }).map(function(n){ return caches.delete(n); }));
-    }).then(function(){ return self.clients.claim(); })
+    }).then(cleanUpSharedFiles).then(function(){ return self.clients.claim(); })
   );
 });
 
@@ -28,6 +32,32 @@ function primeBackupLibrary(){
   return caches.open(CACHE_NAME).then(function(cache){
     return cache.add(new Request(BACKUP_LIBRARY_URL, { cache:"reload" }));
   }).catch(function(){});
+}
+
+// Old shares have no timestamp. Give them one grace period per app scope, without rewriting the
+// files themselves: the page may be consuming and deleting them while the worker sweeps the cache.
+async function cleanUpSharedFiles(){
+  try {
+    if(!(await caches.keys()).includes(SHARE_CACHE)) return;
+    const cache = await caches.open(SHARE_CACHE);
+    const now = Date.now();
+    const entries = await Promise.all((await cache.keys())
+      .filter(key => key.url === LEGACY_SHARE || key.url.startsWith(SHARE_PREFIX))
+      .map(async key => ({ key, response:await cache.match(key) })));
+    let legacyExpiry;
+    if(entries.some(({ response }) => response && !response.headers.has("X-Share-Expires"))){
+      const marker = await cache.match(LEGACY_SHARE_EXPIRY);
+      legacyExpiry = Number(marker?.headers.get("X-Share-Expires"));
+      if(!Number.isFinite(legacyExpiry) || legacyExpiry <= 0){
+        legacyExpiry = now + SHARE_TTL_MS;
+        await cache.put(LEGACY_SHARE_EXPIRY, new Response(null, { headers:{ "X-Share-Expires":String(legacyExpiry) } }));
+      }
+    }
+    await Promise.all(entries.filter(({ response }) => response &&
+      Number(response.headers.get("X-Share-Expires") ?? legacyExpiry) <= now).map(({ key }) => cache.delete(key)));
+  } catch {
+    // Cache cleanup must never stop navigation or prevent a new share.
+  }
 }
 
 // "Give me a genuinely clean copy" — sent by the page when the user accepts an update banner.
@@ -68,14 +98,17 @@ self.addEventListener("fetch", function(event){
   event.respondWith(event.request.formData().then(async function(form){
     const files = form.getAll("statement").filter(file => typeof file !== "string");
     if(!files.length) return Response.redirect(new URL("./", self.registration.scope).href, 303);
+    await cleanUpSharedFiles();
     const batch = crypto.randomUUID();
     const cache = await caches.open(SHARE_CACHE);
+    const expires = String(Date.now() + SHARE_TTL_MS);
     const keys = files.map((_, index) => new URL("shared-files/" + batch + "/" + index, self.registration.scope).href);
     try{
       for(const [index, file] of files.entries()){
         await cache.put(keys[index], new Response(file, { headers:{
           "Content-Type": file.type || "application/octet-stream",
-          "X-File-Name": encodeURIComponent(file.name || "Shared file")
+          "X-File-Name": encodeURIComponent(file.name || "Shared file"),
+          "X-Share-Expires": expires
         } }));
       }
     }catch(error){
@@ -98,6 +131,7 @@ self.addEventListener("fetch", function(event){
   // The landing page's uncredentialled counter should never become an offline resource.
   if(url.hostname.endsWith(".goatcounter.com") && url.pathname === "/count") return;
   var isNavigation = event.request.mode === "navigate";
+  if(isNavigation && url.href.startsWith(self.registration.scope)) event.waitUntil(cleanUpSharedFiles());
   var isAbout = url.pathname === ABOUT_PATH || url.pathname === ABOUT_PATH + "/" || url.pathname === ABOUT_PATH + "/index.html";
   // fetch(event.request) alone still goes through the browser's own HTTP cache (a layer below
   // this one, governed by GitHub Pages' response headers) — so "network-first" could silently be

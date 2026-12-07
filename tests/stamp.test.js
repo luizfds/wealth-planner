@@ -17,6 +17,15 @@ test("index.html and styles.css load nothing stale, missing or blocked", functio
   assert.deepEqual(stampProblems(html, css, appVersion(html), moduleFiles()), [], "fix these — an inline script's hash: npm run stamp -- --hashes");
 });
 
+test("welcome.html allows its hashed import script and local connections", function(){
+  const html = fs.readFileSync(new URL("../welcome.html", import.meta.url), "utf8");
+  const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html);
+  assert.ok(policy && policy.index < html.indexOf("<script"));
+  assert.match(policy[1], /; script-src 'self'(?: 'sha256-[\w+/=]+')+;/);
+  assert.match(policy[1], /; connect-src 'self';/);
+  assert.equal(withScriptHashes(html), html, "run npm run stamp -- --hashes after editing the import script");
+});
+
 test("what a pull request has to get right without stamping", function(){
   var v = "1.2.3", files = ["src/app.js", "src/state.js"];
   var base = '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'">\n<p class="app-version"><span class="app-version-num">v1.2.3</span></p>\n<link rel="stylesheet" href="styles.css">\n<script type="module" src="src/app.js"></script>';

@@ -12,7 +12,7 @@ import { backupFileMetadata, decryptBackup, makeBackupFile } from "./backup.js";
 //
 // The passcode is a lock screen, not encryption: it stops a casual look on a shared computer, but
 // the data in browser storage is still readable by anyone with access to the device's files. The
-// settings page says exactly that. Stored as a salted SHA-256 hash in localStorage (per device),
+// settings page says exactly that. Stored as a salted PBKDF2 verifier in localStorage (per device),
 // never in state, so it never travels in a backup.
 var DB = "wealthPlanner.fs", STORE = "handles", KEY = "backupDir";
 var PASS_KEY = "wealthPlanner.passcode";
@@ -170,20 +170,60 @@ export function maybeAutoBackup(today, interactive){
 
 // ---------------- Passcode ----------------
 function hex(buf){ return Array.prototype.map.call(new Uint8Array(buf), function(b){ return b.toString(16).padStart(2, "0"); }).join(""); }
-export function hashPasscode(code, salt){
-  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + code)).then(hex);
+const PASSCODE_VERSION = 2;
+const PASSCODE_ITERATIONS = 600000;
+const PASSCODE_MESSAGE = new TextEncoder().encode("Wealth Planner device passcode v2");
+
+function unhex(encoded){
+  return Uint8Array.from(encoded.match(/../g), byte => parseInt(byte, 16));
 }
-function readPass(){ try { return JSON.parse(localStorage.getItem(PASS_KEY) || "null"); } catch(e){ return null; } }
-export function passcodeSet(){ return !!readPass(); }
-export function setPasscode(code){
-  var salt = hex(crypto.getRandomValues(new Uint8Array(16)));
-  return hashPasscode(code, salt).then(function(h){ localStorage.setItem(PASS_KEY, JSON.stringify({ salt: salt, hash: h })); });
+
+async function passcodeKey(code, salt){
+  const input = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name:"PBKDF2", hash:"SHA-256", salt, iterations:PASSCODE_ITERATIONS },
+    input, { name:"HMAC", hash:"SHA-256", length:256 }, false, ["sign", "verify"]);
+}
+
+async function passcodeRecord(code){
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await passcodeKey(code, salt);
+  const hash = await crypto.subtle.sign("HMAC", key, PASSCODE_MESSAGE);
+  return JSON.stringify({ v:PASSCODE_VERSION, salt:hex(salt), hash:hex(hash) });
+}
+
+function readPass(){ try { return localStorage.getItem(PASS_KEY); } catch(e){ return null; } }
+export function passcodeSet(){ return readPass() !== null; }
+export async function setPasscode(code){
+  localStorage.setItem(PASS_KEY, await passcodeRecord(code));
 }
 export function clearPasscode(){ try { localStorage.removeItem(PASS_KEY); } catch(e){} }
-export function checkPasscode(code){
-  var p = readPass();
-  if(!p) return Promise.resolve(true);
-  return hashPasscode(code, p.salt).then(function(h){ return h === p.hash; });
+export async function checkPasscode(code){
+  const stored = readPass();
+  if(stored === null) return true;
+  let record;
+  try { record = JSON.parse(stored); } catch { return false; }
+  if(typeof record?.salt !== "string" || !/^[0-9a-f]{32}$/.test(record.salt) ||
+     typeof record?.hash !== "string" || !/^[0-9a-f]{64}$/.test(record.hash)) return false;
+  const expected = unhex(record.hash);
+  if(record.v === PASSCODE_VERSION){
+    const key = await passcodeKey(code, unhex(record.salt));
+    const valid = await crypto.subtle.verify("HMAC", key, expected, PASSCODE_MESSAGE);
+    return valid && readPass() === stored;
+  }
+  if(record.v !== undefined) return false;
+  const actual = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(record.salt + ":" + code)));
+  let mismatch = 0;
+  for(let i = 0; i < expected.length; i++) mismatch |= expected[i] ^ actual[i];
+  if(mismatch || readPass() !== stored) return false;
+  try {
+    const upgraded = await passcodeRecord(code);
+    if(readPass() !== stored) return false;
+    localStorage.setItem(PASS_KEY, upgraded);
+    return true;
+  } catch {
+    // Let a verified legacy code unlock if the upgrade cannot be saved. Retry on the next unlock.
+    return readPass() === stored;
+  }
 }
 
 // ---------------- Restoring from the folder (v3.71.0) ----------------

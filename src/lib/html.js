@@ -1,4 +1,4 @@
-export function escapeAttr(s){ return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;"); }
+export function escapeAttr(s){ return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/'/g,"&#39;"); }
 export function slug(s){ return s.replace(/[^a-z0-9]/gi, ""); }
 
 // v3.139.0: a percentage written inside a coloured bar segment, on a small chip of its own so it reads

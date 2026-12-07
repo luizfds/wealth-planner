@@ -46,7 +46,7 @@ test("readiness report escapes any user-supplied report notes", () => {
   const info = reportDisclosure({}, "2026-11-06", { note: "<script>bad()</script>" });
   const html = reportDisclosureHtml(info);
   assert.doesNotMatch(html, /<script>/);
-  assert.match(html, /&lt;script>/);
+  assert.match(html, /&lt;script&gt;/);
   assert.equal(planningReadiness({savedAt:"2026-11-01"}, "2026-11-06").stale, false);
 });
 

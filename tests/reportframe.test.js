@@ -192,5 +192,5 @@ test("fitted report charts keep values and reduce crowded month labels", () => {
   assert.match(reportChartHtml(chart), /viewBox="0 0 640 160"/, "static print fallback keeps its width");
   const bars = reportChartHtml({type:"bars",items:[{label:'Example <&> "label"',value:1000,compare:500}]},260);
   assert.doesNotMatch(bars, /Example <&>/);
-  assert.match(bars, /Example &lt;&amp;> &quot;label&quot;: \$1,000/);
+  assert.match(bars, /Example &lt;&amp;&gt; &quot;label&quot;: \$1,000/);
 });

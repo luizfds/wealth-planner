@@ -102,15 +102,18 @@ export function safekeepingHtml(folderInfo, today, attachments){
   // v3.134.0: keeping devices in step through the same folder (item 163, the first way).
   // v3.136.0: or through Dropbox (the second way), which works on a phone too.
   var when = sl.lastAt ? ' Last synced ' + escapeAttr(fmtDateTime(sl.lastAt)) + '.' : '';
+  var dropboxStorage = '<p class="ledger-note" style="margin:0 0 8px">This browser stores Dropbox connection credentials in local storage without encryption so you stay connected after a restart.';
   var sync;
   if(sl.on){
     sync = '<div class="sk-block"><b>Keep your devices in sync</b><p class="ledger-note" style="margin:2px 0 8px">On — through <b>' + (via === "dropbox" ? "Dropbox" : escapeAttr(folderName || "the folder")) + '</b>. ' +
       'A few seconds after each change this device writes an encrypted copy there; opening the app on another device ' + (via === "dropbox" ? "connected to the same Dropbox" : "with the same folder") + ' loads it. If both changed since they last synced, the two are combined — you\'re only asked about something changed on both.' + when + '</p>' +
       (via === "dropbox" ? '<p class="ledger-note" style="margin:0 0 8px">Receipts and invoices sync separately as encrypted files. Use the latest version on each device to open them. Full backups include the attachments.</p>' : '') +
+      (via === "dropbox" ? dropboxStorage + ' Turn off sync to remove them from this device.</p>' : '') +
       '<button type="button" class="btn btn-sm" data-sk="sync-now">Sync now</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="sync-off">Turn off</button></div>';
   } else {
     var key = appKey(), connected = dropboxConnected();
     var dbx = '<div class="sk-way"><b>Through Dropbox</b> <small>— computers and phones</small><p class="ledger-note" style="margin:2px 0 8px">The app gets its own folder in your Dropbox (under Apps, named after the Dropbox app) and nothing else. What it stores there is encrypted with your passphrase.</p>' +
+      dropboxStorage + (connected ? ' Disconnect Dropbox to remove them from this device.' : '') + '</p>' +
       (!key ? '<p class="ledger-note" style="margin:0 0 6px">This copy of the app has no Dropbox app key yet. Create one in the Dropbox App Console (Scoped access, App folder, permissions files.content.read and files.content.write, redirect URI <code>' + escapeAttr(redirectUri()) + '</code>) and paste its App key here:</p>' +
           '<label class="sk-key"><input class="field-control" type="text" data-dbx-key placeholder="App key" aria-label="Dropbox app key" autocomplete="off" spellcheck="false"> <button type="button" class="btn btn-sm" data-sk="dbx-key">Save key</button></label>'
         : connected ? '<button type="button" class="btn btn-sm" data-sk="dbx-pass">Set the passphrase and turn on</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="dbx-disconnect">Disconnect Dropbox</button>'

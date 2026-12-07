@@ -83,7 +83,7 @@ test("on the page: the lines, the total, the notes; names escaped", () => {
     assert.match(html, /light for a home this price/);
     assert.equal(scenarioMonthlyChangeHtml(null), "");
     const odd = scenarioMonthlyChangeHtml({ against: "<x>", added: [{ label: "A <b>", monthly: 10, kind: "fixed", freq: "Monthly", each: 10 }], gone: [], extraMonthly: 10, principalMonthly: 0, costAboveMonthly: 10, slowerPaydownMonthly: 0, taxBackMonthly: 0, maintenanceLight: null });
-    assert.match(odd, /A &lt;b>/);
-    assert.match(odd, /against &lt;x>/);
+    assert.match(odd, /A &lt;b&gt;/);
+    assert.match(odd, /against &lt;x&gt;/);
   });
 });

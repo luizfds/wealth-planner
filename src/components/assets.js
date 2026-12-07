@@ -27,6 +27,7 @@ import { financialYearOf, fyLabel } from "../calc/property.js";
 import { renderProjectionOutputs } from "./projections.js";
 import { renderDashboardStats } from "./dashboard.js";
 import { parseCsv } from "../lib/backup.js";
+import { parseAmount, csvUnclosedQuote } from "../calc/importparse.js";
 import { priceSheetCardHtml, priceSheetUi } from "./pricesheet.js";
 import { pricePastePanelHtml, pricePasteText, pricePasteOpen } from "./pricepaste.js";
 import { autoPricesCardHtml } from "./autoprices.js";
@@ -1629,6 +1630,10 @@ function assetsImportCell(cells, colOf, key){
 }
 export function parseAssetsImportCsv(text){
   var rows = parseCsv(text);
+  // An unclosed quote swallows the rest of the file into one field: the last row is
+  // the incomplete fragment, not a data row, so it is dropped rather than read as one.
+  var unclosedQuote = csvUnclosedQuote(text);
+  if(unclosedQuote && rows.length > 1) rows = rows.slice(0, -1);
   if(!rows.length) return { valid: [], errors: [], headerOk: false };
   var colOf = matchAssetsImportHeader(rows[0]);
   if(colOf.what === undefined || colOf.category === undefined) return { valid: [], errors: [], headerOk: false };
@@ -1646,14 +1651,20 @@ export function parseAssetsImportCsv(text){
       var symbol = assetsImportCell(cells, colOf, "symbol");
       if(!symbol){ errors.push({ row: rowNum, reason: "Shares row needs a Symbol" }); return; }
       var quantityRaw = assetsImportCell(cells, colOf, "quantity");
-      var quantity = parseFloat(quantityRaw.replace(/[^0-9.-]/g, ""));
-      if(!quantityRaw || isNaN(quantity)){ errors.push({ row: rowNum, reason: 'Quantity "' + quantityRaw + '" isn\'t a number' }); return; }
+      // Quantities are read by the shared parser (roadmap item 268), so "12,50" is
+      // 12.50 and a number the parser cannot read cleanly is flagged, not truncated.
+      var parsedQuantity = parseAmount(quantityRaw);
+      if(parsedQuantity && parsedQuantity.error){ errors.push({ row: rowNum, reason: parsedQuantity.error }); return; }
+      if(!quantityRaw || parsedQuantity == null){ errors.push({ row: rowNum, reason: 'Quantity "' + quantityRaw + '" isn\'t a number' }); return; }
+      var quantity = parsedQuantity.value;
       var marketRaw = assetsImportCell(cells, colOf, "market");
       var marketMatch = SHARE_MARKETS.find(function(m){ return m.toLowerCase() === marketRaw.toLowerCase(); });
       var avgCostRaw = assetsImportCell(cells, colOf, "avg cost");
-      var avgCostNum = avgCostRaw === "" ? NaN : parseFloat(avgCostRaw.replace(/[^0-9.-]/g, ""));
+      var avgCostParsed = avgCostRaw === "" ? null : parseAmount(avgCostRaw);
+      var avgCostNum = avgCostParsed == null || avgCostParsed.error ? NaN : avgCostParsed.value;
       var priceRaw = assetsImportCell(cells, colOf, "price");
-      var price = priceRaw === "" ? 0 : (parseFloat(priceRaw.replace(/[^0-9.-]/g, "")) || 0);
+      var priceParsed = priceRaw === "" ? null : parseAmount(priceRaw);
+      var price = priceParsed == null || priceParsed.error ? 0 : (priceParsed.value || 0);
       item.symbol = symbol.toUpperCase();
       item.market = marketMatch || "ASX";
       item.quantity = quantity;
@@ -1663,18 +1674,25 @@ export function parseAssetsImportCsv(text){
     } else if(category === "Vehicle"){
       var purchasePriceRaw = assetsImportCell(cells, colOf, "purchase price");
       var depRaw = assetsImportCell(cells, colOf, "depreciation %/yr");
-      item.purchasePrice = purchasePriceRaw === "" ? 0 : (parseFloat(purchasePriceRaw.replace(/[^0-9.-]/g, "")) || 0);
+      var purchaseParsed = purchasePriceRaw === "" ? null : parseAmount(purchasePriceRaw);
+      item.purchasePrice = purchaseParsed == null || purchaseParsed.error ? 0 : (purchaseParsed.value || 0);
       item.purchaseDate = assetsImportCell(cells, colOf, "purchase date");
-      item.depreciationRate = depRaw === "" ? 15 : (parseFloat(depRaw.replace(/[^0-9.-]/g, "")) || 0);
+      var depParsed = depRaw === "" ? null : parseAmount(depRaw);
+      item.depreciationRate = depRaw === "" ? 15 : (depParsed == null || depParsed.error ? 0 : (depParsed.value || 0));
       item.amount = 0; // auto-recalculated once purchasePrice+purchaseDate land in state — see recalcComputedItems()
     } else {
       var amountRaw = assetsImportCell(cells, colOf, "amount");
-      var amount = parseFloat(amountRaw.replace(/[^0-9.-]/g, ""));
-      if(!amountRaw || isNaN(amount)){ errors.push({ row: rowNum, reason: 'Amount "' + amountRaw + '" isn\'t a number' }); return; }
-      item.amount = amount;
+      var parsedAmount = parseAmount(amountRaw);
+      if(parsedAmount && parsedAmount.error){ errors.push({ row: rowNum, reason: parsedAmount.error }); return; }
+      if(!amountRaw || parsedAmount == null){ errors.push({ row: rowNum, reason: 'Amount "' + amountRaw + '" isn\'t a number' }); return; }
+      item.amount = parsedAmount.value;
     }
     valid.push(item);
   });
+  // An unclosed quote swallows the rest of the file, so the rows after it never arrive:
+  // say so, rather than letting the import look complete with rows missing. The fragment
+  // was the row after the last one read, so that is the row the error points at.
+  if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
   return { valid: valid, errors: errors, headerOk: true };
 }
 export function renderAssets(){ return keepUi(drawAssets); }

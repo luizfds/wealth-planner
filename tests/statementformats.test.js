@@ -63,6 +63,17 @@ test("the parsers' own reading: signed amounts, dates, names joined with memos",
   assert.equal(q[1].amount, 2500);
 });
 
+// The shared number parser (roadmap item 268) reads a decimal comma directly, so the
+// old ",NN" -> ".NN" fixup in parseOfx is gone — and a QIF amount with a thousands
+// separator still reads whole.
+test("an OFX amount with a decimal comma reads as a decimal point", function(){
+  var ofx = "<OFX><BANKTRANLIST><STMTTRN><DTPOSTED>20261003</DTPOSTED><TRNAMT>-84,50</TRNAMT><FITID>A1</FITID><NAME>FERN GROCER</NAME></STMTTRN></BANKTRANLIST></OFX>";
+  var o = parseOfx(ofx);
+  assert.equal(o.length, 1);
+  assert.equal(o[0].amount, -84.5);
+  assert.equal(o[0].date, "2026-10-03");
+});
+
 test("a re-import of the same statement in another format is caught as a duplicate", function(){
   var existing = [{ id: "t1", date: "2026-10-03", amount: 84.5, what: "FERN GROCER NORTHSIDE" }];
   var asCsv = statementTextToCsv(OFX_XML, "s.ofx");

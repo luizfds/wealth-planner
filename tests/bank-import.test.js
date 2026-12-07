@@ -398,6 +398,32 @@ test("a single Amount column with minus signs on some rows reads bare amounts as
   assert.equal(r.rows[1].amount, 300);
 });
 
+// One shared number parser (roadmap item 268): a decimal comma is a decimal point, and a
+// number the parser cannot read cleanly is flagged in the preview — not read wrong.
+test("a decimal comma in a bank CSV is a decimal point, not a thousands separator", function(){
+  var r = parseBankCsv([["Date", "Description", "Amount"], ["03/05/2026", "FERN GROCER", "12,50"], ["04/05/2026", "FERN CAFE", "300,00"]]);
+  assert.equal(r.rows.length, 2);
+  assert.equal(r.rows[0].amount, 12.5);
+  assert.equal(r.rows[1].amount, 300);
+  assert.equal(r.errors.length, 0);
+});
+
+test("a malformed amount is flagged and the row is left out, with the reason", function(){
+  var r = parseBankCsv([["Date", "Description", "Amount"], ["03/05/2026", "FERN GROCER", "12.3.4"], ["04/05/2026", "BANK FEE", "(45.20)"]]);
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].amount, 45.2);
+  assert.equal(r.rows[0].direction, "debit");
+  assert.equal(r.errors.length, 1);
+  assert.equal(r.errors[0].row, 2);
+  assert.match(r.errors[0].reason, /12\.3\.4/);
+  // A malformed amount in a Debit/Credit pair is flagged the same way, not read as the other side.
+  var pair = parseBankCsv([["Date", "Description", "Debit", "Credit"], ["03/05/2026", "FERN GROCER", "12.3.4", ""], ["04/05/2026", "PAYMENT", "", "300.00"]]);
+  assert.equal(pair.rows.length, 1);
+  assert.equal(pair.rows[0].amount, 300);
+  assert.equal(pair.errors.length, 1);
+  assert.equal(pair.errors[0].row, 2);
+});
+
 test("something logged by hand under another name, a few days off, is a possible duplicate", function(){
   var existing = [
     { id: "a", date: "2026-03-03", amount: 47.50, what: "Fern delivery", account: "Card" },

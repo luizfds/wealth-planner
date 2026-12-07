@@ -1,5 +1,6 @@
 import { appendHistorySnapshot } from "./ledger.js";
 import { parseBenchmarkSymbol, setBenchmarkPrice } from "./performance.js";
+import { parseAmount } from "./importparse.js";
 
 // ---------------- Share prices from a published Google Sheet (v3.75.0) ----------------
 //
@@ -61,8 +62,11 @@ export function parseCsvGrid(text){
 function num(v){
   var s = String(v == null ? "" : v).trim();
   if(!s || /^#/.test(s)) return null;
-  var n = parseFloat(s.replace(/[^0-9.-]/g, ""));
-  return isNaN(n) ? null : n;
+  // The shared parser (roadmap item 268): a decimal comma is a decimal point and a
+  // number that cannot be read cleanly ("12.3.4") is unreadable, never silently
+  // truncated. An unreadable price lands in `unreadable` and the review names it.
+  var r = parseAmount(s);
+  return r == null || r.error ? null : r.value;
 }
 function cleanSymbol(v){ return String(v || "").trim().replace(/^["']|["']$/g, "").replace(/^[A-Za-z]+:/, "").toUpperCase(); }
 function isoDate(v){

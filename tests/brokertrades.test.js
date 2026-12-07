@@ -24,6 +24,70 @@ test("dates, codes", function(){
   assert.equal(cleanCode("xyz.ax"), "XYZ");
 });
 
+// One shared date parser (roadmap item 268): a US file's dates are read month-first
+// when the file proves it, and the preview's choice applies to the whole import.
+test("a US file's dates are read month-first when the file proves it, and the order can be chosen", function(){
+  assert.equal(tradeDate("03/02/2025", "MDY"), "2025-03-02");
+  assert.equal(tradeDate("03/02/2025", "DMY"), "2025-02-03");
+  assert.equal(tradeDate("31/02/2025"), null);
+  // A date with a day over 12 pins the format: 02/13 can only be month-first.
+  var us = 'Trade Date,Symbol,Side,Quantity,Price,Brokerage\n' +
+    '02/13/2025,XYZ.AX,BUY,12,10.25,3\n' +
+    '03/02/2025,XYZ.AX,BUY,8,11.00,3\n';
+  var r = parseTrades(us);
+  assert.equal(r.dateOrder, "MDY");
+  assert.equal(r.dateOrderAmbiguous, false);
+  assert.equal(r.trades[0].date, "2025-02-13");
+  assert.equal(r.trades[1].date, "2025-03-02");
+  // Nothing pins it: the dates could be read either way, so the preview has to ask.
+  var amb = 'Trade Date,Symbol,Side,Quantity,Price,Brokerage\n' +
+    '03/02/2025,XYZ.AX,BUY,12,10.25,3\n';
+  var a = parseTrades(amb);
+  assert.equal(a.dateOrder, "DMY");
+  assert.equal(a.dateOrderAmbiguous, true);
+  assert.equal(a.trades[0].date, "2025-02-03");
+  // The preview's choice applies to the whole import, and the choice stays available
+  // so it can be flipped back.
+  var chosen = parseTrades(amb, { dateOrder: "MDY" });
+  assert.equal(chosen.trades[0].date, "2025-03-02");
+  assert.equal(chosen.dateOrderAmbiguous, true);
+});
+
+test("a decimal comma in a quoted price reads as a decimal point", function(){
+  var r = parseTrades('Trade Date,Symbol,Side,Quantity,Price,Brokerage\n' +
+    '2025-03-04,XYZ.AX,BUY,12,"10,25",3\n');
+  assert.equal(r.trades.length, 1);
+  assert.equal(r.trades[0].price, 10.25);
+});
+
+// A malformed amount or date is flagged, never silently truncated — and a row that
+// simply isn't a trade (a deposit, a footer) is still just skipped, not listed.
+test("a malformed amount or date is flagged with its row, and a non-trade row is just skipped", function(){
+  var bad = 'Trade Date,Symbol,Side,Quantity,Price,Brokerage\n' +
+    '2025-03-04,XYZ.AX,BUY,12,12.3.4,3\n' +
+    '2025-03-05,XYZ.AX,BUY,8,11.00,3\n' +
+    '2025-03-06,,Deposit,,,\n' +
+    '31/02/2025,XYZ.AX,BUY,8,11.00,3\n';
+  var r = parseTrades(bad);
+  assert.equal(r.trades.length, 1);
+  assert.equal(r.skipped, 3);
+  assert.equal(r.errors.length, 2);
+  assert.equal(r.errors[0].row, 2);
+  assert.match(r.errors[0].reason, /12\.3\.4/);
+  assert.equal(r.errors[1].row, 5);
+  assert.match(r.errors[1].reason, /31\/02\/2025/);
+});
+
+test("an unclosed quote is flagged instead of letting the import look complete", function(){
+  var r = parseTrades('Trade Date,Symbol,Side,Quantity,Price,Brokerage\n' +
+    '2025-03-04,XYZ.AX,BUY,12,10.25,3\n' +
+    '"2025-03-05,XYZ.AX,BUY,8,11.00,3\n');
+  assert.equal(r.trades.length, 1);
+  assert.equal(r.errors.length, 1);
+  assert.equal(r.errors[0].row, 3);
+  assert.match(r.errors[0].reason, /quoted cell/);
+});
+
 test("CommSec's Details column: buys, a sell, brokerage from the cash; non-trades skipped", function(){
   var r = parseTrades(COMMSEC);
   assert.equal(r.format, "CommSec");

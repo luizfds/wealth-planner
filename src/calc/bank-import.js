@@ -10,6 +10,7 @@
 // written against the real shapes, not an idealised one.
 import { localDateStr } from "../lib/format.js";
 import { splitPurchases } from "./splitpurchases.js";
+import { parseAmount, parseImportDate, detectDateOrder } from "./importparse.js";
 
 // ---------------- Dates ----------------
 // Australian bank exports are DD/MM/YYYY. This is not a preference to be inferred politely: read
@@ -20,60 +21,14 @@ import { splitPurchases } from "./splitpurchases.js";
 // date whose first number is above 12 can only be DD/MM, and one whose *second* number is above 12
 // can only be MM/DD. detectDateOrder() looks for that proof across the whole file rather than
 // guessing per row, because a single file is written by a single bank in a single order.
-export function detectDateOrder(rawDates){
-  var dayFirstProof = 0, monthFirstProof = 0;
-  (rawDates || []).forEach(function(raw){
-    var m = /^\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{2,4})\s*$/.exec(raw || "");
-    if(!m) return;
-    var a = Number(m[1]), b = Number(m[2]);
-    if(a > 12 && b <= 12) dayFirstProof++;
-    else if(b > 12 && a <= 12) monthFirstProof++;
-  });
-  // Proof both ways means the file disagrees with itself — trust the local convention rather than
-  // whichever happened to be counted more often.
-  if(monthFirstProof > 0 && dayFirstProof === 0) return "MDY";
-  return "DMY";
-}
-
-// -> "YYYY-MM-DD", or null if this isn't a date at all. Accepts the three separators banks use,
-// ISO (which needs no ordering decision), and the "15 Mar 2026" / "15/03/26" variants that turn up
-// in exports from older systems. A 2-digit year is read as 20xx: a bank statement is not a place
-// where 1926 is a plausible reading.
-var MONTH_NAMES_SHORT = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+//
+// The date and amount parsing itself lives in ./importparse.js, shared with the broker, row,
+// PDF and payslip imports (roadmap item 268) — one place that reads a date or a number, so a
+// fix in one import is a fix in all of them. parseBankDate and parseBankAmount stay exported
+// here so existing callers and tests keep working; they are thin wrappers now.
+export { detectDateOrder };
 export function parseBankDate(raw, order){
-  var s = (raw || "").trim();
-  if(!s) return null;
-  var iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
-  if(iso) return isoFrom(Number(iso[1]), Number(iso[2]), Number(iso[3]));
-  // "15 Mar 2026", "15-Mar-26", "Mar 15 2026"
-  var named = /^(\d{1,2})\s*[-\s/]\s*([A-Za-z]{3,})\s*[-\s/]\s*(\d{2,4})$/.exec(s);
-  if(named){
-    var mi = MONTH_NAMES_SHORT.indexOf(named[2].slice(0, 3).toLowerCase());
-    if(mi === -1) return null;
-    return isoFrom(fullYear(Number(named[3])), mi + 1, Number(named[1]));
-  }
-  var namedFirst = /^([A-Za-z]{3,})\s*[-\s/]\s*(\d{1,2})\s*[-\s,/]+\s*(\d{2,4})$/.exec(s);
-  if(namedFirst){
-    var mi2 = MONTH_NAMES_SHORT.indexOf(namedFirst[1].slice(0, 3).toLowerCase());
-    if(mi2 === -1) return null;
-    return isoFrom(fullYear(Number(namedFirst[3])), mi2 + 1, Number(namedFirst[2]));
-  }
-  var m = /^(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{2,4})$/.exec(s);
-  if(!m) return null;
-  var first = Number(m[1]), second = Number(m[2]), year = fullYear(Number(m[3]));
-  var day = order === "MDY" ? second : first;
-  var month = order === "MDY" ? first : second;
-  return isoFrom(year, month, day);
-}
-function fullYear(y){ return y < 100 ? 2000 + y : y; }
-function isoFrom(year, month, day){
-  if(!(month >= 1 && month <= 12)) return null;
-  if(!(day >= 1 && day <= 31)) return null;
-  // Rejects 31 February rather than letting Date roll it forward to 3 March — a rolled-over date
-  // is a wrong date that looks right.
-  var d = new Date(year, month - 1, day);
-  if(d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
-  return year + "-" + pad2(month) + "-" + pad2(day);
+  return parseImportDate(raw, order);
 }
 function pad2(n){ return (n < 10 ? "0" : "") + n; }
 function addDays(isoStr, days){
@@ -85,16 +40,14 @@ function addDays(isoStr, days){
 
 // ---------------- Amounts ----------------
 // Bank exports wrap negatives in parentheses as often as they use a minus sign, and thousands
-// separators are routine. "$1,234.56" and "(1,234.56)" and "-1234.56" all have to land.
+// separators are routine. "$1,234.56" and "(1,234.56)" and "-1234.56" all have to land — and a
+// decimal comma is a decimal point ("12,50" is 12.50, not 1,250), while a number the parser
+// cannot read cleanly ("12.3.4") is an error the preview flags, never a silent truncation.
+// parseBankAmount returns a number or null, for the places that only need to know whether a
+// cell is an amount at all; the row parse uses parseAmount directly so it can surface the error.
 export function parseBankAmount(raw){
-  var s = (raw || "").trim();
-  if(!s) return null;
-  var negative = /^\(.*\)$/.test(s) || /-/.test(s);
-  var digits = s.replace(/[^0-9.]/g, "");
-  if(!digits || !/\d/.test(digits)) return null;
-  var n = parseFloat(digits);
-  if(isNaN(n)) return null;
-  return negative ? -Math.abs(n) : Math.abs(n);
+  var r = parseAmount(raw);
+  return r == null || r.error ? null : r.value;
 }
 
 // ---------------- Column detection ----------------
@@ -367,6 +320,10 @@ export function parseBankCsv(rows, opts){
     var dateStr = parseBankDate(dateRaw, dateOrder);
     if(!dateStr){ errors.push({ row: rowNum, reason: 'Couldn\'t read "' + String(dateRaw).slice(0, 24) + '" as a date' }); return; }
     var signed = signedAmountFor(cells, columns);
+    // A malformed amount is flagged in the preview, not saved as a wrong number: the
+    // row is skipped and the reason names what could not be read ("12.3.4" is not
+    // 12.3). A blank amount is still just "No amount on this row".
+    if(signed && signed.error){ errors.push({ row: rowNum, reason: signed.error }); return; }
     if(signed === null){ errors.push({ row: rowNum, reason: "No amount on this row" }); return; }
     if(signed === 0) return; // a $0 line is a statement artifact, not a transaction
     var description = (columns.description !== undefined ? (cells[columns.description] || "") : "").trim();
@@ -434,26 +391,33 @@ export function parseBankCsv(rows, opts){
   return { rows: out, errors: errors, columns: columns, dateOrder: dateOrder, headerOk: true };
 }
 
-// One row's amount as a signed number: negative for money out. Three shapes to reconcile —
-// a single Amount column that is already signed; a Debit/Credit pair where the sign is the column
-// you're in; and a single Amount column that is unsigned because the bank put the direction
-// somewhere else entirely, which reads as spending (the overwhelmingly common case in a statement,
+// One row's amount as a signed number: negative for money out — or { error } when the
+// amount cannot be read cleanly, so the caller can flag the row instead of saving a
+// wrong number. Three shapes to reconcile — a single Amount column that is already
+// signed; a Debit/Credit pair where the sign is the column you're in; and a single
+// Amount column that is unsigned because the bank put the direction somewhere else
+// entirely, which reads as spending (the overwhelmingly common case in a statement,
 // and the one a review screen can correct).
 function signedAmountFor(cells, columns){
   if(columns.debit !== undefined || columns.credit !== undefined){
-    var debit = columns.debit !== undefined ? parseBankAmount(cells[columns.debit]) : null;
-    var credit = columns.credit !== undefined ? parseBankAmount(cells[columns.credit]) : null;
-    if(debit) return -Math.abs(debit);
-    if(credit) return Math.abs(credit);
+    var debitRaw = columns.debit !== undefined ? (cells[columns.debit] || "").trim() : "";
+    var creditRaw = columns.credit !== undefined ? (cells[columns.credit] || "").trim() : "";
+    var debit = debitRaw ? parseAmount(debitRaw) : null;
+    var credit = creditRaw ? parseAmount(creditRaw) : null;
+    if(debit && debit.error) return { error: debit.error };
+    if(credit && credit.error) return { error: credit.error };
+    if(debit && debit.value) return -Math.abs(debit.value);
+    if(credit && credit.value) return Math.abs(credit.value);
     if(columns.amount === undefined) return null;
   }
   if(columns.amount === undefined) return null;
   var raw = (cells[columns.amount] || "").trim();
-  var amount = parseBankAmount(raw);
-  if(amount === null) return null;
-  if(amount === 0) return 0;
+  var amount = parseAmount(raw);
+  if(amount == null) return null;
+  if(amount.error) return { error: amount.error };
+  if(amount.value === 0) return 0;
   var wasSigned = /^\(.*\)$/.test(raw) || /[-+]/.test(raw);
-  return (wasSigned || columns.amountSigned) ? amount : -Math.abs(amount);
+  return (wasSigned || columns.amountSigned) ? amount.value : -Math.abs(amount.value);
 }
 
 // Everything the parse found that's worth saying out loud before anyone commits anything — the
@@ -511,7 +475,8 @@ export function parseOfx(text){
   while((m = re.exec(String(text || "")))){
     var b = m[1];
     var d = /^(\d{4})(\d{2})(\d{2})/.exec(ofxTag(b, "DTPOSTED") || ofxTag(b, "DTUSER"));
-    var amount = parseBankAmount(ofxTag(b, "TRNAMT").replace(/,(\d{2})$/, ".$1"));
+    // The shared parser reads a decimal comma directly, so the old ",NN" -> ".NN" fixup is gone.
+    var amount = parseBankAmount(ofxTag(b, "TRNAMT"));
     if(!d || amount == null) continue;
     var name = decodeEntities(ofxTag(b, "NAME")), memo = decodeEntities(ofxTag(b, "MEMO"));
     // The name is often cut at 32 characters with the rest in the memo; say both unless one holds the other.

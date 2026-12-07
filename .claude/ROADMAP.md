@@ -4817,7 +4817,7 @@ changed in both tabs require a choice. If the app cannot identify the shared sta
 tab's edits can be downloaded and the saved household can be reloaded. Browser journeys cover large
 household typing, immediate reload, conflicting and independent edits, and a full browser store.
 
-## 268. `[ ]` One shared number/date parser for every import
+## 268. `[~]` One shared number/date parser for every import
 Do: every import parses numbers and dates its own way, and each has a quiet failure: a decimal-comma amount
 reads 100× wrong in bank imports, "12.3.4" truncates to 12.3, row imports flip an accounting negative
 `(45.20)` to +45.20, broker trades always read DD/MM so a US file swaps month and day, an unclosed quote

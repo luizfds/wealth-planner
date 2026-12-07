@@ -41,6 +41,14 @@ test("the older four-column paste template reads too", function(){
   assert.deepEqual(r.history, {});
 });
 
+// The shared number parser (roadmap item 268): a decimal comma is a decimal point and
+// a price that cannot be read cleanly is unreadable, never silently truncated.
+test("a decimal comma is a decimal point and a malformed price is unreadable", function(){
+  var r = readPriceSheet('Symbol,Price\nAAA,"12,50"\nBBB,12.3.4\nCCC,4.20');
+  assert.deepEqual(r.prices, [{ symbol: "AAA", price: 12.5 }, { symbol: "CCC", price: 4.2 }]);
+  assert.deepEqual(r.unreadable, ["BBB"]);
+});
+
 test("prices land on holdings, the exchange rate and the benchmark store", function(){
   var st = { assets: [{ category: "Shares", symbol: "AAA", quantity: 10, history: [] }], fx: {}, benchmark: { prices: {} } };
   var res = applyPrices(st, readPriceSheet(SHEET).prices, "2026-02-01");

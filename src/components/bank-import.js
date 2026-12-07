@@ -13,6 +13,7 @@ import { keepUi } from "../lib/keepui.js";
 import { redraw } from "../lib/views.js";
 import { state, commit, onSaved } from "../state.js";
 import { parseCsv } from "../lib/backup.js";
+import { csvUnclosedQuote } from "../calc/importparse.js";
 import { matchPlannedEventPayments, matchPurchaseBillPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
 import { cleanMerchantName } from "../calc/merchantbook.js";
 import { transactionDisplayName } from "../calc/ledger.js";
@@ -86,7 +87,18 @@ export function startBankImport(text, fileName){
   // v3.169.0: an OFX, QFX or QIF statement is read into the CSV the rest of this already understands.
   var asCsv = statementTextToCsv(text, fileName);
   var rows = parseCsv(asCsv != null ? asCsv : text);
+  // An unclosed quote swallows the rest of the file into one field: the last row is the
+  // incomplete fragment, not a data row, so it is dropped rather than read as one.
+  // Only for a CSV — an OFX/QIF file is converted to CSV by the app itself, so its quotes
+  // are always closed.
+  var unclosedQuote = asCsv == null && csvUnclosedQuote(text);
+  if(unclosedQuote && rows.length > 1) rows = rows.slice(0, -1);
   var parsed = parseStatement(rows, guessStatementAccount(fileName));
+  // An unclosed quote swallows the rest of the file, so the rows after it never arrive:
+  // say so in the preview, rather than letting the import look complete with rows missing.
+  if(unclosedQuote){
+    parsed.errors.push({ row: rows.length + 1, reason: UNCLOSED_QUOTE_REASON });
+  }
   // Held here rather than handed back in by the caller: reparseBankImportWith() depends on it, and
   // a caller that forgot the second call would leave the date-order control silently doing nothing.
   return rebuildBankImport(parsed, fileName, rows);
@@ -95,12 +107,18 @@ function parseStatement(rows, account, dateOrder){
   return parseBankCsv(rows, { existing:state.transactions, received:state.incomeLog, transfers:state.transfers,
     dateOrder, account, accountOf:transactionAccount, reviewMatches:true });
 }
+// The reason text for an unclosed quote, shared by the first read and the re-parse below.
+var UNCLOSED_QUOTE_REASON = "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file";
 // Re-parses with an explicit date order — what the "read as DD/MM · change" control calls. Kept
 // separate from startBankImport so the original file text has to be held onto, which it is: a
 // misread date order is the one mistake worth being able to undo without finding the file again.
 export function reparseBankImportWith(order){
   if(!bankImport) return null;
-  return rebuildReview(parseStatement(bankImport.rawRows, bankImport.account, order));
+  var parsed = parseStatement(bankImport.rawRows, bankImport.account, order);
+  // The quote error is about the file, not the rows, so a re-parse would drop it — carry it over.
+  var quote = (bankImport.parsed.errors || []).find(function(e){ return e.reason === UNCLOSED_QUOTE_REASON; });
+  if(quote) parsed.errors.push(quote);
+  return rebuildReview(parsed);
 }
 // Which account a statement is for (v3.64.0): one whose name appears in the file name, if exactly
 // one does — "Bank One savings 2026-09.csv" — else none, and the review asks.

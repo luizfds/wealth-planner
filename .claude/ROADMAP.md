@@ -4785,7 +4785,7 @@ folder backups require an explicit confirmation and show their protection status
 the same restore flow. The browser journey verifies both modes and restores an encrypted folder copy
 with the original attachments.
 
-## 264. `[ ]` Small hardening fixes
+## 264. `[~]` Small hardening fixes
 Do: Dropbox tokens sit in plain localStorage (lib/dropbox.js; item 163 shipped it that way — per device,
 revoked on Turn off) — decide whether they move to encrypted storage. The device passcode is one round of
 SHA-256 with a four-character minimum and a plain `===` compare (lib/safekeeping.js) — use a slow KDF and a

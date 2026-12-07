@@ -4894,6 +4894,206 @@ expected amount in the received form and flag it when the actual differs.
 Done when: logging a pay offers the expected take-home; a short rent month names the reason from the
 statement.
 
+## 277. `[ ]` M1 — Projections never add future super contributions
+Do: High — the projection in `src/calc/engine.js` only compounds today's super balance (`superBalance`, lines 305/449) and has no `superNet` reference, while `src/calc/fire.js:163` adds `superContrib` yearly, so the two calculators disagree. A $120k salary over 10 years leaves $122,400 missing from the projection, ~$300k+ over 20 years, and the Plan/retirement projection understates super at retirement by six figures while the FIRE page shows a larger number for the same household. Thread the yearly concessional contribution (SG on salary, capped) into the projection loop the way `fire.js` already does, and add a test asserting the two paths agree.
+Done when: the projection and the FIRE page agree on super at retirement, and a test pins it.
+
+## 278. `[ ]` M2 — Maximum Super Contribution Base is year-blind
+Do: High — `MAX_SUPER_BASE = 270830` (`src/constants.js:71`) is used unconditionally in `src/calc/tax.js:1144–1145`, but that value is correct only from 1 Jul 2026. For FY2025 at a $300k salary the code scales SG to $32,499.60 instead of the correct $30,000, fabricating a $2,499.60 concessional-cap excess the user never incurred — a phantom excess-contributions warning/tax figure for any high earner in an earlier financial year. Make the base year-dependent (a per-year table like `SUPER_GUARANTEE_RATES`) and test FY2025 vs FY2027.
+Done when: FY2025 and FY2027 each use their own base, with tests at both.
+
+## 279. `[ ]` M3 — NSW first-home-buyer concession uses the wrong formula
+Do: High — `src/calc/property.js:44–56` tapers the duty itself: `standard × (price − 800,000) / 200,000`. Duties Act 1997 (NSW) s78A(2) is `Duty = N − [(1,000,000 − V) / 200,000 × D]` — the concession tapers, not the duty. Verified against published Revenue NSW examples: at $900k the code gives $17,343.50 vs the correct $19,593.50 (understates by $2,250); $850k and $950k each understate by $1,687.50. The test pins the wrong formula, so the suite is green while the figure is wrong. Implement the s78A(2) formula and correct the test to the Revenue NSW worked examples.
+Done when: the NSW first-home-buyer duty matches Revenue NSW's worked examples at $850k, $900k and $950k.
+
+## 280. `[ ]` M4 — NSW premium transfer duty missing entirely
+Do: High — residential property over $3,870,000 attracts $194,137 + 7% on the excess, but the code has no premium band. At $5m the duty is understated by $16,950. Add the premium band to the NSW table with a test at $5m.
+Done when: a $5m NSW purchase quotes the premium duty correctly.
+
+## 281. `[ ]` M5 — VIC principal-place-of-residence duty concession not modelled
+Do: Victoria gives a concession on PPR purchases ≤$550,000 (up to $3,100 off), but the code applies the standard VIC scale only, so a Victorian first-home/PPR buyer overstates duty by up to $3,100. Add the VIC PPR concession band with a test at $500k and $550k.
+Done when: a VIC PPR purchase at $500k and $550k quotes the concession.
+
+## 282. `[ ]` M6 — cashLastsOdds super handling and debt compounding
+Do: `src/calc/engine.js:449` — the "cash lasts" odds path still treats super the old way (review 1's T3) and compounds debts at the investment return rate rather than the loan rate. The odds that money lasts are computed on a super balance that never grows from contributions (see M1) while debts grow at the wrong rate — the two errors partly cancel, which is why no single figure looks absurd. Fold this path into the same corrected projection as M1, with debts at the loan rate.
+Done when: the cash-lasts odds use the corrected projection with debts at the loan rate.
+
+## 283. `[ ]` M7 — Retirement rent frozen with today's full loan repayment to age 95
+Do: `src/calc/fire.js:85–104` — after retirement the rent figure stays at today's level and the full loan repayment keeps being deducted until age 95, even after the loan term ends. The retirement forecast is too pessimistic for anyone whose mortgage ends before 95 — the "you run out at age X" date comes too early. Stop repayments at the loan's end date and index rent with the rent-growth assumption.
+Done when: the retirement forecast stops loan repayments at the loan's end date and indexes rent.
+
+## 284. `[ ]` M8 — SAPTO Medicare levy thresholds not modelled
+Do: seniors and pensioners get higher Medicare levy thresholds (single $43,500 for 2025–26), but the code applies the standard $26,000 threshold to everyone. At $40,000 taxable income the code charges $800 levy vs $0 correct — a retiree/pensioner is told they owe $800 Medicare levy they don't owe. Add the SAPTO threshold when the household flags a senior/pensioner, with a test at $40k.
+Done when: a senior/pensioner at $40,000 taxable income owes $0 Medicare levy.
+
+## 285. `[ ]` M9 — FY2027/28 legislated 14% rate not in the tables
+Do: the 15% → 14% cut to the $18,201–$45,000 bracket (legislated, from 1 Jul 2027) is absent, so FY2027/28 tax is overstated by $268/yr for anyone earning ≥$45k. Add the FY2027/28 bracket; test the $45k boundary.
+Done when: FY2027/28 tax at $45k reflects the 14% rate.
+
+## 286. `[ ]` M10 — Division 293 ignores net investment losses in model mode
+Do: the Div 293 calculation uses income plus concessional contributions but does not subtract net investment losses in the modelled (what-if) path, so a negatively-geared investor can be flagged for Div 293 tax they wouldn't pay — a spurious $2,500-ish extra-tax warning on a modelled scenario. Apply the same net-investment-loss adjustment the live path uses.
+Done when: a modelled negatively-geared scenario no longer flags Div 293 tax the live path wouldn't charge.
+
+## 287. `[ ]` M11 — LMI capitalisation: investment-property leg has no option
+Do: `src/calc/scenariolegs.js:92–93` — the purchase leg can capitalise LMI into the loan; the IP leg cannot, so an investor modelling LMI-on-loan for a rental gets the LMI as an upfront cash cost instead, and the IP scenario's upfront cash is overstated by the LMI amount. Offer the same capitalise toggle on the IP leg.
+Done when: the IP leg offers the LMI capitalise toggle and uses it in the upfront cash.
+
+## 288. `[ ]` M12 — Land-tax projection uses today's table forever
+Do: the display staleness flag exists, but the projection applies the current land-tax table to every future year, and NSW's 3-year average land value is not modelled at all. Long-horizon land-tax figures drift from reality as thresholds move and as NSW averages in new valuations. Index thresholds (or flag the projection as today's-table) and model the NSW 3-year average from the valuation history.
+Done when: the land-tax projection no longer silently applies today's table to every future year, and NSW averages land values over 3 years.
+
+## 289. `[ ]` D1 — Three-way merge misattributes edits when a row is deleted
+Do: High — reproduced in node against `src/calc/syncmerge.js`: base has two identical-identity budget rows (same what/freq/category, amounts 800 and 100); ours deletes the first, theirs edits the second 100→120. The merge returns `[100]` with 1 conflict on the positional `#2` key. Picking "ours" (the default) drops the edit — wrong amount 100, should be 120; picking "theirs" resurrects both rows (`[100, 120]`, double-count). Root cause: the `#2` suffix is positional, so deleting a row renumbers survivors and breaks identity matching. It affects id-less rows matched by `identityKey` (budget lines, income, property rents) in both the two-tab review (`src/components/datawiring.js:199`) and folder sync. Give merged rows stable identities (e.g. match by content + amount, or assign ids at creation) instead of positional suffixes.
+Done when: deleting one row and editing its neighbour merges to the edited row only, with no wrong choice on offer.
+
+## 290. `[ ]` D2 — Shared parser: a 3-decimal amount imports 1000× wrong
+Do: verified by execution — `parseAmount("0,123")` → 123, not 0.123: a single comma followed by exactly 3 digits is read as a thousands separator. A European decimal-comma amount with exactly 3 decimals therefore imports 1000× wrong and looks plausible in the preview (an imported €0.123 fee becomes $123.00 in the ledger). When a single comma is followed by exactly 3 digits and there is no other group separator, ask in the preview (as the parser already does for ambiguous dates) instead of guessing (`src/calc/importparse.js:38`).
+Done when: a 3-decimal comma amount is flagged in the preview instead of importing 1000× wrong.
+
+## 291. `[ ]` D3 — PDF year fallback is the current calendar year when no dated rows exist
+Do: `src/calc/pdfstatement.js:216` uses `new Date().getFullYear()` when the statement has no dated rows. Mitigated by item 269's stated/correctable year control — the user can see and fix it — so this is a paper cut, not a silent error. Default the year control to blank / "unknown" instead of the current year when nothing dates the statement.
+Done when: a yearless PDF with no dated rows shows the year as unknown instead of the current year.
+
+## 292. `[ ]` D4 — UTF-16 without BOM falls back to Windows-1252
+Do: a UTF-16 CSV with no byte-order mark is decoded as Windows-1252, so descriptions come out garbled. Visible, not silent — the user sees the mojibake in the preview — but the import is unusable until re-saved. Sniff for UTF-16 (null bytes) alongside the existing encoding detection from item 269.
+Done when: a BOM-less UTF-16 CSV reads its descriptions correctly.
+
+## 293. `[ ]` D5 — Near-duplicate suppression flags same-cents/same-direction within ±4 days regardless of description
+Do: `src/calc/bank-import.js:360–372` — the near pass matches on amount, direction and date window only, so two genuinely different same-price purchases 3 days apart are flagged as possible duplicates. The preview shows them with an include control (`setIncludePossibleDuplicates`, `src/components/bank-import.js:380`), so it is a visible trade-off, not a silent drop. Require a description similarity signal before flagging, or label the flag "same amount, different shop?" in the preview.
+Done when: two different same-price purchases 3 days apart are not flagged as possible duplicates without a description match.
+
+## 294. `[ ]` D6 — Still open from review 1: Dropbox tokens, persist() allowances, direct state writes
+Do: three leftovers from the first review. (a) Dropbox tokens sit in plaintext localStorage (`src/lib/dropbox.js:19–20, 69`) — the same accepted-trade-off class as the plaintext household store, but tokens are the more sensitive half; move them to the same encrypted store as the passcode-protected backups, or document the trade-off. (b) 168 bare `persist()` allowances in `eslint-rules/ratchet.json` across 39 files; 179 state writes — the ratchet is holding the line, not shrinking it. (c) 45 direct `state.*` writes outside `state.js` (was 52) — still the main coupling risk for the store.
+Done when: Dropbox tokens are no longer in plaintext (or the trade-off is documented), and the `persist()` allowance and direct state-write counts are falling, not just held.
+
+## 295. `[ ]` P1 — A date written as "the 10th" / "December 2nd" is swallowed into the shop name
+Do: High — `src/calc/moneyquestions.js:18,21,25,57`: `explicitDay` only matches a day with a year (12 December 2026, 02/11/2026); `writtenDay` (:631) and `bareDay` (:642) know the most-recent-date convention but are only called from `continueDate`, never from the direct path. `unclearDate` (:25) flags "on 12" but not "on the 12th" ("the" intervenes), so the date falls through to the merchant regex (:1134) and becomes part of the shop name. "How much did I spend at Fern Grocer on the 10th?" → "No spending logged · Fern Grocer on the 10th" for 1–6 Dec 2026, while the ledger has Fern Grocer, 10 Nov 2026 = $277.33. The line version is wrong the other way: "How much did I spend on Groceries on the 12th?" → "$311.01 spent · Groceries" (1–6 Dec) when Groceries on 12 Nov 2026 = $0.00. Extend `dateWords`/`singleDay` to parse "the 12th", "December 2nd", "2nd December", "2nd of December" with the existing most-recent-date rule, and make `unclearDate` flag `on the \d+` so at worst it prompts instead of inventing a shop.
+Done when: "at Fern Grocer on the 10th?" answers with the 10 Nov figure ($277.33 in the demo), and "on Groceries on the 12th?" answers $0.00 for 12 Nov — never a shop named after a date.
+
+## 296. `[ ]` P2 — Unrecognised period words are silently ignored
+Do: High — `src/calc/moneyquestions.js:57,995,1078`: after `dateWords`, leftover words in `rest` are never validated, and with no month/window the window defaults to the current month's bounds, so the whole-month total is presented as the answer. "How much did I spend on groceries in 2025?" → $311.01 (1–6 Dec 2026) against ledger Groceries 2025 = $6,951.95. "This financial year?" → $1,638.32 (1–6 Dec) against Pip's own FYTD $32,732.79. "This quarter?" → $1,638.32 against Oct–Dec $13,142.76. "In November and December?" → $5,418.65 (Nov only) against Nov+Dec $7,056.97. "On groceries on December 6, 2026?" → $311.01 (1–6 Dec) against $0.00 on 6 Dec. After date extraction, reject/prompt when `rest` still contains a bare year (`\b\d{4}\b`), "quarter", "financial year", a second month name, or a comma date — the same "restate, don't guess" stance as :1037.
+Done when: each of those five questions either answers with the right period's figure or asks for a restatement — never December's total for a different period.
+
+## 297. `[ ]` P3 — "Monday and Tuesday last week" answers this week's Monday/Tuesday
+Do: Medium-high — `src/calc/moneyquestions.js:621,1078`: `weekdayPairWindow` ignores any explicit window, and `window = pairWindow || dates.window` lets the pair win. "How much did I spend on Groceries on Monday and Tuesday last week?" → $311.01, detail "30 Nov to 1 Dec 2026", while ledger Groceries 23+24 Nov = $255.23. The detail states the (wrong) period, so a careful reader can spot it, but the figure answers a different week than asked. When `dates.window` exists alongside a pair, shift the pair into that window, or refuse ("I can't combine those two yet — try 'from 23 Nov to 24 Nov'").
+Done when: "Monday and Tuesday last week" answers with 23+24 Nov's figure, not this week's.
+
+## 298. `[ ]` P4 — Balance recorded today ignores today's spending
+Do: `src/calc/accounts.js:189,206` — `rolledBalances` counts a movement only if `date > since` (snapshot date), so same-day movements are excluded; `src/calc/moneyquestions.js:413` `answerBalances` then says "Balances use recorded snapshots and any later transactions logged here." Probe: snapshot $7,000.00 recorded 6 Dec + $50 spent 6 Dec → Pip shows $7,000.00 (control with the snapshot dated 5 Dec → $6,950.00). On the day a balance is recorded the balance is stale by that day's spending, and the detail sentence is false that day. Count movements with `date >= since` when the snapshot date is today, or record/keep the snapshot time and count only later movements; at minimum, don't claim same-day transactions are included.
+Done when: a balance recorded today reflects today's spending, and the detail sentence is true on the day.
+
+## 299. `[ ]` P5 — A past month's budget answer uses today's plan, not that month's plan
+Do: `src/calc/moneyquestions.js:312`, `src/calc/budgetsplit.js:56` — `monthlyFigures`/`monthSplit` apply the current `monthlyOf(line)` to whatever month is asked, and the app stores no line-amount history, so there is nothing else it could read. "How much is left for Groceries last month?" → $81.82 left with Groceries at $260/week; change the line to $900/week and the same question gives $2,855.15 left for the same November spending ($1,044.85). The answer is a function of today's amount, not November's plan. Store per-month planned amounts (or a line-amount history) and use it for past months; until then, label past-month budget answers "at today's plan" so the figure isn't taken as November's.
+Done when: a past month's budget answer uses that month's plan — or says plainly it is at today's plan.
+
+## 300. `[ ]` P6 — Income by source is refused, and "receive" isn't an income word
+Do: `src/calc/moneyquestions.js:1087–1089` — the income branch rejects any question containing `from|on|for|in + word` as a supposed account qualifier, so "How much did I earn from my job this month?" and "How much income did I receive from rent last month?" both fall back. Separately, `incomeWords` (:1057) matches `received` but not `receive`: "How much did I receive this month?" falls back, while "How much income did I receive this month?" works. Narrow the guard to actual account names/types (reuse `accountQualifier`'s selection instead of a bare preposition test); add `receive` to `incomeWords`. (Income amounts couldn't be verified from the demo fixture — `incomeLog` is empty there — so this is parse-level.)
+Done when: "How much did I earn from my job this month?" and "How much did I receive this month?" both answer instead of falling back.
+
+## 301. `[ ]` P7 — "When is my next payday?" gets a date prompt that can't answer it
+Do: `src/calc/moneyquestions.js:25,1037` — "payday" matches `unclearDate`'s `[a-z]*day`, so the question is treated as a bad date range: "Can you restate the date range?" Replying with a date starts a fresh question, never a payday answer. "When is rent due?" falls back. The ledger already knows the answer (`nextPayDate`, used by bills-before-payday). Add a payday/due-date intent answering from `nextPayDate` / `upcomingBills`, or refuse plainly instead of prompting for a date.
+Done when: "When is my next payday?" answers with the next pay date, and "When is rent due?" answers or refuses plainly.
+
+## 302. `[ ]` P8 — Unknown qualifiers are answered as a plain total
+Do: `src/calc/moneyquestions.js:1055` — the `biggest` regex knows largest/heaviest/most expensive/top, but not smallest/cheapest/average; leftover qualifier words are ignored (same root as P2). "What was my smallest purchase this month?" → "$1,638.32 spent" (the month total; smallest Dec purchase = $40.51). "What was my cheapest purchase this month?" → the same $1,638.32. "How much did I spend each day this month?" → $1,638.32. "How much did I spend per week on groceries?" → $311.01 (the Dec total, presented as a weekly figure). Add a smallest/cheapest intent (mirror `largestPurchases`) and an average/per-day computation, or reject leftover qualifier words as in P2.
+Done when: "smallest purchase", "cheapest purchase", "each day" and "per week" each answer with the right figure — never the month total dressed up as something else.
+
+## 303. `[ ]` P9 — Weekend / "since payday" / "last Christmas" have no parser support
+Do: "How much did I spend this weekend?" / "last weekend?" / "since payday?" / "since last Friday?" / "last Christmas?" → "Can you restate the date range?" (`needsDate`, no clarification state — replying "Saturday and Sunday" starts a fresh question and falls back). "What bills are due next week?" / "this weekend?" → "Choose a number of days for bills" (guided, but "next week" is the natural phrasing). "This fortnight" → generic fallback (`fortnight` is explicitly refused at :~1040). Also: bills and balance answers carry no `context`, so follow-ups can't continue them — "And next week?" after bills → restate prompt; "And my savings?" after a balance → generic fallback. Add Sat–Sun weekend and fortnight windows to `dateWords`; carry `context` on bills/balance answers so follow-ups work.
+Done when: "this weekend", "next week" for bills, and "this fortnight" answer, and "And next week?" / "And my savings?" continue the previous answer.
+
+## 304. `[ ]` P10 — A few plausible questions have no intent at all
+Do: clean refusals, not wrong answers. "How much is my rent?" / "What is my rent?" → fallback (the line's planned amount is answerable, unlike "how much is left"). "How much money do I have?" → fallback (cf. "What's my total balance?" works). "What is my net worth?" → fallback (deliberately excluded; computable via `accountsOverview` but a product decision). "How many times did I shop at Fern Grocer this month?" → fallback (no count/frequency intent). "Can I spend 90 dollars on dinner this month?" (no `$`) → the budget trial returns null and the fallback offers "Did you mean Eating out?" with no resumable state; "Can I spend $90 on food this month?" → "Which budget line should I use?" (trial regex needs `$` and an exact line name). Small intent additions (line planned amount, count of matching transactions); accept "90 dollars" in `answerPipBudgetTrial` (:326).
+Done when: "How much is my rent?", "How many times did I shop at Fern Grocer this month?" and "Can I spend 90 dollars on dinner this month?" each get an answer or a resumable prompt.
+
+## 305. `[ ]` P11 — "12/6/2026" is read day-first with no warning
+Do: a note, not a defect. "How much did I spend on 12/6/2026?" → $58.57, 12 Jun 2026 — correct under the app's AU day-first convention, but a month-first typist silently gets June's figure. "12/25/2026" is caught (invalid month → restate). The import parser (item 268) asks when a date is ambiguous; Pip doesn't. Decide whether Pip should flag `dd/mm` vs `mm/dd` ambiguity, or state the day-first convention in the answer.
+Done when: an ambiguous slash date is either flagged to the user or the day-first convention is stated in the answer.
+
+## 306. `[ ]` A1 — Review-panel sheets don't trap Tab
+Do: High — `src/components/expenses-quicklog.js:442-464` (`.qlog-panel`, `role="dialog"`, no `aria-modal`), `src/components/nav.js:482-484` (`.qfab-panel`), `src/components/notifpanel.js:65` (`.notif-panel`). None is a native `<dialog>`; the background is not made `inert` and there is no Tab handler anywhere in the panel files. Measured: with Log spend open, Tab from its last control went OUT:BODY → skip link → Search → Ask Pip → bell → avatar → Budget tab (34 Tabs, 7 OUT stops); the + sheet leaked the same way (25 Tabs, 12 OUT stops); the notifications panel leaked on 12/12 Tabs. A keyboard user can Tab out of the sheet and activate controls behind the overlay, and a screen-reader user is told "dialog" but can browse straight past it. Convert these sheets to native `<dialog>` + `showModal()` (the row-modal/search pattern), or add the repo's existing containment pattern — inert siblings on open, restore on close (`src/components/spendingwiring.js:333-334`, `src/components/tourwiring.js:123-124`) plus a Tab wrap. Same treatment needed for the unmeasured siblings in the same family: Bills panels (`expenses-bills.js:217,226,233`), Log income (`received.js:119-120`), asset-person picker (`assets.js:532-533`), scenario-override panel (`expenses-budget.js:216`).
+Done when: Tab stays inside an open Log spend sheet, + sheet and notifications panel, and the same holds for the Bills, Log income, asset-person and scenario-override panels.
+
+## 307. `[ ]` A2 — Keyboard shortcuts fire while a sheet is open
+Do: High — `src/components/chromewiring.js:610-626` (`wireShortcuts`): the guard only returns early when `document.querySelector("dialog[open]")` or `.row-dialog[open]` exists. Review-panel sheets are not `<dialog>`s, so they don't match. Measured: Log spend open on Money → Spending, pressed `g` then `p` → page changed to Plan, sheet closed, focus left on `BODY`. Same hole lets `/` open Search over a sheet and `n` re-trigger logging. In the same guard, also return early when `overlayOpen()` (`src/lib/overlaystack.js`) or when any `[data-qlog-backdrop]`, `[data-qfab-backdrop]`, `.notif-panel`, `[data-review-backdrop]` panel is present.
+Done when: no keyboard shortcut navigates or opens anything while a sheet is open.
+
+## 308. `[ ]` A3 — Seven aria-modal="true" panels promise modality they don't enforce
+Do: High — `src/components/cashrate.js:75`, `src/components/makereal.js:30`, `src/components/scenariotemplates.js:40`, `src/components/scenariochanges.js:236`, `src/components/reviewqueue.js:35,67`, `src/components/propertymoney.js:333`, `src/lib/homelayout.js:135` — all `<div role="dialog" aria-modal="true">` with no inert background and no Tab trap. This is worse than A1: the semantics tell a screen reader the background is unavailable while keyboard focus can leave freely. Only `firstrun.js:64` and the tour do containment correctly. Same fix as A1; audit each of the seven rather than assuming the Escape handlers elsewhere cover them.
+Done when: each of the seven `aria-modal` panels traps Tab and makes the background inert.
+
+## 309. `[ ]` A4 — Closing Log spend with Escape drops focus to <body>
+Do: measured — focused `#quickLogBtn`, Enter opened the sheet, Escape closed it, `document.activeElement` was `BODY`. Cause: `src/components/cashflowwiring.js:225-231` — `openQuickLogSheet`'s `pushActiveOverlay` close callback restores focus only if an `opener` was passed, but the button handler (`cashflowwiring.js:561`) and the `n` shortcut pass none. Contrast: the + sheet correctly returns focus to `#quickFab`. Pass `document.activeElement` (or the clicked button) as `opener` at every `openQuickLogSheet` call site; audit the Bills/received sheets for the same opener-less pattern.
+Done when: closing Log spend with Escape returns focus to the button that opened it.
+
+## 310. `[ ]` A5 — Delete's Undo toast is ~19 Tab stops away and expires in 6 seconds
+Do: measured — deleting a transaction via ⋯ → Delete shows "Deleted transaction [Undo]" (`src/lib/toast.js`, `showUndoToast`, 6 s timer, never focuses the button) and focus sensibly lands on the next row's ⋯ toggle — but Undo is 19 Tabs away (toast is last in DOM order) and its existence isn't announced (the `role="status"` wrap, `index.html:1262`, announces the text only). A slow keyboard user can miss the window and the delete becomes permanent — there is no other undo. Move focus to Undo when the toast appears (returning focus afterwards), or keep the undo toast until dismissed like `showPersistentToast`.
+Done when: a keyboard user can reach Undo before the delete becomes permanent.
+
+## 311. `[ ]` A6 — Main navigation landmarks have no accessible name
+Do: `index.html:166` `<nav class="app-sidebar">` and `index.html:1218` `<nav class="mobile-tabbar" id="mobileTabbar">` carry no `aria-label`; a probe listed the sidebar as "(no label)" and the tab bar only by id. Screen-reader users hear repeated unnamed "navigation" landmarks. Add `aria-label="Sections"` / `aria-label="Pages"`. (Breadcrumb, At-a-glance and More-on-Today are already labelled.)
+Done when: both nav landmarks carry an accessible name.
+
+## 312. `[ ]` A7 — JS smooth scrolling ignores prefers-reduced-motion
+Do: 29 `scrollIntoView({ behavior: "smooth" })` call sites (e.g. `src/components/nav.js:728`, `src/components/chromewiring.js:76,225,248`). The CSS kill-switch (`src/styles/base.css:169-171`) and the view-transition skip (`src/components/nav.js:675-677`) don't cover explicit smooth scrolling. One helper that uses `behavior:"auto"` when `matchMedia("(prefers-reduced-motion: reduce)")` matches, used at all 29 sites.
+Done when: no smooth scroll runs while `prefers-reduced-motion` is set.
+
+## 313. `[ ]` A8 — Badge-count changes are silent
+Do: checks badge (`src/components/redraw.js:256-264`: badge `aria-hidden="true"`, text `"!"`, button `aria-label` updated to "Today, N urgent items…") and notification bell (`src/components/notifpanel.js:16-17`: label updated to "Notifications, 6 unread") change with no live region — a screen-reader user already on the page is never told a new urgent item arrived. Announce count changes through the existing `role="status"` toast wrap or a visually-hidden live region.
+Done when: a new urgent item or notification is announced to a screen reader already on the page.
+
+## 314. `[ ]` T1 — src/calc/purchasepayments.js has no test at all
+Do: High — 7 exports; only `nextDepositPayment` / `syncLinkedPurchaseDeposits` are reached indirectly via `tests/propertymoney.test.js`. `depositBalance` feeds the deposit-held figure (`src/calc/propertymoney.js:233`, `src/calc/integrity.js:225`). A wrong deposit-held figure would ship with a green suite. Write a direct test file for the module, starting with `depositBalance` against hand-computed cases.
+Done when: `purchasepayments.js` has direct tests, including `depositBalance` against hand-computed cases.
+
+## 315. `[ ]` T2 — Two payslip tests go vacuous after 31 Dec 2026
+Do: `tests/payslipcheck.test.js:28,90` early-return when real today passes 2026-12-31 — within weeks of this review. The suite will stay green while the payslip check goes unexercised. Pin the tests to a fixed clock instead of real today.
+Done when: the payslip tests run their assertions whatever the real date is.
+
+## 316. `[ ]` T3 — One remaining import cycle: 24 UI components around redraw.js
+Do: no calc cycles remain (the 272 work held), but 24 components in `src/components/` form one SCC with hub `redraw.js`. `state.js` has 159 importers but is in no cycle. Nothing the user sees directly — this is the next refactor's starting point, and the reason a UI change can still ripple unpredictably. Break the hub the way the calc cycles were broken — pass redraw in, or split the hub's responsibilities.
+Done when: the import graph under `src/components/` has no cycle around `redraw.js`.
+
+## 317. `[ ]` T4 — Typed vs imported decimal commas disagree
+Do: verified by execution — `parseAmount("12,50")` → 12.5 (`src/calc/importparse.js:38`) but `parseAmountInput("12,50")` → 1250 (`src/lib/format.js:100`, strips all commas). The typed/pasted path is live in `chromewiring.js:404`, `cashflowwiring.js:409`, `spendingwiring.js:625`, `receiptinboxwiring.js:135`, `taxyear.js:274`, `purchaseinvoice.js:23`. `tests/render-smoke.test.js:407–424` pins the thousands-comma behaviour, so this is a deliberate-behaviour question, not an accident: a European user typing 12,50 gets $1,250. Decide one convention for typed money and document it, or warn when a typed comma looks like a decimal.
+Done when: typing 12,50 and importing 12,50 agree — or the typed path warns when a comma looks like a decimal.
+
+## 318. `[ ]` T5 — merchantmodel.js still tested but not wired
+Do: 0 `src/` importers; tests still pass against it. Dead weight that looks alive. Delete it (and its tests) or re-wire it; don't leave a tested module nothing calls.
+Done when: `merchantmodel.js` is either wired in or deleted with its tests.
+
+## 319. `[ ]` T6 — Dropbox receipt upload has no test or journey
+Do: the upload path is untested end-to-end (contrast: Dropbox tests are otherwise substantive, 61 lines). A broken receipt upload ships silently. Add a test + a journey covering the upload.
+Done when: a test and a journey cover the Dropbox receipt upload.
+
+## 320. `[ ]` T7 — Duplicated date helpers
+Do: `addDays` in 4 files, `addMonths` in 2, `iso` in 3. Same class as review 1's duplicated sums; the risk is the copies drifting (one already differs in edge handling). One shared date helper module, as the import parser (item 268) did for amounts/dates.
+Done when: `addDays`, `addMonths` and `iso` each live in one place.
+
+## 321. `[ ]` T8 — UTC "today" in two live paths
+Do: `src/calc/networthlist.js:47` counts a loan ending today as still owed until ~11am Sydney time; `src/calc/activity.js:123` (`pruneActivity` default). On the day a loan ends, the net-worth page shows the debt until late morning. Use the local date in both.
+Done when: a loan ending today drops off net worth at local midnight, not ~11am.
+
+## 322. `[ ]` T9 — Thin tests on money paths
+Do: `reports.js` (781 lines) → a 76-line test; `fire.js` 5 of 7 exports untested directly; `health.js` 3 check ids untested (`card-from-loan`, `ded-gone`, `plan-budget`); `expenses-accounts.js` zero test references; no journey uploads a real `.xlsx`. The money findings above (M1–M12) are the cost of this thinness. Direct tests for the M1/M2/M7 paths first, then the rest.
+Done when: `reports.js`, `fire.js`, `health.js` and `expenses-accounts.js` have direct tests, and a journey uploads a real `.xlsx`.
+
+## 323. `[ ]` T10 — Weak determinism assertions
+Do: 3 tests assert a function against its own output (recomputing the expected value with the code under test). They pass by construction and catch nothing. Replace with literal expected values, as the stamp-duty tests were fixed to do.
+Done when: no test computes its expected value with the code under test.
+
+## 324. `[ ]` T11 — 19 dead exports
+Do: exported names nothing imports. Harmless but misleading — they suggest API surface that doesn't exist. Remove or re-export deliberately.
+Done when: no exported name in `src/` has zero importers (or each is deliberately kept).
+
+## 325. `[ ]` T12 — Oversized components remain
+Do: `bank-import.js` 1,996 lines, `assets.js` 1,847, `properties.js` 1,374, `income.js` 1,214, `propertieswiring.js` 1,054; `tax.js` 1,393, `moneyquestions.js` 1,230. The expenses split (item 272) showed the pattern works; these are the next candidates. Split along the same section boundaries.
+Done when: the largest components are split along their sections the way `expenses.js` was.
+
+## 326. `[ ]` T13 — Flaky-prone areas mostly guarded
+Do: journey timing and async-save races are largely guarded (debounce + explicit waits). No flaky failure was reproduced in this review. Noted for the record; no action beyond keeping the guards when touching those areas.
+Done when: no action — keep the timing guards when touching journey or save code. (Record only; close as no-change if nothing reproduces.)
+
 ## Conventions for whoever picks this up
 
 Read `CLAUDE.md` and `.claude/PROJECT_KNOWLEDGE.md` first — in particular the version-and-tag rule

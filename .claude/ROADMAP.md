@@ -4806,7 +4806,7 @@ replacement saves. Recovery keeps a copy of the original and pauses automatic sy
 copies can be compared when sync is re-enabled. A failed save keeps the last saved copy and offers to download
 in-memory changes and retry. Browser journeys cover a damaged load, a failed upgrade, and a full browser store.
 
-## 267. `[ ]` The keystroke path and the state writes
+## 267. `[~]` The keystroke path and the state writes
 Do: typing in a ledger row still goes through `onLedgerInput` (components/rows.js) with a bare `persist()`
 and a manual redraw list, bypassing `commit()` — route it through `commit()` and debounce it. The ratchet
 (eslint-rules/ratchet.json) still counts direct state writes outside state.js; keep driving it down.

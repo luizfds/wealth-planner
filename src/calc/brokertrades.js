@@ -1,6 +1,6 @@
 import { parseCsvGrid } from "./pricesheet.js";
 import { lotsAverageCost, lotRemainingUnits } from "./tax.js";
-import { parseAmount, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote } from "./importparse.js";
+import { parseAmount, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote, detectCsvDelimiter } from "./importparse.js";
 
 // ---------------- A broker's trade history into purchase lots (v3.91.0) ----------------
 //
@@ -110,18 +110,22 @@ function deduplicateTrades(result){
 }
 
 // { trades: [{date, code, side, units, price, brokerage}], skipped: n, format, errors,
-//   dateOrder, dateOrderAmbiguous }
+//   dateOrder, dateOrderAmbiguous, delimiter }
 // opts.dateOrder pins the date order ("DMY" or "MDY"); without it the order is detected
 // from the file's date column, and dateOrderAmbiguous says when a date could be read
 // either way and the preview has to ask. errors names the rows that could not be read
 // and why — a malformed amount or date is flagged, never silently skipped as a number.
 // Rows that simply aren't trades (a deposit, interest, a footer) are still just skipped.
+// A European export separates with ";" — the delimiter is detected from the text, the
+// same way as every other CSV import (roadmap item 269).
 export function parseTrades(text, opts){
-  var grid = parseCsvGrid(text);
+  var delimiter = detectCsvDelimiter(text);
+  var grid = parseCsvGrid(text, delimiter);
   // An unclosed quote swallows the rest of the file into one field: the last row is the
   // incomplete fragment, not a data row, so it is dropped rather than read as one.
   if(csvUnclosedQuote(text) && grid.length > 1) grid = grid.slice(0, -1);
   var result = parseTradesGrid(grid, opts);
+  result.delimiter = delimiter;
   // An unclosed quote swallows the rest of the file, so the rows after it never arrive:
   // say so, rather than letting the import look complete with half the trades missing.
   if(csvUnclosedQuote(text)){
@@ -245,8 +249,10 @@ export function holdingsFor(assets, code){
 // A holding's units are often typed to four decimals while the broker keeps eight (fractional US
 // shares): within half a ten-thousandth, the lots and the holding agree.
 var UNIT_TOL = 0.00005;
-function sameLot(l, t){ return l.date === t.date && Math.abs((Number(l.units) || 0) - t.units) < 1e-6 && Math.abs((Number(l.price) || 0) - t.price) < 0.0005; }
-function sameSale(s, t){ return s.date === t.date && Math.abs((Number(s.units) || 0) - t.units) < 1e-6; }
+// The same tolerance for a trade already there: a lot typed to four decimals and the broker's
+// eight-decimal figure for the same purchase are the same lot, not a second buy.
+function sameLot(l, t){ return l.date === t.date && Math.abs((Number(l.units) || 0) - t.units) < UNIT_TOL && Math.abs((Number(l.price) || 0) - t.price) < 0.0005; }
+function sameSale(s, t){ return s.date === t.date && Math.abs((Number(s.units) || 0) - t.units) < UNIT_TOL; }
 
 // Per code: { code, holdings: [asset index], target (index or null), buys, sells, newBuys, newSales,
 // lotsAfter (unsold units), held, problem }. choice: { CODE: assetIndex } picks among several.

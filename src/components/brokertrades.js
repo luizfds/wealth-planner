@@ -38,7 +38,11 @@ export function reparseTradesWithDateOrder(order){
   if(!tradesUi.parsed) return null;
   tradesUi.dateOrder = order;
   var keep = tradesUi.choice;
+  var prev = tradesUi.parsed;
   var parsed = tradesUi.sourceGrids ? parseTradeSheets(tradesUi.sourceGrids, { dateOrder: order }) : parseTrades(tradesUi.sourceText, { dateOrder: order });
+  // The file facts survive the flip: the grids are already parsed, so a re-parse
+  // from them would otherwise lose how the file was read.
+  parsed.delimiter = prev.delimiter; parsed.encoding = prev.encoding; parsed.encodingGuessed = prev.encodingGuessed;
   useParsedTrades(parsed, tradesUi.request);
   Object.keys(keep).forEach(function(code){ if(tradesUi.choice[code] !== undefined) tradesUi.choice[code] = keep[code]; });
   return parsed;
@@ -138,7 +142,10 @@ export function tradesPreviewHtml(plan, assets, parsed){
   // Without a parsed read there is no review metadata — the list alone, as before.
   if(!parsed) return '<ul class="tr-list">' + rows + '</ul>' + apply;
   var dates = parsed.trades.map(function(t){ return t.date; }).sort();
-  var review = '<p class="ledger-note" data-tr-review tabindex="-1">' + countTrades(parsed.trades.length, 'trade') + ' to review · ' + countTrades(parsed.duplicates || 0, 'duplicate row') + ' ignored · ' + countTrades(parsed.skipped || 0, 'row') + ' skipped' + (dates.length ? ' · ' + escapeAttr(fmtDate(dates[0],{year:true})) + ' to ' + escapeAttr(fmtDate(dates[dates.length-1],{year:true})) : '') + (parsed.unrecognised ? ' · ' + parsed.unrecognised + ' tables not recognised' : '') + '.</p>';
+  var review = '<p class="ledger-note" data-tr-review tabindex="-1">' + countTrades(parsed.trades.length, 'trade') + ' to review · ' + countTrades(parsed.duplicates || 0, 'duplicate row') + ' ignored · ' + countTrades(parsed.skipped || 0, 'row') + ' skipped' + (dates.length ? ' · ' + escapeAttr(fmtDate(dates[0],{year:true})) + ' to ' + escapeAttr(fmtDate(dates[dates.length-1],{year:true})) : '') + (parsed.unrecognised ? ' · ' + parsed.unrecognised + ' tables not recognised' : '') +
+    // How the file itself was read, said plainly (roadmap item 269).
+    (parsed.delimiter === ";" ? ' · semicolon-separated' : parsed.delimiter === "\t" ? ' · tab-separated' : '') +
+    (parsed.encoding && parsed.encoding !== "UTF-8" ? ' · read as ' + escapeAttr(parsed.encoding) + (parsed.encodingGuessed ? ' (guessed — check accented words look right)' : '') : '') + '.</p>';
   var order = tradesDateOrderHtml(parsed);
   var errors = tradesErrorsHtml(parsed);
   if(!parsed.trades.length){

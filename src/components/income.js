@@ -14,7 +14,7 @@ import { payslipCheck } from "../calc/payslipcheck.js";
 import { figureAttrs, escapeAttr } from "../lib/html.js";
 import { historyTrendHtml, ledgerFields, timingFieldsHtml, endDateNoteHtml, hasEnded, rowEditSlot } from "../lib/ledger-table.js";
 import { parseCsv } from "../lib/backup.js";
-import { parseAmount, csvUnclosedQuote } from "../calc/importparse.js";
+import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
 import { renderTaxYear } from "./taxyear.js";
 import { SHOW_AS, showAsOption, fromMonthly, DEFAULT_HOURS_PER_WEEK } from "../calc/showas.js";
 import { emptyStateHtml } from "../lib/empty.js";
@@ -201,7 +201,8 @@ function matchIncomeImportHeader(headerRow){
 // Type/Super/Sacrifice mode all fall back to the same defaults a fresh "+Add income" row gets
 // ("Net"/"On top"/"Cash out") rather than rejecting the row over an unrecognized value.
 export function parseIncomeImportCsv(text){
-  var rows = parseCsv(text);
+  var delimiter = detectCsvDelimiter(text);
+  var rows = parseCsv(text, delimiter);
   // An unclosed quote swallows the rest of the file into one field: the last row is
   // the incomplete fragment, not a data row, so it is dropped rather than read as one.
   var unclosedQuote = csvUnclosedQuote(text);
@@ -249,7 +250,7 @@ export function parseIncomeImportCsv(text){
   // say so, rather than letting the import look complete with rows missing. The fragment
   // was the row after the last one read, so that is the row the error points at.
   if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
-  return { valid: valid, errors: errors, headerOk: true };
+  return { valid: valid, errors: errors, headerOk: true, delimiter: delimiter };
 }
 // Session-only UI state (not persisted app data) — which modern income rows are expanded,
 // keyed by their state.income index. A structural edit (Type, sacrifice mode, Person) forces a

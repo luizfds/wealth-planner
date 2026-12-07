@@ -1178,6 +1178,37 @@ const JOURNEYS = {
     await eventually(async () => await budget() === budgetWas);
     check(await budget() === budgetWas, 'amounts Undo left an imported row behind');
 
+    // Item 269: a semicolon-separated file reads with its own delimiter, a
+    // Windows-1252 file reads its accents, and a row that only differs from one
+    // already had by a reference number or an accent is left out — and says so.
+    await choose('expenses', 'semi.csv', 'What;Amount;Frequency\nExample semi;12,50;Monthly\n');
+    await reviewed('expenses');
+    var semiText = await panel('expenses').innerText();
+    check(/1 expense ready to import/.test(semiText) && /read as semicolon-separated/.test(semiText), 'semicolon review: ' + semiText);
+    await panel('expenses').locator('[data-rowimport-confirm]').click();
+    await waited(page, () => document.getElementById('expenseImportPreview').hidden, 'semicolon import saved');
+    check(await st(page, "state.shared.some(r=>r.what==='Example semi' && r.amount===12.5)"), 'semicolon row not imported as 12.50');
+    await undoLast();
+    await eventually(async () => await budget() === budgetWas);
+    check(await budget() === budgetWas, 'semicolon Undo left an imported row behind');
+    await choose('expenses', 'accents.csv', Buffer.from('What,Amount,Frequency\nCafé example,12.50,Monthly\n', 'latin1'));
+    await reviewed('expenses');
+    var accentText = await panel('expenses').innerText();
+    check(/Café example/.test(accentText) && /read as Windows-1252 \(guessed/.test(accentText), 'accented row garbled or encoding unnamed: ' + accentText);
+    await panel('expenses').locator('[data-rowimport-cancel]').click();
+    await waited(page, () => document.getElementById('expenseImportPreview').hidden, 'accented review cancelled');
+    check(await budget() === budgetWas, 'cancelled accented review changed the household');
+    // "Streaming" $29 Monthly is already budgeted: the same row with only a
+    // reference number after its name is a near-duplicate, left out, and the
+    // review says the match ignored the small difference.
+    await choose('expenses', 'near.csv', 'What,Amount,Frequency\nStreaming 1234,29,Monthly\n');
+    await waited(page, () => /0 expenses ready to import/.test(document.querySelector('#expenseImportPreview')?.innerText || ''), 'near-duplicate review');
+    var nearText = await panel('expenses').innerText();
+    check(/1 left out/.test(nearText) && /small differences \(like a reference number or an accent\) are ignored/.test(nearText), 'near-duplicate not left out or not explained: ' + nearText);
+    check(!await panel('expenses').locator('[data-rowimport-confirm]').count(), 'near-duplicate offered an import of nothing');
+    await panel('expenses').locator('[data-rowimport-cancel]').click();
+    await waited(page, () => document.getElementById('expenseImportPreview').hidden, 'near-duplicate review cancelled');
+
     // Undo after other edits removes only the imported row; after the imported row is edited it refuses.
     await choose('expenses', 'one.csv', 'What,Amount,Frequency\nExample import,10,Monthly\n'); await reviewed('expenses');
     await panel('expenses').locator('[data-rowimport-confirm]').click();
@@ -1224,7 +1255,7 @@ const JOURNEYS = {
 
     // Reading: says so with Cancel; a read finishing after Cancel, or after a newer file, is dropped.
     await go(page, 'assets');
-    await page.evaluate(() => { const R = FileReader.prototype.readAsText; window.__reads = []; FileReader.prototype.readAsText = function(f){ const self = this; window.__reads.push(() => R.call(self, f)); }; });
+    await page.evaluate(() => { const R = FileReader.prototype.readAsArrayBuffer; window.__reads = []; FileReader.prototype.readAsArrayBuffer = function(f){ const self = this; window.__reads.push(() => R.call(self, f)); }; });
     await choose('assets', 'slow.csv', 'What,Category,Amount\nExample slow,Cash,1000\n');
     await panel('assets').getByText(/Reading slow\.csv/).waitFor();
     await panel('assets').locator('[data-rowimport-cancel]').click();
@@ -1681,6 +1712,28 @@ const JOURNEYS = {
       check(await panel.evaluate(el=>document.documentElement.scrollWidth<=320&&el.scrollWidth<=el.clientWidth+1),'long failed filename overflows on mobile');
       check(!chosen.errors.length,'chosen statement recovery errors: '+chosen.errors.join('; '));
     }finally{await chosen.ctx.close();}
+    // Item 269: a semicolon-separated statement reads with its own delimiter, and
+    // a Windows-1252 statement reads its accents — both say so in the review.
+    const rough=await fresh({touch:true});
+    try{
+      await quiet(rough.page);await go(rough.page,'expenses','data-expenses-sub','spending');
+      const roughCount=await st(rough.page,'state.transactions.length');
+      await rough.page.locator('#bankImportCard').evaluate(el=>el.open=true);
+      await rough.page.setInputFiles('#bankImportFile',{name:'semi.csv',mimeType:'text/csv',buffer:Buffer.from('Date;Description;Amount\n10/11/2026;EXAMPLE SEMI MARKET;33,33\n11/11/2026;EXAMPLE SEMI CAFE;7,77\n')});
+      await rough.page.locator('#bankImportConfirmBtn').waitFor();
+      const semiPanel=await rough.page.locator('#bankImportPanel').innerText();
+      check(/Read as semicolon-separated/.test(semiPanel)&&/2 transactions to import/.test(semiPanel),'semicolon statement review: '+semiPanel);
+      await rough.page.locator('#bankImportConfirmBtn').click();
+      check(await st(rough.page,'state.transactions.length')===roughCount+2,'semicolon statement rows not imported');
+      await rough.page.locator('#bankImportCard').evaluate(el=>el.open=true);
+      await rough.page.setInputFiles('#bankImportFile',{name:'accents.csv',mimeType:'text/csv',buffer:Buffer.from('Date,Description,Amount\n10/11/2026,CAFÉ EXAMPLETON,12.34\n','latin1')});
+      await rough.page.locator('#bankImportConfirmBtn').waitFor();
+      const accentPanel=await rough.page.locator('#bankImportPanel').innerText();
+      check(/CAFÉ/.test(accentPanel)&&/Read as Windows-1252 — guessed/.test(accentPanel),'accented statement garbled or encoding unnamed: '+accentPanel);
+      await rough.page.locator('#bankImportCancelBtn').click();
+      check(await st(rough.page,'state.transactions.length')===roughCount+2,'cancelled accented review imported rows');
+      check(!rough.errors.length,'import rough edges errors: '+rough.errors.join('; '));
+    }finally{await rough.ctx.close();}
   },
   async bankreadrecovery(page){
     await quiet(page);await go(page,'expenses','data-expenses-sub','spending');
@@ -1988,6 +2041,18 @@ const JOURNEYS = {
     check(await st(page,'state.assets.find(a=>a.id==="example-sam").lots[0].brokerage')===100,'Undo clobbered a later imported-holding edit');
     await read(csv);await page.selectOption('[data-tr-pick="EXA"]','id:example-sam');
     check(await page.locator('[data-tr-apply]').isDisabled(),'repeat import offered duplicate lot');
+    // Item 269: a semicolon-separated broker file reads with its own delimiter, and
+    // a lot typed to more decimals than the holding agrees with it instead of
+    // offering the same lot twice.
+    await read('Date;Code;Side;Quantity;Price;Brokerage;Currency\n2026-11-02;EXA;Buy;100;20;0;USD');
+    check((await page.locator('.tr-preview').innerText()).includes('semicolon-separated'),'semicolon broker file not named as such');
+    await page.selectOption('[data-tr-pick="EXA"]','id:example-sam');
+    check(await page.locator('[data-tr-apply]').isEnabled(),'semicolon broker trade could not apply');
+    await page.locator('[data-tr-apply]').click();
+    check(await st(page,'state.assets.find(a=>a.id==="example-sam").lots.length')===2,'semicolon broker trade not applied');
+    await read('Date,Code,Side,Quantity,Price,Brokerage,Currency\n2026-11-02,EXA,Buy,100.00004,20,0,USD');
+    await page.selectOption('[data-tr-pick="EXA"]','id:example-sam');
+    check(await page.locator('[data-tr-apply]').isDisabled(),'near-identical lot offered again');
     await page.locator('[data-tr-text]').fill(csv.replace('100,20','100,40'));
     check(await page.locator('[data-tr-apply]').isDisabled(),'edited source could apply the old preview');
     await page.locator('[data-tr-read]').click();await page.selectOption('[data-tr-pick="EXA"]','id:example-sam');
@@ -1997,11 +2062,11 @@ const JOURNEYS = {
     check(await page.locator('[data-tr-apply]').isDisabled(),'deleted destination did not require a choice');
     await page.locator('[data-tr-cancel]').click();
     await page.evaluate(()=>{
-      const text=File.prototype.text;
-      File.prototype.text=function(){
+      const ab=File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer=function(){
         if(this.name==='broken.csv'&&!window.__brokerFailed){window.__brokerFailed=true;return Promise.reject(new Error('Synthetic file read failure'));}
-        if(this.name==='slow.csv')return window.__brokerSlow=new Promise(resolve=>{window.__brokerRelease=resolve;});
-        return text.call(this);
+        if(this.name==='slow.csv')return window.__brokerSlow=new Promise(resolve=>{window.__brokerRelease=text=>resolve(new TextEncoder().encode(text).buffer);});
+        return ab.call(this);
       };
     });
     await page.setInputFiles('[data-tr-file]',{name:'broken.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
@@ -10182,6 +10247,18 @@ const JOURNEYS = {
     check(await page.evaluate(() => /3 transactions to import/.test(document.getElementById("bankImportPanel").innerText)), "the PDF's three purchases weren't read");
     await click(page, "#bankImportConfirmBtn"); await eventually(async () => await st(page, "state.transactions.length") > before);
     check((await st(page, "state.transactions.length")) === before + 3, "the PDF's purchases didn't land");
+    // Item 269: a statement whose dates have no year says which year it assumed,
+    // and the year can be corrected before anything is imported.
+    await page.setInputFiles("#bankImportFile", { name: "yearless.pdf", mimeType: "application/pdf", buffer: statementPdf([["Bank One Everyday Account statement"], ["Statement period 25 Jun 2026 to 24 Jul 2026"], ["Date", "Description", "Debit", "Credit", "Balance"], ["13 Jul", "FERN CAFE", "18.40", "", "1,981.60"], ["22 Jul", "GREEN GROCER", "61.30", "", "1,920.30"]]) });
+    await page.waitForSelector("#bankImportConfirmBtn", { timeout: 20000 });
+    const yearText = await page.locator("#bankImportPanel").innerText();
+    check(/Dates without a year were read as/.test(yearText) && await page.locator("[data-bank-year]").inputValue() === "2026", "the assumed year was not stated: " + yearText);
+    check(/13 Jul 2026/.test(yearText) && /22 Jul 2026/.test(yearText), "yearless dates not dated 2026: " + yearText);
+    await page.selectOption("[data-bank-year]", "2025");
+    const flipped = await page.locator("#bankImportPanel").innerText();
+    check(/13 Jul 2025/.test(flipped) && /22 Jul 2025/.test(flipped), "changing the year did not re-date the rows: " + flipped);
+    await page.locator("#bankImportCancelBtn").click();
+    check(await st(page, "state.transactions.length") === before + 3, "cancelled year review imported rows");
   },
   // v3.208.0 (item 240): a property manager's statement dropped into the same import lands in its property's form.
   async rentstatement(page){

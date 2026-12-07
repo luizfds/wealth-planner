@@ -40,7 +40,8 @@ export function sheetCsvUrls(link){
   ];
 }
 
-export function parseCsvGrid(text){
+export function parseCsvGrid(text, delimiter){
+  var delim = delimiter || ",";
   var rows = [], row = [], cell = "", q = false;
   text = String(text || "").replace(/^\uFEFF/, "");
   for(var i = 0; i < text.length; i++){
@@ -49,7 +50,7 @@ export function parseCsvGrid(text){
       if(ch === '"'){ if(text[i + 1] === '"'){ cell += '"'; i++; } else q = false; }
       else cell += ch;
     } else if(ch === '"') q = true;
-    else if(ch === ","){ row.push(cell); cell = ""; }
+    else if(ch === delim){ row.push(cell); cell = ""; }
     else if(ch === "\n" || ch === "\r"){
       if(ch === "\r" && text[i + 1] === "\n") i++;
       row.push(cell); rows.push(row); row = []; cell = "";

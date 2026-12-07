@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseAmount, parseImportDate, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote } from "../src/calc/importparse.js";
+import { parseAmount, parseImportDate, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote, detectCsvDelimiter, decodeImportBytes, nearDuplicateName } from "../src/calc/importparse.js";
 import { csvCell, buildCsv, parseCsv } from "../src/lib/backup.js";
 import { parseExpensesImportCsv } from "../src/components/expenses-lines.js";
 
@@ -129,4 +129,48 @@ test("a formula-like description opens as text, and a round-tripped export reads
   assert.equal(back.valid[2].amount, 1234.56);
   // And the plain CSV parser reads the escaped cell back as the same text.
   assert.deepEqual(parseCsv(csvCell("=SUM(A1:A2)")), [["\t=SUM(A1:A2)"]]);
+});
+
+// ---------------- Delimiter, encoding, near names (roadmap item 269) ----------------
+
+test("a semicolon-separated file is detected by its delimiter, not read as one column", function(){
+  assert.equal(detectCsvDelimiter("Date;Description;Amount\n10/11/2026;FERN GROCER;12,50\n"), ";");
+  assert.equal(detectCsvDelimiter("Date,Description,Amount\n10/11/2026,FERN GROCER,12.50\n"), ",");
+  assert.equal(detectCsvDelimiter("Date\tDescription\tAmount\n10/11/2026\tFERN GROCER\t12.50\n"), "\t");
+  // A footer line of a different width must not veto the delimiter the data rows use.
+  assert.equal(detectCsvDelimiter("Date;Description;Amount\n10/11/2026;FERN GROCER;12,50\nBalance: 123.45\n"), ";");
+  // A semicolon inside a quoted comma-file cell is not a delimiter.
+  assert.equal(detectCsvDelimiter("Date,Description,Amount\n10/11/2026,\"FERN; GROCER\",12.50\n"), ",");
+  // One column, or nothing at all, stays a comma file — the old behaviour.
+  assert.equal(detectCsvDelimiter("Just some words\n"), ",");
+  assert.equal(detectCsvDelimiter(""), ",");
+});
+
+test("a file's bytes are decoded by BOM first, then strict UTF-8, then Windows-1252", function(){
+  var utf8 = decodeImportBytes(new Uint8Array([0x43, 0x61, 0x66, 0xC3, 0xA9]));
+  assert.equal(utf8.text, "Café");
+  assert.equal(utf8.encoding, "UTF-8");
+  assert.equal(utf8.guessed, false);
+  var bom = decodeImportBytes(new Uint8Array([0xEF, 0xBB, 0xBF, 0x44, 0x61, 0x74, 0x65]));
+  assert.equal(bom.text, "Date");
+  assert.equal(bom.encoding, "UTF-8");
+  var latin1 = decodeImportBytes(new Uint8Array([0x43, 0x61, 0x66, 0xE9]));
+  assert.equal(latin1.text, "Café");
+  assert.equal(latin1.encoding, "Windows-1252");
+  assert.equal(latin1.guessed, true);
+  var smartQuote = decodeImportBytes(new Uint8Array([0x93, 0x48, 0x69, 0x94]));
+  assert.equal(smartQuote.text, "“Hi”");
+  var utf16 = decodeImportBytes(new Uint8Array([0xFF, 0xFE, 0x44, 0x00, 0x61, 0x00, 0x74, 0x00, 0x65, 0x00]));
+  assert.equal(utf16.text, "Date");
+  assert.equal(utf16.encoding, "UTF-16");
+});
+
+test("a near-duplicate name drops only trivial differences", function(){
+  assert.equal(nearDuplicateName("Fern Grocer 1234"), "fern grocer");
+  assert.equal(nearDuplicateName("FERN CAFÉ"), "fern cafe");
+  assert.equal(nearDuplicateName("Fern-Grocer"), "fern grocer");
+  // Words are never dropped: the bracketed word may be the whole distinction.
+  assert.equal(nearDuplicateName("Fern Grocer (weekly)"), "fern grocer weekly");
+  assert.notEqual(nearDuplicateName("Fern Grocer (weekly)"), nearDuplicateName("Fern Grocer"));
+  assert.equal(nearDuplicateName(""), "");
 });

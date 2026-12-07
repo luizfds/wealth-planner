@@ -55,3 +55,14 @@ test("an unclosed quote is flagged instead of letting the import look complete",
   assert.equal(r.errors.length, 1);
   assert.match(r.errors[0].reason, /quoted cell/);
 });
+
+test("a semicolon-separated row import reads with its own delimiter", function(){
+  var r = parseExpensesImportCsv("What;Classification;Category;Amount;Frequency;Account;Source\nExample gym;Wants;;12,50;Monthly;;\n");
+  assert.equal(r.delimiter, ";");
+  assert.equal(r.errors.length, 0);
+  assert.equal(r.valid.length, 1);
+  assert.equal(r.valid[0].amount, 12.5);
+  var a = parseAssetsImportCsv("What;Category;Amount\nSavings;Other;1,234\n");
+  assert.equal(a.delimiter, ";");
+  assert.equal(a.valid[0].amount, 1234);
+});

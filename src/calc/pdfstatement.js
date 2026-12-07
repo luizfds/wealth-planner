@@ -87,7 +87,12 @@ function headerOf(line){
 var SKIP_DESC = /\b(opening balance|closing balance|brought forward|carried forward|balance (b\/f|c\/f|brought|carried)|total (debits|credits))\b/i;
 var NOISE = /^(page \d+( of \d+)?\)?|copyright|abn \d|continued|statement \d+|\(?page \d)/i;
 
-// lines: [{page, y, cells:[{x, x2, s}]}] → { rows: [{date, description, debit, credit, balance}], columns, skipped }
+// lines: [{page, y, cells:[{x, x2, s}]}] → { rows: [{date, description, debit, credit, balance, assumedYear}],
+//   columns, skipped, card, assumedYears, assumedYear }
+// A row's date had no year on the statement when assumedYear is set — the year placeYear chose for
+// it (roadmap item 269). assumedYears counts those rows per year, and assumedYear is the one year
+// when they all share it (else null): the preview states the assumption and lets the person
+// correct it, rather than a silently wrong year moving a year's spending into the wrong one.
 export function statementFromLines(lines){
   var cols = null, monthCtx = null, blocks = [], cur = null;
   // Every full date in the document, to place dates printed without a year.
@@ -189,10 +194,16 @@ export function statementFromLines(lines){
     if(!debit && !credit){ skipped++; return; }
     var bal = role.balance ? (role.balance.m.neg || role.balance.m.dr ? -role.balance.m.value : role.balance.m.value) : null;
     var date = placeYear(b.date, b.monthCtx, prev, minD, maxD);
-    rows.push({ date: date, description: description, debit: debit, credit: credit, balance: bal });
+    var assumed = b.date.year ? null : Number(date.slice(0, 4));
+    rows.push({ date: date, description: description, debit: debit, credit: credit, balance: bal, assumedYear: assumed });
     prev = date;
   });
-  return { rows: rows, columns: cols, skipped: skipped, card: isCard };
+  var assumedYears = {};
+  rows.forEach(function(r){ if(r.assumedYear != null) assumedYears[String(r.assumedYear)] = (assumedYears[String(r.assumedYear)] || 0) + 1; });
+  var assumedKeys = Object.keys(assumedYears);
+  return { rows: rows, columns: cols, skipped: skipped, card: isCard,
+    assumedYears: assumedKeys.length ? assumedYears : null,
+    assumedYear: assumedKeys.length === 1 ? Number(assumedKeys[0]) : null };
 }
 
 // The year for a date printed without one: the one in the statement's range, nearest the date

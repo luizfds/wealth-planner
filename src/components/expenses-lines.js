@@ -11,7 +11,7 @@ import { currentScenario } from "../calc/engine.js";
 import { budgetLineSources } from "../calc/budgetsplit.js";
 import { sumFieldForScenario, budgetCycleFor, reserveCycleFor, transactionsInRange, TX_CLASSES } from "../calc/ledger.js";
 import { parseCsv } from "../lib/backup.js";
-import { parseAmount, csvUnclosedQuote } from "../calc/importparse.js";
+import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
 import { budgetTransactions } from "../calc/eventsplits.js";
 import { renameCategoryLook } from "../calc/categorylook.js";
 import { renameAccount } from "../calc/accountlinks.js";
@@ -202,7 +202,10 @@ function matchExpensesImportHeader(headerRow){
 // them blank still imports cleanly. headerOk is false when the file doesn't even have recognizable
 // What/Amount columns — a different failure mode than "every row had a problem", worth its own
 export function parseExpensesImportCsv(text){
-  var rows = parseCsv(text);
+  // A European export separates with ";" (and keeps the comma as its decimal point) —
+  // read with the file's own delimiter, detected here (roadmap item 269).
+  var delimiter = detectCsvDelimiter(text);
+  var rows = parseCsv(text, delimiter);
   // An unclosed quote swallows the rest of the file into one field: the last row is
   // the incomplete fragment, not a data row, so it is dropped rather than read as one.
   var unclosedQuote = csvUnclosedQuote(text);
@@ -249,7 +252,7 @@ export function parseExpensesImportCsv(text){
   // say so, rather than letting the import look complete with rows missing. The fragment
   // was the row after the last one read, so that is the row the error points at.
   if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
-  return { valid: valid, errors: errors, headerOk: true };
+  return { valid: valid, errors: errors, headerOk: true, delimiter: delimiter };
 }
 // track, and the palette would repeat and misleadingly reuse a color between unrelated items.
 

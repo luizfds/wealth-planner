@@ -8,6 +8,7 @@
 import { applyTrades, parseTradeSheets } from "../calc/brokertrades.js";
 import { recalcComputedItems, totalDebtsValue } from "../calc/engine.js";
 import { parseCsvGrid } from "../calc/pricesheet.js";
+import { decodeImportBytes, detectCsvDelimiter } from "../calc/importparse.js";
 import { saleCapitalGain, lotsUnitsAvailable } from "../calc/tax.js";
 import { exportSharesPriceTemplateCsv, copySharesPriceTemplateToClipboard, copyPriceSheetTemplate } from "../lib/backup.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
@@ -837,16 +838,32 @@ export function wireTrades(){
       e.target.value = "";
       if(!files.length) return;
       var request = beginTradesRead(""); renderAssets(); focusTrades("[data-tr-status]");
+      // A CSV file's bytes are decoded here, not read as text: a BOM says the encoding
+      // outright, and a Latin-1 export falls back to Windows-1252 instead of reading
+      // its accented words as mojibake; a European export separates with ";", and the
+      // comma stays its decimal point (roadmap item 269). The file facts ride with
+      // the parsed result so the review can say them plainly.
+      var fileFacts = { delimiter: ",", encoding: "UTF-8", encodingGuessed: false };
       Promise.all(files.map(function(f){
         return /\.xlsx$/i.test(f.name)
           ? f.arrayBuffer().then(readXlsx).then(function(sheets){ return sheets.map(function(x){ return x.grid; }); })
-          : f.text().then(function(t){ return [parseCsvGrid(t)]; });
+          : f.arrayBuffer().then(function(buf){
+              var decoded = decodeImportBytes(new Uint8Array(buf));
+              fileFacts.delimiter = detectCsvDelimiter(decoded.text);
+              fileFacts.encoding = decoded.encoding;
+              fileFacts.encodingGuessed = decoded.guessed;
+              return [parseCsvGrid(decoded.text, fileFacts.delimiter)];
+            });
       })).then(function(lists){
         // The grids are kept so the date-order flip can re-read the same file the other
         // way without asking for it again.
         var grids = [].concat.apply([], lists);
         tradesUi.sourceGrids = grids;
-        afterTradesRead(useParsedTrades(parseTradeSheets(grids), request));
+        var parsed = parseTradeSheets(grids);
+        parsed.delimiter = fileFacts.delimiter;
+        parsed.encoding = fileFacts.encoding;
+        parsed.encodingGuessed = fileFacts.encodingGuessed;
+        afterTradesRead(useParsedTrades(parsed, request));
       }).catch(function(){ if(failTradesRead(request)){ renderAssets(); focusTrades("[data-tr-status]"); } });
       return;
     }

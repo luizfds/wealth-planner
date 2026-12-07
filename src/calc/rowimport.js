@@ -17,6 +17,7 @@
 import { genId } from "../state.js";
 import { link } from "./accountlinks.js";
 import { appendHistorySnapshot } from "./ledger.js";
+import { nearDuplicateName } from "./importparse.js";
 
 function norm(s){ return String(s == null ? "" : s).trim().toLowerCase(); }
 function num(n){ var v = Number(n); return isFinite(v) ? String(Math.round(v * 100) / 100) : ""; }
@@ -46,17 +47,37 @@ function existingRows(kind, st){
   return rows;
 }
 
+// The same key, with only trivial differences in the name removed — an accent folded,
+// a trailing reference number dropped ("Fern Grocer 1234" is "Fern Grocer"). A row whose
+// near key matches one the household already has is a near-duplicate: same amount,
+// frequency and destination, and a name that only differs trivially. Words are never
+// dropped, so "Fern Grocer (weekly)" stays a different row from "Fern Grocer".
+export function rowImportNearKey(kind, item){
+  if(kind === "expenses") return [expenseDestination(item), nearDuplicateName(item.what), num(item.amount), norm(item.freq)].join("|");
+  if(kind === "income") return [nearDuplicateName(item.what), nearDuplicateName(item.person), norm(item.incomeType), num(item.amount), norm(item.freq)].join("|");
+  if(item.category === "Shares") return ["Shares", nearDuplicateName(item.what), norm(item.symbol), num(item.quantity)].join("|");
+  if(item.category === "Vehicle") return ["Vehicle", nearDuplicateName(item.what), num(item.purchasePrice), String(item.purchaseDate || "")].join("|");
+  return [item.category, nearDuplicateName(item.what), num(item.amount)].join("|");
+}
+
 // Marks each parsed row `duplicate: "existing"` (the household has it) or `"file"` (an earlier row in the
 // same file is the same), or null. Returns how many are marked. Nothing is changed in the household.
 export function markRowImportDuplicates(kind, items, st){
-  var have = {};
-  existingRows(kind, st).forEach(function(r){ have[rowImportKey(kind, r)] = true; });
-  var seen = {}, n = 0;
+  var have = {}, haveNear = {};
+  existingRows(kind, st).forEach(function(r){ have[rowImportKey(kind, r)] = true; haveNear[rowImportNearKey(kind, r)] = true; });
+  var seen = {}, seenNear = {}, n = 0;
   items.forEach(function(item){
     var key = rowImportKey(kind, item);
-    item.duplicate = have[key] ? "existing" : seen[key] ? "file" : null;
+    var nearKey = rowImportNearKey(kind, item);
+    item.nearDuplicate = false;
+    if(have[key]) item.duplicate = "existing";
+    else if(seen[key]) item.duplicate = "file";
+    else if(haveNear[nearKey]){ item.duplicate = "existing"; item.nearDuplicate = true; }
+    else if(seenNear[nearKey]){ item.duplicate = "file"; item.nearDuplicate = true; }
+    else item.duplicate = null;
     if(item.duplicate) n++;
     seen[key] = true;
+    seenNear[nearKey] = true;
   });
   return n;
 }

@@ -6,6 +6,7 @@ import {
   normaliseDescription, transactionKey, parseBankCsv, bankImportSummary, parseDiagnosis, matchPlannedEventPayments, matchPurchaseBillPayments
 } from "../src/calc/bank-import.js";
 import { parseCsv } from "../src/lib/backup.js";
+import { detectCsvDelimiter } from "../src/calc/importparse.js";
 
 test("review matches a split purchase by the whole charge, preserving its allocations and receipt", function(){
   const parts = [
@@ -502,4 +503,35 @@ test("planned payment matches are conservative and leave competing rows for the 
   assert.equal(matchPlannedEventPayments([charge], [sofa, {...sofa, value:"other/sofa"}], "savings").size, 0);
   assert.equal(matchPlannedEventPayments([{...charge, transferHint:true}], [sofa], "savings").size, 0);
   assert.equal(matchPlannedEventPayments([{...charge, rows:[...charge.rows, ...charge.rows]}], [sofa], "savings").size, 0);
+});
+
+// ---------------- Semicolon CSVs and near-duplicates (roadmap item 269) ----------------
+
+test("a semicolon-separated export reads with its own delimiter, decimal commas intact", function(){
+  var text = "Date;Description;Amount\n10/11/2026;FERN GROCER;12,50\n11/11/2026;FERN CAFE;4,50\n";
+  var rows = parseCsv(text, detectCsvDelimiter(text));
+  assert.equal(detectCsvDelimiter(text), ";");
+  var parsed = parseBankCsv(rows);
+  assert.equal(parsed.errors.length, 0);
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].amount, 12.5);
+  assert.equal(parsed.rows[0].description, "FERN GROCER");
+  assert.equal(parsed.rows[1].amount, 4.5);
+});
+
+test("a near-duplicate on the same day is a possible duplicate, not a new row — but five days on is new", function(){
+  var existing = [{ id: "t1", date: "2026-11-10", amount: 45.2, what: "Fern Grocer", bankWhat: "FERN GROCER 1234", account: "Bank One" }];
+  function row(date, desc, amount){
+    return parseBankCsv([["Date", "Description", "Amount"], [date, desc, amount]], { existing: existing }).rows[0];
+  }
+  // The same purchase with only a trivial difference in the words, the amount, or
+  // the day is left out by default — the near passes catch all three.
+  assert.equal(row("10/11/2026", "FERN GROCER", "-45.20").possibleDuplicate, true);
+  assert.equal(row("10/11/2026", "FERN GROCER 1234", "-45.21").possibleDuplicate, true);
+  assert.equal(row("11/11/2026", "FERN GROCER 1234", "-45.20").possibleDuplicate, true);
+  // Five days on is a different purchase — a weekly shop repeats exactly like
+  // this, so it stays new rather than being swallowed as a duplicate.
+  var fifth = row("15/11/2026", "FERN GROCER 1234", "-45.20");
+  assert.equal(fifth.duplicate, false);
+  assert.equal(fifth.possibleDuplicate, false);
 });

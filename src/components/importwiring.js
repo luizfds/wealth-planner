@@ -8,6 +8,7 @@ import { periodsOf } from "../calc/ledger.js";
 import { parsePayslip, payFrequency, payslipYtdReview } from "../calc/payslip.js";
 import { payslipCheck } from "../calc/payslipcheck.js";
 import { statementFromLines, statementCsv } from "../calc/pdfstatement.js";
+import { decodeImportBytes } from "../calc/importparse.js";
 import { logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { getTaxPeople, personTaxSettings } from "../calc/tax.js";
 import { downloadBackupCopy, exportExpensesImportTemplateCsv, exportIncomeImportTemplateCsv, exportAssetsImportTemplateCsv } from "../lib/backup.js";
@@ -19,7 +20,7 @@ import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
-import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
+import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
 import { keepUi } from "../lib/keepui.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
@@ -195,12 +196,21 @@ function importBankFile(file, fromInbox, request){
   renderBankImportPanel();
   focusBankRead();
   var pdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+  // A statement file's bytes are decoded here, not read as text: a BOM says the
+  // encoding outright, and a Latin-1 export falls back to Windows-1252 instead of
+  // reading its accented words as mojibake (roadmap item 269). The encoding rides
+  // with the import so the preview can say it plainly.
+  var decoded = null;
   Promise.resolve().then(function(){
     if(!currentBankRequest(request)) return null;
     return pdf ? file.arrayBuffer().then(function(buf){
       if(!currentBankRequest(request)) return null;
       return pdfLines(new Uint8Array(buf));
-    }) : file.text();
+    }) : file.arrayBuffer().then(function(buf){
+      if(!currentBankRequest(request)) return null;
+      decoded = decodeImportBytes(new Uint8Array(buf));
+      return decoded.text;
+    });
   }).then(function(content){
     if(!currentBankRequest(request)) return;
     if(pdf){
@@ -210,11 +220,11 @@ function importBankFile(file, fromInbox, request){
         request.file = null; clearBankImport(); return;
       }
       if(!st.rows.length) throw new Error("No statement transactions");
-      startBankImport(statementCsv(st.rows), file.name);
+      startBankImport(statementCsv(st.rows), file.name, { statement: st });
       var cards = (state.accounts || []).filter(function(a){ return a.type === "credit" && a.name; });
       if(st.card && cards.length === 1 && bankImport && !bankImport.account) setStatementAccount(cards[0].name);
     }else{
-      startBankImport(content, file.name);
+      startBankImport(content, file.name, decoded ? { encoding: decoded.encoding, encodingGuessed: decoded.guessed } : null);
     }
     request.file = null;
     renderBankImportPanel();
@@ -432,6 +442,9 @@ export function wireImports(){
     if(e.target.matches("[data-payment-property], [data-payment-cost]")){ setBankPropertyPayment(e.target); return; }
     // The statement's account changes what counts as a transfer and whose balance it sets — a full render.
     if(e.target.hasAttribute("data-bank-account")){ setStatementAccount(e.target.value); renderBankImportPanel(); return; }
+    // A PDF statement's yearless dates were read as one year — the year is the
+    // reader's guess, so changing it re-dates those rows and re-reads the file.
+    if(e.target.hasAttribute("data-bank-year")){ reparseBankImportYear(e.target.value); renderBankImportPanel(); return; }
     if(e.target.hasAttribute("data-bank-setbalance")){ setStatementBalanceOn(e.target.checked); return; }
     var lineSel = e.target.closest(".bank-group-line");
     if(lineSel) setBankImportGroupLine(lineSel.getAttribute("data-bank-group"), lineSel.value);

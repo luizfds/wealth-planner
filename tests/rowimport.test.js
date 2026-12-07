@@ -93,3 +93,19 @@ test("an asset's own updates (a share price read, a vehicle written down) don't 
   st.assets[3].quantity = 5;
   assert.deepEqual(checkRowImportUndo(r, st), { ok: false, reason: "changed", changed: 1 });
 });
+
+test("near-duplicates: a name that only differs by a reference number or an accent is one already had", () => {
+  const st = household();
+  st.shared.push({ id: "s3", what: "Fern Grocer", amount: 45.2, freq: "Monthly", classification: "Needs" });
+  st.shared.push({ id: "s4", what: "Fern Café", amount: 12.5, freq: "Monthly", classification: "Needs" });
+  const items = [
+    exp("Fern Grocer 1234", 45.2),
+    exp("FERN CAFE", 12.5),
+    exp("Fern Grocer (weekly)", 45.2),
+    exp("Fern Grocer", 45.2, { freq: "Weekly" }),
+    exp("Fern Grocer", 50)
+  ];
+  assert.equal(markRowImportDuplicates("expenses", items, st), 2);
+  assert.deepEqual(items.map(i => i.duplicate), ["existing", "existing", null, null, null]);
+  assert.deepEqual(items.map(i => !!i.nearDuplicate), [true, true, false, false, false]);
+});

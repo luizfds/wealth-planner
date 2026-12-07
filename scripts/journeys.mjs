@@ -1074,7 +1074,11 @@ const JOURNEYS = {
     check(await durable(page) === failSaved && await prices(page) === failWas, 'a failed save left prices changed');
     check(!/updated/.test(await page.locator('#toastWrap').innerText()), 'a failed save claimed an update');
     await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
-    await go(page, 'dashboard'); await page.reload(); await quiet(page);
+    // A reload on the deep route itself (/assets/shares): the shell loads there now, not only at the root.
+    await page.reload();
+    await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/assets/shares'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'assets' && !document.getElementById('assetsSub-Shares').hidden), 'Shares did not draw after a reload on its own address');
     check(await held(page, 'IVV') === ivvBeforeFail, 'reload kept an unsaved price');
 
     // Touch: review and update by tap, then Undo.
@@ -1227,7 +1231,11 @@ const JOURNEYS = {
     check(!/imported/.test((await toastText()).replace(/nothing was imported/, '')), 'failed save claimed an import: ' + await toastText());
     check(await panel('assets').locator('[data-rowimport-status]').evaluate(el => document.activeElement === el), 'save failure not announced by focus');
     await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
-    await go(page, 'dashboard'); await page.reload(); await quiet(page);
+    // A reload on the deep route itself (/assets/cash): the shell loads there now, not only at the root.
+    await page.reload();
+    await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/assets/cash'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'assets' && !document.getElementById('assetsSub-Cash').hidden), 'Assets did not draw after a reload on its own address');
     check(await st(page, 'state.assets.length') === assetsWas, 'reload kept an unsaved asset');
 
     // Touch, at a phone's width: a review confirmed by tap, and its Undo.
@@ -1588,7 +1596,11 @@ const JOURNEYS = {
     await page.evaluate(async()=> (await import('/src/components/importwiring.js')).checkInbox(false));
     check(await page.locator('[data-inbox-next]').isVisible(),'failed source is unavailable for a later review');
     await page.evaluate(()=>Storage.prototype.setItem=window.__bankOriginalSetItem);
-    await go(page,'dashboard');await page.reload();await quiet(page);
+    // A reload on the deep route itself (/expenses/spending): the shell loads there now, not only at the root.
+    await page.reload();
+    await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/expenses/spending'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'expenses' && !document.getElementById('expensesSub-spending').hidden), 'Transactions did not draw after a reload on its own address');
     check(await st(page,'state.transactions.length')===count,'reload kept records that never reached storage');
     await setup(page);await page.locator('#bankImportConfirmBtn').click();
     check(await page.evaluate(()=>window.__bankInboxMarked)===1&&await stored(page,'state.transactions.length')===count+2,'successful confirmation did not save and complete the source once');
@@ -3515,9 +3527,13 @@ const JOURNEYS = {
     await chooser.locator('[data-report-show-all]').click();
     check(await chooser.locator('[data-report="cgt"]').count() === 1, 'Show all reports did not list them all');
     await page.keyboard.press('Escape'); await chooser.waitFor({ state: 'detached' });
-    // Remembered across a reload; switched back, everything shows.
-    // From /dashboard itself: this test server can't reload a nested address (production's 404 bounce can).
-    await go(page, 'dashboard', 'data-dashboard-sub', 'overview'); await page.reload(); await quiet(page);
+    // Remembered across a reload; switched back, everything shows. The reload
+    // happens on the nested address itself (/reports/cashflow): the shell loads
+    // there now, not only at the root.
+    await page.reload();
+    await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/reports/cashflow'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'reports' && document.querySelector('[data-current-report="cashflow"]') !== null), 'Cash flow did not draw after a reload on its own address');
     check(await mode() === 'simple', 'Simple was not remembered');
     await go(page, 'settings', 'data-accounts-sub', 'preferences'); await openPrefs(page);
     await page.locator('#modeAdvancedToggle').check();
@@ -4584,9 +4600,11 @@ const JOURNEYS = {
     r=await open('income','example-gross-offset');
     await r.getByText('A negative amount adjusts this person’s combined gross pay. Tax and super are recalculated; no payment is recorded.',{exact:true}).waitFor();
     await page.keyboard.press('Escape');
-    // The minimal test server serves index.html directly; production's 404 redirects nested routes to the app root.
-    await go(page,'dashboard');
-    await page.reload();await quiet(page);
+    // A reload on the deep route itself (/expenses/income): the shell loads there now, not only at the root.
+    await page.reload();
+    await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/expenses/income'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'expenses' && !document.getElementById('expensesSub-income').hidden), 'Income did not draw after a reload on its own address');
     check(await stored(page,"state.shared.find(x=>x.id==='example-cost-offset').amount")===-100,'Budget adjustment lost on reload');
     check(await stored(page,"state.income.find(x=>x.id==='example-net-offset').amount")===-200,'Net adjustment lost on reload');
     check(await stored(page,"state.income.find(x=>x.id==='example-gross-offset').amount")===-12000,'Gross adjustment lost on reload');
@@ -9316,9 +9334,13 @@ const JOURNEYS = {
     check(await page.locator('[data-current-report="networth"]').count() === 1, 'cancelling the chooser changed the report');
     await page.locator('#reportsBody [data-report-saved="'+id+'"]').click();
     check(await frame() === pinnedFrame, 'pinned shortcut did not restore its frame');
-    // A report has its own address now (/reports/networth); this test server can't serve a nested route the way
-    // production's 404 bounce does, so reload from Home.
-    await go(page, 'dashboard'); await page.reload(); await quiet(page); await go(page, 'reports');
+    // A report has its own address now (/reports/categories); the reload happens
+    // on it directly — the shell loads on a nested route now, not only at the root.
+    await page.reload();
+    await ready(page, 'the app after a reload');
+    check(await page.evaluate(() => location.pathname === '/reports/categories'), 'reload on a deep route did not stay there');
+    check(await page.evaluate(() => document.body.getAttribute('data-current-page') === 'reports' && document.querySelector('[data-current-report="categories"]') !== null), 'Categories did not draw after a reload on its own address');
+    await go(page, 'reports');
     await page.locator('#reportsBody [data-report-saved="'+id+'"]').click();
     check(await frame() === pinnedFrame, 'pinned report did not survive reload');
     await opener.click(); await dialog.locator('[data-report-search]').fill('discard this search'); await page.keyboard.press('Escape');

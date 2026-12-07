@@ -251,7 +251,6 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
     "How much went to Paper Boat Café or Fern Grocer?",
     "What did I shell out over at Fern Grocer the week before Christmas?",
     "What did I shell out over at Fern Grocer on 2026-02-30?",
-    "When was the first time I visited Fern Grocer?",
     "What did I order at Fern Grocer?",
     "What did I shell out online at Fern Grocer?",
     "How much will go to Paper Boat Café next month?",
@@ -273,7 +272,6 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
   }
   for(const phrase of [
     "What did I shell out over at Fern Grocer the week before Christmas?",
-    "When was the first time I visited Fern Grocer?",
     "Book a dentist and pay the invoice"
   ]) assert.ok(!answerPipQuestion(phrase,opts).answer.canInterpret,phrase);
 });
@@ -317,6 +315,18 @@ test("Pip asks which Monday, then answers the original merchant and keeps the or
   const lastVisit = answerPipQuestion("When did I last visit Fern Grocer?",opts).answer;
   assert.equal(lastVisit.title,"Last visit · 3 Nov 2026 · Fern Grocer");
   assert.equal(lastVisit.detail,"Most recent Fern Grocer purchase: $20.00.");
+  // "When was the first time" is the same question at the other end of the
+  // ledger — the earliest visit, restricted to Mondays when asked.
+  const firstVisit = answerPipQuestion("When was the first time I visited Fern Grocer?",opts).answer;
+  assert.equal(firstVisit.title,"First visit · 26 Oct 2026 · Fern Grocer");
+  assert.equal(firstVisit.detail,"First Fern Grocer purchase: $17.00.");
+  assert.equal(firstVisit.source.from,"2026-10-26");
+  assert.equal(firstVisit.source.to,"2026-10-26");
+  assert.equal(firstVisit.source.merchant,"Fern Grocer");
+  assert.equal(firstVisit.clarification,undefined);
+  const firstMonday = answerPipQuestion("When was the first time I visited Fern Grocer on Monday?",opts).answer;
+  assert.equal(firstMonday.title,"First visit · 26 Oct 2026 · Fern Grocer");
+  assert.equal(firstMonday.detail,"First Fern Grocer purchase: $17.00.");
   // Two days at once answer for that range — the most recent Monday and Tuesday.
   const twoDays = answerPipQuestion("How much did I spend at Fern Grocer on Monday and Tuesday?",opts).answer;
   assert.equal(twoDays.title,"$62.00 spent · Fern Grocer");
@@ -334,7 +344,7 @@ test("Pip asks which Monday, then answers the original merchant and keeps the or
   assert.equal(answerPipCommand(command.command,command.args,opts,null).title,"Which Monday?");
 });
 
-test("Pip answers 'when did I last visit' and two days at once, and a merchant label never carries the question's punctuation",()=>{
+test("Pip answers 'when did I last visit' and 'when was the first time', two days at once, and a merchant label never carries the question's punctuation",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today);
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -371,8 +381,31 @@ test("Pip answers 'when did I last visit' and two days at once, and a merchant l
   assert.equal(fernTwoDays.title,"No spending logged · Fern Grocer");
   assert.equal(fernTwoDays.source.from,"2026-11-30");
   assert.equal(fernTwoDays.source.to,"2026-12-01");
-  // "When was the first time" still has no answer.
-  assert.ok(!answerPipQuestion("When was the first time I visited Fern Grocer?",opts).answer.canInterpret);
+  // "When was the first time" is the same question at the other end of the
+  // ledger — the earliest matching transaction, in the same voice.
+  const firstVisit = answerPipQuestion("When was the first time I visited Fern Grocer?",opts).answer;
+  assert.equal(firstVisit.title,"First visit · 29 Jul 2025 · Fern Grocer");
+  assert.equal(firstVisit.detail,"First Fern Grocer purchase: $239.01.");
+  assert.equal(firstVisit.source.from,"2025-07-29");
+  assert.equal(firstVisit.source.to,"2025-07-29");
+  assert.equal(firstVisit.source.merchant,"Fern Grocer");
+  assert.equal(firstVisit.clarification,undefined);
+  for(const question of [
+    "When did I first visit Fern Grocer?",
+    "When did I first go to Fern Grocer?",
+    "When did I first shop at Fern Grocer?",
+    "When was the first time we visited Fern Grocer?"
+  ]) assert.equal(answerPipQuestion(question,opts).answer.title,"First visit · 29 Jul 2025 · Fern Grocer",question);
+  // Every Fern Grocer visit is on a Tuesday, so a first visit on a Monday
+  // says so plainly instead of falling back.
+  const firstMonday = answerPipQuestion("When was the first time I visited Fern Grocer on Monday?",opts).answer;
+  assert.equal(firstMonday.title,"No spending logged · Fern Grocer");
+  assert.match(firstMonday.detail,/No Fern Grocer purchases on a Monday/);
+  assert.equal(firstMonday.source.merchant,"Fern Grocer");
+  // A shop with no rows says so, as typed; a budget line answers the same way.
+  assert.equal(answerPipQuestion("When did I first visit Paper Boat Cafe?",opts).answer.title,"No spending logged · Paper Boat Cafe");
+  assert.equal(answerPipQuestion("When did I first visit Groceries?",opts).answer.title,"First visit · 1 Jul 2025 · Groceries");
+  assert.equal(answerPipQuestion("When did I first eat at Fern Café?",opts).answer.title,"First visit · 30 Jul 2025 · Fern Café");
 });
 
 test("Pip resolves written and bare days when answering the general date prompt",()=>{

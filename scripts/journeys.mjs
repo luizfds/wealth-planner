@@ -11221,6 +11221,15 @@ const JOURNEYS = {
     await ask('When did I last visit Fern Grocer on Monday?');
     await latest().getByText('No spending logged · Fern Grocer',{exact:true}).waitFor();
     await latest().getByText(/No Fern Grocer purchases on a Monday/).waitFor();
+    // "When was the first time" is the same question at the other end of the
+    // ledger — the earliest visit, in the same voice.
+    await ask('When was the first time I visited Fern Grocer?');
+    await latest().getByText('First visit · 29 Jul 2025 · Fern Grocer',{exact:true}).waitFor();
+    await ask('When was the first time I visited Fern Grocer on Monday?');
+    await latest().getByText('No spending logged · Fern Grocer',{exact:true}).waitFor();
+    await latest().getByText(/No Fern Grocer purchases on a Monday/).waitFor();
+    await ask('When did I first visit Paper Boat Cafe?');
+    await latest().getByText('No spending logged · Paper Boat Cafe',{exact:true}).waitFor();
     await ask('How much did I spend on Groceries on Monday and Tuesday?');
     await latest().getByText('$311.01 spent · Groceries',{exact:true}).waitFor();
     await latest().getByText(/30 Nov to 1 Dec 2026/).waitFor();

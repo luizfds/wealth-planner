@@ -4793,20 +4793,18 @@ files already waiting. The welcome page restricts scripts with a Content Securit
 `escapeAttr` covers all five HTML special characters. Safekeeping explains that Dropbox keeps
 connection credentials in unencrypted browser storage to persist the connection across restarts.
 
-## 265. `[ ]` The local store, encrypted at rest — or the trade-off stated
-Do: the household lives in plain localStorage; the device passcode only gates the screen, and its own dialog
-already says it does not encrypt browser storage. Encrypted sync exists (item 163), but the store on this
-device is still plain. Decide whether the store is encrypted with the passcode, and if the trade-off stays,
-say so in Safekeeping rather than leaving it to be discovered.
-Done when: the decision is recorded here, and if encryption ships, a locked device's storage reads as
-ciphertext.
+## 265. `[x]` Document how the local store is protected
 
-## 266. `[ ]` A corrupt or full store gets a recovery path
-Do: a corrupt saved copy today becomes an empty household with no warning (state.js catches the load and
-calls `defaultState()`); a migration step throwing loses the same way, with no per-step safety net; a full
-store only sets a "Not saved" status line. Quarantine the bad copy and offer a restore from a backup or
-Dropbox; give each migration step its own safety net; give a full store an export-and-trim path.
-Done when: journeys for a corrupt load and a full save exist and pass.
+Safekeeping explains that the passcode locks the app screen and household data in browser storage remains
+unencrypted. Passphrases protect encrypted backups and synced copies. Encrypting the local store is deferred.
+
+## 266. `[x]` Recovery for a damaged or full local store
+
+An unreadable household or failed upgrade opens recovery before normal startup. Restore a backup or a Dropbox
+copy, or explicitly start an empty household. The original stays in place until the user confirms recovery and the
+replacement saves. Recovery keeps a copy of the original and pauses automatic sync so the restored and cloud
+copies can be compared when sync is re-enabled. A failed save keeps the last saved copy and offers to download
+in-memory changes and retry. Browser journeys cover a damaged load, a failed upgrade, and a full browser store.
 
 ## 267. `[ ]` The keystroke path and the state writes
 Do: typing in a ledger row still goes through `onLedgerInput` (components/rows.js) with a bare `persist()`

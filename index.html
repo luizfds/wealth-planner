@@ -262,6 +262,14 @@
     </header>
 
     <div class="app-content" id="appContent" role="main">
+  <section class="storage-conflict empty-state-scroll-target" id="storageWriteRecovery" hidden tabindex="-1" aria-labelledby="storageWriteTitle">
+    <b id="storageWriteTitle" role="alert"></b>
+    <p id="storageWriteHelp"></p>
+    <div class="sk-attachment-actions">
+      <button type="button" class="btn btn-sm" id="downloadUnsavedHousehold">Download unsaved copy</button>
+      <button type="button" class="btn btn-sm btn-primary" id="retryHouseholdSave">Retry save</button>
+    </div>
+  </section>
 
       <section class="app-page" id="page-dashboard">
         <p class="page-intro" id="dashboardIntro">Your money at a glance — what you're worth, how the month is going, and what needs doing.</p>
@@ -1192,6 +1200,21 @@
     <button type="submit" class="btn btn-primary">Unlock</button>
   </form>
 </div>
+<section class="lock-screen" id="householdRecovery" hidden role="main" aria-labelledby="householdRecoveryTitle">
+  <div class="lock-card">
+    <h1 id="householdRecoveryTitle" tabindex="-1">Recover your household</h1>
+    <p id="householdRecoveryHelp"></p>
+    <p id="householdRecoveryStatus" role="status" hidden></p>
+    <div class="household-recovery-actions" id="householdRecoveryActions">
+      <input type="file" id="householdRecoveryFile" accept=".json,.zip,.wpbackup,application/json,application/zip" hidden>
+      <button type="button" class="btn btn-primary" id="openHouseholdBackup">Open a backup file</button>
+      <button type="button" class="btn" id="restoreHouseholdDropbox">Restore from Dropbox</button>
+      <button type="button" class="btn" id="downloadDamagedHousehold">Download original copy</button>
+      <button type="button" class="btn btn-ghost" id="startEmptyHousehold">Start an empty household</button>
+    </div>
+    <button type="button" class="btn btn-ghost" id="reloadHouseholdRecovery">Try opening again</button>
+  </div>
+</section>
 <nav class="mobile-tabbar" id="mobileTabbar">
   <button type="button" class="mobile-tab" data-page="dashboard">
     <span class="mobile-tab-pill">

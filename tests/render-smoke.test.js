@@ -1256,7 +1256,7 @@ test("Keeping your data safe: backups, the folder option and the passcode", asyn
     assert.match(html, /data-sk="export"/);
     assert.match(html, /Needs Chrome or Edge/, "no folder API under Node");
     assert.match(html, /data-sk="pass-set">Set a passcode/);
-    assert.match(html, /doesn.t encrypt/);
+    assert.match(html, /Household data in this browser is stored without encryption/);
     assert.match(html, /data-sk="file-open">Open a backup file/);
     const noAttachments = safekeepingHtml(null, "2026-10-18", { total:0, available:0, bytes:0, missing:[] });
     assert.match(noAttachments, /data-empty="done">No receipts or invoices attached yet\./);

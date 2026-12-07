@@ -36,6 +36,12 @@ export function idb(mode, fn){
     };
   });
 }
+
+const RECOVERY_COPY = "householdRecovery";
+export function archiveDamagedHousehold(copy){ return idb("readwrite", store => store.put(copy, RECOVERY_COPY)); }
+export function hasArchivedHousehold(){ return idb("readonly", store => store.count(RECOVERY_COPY)).catch(() => 0); }
+export function archivedHousehold(){ return idb("readonly", store => store.get(RECOVERY_COPY)); }
+export function clearArchivedHousehold(){ return idb("readwrite", store => store.delete(RECOVERY_COPY)); }
 async function folderRecord(){
   if(!folderBackupSupported()) return null;
   const saved = await idb("readonly", s => s.get(KEY)).catch(() => null);

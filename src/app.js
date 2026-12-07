@@ -1,6 +1,6 @@
 import { wireFolds } from "./lib/folds.js";
 // v3.202.0 (item 233): first, so it is listening before any other module runs.
-import { state, storageAvailable, persist, setStatus } from "./state.js";
+import { state, startupStorageRecovery, persist } from "./state.js";
 import { confirmDialog } from "./lib/dialogs.js";
 import { localDateStr } from "./lib/format.js";
 import { showToast } from "./lib/toast.js";
@@ -46,7 +46,8 @@ import { wireData, wireFirstRun, buildDemoState, hasRealUserData } from "./compo
 import { wireNavigation, wireSubpages, wirePullToRefresh, wirePeriod, wireShortcuts, wireMoneyFields } from "./components/chromewiring.js";
 import { wireAdvice, wireBudgetHistory, wireTidy, wireBudgetSplit, wireAdjust } from "./components/budgettoolswiring.js";
 import { wireMoneyQuestions } from "./components/moneyquestionswiring.js";
-import { wireSafekeeping, keepNetWorthHistory } from "./components/safekeepingwiring.js";
+import { wireDevicePasscode, wireSafekeeping, keepNetWorthHistory } from "./components/safekeepingwiring.js";
+import { wireStartupStorageRecovery, wireStorageWriteRecovery } from "./components/storagewiring.js";
 import { wireReports } from "./components/reportswiring.js";
 import { wireNotifications } from "./components/notifpanel.js";
 import { wireAttentionLine } from "./components/attentionline.js";
@@ -59,6 +60,13 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   "use strict";
 
   applyTheme(getThemePref());
+  if(startupStorageRecovery){
+    wireDevicePasscode();
+    wireModalHistory();
+    wireStartupStorageRecovery();
+    document.getElementById("appLoading")?.remove();
+    return;
+  }
   wireProjections();
   wireTax();
   wireCalculators();
@@ -114,6 +122,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
 
 
   wireData();
+  wireStorageWriteRecovery();
   wireNavigation();
   wireMonthReview();
   wireSubpages();
@@ -181,7 +190,6 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   });
   wireAdvice();
 
-  if(!storageAvailable) setStatus(false, "Storage unavailable — export to keep changes");
   wireSuggestions();
 
   // Catch-all so the sticky header stays correct after ANY edit anywhere in the app,
@@ -300,7 +308,9 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   }
 })();
 
-wireNotifications();
-wireAttentionLine();
-wireUpdates();
-wireTour();
+if(!startupStorageRecovery){
+  wireNotifications();
+  wireAttentionLine();
+  wireUpdates();
+  wireTour();
+}

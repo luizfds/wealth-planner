@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-hH6lboAL5shPozODZEjQbAdBYQJ4CbozgDS9JdvCmdY='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-N0mv2usuaMErMZ/Nx8L/FQ2rBzriBTZDUIDO2LEb1d4='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wealth Planner — Import shared data</title>
 <meta name="robots" content="noindex">
@@ -93,6 +93,7 @@
     import { wireModalHistory } from "./src/components/overlays.js";
     import { confirmDialog } from "./src/lib/dialogs.js";
     import { STORAGE_KEY } from "./src/constants.js";
+    import { startupStorageRecovery } from "./src/state.js";
     import { readBackup, restoreQuestion, householdSummary, summaryIsEmpty } from "./src/calc/restore.js";
     import { readBackupSource, backupAttachmentSummary, missingBackupFilesText } from "./src/lib/backup.js";
     import { takeReceiptFiles } from "./src/calc/receipts.js";
@@ -100,6 +101,7 @@
     import { showToast } from "./src/lib/toast.js";
 
     wireModalHistory();
+    if(startupStorageRecovery) location.replace("index.html");
 
     // Landing here at all (share recipient or not) means the generic first-time-visitor
     // onboarding tutorial isn't the right thing to show if they later open the bare app —
@@ -119,7 +121,7 @@
     fileInput.addEventListener("change", async function(e){
       var file = e.target.files[0];
       fileInput.value = ""; // so re-picking the same file still fires "change" next time
-      if(!file) return;
+      if(!file || startupStorageRecovery) return;
       setStatus("Reading " + file.name + "…");
       try{
         const backup = await readBackupSource(file);

@@ -18,10 +18,11 @@ import { saveView, deleteView, applyView, FILTER_FIELDS } from "../calc/txviews.
 import { fmtCurrency0, fmtCurrency2, localDateStr, parseAmountInput } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { saveReceiptFile, openReceipt, pruneReceipts } from "../lib/receipts.js";
+import { hasArchivedHousehold } from "../lib/safekeeping.js";
 import { onHorizontalSwipe } from "../lib/swipe.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
-import { state, persist, commit, genId } from "../state.js";
+import { state, persist, commit, genId, storageWriteProblem } from "../state.js";
 import { txFilters, txSelect, transferForm, splitEditing, resetTxFilters, setTxGrid, txFilterPanel, transferHint, txViewForm } from "./cashflow.js";
 import { afterReceivedChange } from "./cashflowwiring.js";
 import { renderTransactions, addTransaction, deleteTransaction, renderActualVsPlannedPanel, setTransactionsShowAll, setTransactionsRange, modernTransactionRowOpen, transactionSummaryText, visibleSpendingIndices, budgetLineItems, transactionAccount } from "./expenses.js";
@@ -859,7 +860,10 @@ export function wireReceipts(){
       }
     }, function(err){ showToast((err && err.reason) || "Couldn't keep that file on this device"); });
   });
-  setTimeout(function(){ pruneReceipts(() => state).catch(function(){}); }, 4000);
+  // A damaged household may still refer to files absent from the restored backup.
+  setTimeout(async function(){
+    if(!await hasArchivedHousehold()) await pruneReceipts(() => storageWriteProblem ? null : state).catch(function(){});
+  }, 4000);
 }
 
 export { firstRunRoot, renderFirstRun, renderTxReviewBanner, saveTransfer };

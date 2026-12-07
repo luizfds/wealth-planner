@@ -3,15 +3,16 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 
 // Each case loads the real state singleton in a fresh device, including its hydration path.
-function device(code){
+function device(code, beforeImport = ""){
   const setup = `
     import assert from 'node:assert/strict';
     const entries = new Map();
     globalThis.localStorage = { getItem: k => entries.get(k) ?? null, setItem: (k,v) => entries.set(k,String(v)) };
     const elements = new Map();
     globalThis.document = {getElementById: id => {if(!elements.has(id)) elements.set(id,{}); return elements.get(id)}};
-    const m = await import('./src/state.js');
     const key = 'wealthPlanner.v1';
+    ${beforeImport}
+    const m = await import('./src/state.js');
   `;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", setup + code], { cwd: new URL("..", import.meta.url), encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -48,6 +49,45 @@ test("quota failure reports unsaved and never notifies successful-save listeners
   assert.match(elements.get('statusText').textContent,/Not saved/);
   assert.equal(m.persist(),false,'further edits must remain visibly unsaved');
 `));
+
+test("running out of space during startup preserves the readable household and permits a retry", () => device(`
+  assert.equal(m.startupStorageRecovery,null);
+  assert.equal(m.storageWriteProblem,'full');
+  assert.equal(m.state.income[0].what,'Example pay');
+  assert.equal(entries.get(key),original);
+  m.state.income[0].what='Edited pay';
+  assert.equal(m.hasPendingWork(),true);
+  full = false;
+  assert.equal(m.persist({background:true}),false);
+  assert.equal(entries.get(key),original);
+  assert.equal(m.retryHouseholdSave(),true);
+  assert.equal(m.storageWriteProblem,null);
+  assert.equal(JSON.parse(entries.get(key)).income[0].what,'Edited pay');
+`, `
+  const original = JSON.stringify({income:[{what:'Example pay',amount:1200}],home:{Example:[]}});
+  entries.set(key,original);
+  const write = localStorage.setItem;
+  let full = true;
+  localStorage.setItem = (k,v) => {
+    if(k === key && full) throw new DOMException('Storage full','QuotaExceededError');
+    write(k,v);
+  };
+`));
+
+for(const [kind, copy] of [["damaged", "{"], ["upgrade", JSON.stringify({income:[{what:"Example pay"}],home:{Example:{}}})]]){
+  test("a " + kind + " household stays on disk until a reviewed restore", () => device(`
+    assert.equal(m.startupStorageRecovery,${JSON.stringify(kind)});
+    assert.equal(m.damagedHouseholdCopy(),original);
+    assert.equal(m.persist(),false);
+    assert.equal(entries.get(key),original);
+    entries.set(key,'another tab');
+    assert.equal(m.saveRecoveredHousehold(m.defaultState()),'changed');
+    assert.equal(entries.get(key),'another tab');
+    entries.set(key,original);
+    assert.equal(m.saveRecoveredHousehold(m.defaultState()),'saved');
+    assert.deepEqual(JSON.parse(entries.get(key)).income,[]);
+  `, `const original=${JSON.stringify(copy)}; entries.set(key,original);`));
+}
 
 // #269: two tabs. "Another tab" here is a write straight into storage, as a storage event would report it.
 const otherTab = `

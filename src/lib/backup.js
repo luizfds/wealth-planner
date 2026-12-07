@@ -312,6 +312,9 @@ export function downloadBackupCopy(){
     return finishExport(file.body, "wealth-planner-unsaved-" + isoDateStamp() + file.extension, file.mime, msg);
   });
 }
+export function downloadDamagedHousehold(copy){
+  return finishExport(copy, "wealth-planner-recovery-" + isoDateStamp() + ".json", "application/json", "Recovery copy download started");
+}
 // On iPad/Android, a plain download link just dumps the file into Downloads with no
 // choice of where it goes — the same friction Import avoids by using the OS's native
 // file picker. navigator.canShare() lets us check, synchronously and before ever

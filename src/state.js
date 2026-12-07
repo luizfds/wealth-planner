@@ -1150,27 +1150,75 @@ export var MIGRATION_STEPS = [
 ];
 
 export function migrateState(s){
-  MIGRATION_STEPS.forEach(function(step){ step.run(s); });
+  for(const step of MIGRATION_STEPS){
+    try { step.run(s); }
+    catch(cause){ throw new Error("Household upgrade step " + step.n + " failed", { cause }); }
+  }
   if(!Array.isArray(s.recurringRules)) s.recurringRules = [];
   return s;
 }
 
 export var storageAvailable = true;
 export var state;
-try{
-  var raw = localStorage.getItem(STORAGE_KEY);
-  state = raw ? JSON.parse(raw) : defaultState();
-  if(!state || !state.income || !state.home) state = defaultState();
-  state = migrateState(state);
-  // Write back immediately (not debounced) so a one-time, non-idempotent migration (e.g. moving
-  // state.ip into state.properties) can't re-run and duplicate data on the next reload before the
-  // user has made any edit of their own to trigger the normal debounced persist().
-  // #269: only when that changed something — an unchanged copy rewritten is still a write other tabs hear.
-  var loaded = JSON.stringify(state);
-  if(loaded !== raw) localStorage.setItem(STORAGE_KEY, loaded);
-}catch(e){
+export let startupStorageRecovery = null;
+export let storageWriteProblem = null;
+const storageProblemListeners = [];
+export function onStorageWriteProblem(fn){ storageProblemListeners.push(fn); }
+function writeProblem(error){ return error?.name === "QuotaExceededError" ? "full" : "unavailable"; }
+function setWriteProblem(problem){
+  storageAvailable = !problem;
+  if(storageWriteProblem === problem) return;
+  storageWriteProblem = problem;
+  storageProblemListeners.forEach(fn => { try { fn(problem); } catch(e){} });
+}
+
+function parseHousehold(raw){
+  const parsed = JSON.parse(raw);
+  if(!Array.isArray(parsed?.income) || !parsed.home || typeof parsed.home !== "object" || Array.isArray(parsed.home)){
+    throw new Error("Invalid saved household");
+  }
+  return parsed;
+}
+
+let original = null;
+let storageRevision = null;
+try { original = localStorage.getItem(STORAGE_KEY); }
+catch { startupStorageRecovery = "unreadable"; }
+if(!startupStorageRecovery){
+  let candidate;
+  try { candidate = original === null ? defaultState() : parseHousehold(original); }
+  catch { startupStorageRecovery = "damaged"; }
+  if(candidate){
+    try { state = migrateState(candidate); }
+    catch { startupStorageRecovery = "upgrade"; }
+  }
+}
+if(startupStorageRecovery){
   storageAvailable = false;
   state = defaultState();
+}else{
+  storageRevision = original;
+  // A failed write-back leaves the valid household in memory and the prior bytes on disk.
+  const loaded = JSON.stringify(state);
+  if(loaded !== original){
+    try {
+      localStorage.setItem(STORAGE_KEY, loaded);
+      storageRevision = loaded;
+    } catch(e){ setWriteProblem(writeProblem(e)); }
+  }
+  original = null;
+}
+
+export function damagedHouseholdCopy(){ return original; }
+// Only a deliberate recovery can replace the unreadable copy. A second tab may have restored it
+// while the user was opening a backup, so compare the original bytes immediately before writing.
+export function saveRecoveredHousehold(household){
+  if(original === null || !startupStorageRecovery) return "unavailable";
+  try {
+    if(localStorage.getItem(STORAGE_KEY) !== original) return "changed";
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(household));
+    return "saved";
+  } catch(e){ return writeProblem(e); }
 }
 
 // v3.171.0: told when the whole copy is replaced (sync, a backup, sample data) — not an edit anyone made here.
@@ -1189,8 +1237,6 @@ export function setState(newState, source = "replace"){
 // #269: and another tab's save is adopted here when this tab has nothing in progress, rather than every
 // write anywhere (a startup save, a price refresh) stopping this tab saving. The guard stays the backstop:
 // a storage event tells tabs about each other, but localStorage can't make two writes atomic.
-var storageRevision = typeof raw === "string" ? raw : null;
-try { storageRevision = localStorage.getItem(STORAGE_KEY); } catch(e){}
 var ownRevision = null; // the copy this tab last wrote itself (not one it loaded or adopted)
 var lastSeen = storageRevision; // the newest saved copy this tab knows of: its own, adopted, or another tab's
 var ownWasBackground = false; // whether that own write was a background one (nothing anyone typed rides on it)
@@ -1216,7 +1262,7 @@ export function storageChangedElsewhere(){ return readStored() !== storageRevisi
 var pendingChecks = [];
 export function onPendingWork(fn){ pendingChecks.push(fn); }
 export function hasPendingWork(){
-  if(storageConflict) return true;
+  if(storageConflict || startupStorageRecovery || storageWriteProblem) return true;
   return pendingChecks.some(function(fn){ try { return !!fn(); } catch(e){ return true; } });
 }
 // Take the saved copy as this tab's own. Only when nothing is pending, or someone chose to.
@@ -1224,13 +1270,13 @@ var adoptedListeners = [];
 export function onAdopted(fn){ adoptedListeners.push(fn); }
 export function adoptStoredCopy(){
   var stored = readStored(), parsed = null;
-  try { parsed = stored ? JSON.parse(stored) : null; } catch(e){}
-  if(!parsed || !parsed.income || !parsed.home) return false;
+  if(stored === null || startupStorageRecovery || storageWriteProblem) return false;
+  try { parsed = migrateState(parseHousehold(stored)); } catch { return false; }
   storageRevision = stored;
   lastSeen = stored;
   ownRevision = null;
   storageConflict = false;
-  setState(migrateState(parsed), "adopted");
+  setState(parsed, "adopted");
   adoptedListeners.forEach(function(fn){ try { fn(); } catch(e){} });
   return true;
 }
@@ -1281,10 +1327,7 @@ export function onSaved(fn){ afterSave.push(fn); }
 // never raises the conflict — it catches up with the saved copy instead, when nothing here is pending.
 export function persist(opts, committing = false){
   stateVersion++;
-  if(!storageAvailable){
-    setStatus(false, "Not saved — storage unavailable");
-    return false;
-  }
+  if(startupStorageRecovery || (opts?.background && storageWriteProblem)) return false;
   try{
     if(opts && opts.background){
       if(storageChangedElsewhere()){
@@ -1308,17 +1351,20 @@ export function persist(opts, committing = false){
     ownRevision = next;
     ownWasBackground = !!(opts && opts.background);
     lastSeen = next;
+    setWriteProblem(null);
     setStatus(true, "Saved " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
     var saved = { background: ownWasBackground };
     afterSave.forEach(function(fn){ try { fn(saved); } catch(err){} });
     if(depositChanged && !committing) notifyCommit(["assets", "purchases", "transactions"]);
     return true;
   }catch(e){
-    storageAvailable = false;
-    setStatus(false, "Not saved — storage unavailable");
+    const problem = writeProblem(e);
+    setWriteProblem(problem);
+    setStatus(false, problem === "full" ? "Not saved — browser storage is full" : "Not saved — storage unavailable");
     return false;
   }
 }
+export function retryHouseholdSave(){ return !!storageWriteProblem && persist(); }
 // ---------------- Commits (v3.204.1, item 235c) ----------------
 // An edit says what it touched: commit(["transactions", "accounts"]) saves (persist) and tells everyone
 // listening (onCommit) which parts of `state` changed — top-level keys — so a view that reads none of them

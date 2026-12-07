@@ -6920,6 +6920,139 @@ const JOURNEYS = {
     }
     await other.close();
   },
+  async storagerecovery(page){
+    await quiet(page);
+    const backup = await page.evaluate(() => localStorage.getItem('wealthPlanner.v1'));
+    const savedBudget = JSON.parse(backup).shared[0].amount;
+    const photos = process.env.STORAGE_RECOVERY_SHOTS;
+    if(photos) fs.mkdirSync(photos,{recursive:true});
+    const shot = async (target, name) => {
+      if(photos) await target.screenshot({path:path.join(photos,name+'.png'),animations:'disabled'});
+    };
+    const startBroken = async (raw, cloud, pin = "") => {
+      const ctx = await browser.newContext({viewport:{width:390,height:844},colorScheme:'dark',serviceWorkers:'block'});
+      await ctx.route(/fonts\.(googleapis|gstatic)\.com|docs\.google\.com|coingecko|frankfurter|dropboxapi|anthropic/,r=>r.abort());
+      const salt = '5f'.repeat(16);
+      const hash = pin && Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin))).toString('hex');
+      await ctx.addInitScript(({raw, cloud, salt, hash}) => {
+        if(sessionStorage.getItem('recoveryTestStarted')) return;
+        sessionStorage.setItem('recoveryTestStarted','1');
+        localStorage.setItem('wealthPlanner.hasSeenIntro','1');
+        localStorage.setItem('wealthPlanner.tour','skipped');
+        localStorage.setItem('wealthPlanner.v1',raw);
+        if(hash) localStorage.setItem('wealthPlanner.passcode',JSON.stringify({salt,hash}));
+        if(cloud){
+          localStorage.setItem('wealthPlanner.dropbox',JSON.stringify({access:'example-token',expiresAt:Date.now()+3600000}));
+          localStorage.setItem('wealthPlanner.sync',JSON.stringify({on:true,via:'dropbox',base:4,dirty:true}));
+        }
+      },{raw, cloud, salt, hash});
+      return {ctx,target:await ctx.newPage()};
+    };
+
+    const damaged = '{"income":[{"what":"Incomplete copy"}';
+    const disk = await startBroken(damaged,false,'4821');
+    try {
+      const target = disk.target;
+      await target.goto(base+'/welcome.html');
+      const lock = target.getByRole('dialog',{name:'Wealth Planner is locked'});
+      await lock.waitFor();
+      check(await target.locator('#householdRecovery').isHidden(),'recovery was available before unlocking the app');
+      await lock.getByLabel('Passcode').fill('4821');
+      await lock.getByRole('button',{name:'Unlock',exact:true}).click();
+      await target.getByRole('heading',{name:'Recover your household'}).waitFor();
+      check(await target.locator('.app-shell').isHidden(),'the recovery screen showed an empty household');
+      check(await target.evaluate(()=>localStorage.getItem('wealthPlanner.v1'))===damaged,'opening recovery replaced the original');
+      await shot(target,'01-damaged-household');
+      const pending = target.waitForEvent('download');
+      await target.locator('#downloadDamagedHousehold').click();
+      check(fs.readFileSync(await (await pending).path(),'utf8')===damaged,'the original download changed the bytes');
+      const fileInput = target.locator('#householdRecoveryFile');
+      await fileInput.setInputFiles({name:'example-backup.json',mimeType:'application/json',buffer:Buffer.from(backup)});
+      await answerDialog(target,false);
+      check(await target.evaluate(()=>localStorage.getItem('wealthPlanner.v1'))===damaged,'cancelling recovery replaced the original');
+      await fileInput.setInputFiles({name:'example-backup.json',mimeType:'application/json',buffer:Buffer.from(backup)});
+      await target.getByRole('dialog',{name:'Recover your household'}).waitFor();
+      await shot(target,'02-confirm-restore');
+      await answerDialog(target,true);
+      await ready(target,'the recovered app to open');
+      check(await stored(target,'state.shared[0].amount')===savedBudget,'restoring the backup lost the household');
+      check(await target.evaluate(async()=> (await import('/src/lib/safekeeping.js')).archivedHousehold())===damaged,'the restored app did not keep the original');
+      await go(target,'settings','data-accounts-sub','preferences');
+      await openPrefs(target);
+      const original = target.locator('[data-sk="download-recovery"]');
+      await original.waitFor();
+      await original.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await shot(target,'03-original-copy');
+    } finally { await disk.ctx.close(); }
+
+    const upgrade = JSON.stringify({income:[{what:'Example pay'}],home:{Example:{}}});
+    const cloud = await startBroken(upgrade,true);
+    try {
+      const passphrase = 'example recovery passphrase';
+      const envelope = await page.evaluate(async ({backup,passphrase}) => {
+        const {bufToBase64,deriveBackupKey} = await import('/src/lib/backup.js');
+        const {makeEnvelope} = await import('/src/calc/syncfile.js');
+        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await deriveBackupKey(passphrase,salt);
+        const bytes = await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(backup));
+        return makeEnvelope({rev:4,savedBy:'example-device',savedAt:'2026-11-03T05:00:00Z'},
+          {salt:bufToBase64(salt),iv:bufToBase64(iv),ciphertext:bufToBase64(bytes)});
+      },{backup,passphrase});
+      const endpoints = [];
+      // The normal app checks the Statements inbox once it reloads. Keep that request synthetic too.
+      await cloud.ctx.route('https://api.dropboxapi.com/2/files/list_folder', route => route.fulfill({json:{entries:[],has_more:false}}));
+      await cloud.ctx.route('https://content.dropboxapi.com/2/files/*', route => {
+        const endpoint = new URL(route.request().url()).pathname;
+        endpoints.push(endpoint);
+        return endpoint.endsWith('/download') ? route.fulfill({json:envelope}) : route.fulfill({status:409});
+      });
+      const target = cloud.target;
+      await target.goto(base+'/?mock=1');
+      await target.getByText('This version couldn’t finish upgrading',{exact:false}).waitFor();
+      check(!endpoints.length,'automatic sync ran against a failed upgrade');
+      await target.locator('#restoreHouseholdDropbox').click();
+      await target.getByRole('dialog',{name:'Unlock the Dropbox copy'}).waitFor();
+      await answerDialog(target,true,passphrase);
+      await target.getByRole('dialog',{name:'Recover your household'}).waitFor();
+      check(await target.evaluate(()=>localStorage.getItem('wealthPlanner.v1'))===upgrade,'reading the Dropbox copy replaced the original');
+      await answerDialog(target,true);
+      await ready(target,'the household restored from Dropbox');
+      check(await stored(target,'state.shared[0].amount')===savedBudget,'the Dropbox restore did not recover the household');
+      check(endpoints.length>0 && endpoints.every(url=>url.endsWith('/download')),'recovery wrote to Dropbox');
+      check(await target.evaluate(()=> !JSON.parse(localStorage.getItem('wealthPlanner.sync')).on && !!localStorage.getItem('wealthPlanner.dropbox')),'recovery did not pause sync while keeping the connection');
+    } finally { await cloud.ctx.close(); }
+
+    await go(page,'expenses','data-expenses-sub','spending');
+    const previous = await page.evaluate(()=>localStorage.getItem('wealthPlanner.v1'));
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      window.__householdStorageFull = true;
+      Storage.prototype.setItem = function(key,value){
+        if(window.__householdStorageFull && this===localStorage && key==='wealthPlanner.v1') throw new DOMException('Storage full','QuotaExceededError');
+        return write.call(this,key,value);
+      };
+    });
+    await page.locator('#quickLogBtn').click();
+    await page.locator('#quickLogAmount').fill('73.50');
+    await page.locator('#quickLogNote').fill('Example recovery purchase');
+    await page.locator('[data-qlog-submit]').click();
+    await page.locator('#storageWriteRecovery').waitFor();
+    check(await page.evaluate(()=>localStorage.getItem('wealthPlanner.v1'))===previous,'a failed save changed the last stored copy');
+    const pending = page.waitForEvent('download');
+    await page.locator('#downloadUnsavedHousehold').click();
+    const data = [...fs.readFileSync(await (await pending).path())];
+    const recovered = await page.evaluate(async bytes=>{
+      const {readBackupSource} = await import('/src/lib/backup.js');
+      return (await readBackupSource(new Blob([new Uint8Array(bytes)]))).parsed.transactions.some(row=>row.what==='Example recovery purchase');
+    },data);
+    check(recovered,'the unsaved backup missed the purchase');
+    await page.locator('#storageWriteRecovery').evaluate(el=>el.scrollIntoView({block:'center'}));
+    await shot(page,'04-browser-storage-full');
+    await page.evaluate(()=>{window.__householdStorageFull=false;});
+    await page.locator('#retryHouseholdSave').click();
+    await page.locator('#storageWriteRecovery').waitFor({state:'hidden'});
+    check(await stored(page,"state.transactions.some(t=>t.what==='Example recovery purchase')"),'retry did not save the purchase');
+  },
   async datasafety(page){
     await page.evaluate(async () => { const m = await import('/src/state.js'); m.state.shared[0].amount = 147; m.commit(['shared']); });
     // A real reload: waiting on data-wp-ready alone could pass on the old page before the new one loads (#269).

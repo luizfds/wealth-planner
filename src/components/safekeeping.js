@@ -1,6 +1,6 @@
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
-import { folderBackupSupported, folderBackupStatus, passcodeSet } from "../lib/safekeeping.js";
+import { folderBackupSupported, folderBackupStatus, hasArchivedHousehold, passcodeSet } from "../lib/safekeeping.js";
 import { syncLocal, syncVia } from "../lib/foldersync.js";
 import { appKey, dropboxConnected, keyIsBuiltIn, redirectUri } from "../lib/dropbox.js";
 import { escapeAttr } from "../lib/html.js";
@@ -76,7 +76,7 @@ function folderBackupHtml(folder, syncEnabled){
 }
 
 // ---------------- Settings → Preferences → Keeping your data safe (v3.63.0) ----------------
-export function safekeepingHtml(folderInfo, today, attachments){
+export function safekeepingHtml(folderInfo, today, attachments, recoveryCopy = false){
   today = today || localDateStr();
   var sl = syncLocal(), via = syncVia();
   var folderName = folderInfo?.name;
@@ -85,11 +85,12 @@ export function safekeepingHtml(folderInfo, today, attachments){
   var backup = '<div class="sk-block"><b>Backups</b>' +
     (last ? '<p class="ledger-note" style="margin:2px 0 8px">Last backup ' + escapeAttr(fmtDate(last)) + (age > 30 ? " — " + age + " days ago, worth making a new one." : ".") + '</p>'
       : emptyStateHtml("No backup yet. Everything lives only in this browser; a backup file is how it survives a cleared browser or a new device.", { beside: true })) +
-    '<button type="button" class="btn btn-sm" data-sk="export">Back up now</button></div>';
+    '<button type="button" class="btn btn-sm" data-sk="export">Back up now</button>' +
+    (recoveryCopy ? '<p class="ledger-note">This browser kept the original local copy from the last recovery.</p><div class="sk-attachment-actions"><button type="button" class="btn btn-sm" data-sk="download-recovery">Download original copy</button><button type="button" class="btn btn-sm btn-danger" data-sk="remove-recovery">Remove recovery copy</button></div>' : '') + '</div>';
   var folder = folderBackupHtml(folderInfo, sl.on);
   var lock = '<div class="sk-block"><b>Passcode</b><p class="ledger-note" style="margin:2px 0 8px">' +
     (passcodeSet() ? "On — the app asks for it each time it's opened in a new tab or window, on this device." : "Off. A passcode asks before showing anything each time the app is opened on this device.") +
-    ' It keeps a casual look out on a shared computer; it doesn\'t encrypt what\'s stored in the browser. For that, use a passphrase on your backups.</p>' +
+    ' The passcode locks the app screen. Household data in this browser is stored without encryption. You can use a passphrase to encrypt backups and sync copies.</p>' +
     (passcodeSet() ? '<button type="button" class="btn btn-sm btn-ghost" data-sk="pass-change">Change passcode</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="pass-off">Turn off</button> <button type="button" class="btn btn-sm btn-ghost" data-sk="lock-now">Lock now</button>'
       : '<button type="button" class="btn btn-sm" data-sk="pass-set">Set a passcode</button>') + '</div>';
   // v3.71.0: two devices. A computer with the folder offers the newest copy in it (and says when
@@ -136,7 +137,7 @@ export function renderSafekeeping(){
       errorLogHtml(errorLog(), escapeAttr);
   };
   if(!el.hasChildNodes()) keepUi(function(){ el.innerHTML = safekeepingHtml(null) + storage(); });
-  return Promise.all([folderBackupStatus(), attachmentCheck(state).catch(() => ({ error:true }))]).then(function([folder, check]){
-    if(draw === latestDraw) keepUi(function(){ el.innerHTML = safekeepingHtml(folder, null, check) + storage(); });
+  return Promise.all([folderBackupStatus(), attachmentCheck(state).catch(() => ({ error:true })), hasArchivedHousehold()]).then(function([folder, check, recoveryCopy]){
+    if(draw === latestDraw) keepUi(function(){ el.innerHTML = safekeepingHtml(folder, null, check, recoveryCopy) + storage(); });
   });
 }

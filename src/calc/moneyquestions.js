@@ -925,12 +925,18 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
   return answered;
 }
 
-// "When did I last visit Fern Grocer?" — the ledger knows every visit date:
-// the most recent matching transaction, or a plain "no spending logged" when
-// there is none. A trailing "on Monday" restricts the search to that weekday.
-// Only the last visit is answered; "when was the first time" stays unanswered.
-function answerLastVisit(text,dates,household,lines,categories,today){
-  const match = text.match(/^when (?:did (?:i|we) last (?:visit|go to|shop at|eat at|buy (?:something |anything )?at)|was the last time (?:i|we) (?:visited|went to|shopped at|ate at|bought (?:something |anything )?at)) (.+?)(?: on (monday|tuesday|wednesday|thursday|friday|saturday|sunday))?$/);
+// "When did I last visit Fern Grocer?" / "When was the first time I visited
+// Fern Grocer?" — the ledger knows every visit date: the most recent or the
+// earliest matching transaction, or a plain "no spending logged" when there
+// is none. A trailing "on Monday" restricts the search to that weekday.
+const visitVerbs = "(?:visit|go to|shop at|eat at|buy (?:something |anything )?at)";
+const visitedVerbs = "(?:visited|went to|shopped at|ate at|bought (?:something |anything )?at)";
+const visitWeekday = "(monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
+function answerVisit(text,dates,household,lines,categories,today,first){
+  const when = first
+    ? "(?:did (?:i|we) first "+visitVerbs+"|was the first time (?:i|we) "+visitedVerbs+")"
+    : "(?:did (?:i|we) last "+visitVerbs+"|was the last time (?:i|we) "+visitedVerbs+")";
+  const match = text.match(new RegExp("^when "+when+" (.+?)(?: on "+visitWeekday+")?$"));
   if(!match) return null;
   // An explicit period in the question ("last month", a full date) is not
   // part of the subject — decline rather than answer for the wrong shop.
@@ -959,21 +965,29 @@ function answerLastVisit(text,dates,household,lines,categories,today){
     line:resolved.kind === "line" && resolved.ids.length === 1 ? resolved.value : "",
     ...(resolved.kind === "merchant" ? {merchant:resolved.value} : {}) };
   const context = { intent:"spending", month:today.slice(0,7), scope:resolved, account:null, previous:null, window:null };
-  const last = rows[rows.length-1];
-  if(!last){
-    const first = (household.transactions || []).map(row=>row?.date).filter(Boolean).sort()[0] || today;
+  const visit = first ? rows[0] : rows[rows.length-1];
+  if(!visit){
+    const earliest = (household.transactions || []).map(row=>row?.date).filter(Boolean).sort()[0] || today;
     return reply("No spending logged · "+label,
       weekday==null ? "No "+label+" purchases in your logged spending." :
         "No "+label+" purchases on a "+weekdays[weekday]+" in your logged spending.",
-      [], {...source,from:first,to:today}, context);
+      [], {...source,from:earliest,to:today}, context);
   }
-  const date = last.date;
+  const date = visit.date;
   const dayRows = rows.filter(row=>row.date===date);
   const total = sum(dayRows);
-  return reply("Last visit · "+fullDate(date)+" · "+label,
-    "Most recent "+label+" purchase"+(dayRows.length>1 ? "s" : "")+": "+money(total)+".",
+  return reply((first ? "First" : "Last")+" visit · "+fullDate(date)+" · "+label,
+    (first ? "First " : "Most recent ")+label+" purchase"+(dayRows.length>1 ? "s" : "")+": "+money(total)+".",
     [{label:label+" · "+fullDate(date),value:money(total)}],
     {...source,from:date,to:date}, {...context,month:date.slice(0,7)});
+}
+
+function answerLastVisit(text,dates,household,lines,categories,today){
+  return answerVisit(text,dates,household,lines,categories,today,false);
+}
+
+function answerFirstVisit(text,dates,household,lines,categories,today){
+  return answerVisit(text,dates,household,lines,categories,today,true);
 }
 
 // The question chooses from a small set of read-only calculations. The answer describes
@@ -1008,9 +1022,12 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   // "When did I last visit Fern Grocer?" is answered from the ledger — the
   // most recent matching transaction — not by the generic fallback. It runs
   // before the invalid-date reply because "on Monday" in the question makes
-  // the date parser refuse it.
+  // the date parser refuse it. "When was the first time I visited…?" is the
+  // same question at the other end of the ledger.
   const lastVisit = answerLastVisit(text,dates,household,lines,categories,today);
   if(lastVisit) return lastVisit;
+  const firstVisit = answerFirstVisit(text,dates,household,lines,categories,today);
+  if(firstVisit) return firstVisit;
   // "on Monday and Tuesday" names two days: the most recent of each, as one
   // range. Parsed here, on the spending path only — a bills question with the
   // same words means the coming days, not the last ones, so the bills branch

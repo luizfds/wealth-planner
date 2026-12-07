@@ -230,8 +230,9 @@ const st = (page, expr) => page.evaluate(new Function("return import('/src/state
 // #269: what's in storage, as opposed to the tab's own copy; a second tab on the same household, settled (its own
 // startup and refreshes done); a save made in a tab; a budget line's name typed in its editor, left or not.
 const stored = (page, expr) => page.evaluate(new Function("var state = JSON.parse(localStorage.getItem('wealthPlanner.v1')); return (" + expr + ");"));
-async function secondTab(page){
+async function secondTab(page, fixedTime){
   const other = nameWaits(await page.context().newPage());
+  if(fixedTime) await other.clock.setFixedTime(fixedTime);
   await other.goto(base + "/index.html");
   // Its startup and its reads done, by the app's own word. (This waited on Playwright's "networkidle", which three
   // times in some 150 runs never arrived: 249 requests made, none in flight, thirty seconds, time out.)
@@ -7068,7 +7069,18 @@ const JOURNEYS = {
     await ready(page,'the reloaded household');
     check(await stored(page,"state.shared.find(line=>line.id==='demo-groceries').what")==='Example kept on reload','immediate reload lost the last valid edit');
 
-    const other = await secondTab(page);
+    // Both copies represent the same day, including net-worth snapshots written on startup.
+    const other = await secondTab(page, new Date(TODAY));
+    const waitForMerge = async step => {
+      try { await page.locator('#storageConflict').waitFor({state:'hidden'}); }
+      catch(error){
+        const feedback = await page.evaluate(() => [
+          document.querySelector('dialog[open]')?.innerText, document.querySelector('#toastWrap')?.innerText,
+          document.querySelector('#storageConflict')?.innerText
+        ].filter(Boolean).join(' | '));
+        throw new Error(step + ' did not complete. ' + feedback, {cause:error});
+      }
+    };
     try {
       const openBudgetRow = async () => {
         await typeLineName(page,lineId,await stored(page,"state.shared.find(line=>line.id==='demo-groceries').what"),false);
@@ -7090,8 +7102,8 @@ const JOURNEYS = {
         state.shared[1].what = 'Example other tab rename';
         commit(['shared']);
       }, 425);
-      await page.locator('[data-storage-review]').click();
-      await page.locator('#storageConflict').waitFor({state:'hidden'});
+      await page.locator('[data-storage-review]').press('Enter');
+      await waitForMerge('Combining edits to different fields');
       check(await savedAmount()===425 && await stored(page,'state.shared[1].what')==='Example other tab rename','combining different fields lost a tab’s edit');
       await other.waitForFunction(()=>import('/src/state.js').then(m=>m.state.shared[0].amount===425));
 
@@ -7100,7 +7112,7 @@ const JOURNEYS = {
         state.shared[0].amount = 475;
         commit(['shared']);
       }, 450);
-      await page.locator('[data-storage-review]').click();
+      await page.locator('[data-storage-review]').press('Enter');
       const dialog = page.getByRole('dialog',{name:'Combine two copies'});
       await dialog.waitFor();
       const ours = dialog.getByRole('radio',{name:/This tab\s*450/});
@@ -7111,7 +7123,7 @@ const JOURNEYS = {
       check(await dialog.isVisible() && await savedAmount()===475,'the dialog picked a value without an explicit choice');
       await ours.check();
       await dialog.getByRole('button',{name:'Combine',exact:true}).click();
-      await page.locator('#storageConflict').waitFor({state:'hidden'});
+      await waitForMerge('Combining edits to the same field');
       check(await savedAmount()===450,'the chosen amount did not save');
     } finally { await other.close(); }
 

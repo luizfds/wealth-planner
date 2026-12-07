@@ -1854,7 +1854,7 @@ const JOURNEYS = {
     const touch=await fresh({touch:true});
     try{
       await quiet(touch.page);await go(touch.page,'expenses','data-expenses-sub','spending');
-      await touch.page.evaluate(()=>{File.prototype.text=()=>Promise.reject(new Error('Synthetic touch read failure'));});
+      await touch.page.evaluate(()=>{for(const method of ['text','arrayBuffer'])File.prototype[method]=()=>Promise.reject(new Error('Synthetic touch read failure'));});
       await touch.page.setInputFiles('#bankImportFile',{name:'touch.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
       await waited(touch.page,()=>!!document.querySelector('[data-bank-read-retry]'),'touch error');
       await touch.page.locator('[data-bank-read-retry]').tap();await waited(touch.page,()=>!!document.querySelector('[data-bank-read-retry]'),'touch retry');

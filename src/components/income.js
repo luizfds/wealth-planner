@@ -1,9 +1,9 @@
 import { state } from "../state.js";
-import { FREQS, INCOME_TYPES, SUPER_MODES, SACRIFICE_MODES, MAX_SUPER_BASE, MONTH_NAMES, sacrificeModeToLabel, sacrificeLabelToMode, deductionName } from "../constants.js";
+import { FREQS, INCOME_TYPES, SUPER_MODES, SACRIFICE_MODES, MONTH_NAMES, sacrificeModeToLabel, sacrificeLabelToMode, deductionName } from "../constants.js";
 import { formatMoney } from "../lib/field.js";
 import { periodsOf, sumField, nextPayDate, payScheduleKindFor, daysUntil, WEEKDAY_NAMES, householdYearWindow, isActiveOn } from "../calc/ledger.js";
 import { ipNetResultAnnual, ipDepreciationAnnual, ipOwnershipMismatches, propertyOwnershipTotal, fyLabel } from "../calc/property.js";
-import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts, statutorySuperGuaranteeRate } from "../calc/tax.js";
+import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts, statutorySuperGuaranteeRate, maximumSuperBase } from "../calc/tax.js";
 import { claimItems } from "../calc/claims.js";
 import { projectWithholding } from "../calc/withholding.js";
 import { renderJuneMoves } from "./junemoves.js";
@@ -923,7 +923,7 @@ function taxPersonFrontBodyHtml(person, r){
       ) +
     '</div>' +
     '<div class="tax-cap-note tax-div293-note warn"' + (r.div293Tax > 0.5 ? '' : ' hidden') + '>Division 293: your income is over the $250,000 threshold, so an extra 15% applies to ' + fmtCurrency0.format(Math.min(r.totalConcessional, r.capAvailable)) + ' of low-tax super contributions — ' + fmtCurrency0.format(r.div293Tax) + '/yr, assessed separately by the ATO (not included in the take-home estimate above).</div>' + taxNoteHelpHtml("div293", r.div293Tax > 0.5) +
-    '<div class="tax-cap-note tax-mscb-note"' + (r.superOverCap ? '' : ' hidden') + '>Your ordinary earnings are over the ' + fmtCurrency0.format(MAX_SUPER_BASE) + '/yr Maximum Super Contribution Base, so employer super isn\'t compulsory on the excess — SG above is capped accordingly.</div>' + taxNoteHelpHtml("mscb", r.superOverCap) +
+    '<div class="tax-cap-note tax-mscb-note"' + (r.superOverCap ? '' : ' hidden') + '>Your ordinary earnings are over the ' + fmtCurrency0.format(maximumSuperBase(r.fy)) + '/yr Maximum Super Contribution Base, so employer super isn\'t compulsory on the excess — SG above is capped accordingly.</div>' + taxNoteHelpHtml("mscb", r.superOverCap) +
     // HELP is its own note rather than a line in the cap note above, because it isn't a super
     // figure and it isn't a tax — it's a debt repayment coming out of the same pay. The "next
     // threshold" line is the point: the rate applies to the whole income, so crossing one costs

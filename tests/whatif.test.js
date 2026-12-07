@@ -36,7 +36,12 @@ test("each slider moves the line the way it should", function(){
     assert.ok(end({ investReturnRate: 9 }) > saved, "a better return ends higher");
     assert.ok(end({ retireAge: 55 }) < saved, "retiring at 55 ends lower than working on");
     var at = previewSeries("Today", Object.assign(whatIfDefaults(), { retireAge: 55 }), 25);
-    assert.ok(at[20].y < at[16].y, "after retiring at 55 (year 16) savings are drawn on");
+    // After retiring at 55 (year 16) the yearly gain collapses: the pay — and the super
+    // contributions on it — stop, so the pot grows only by what its return leaves after the
+    // draw, instead of by a working year's surplus. The pot itself need not fall: with the
+    // contributions now counted (item 277) it is big enough that its return roughly covers
+    // the draw, so the shape to assert is the collapse, not a decline.
+    assert.ok(at[17].y - at[16].y < (at[15].y - at[14].y) / 4, "after retiring at 55 (year 16) the yearly gain collapses: " + (at[17].y - at[16].y) + " vs " + (at[15].y - at[14].y));
   });
 });
 

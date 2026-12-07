@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state, setState, migrateState } from "../src/state.js";
 import { computeNetWorthSeries, recalcComputedItems, scenarioLegChanges } from "../src/calc/engine.js";
+import { annualSuperContributions } from "../src/calc/tax.js";
 import { setPlanningAge } from "../src/calc/people.js";
 
 function household(changes){
@@ -24,10 +25,16 @@ function run(changes, fn){ var keep = state; try { setState(household(changes));
 test("bought when cash reaches the deposit: the first year cash starts at $150,000 or more", function(){
   run([unit({ when: "cash", whenCash: 150000 })], function(){
     var today = computeNetWorthSeries("Today", 20), wait = computeNetWorthSeries("Wait", 20);
-    // Cash at the start of year y is the end of year y − 1 in a household that hasn't bought yet — here
-    // all of it cash (no super, no shares), so the projection's investments are the cash.
+    // Cash at the start of year y is the end of year y − 1 in a household that hasn't bought yet —
+    // but the projection's investments now include future super contributions (item 277), which
+    // are not cash for a deposit, so strip them (with the year's growth) to get the cash.
+    var contrib = annualSuperContributions();
+    var rate = (Number(state.projection.investReturnRate) || 0) / 100;
     var expected = null;
-    for(var y = 1; y <= 20; y++){ if(today[y - 1].investments >= 150000){ expected = y; break; } }
+    for(var y = 1; y <= 20; y++){
+      var superInIt = rate > 0 ? contrib * ((Math.pow(1 + rate, y - 1) - 1) / rate) : contrib * (y - 1);
+      if(today[y - 1].investments - superInIt >= 150000){ expected = y; break; }
+    }
     assert.ok(expected > 1 && expected < 15, "the fixture saves its way to the deposit: year " + expected);
     assert.equal(wait.triggers.ip, expected);
     for(var k = 0; k < expected; k++) assert.equal(Math.round(wait[k].y), Math.round(today[k].y), "the same as today until it's bought (year " + k + ")");

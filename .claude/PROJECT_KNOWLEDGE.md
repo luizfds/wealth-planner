@@ -951,10 +951,12 @@ be reverted without touching the others.
 - **Division 293** (`tax.js`, inside `computePersonTax`) — simplified to taxable income + low-tax
   concessional contributions vs. the $250k threshold; doesn't model reportable fringe benefits or
   net investment losses.
-- **Maximum Super Contribution Base** (`constants.js: MAX_SUPER_BASE`) — one annual ceiling under
-  the "Payday Super" reform (effective 1 July 2026), applied once per person across all their
-  Gross income rows combined (not per-row, not per-employer — this app doesn't model separate
-  employers). Indexed each financial year.
+- **Maximum Super Contribution Base** (`calc/tax.js: maximumSuperBase`, `constants.js:
+  MAX_SUPER_BASES`) — year-dependent: an annual figure from 1 July 2026 under "Payday Super"
+  ($270,830 = concessional cap × 100 ÷ SG rate), quarterly figures before that as annual
+  equivalents ($250,000 for 2025–26, $260,280 for 2024–25). Applied once per person across all
+  their Gross income rows combined (not per-row, not per-employer — this app doesn't model
+  separate employers). Indexed each financial year.
 - **Stamp duty** (`calc/property.js`) is only modeled precisely for NSW and VIC
   (`constants.js: STAMP_DUTY_BRACKETS`, `FHB_RULES`); other states return `null` from
   `standardStampDuty()` and the UI falls back to a manual entry field. Don't silently extend this

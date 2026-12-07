@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { MAX_SUPER_BASE, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES, CONCESSIONAL_CAPS } from "../constants.js";
+import { MAX_SUPER_BASES, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES, CONCESSIONAL_CAPS } from "../constants.js";
 import { periodsOf, resolveSharedAmount, householdYearWindow, isActiveOn, overlapDaysInclusive, activeShareOfWindow } from "./ledger.js";
 import { ipNetResultAnnual, personIpResultAnnual, ipProperties, propertyOwnershipPct } from "./property.js";
 import { incomeStatementTotals, interestIncome, rentalSchedule, yearDeductions } from "./taxyear.js";
@@ -37,6 +37,14 @@ export function statutorySuperGuaranteeRate(fy = currentTaxFy()){
   // For years before the published schedule, use its earliest rate, as with the other tax tables.
   var band = SUPER_GUARANTEE_RATES.find(function(entry){ return Number(fy) >= entry.from; });
   return (band || SUPER_GUARANTEE_RATES[SUPER_GUARANTEE_RATES.length - 1]).rate;
+}
+
+// The Maximum Super Contribution Base for a financial year — the same "latest band applies"
+// shape as statutorySuperGuaranteeRate. Defaults to the current tax year when no year is given.
+export function maximumSuperBase(fy){
+  var year = fy != null ? Number(fy) : currentTaxFy();
+  var band = MAX_SUPER_BASES.find(function(entry){ return year >= entry.from; });
+  return (band || MAX_SUPER_BASES[MAX_SUPER_BASES.length - 1]).base;
 }
 
 export function superGuaranteeRate(fy){
@@ -1141,8 +1149,9 @@ export function personSuperRows(person, opts){
   });
   var ordinaryEarnings = uncapped.reduce(function(s, r){ return s + (r.split.superApplies ? r.split.cashPortion : 0); }, 0);
   var uncappedTotalSg = uncapped.reduce(function(s, r){ return s + r.split.sg; }, 0);
-  var overCap = ordinaryEarnings > MAX_SUPER_BASE;
-  var scale = (overCap && uncappedTotalSg > 0) ? (MAX_SUPER_BASE * sgRate) / uncappedTotalSg : 1;
+  var maxBase = maximumSuperBase(opts?.fy);
+  var overCap = ordinaryEarnings > maxBase;
+  var scale = (overCap && uncappedTotalSg > 0) ? (maxBase * sgRate) / uncappedTotalSg : 1;
   var finalRows = uncapped.map(function(r){
     if(!r.split.superApplies || !overCap) return { row: r.row, annual: r.annual, sg: r.split.sg, cashPortion: r.split.cashPortion };
     var cappedSg = r.split.sg * scale;
@@ -1389,4 +1398,15 @@ export function computePersonTax(person, opts){
     contributionsTax: contributionsTax, superNet: superNet, excessSuperOffset: excessSuperOffset, marginalRate: marginalRateAU(taxable, fy),
     div293Income: div293Income, div293Tax: div293Tax, superOverCap: inc.superOverCap
   };
+}
+
+// Net annual super contributions across everyone with income — employer SG plus salary sacrifice,
+// after the 15% contributions tax, which is what actually lands in the account. One place for
+// the sum: the FIRE simulation and the projection both read this, so the two paths agree on
+// what a working year adds to super.
+export function annualSuperContributions(){
+  return getTaxPeople().reduce(function(sum, person){
+    var t = computePersonTax(person);
+    return sum + (t.superNet || 0);
+  }, 0);
 }

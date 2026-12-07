@@ -1,4 +1,5 @@
-import { fireSettings, fireWealthSplit, realReturnRate, annualSuperContributions, simulateRetirementAt, retirementPropertyByAge, fireAnnualExpenses, fireAnnualSavings, earliestWorkableRetirementAge } from "./fire.js";
+import { fireSettings, fireWealthSplit, realReturnRate, simulateRetirementAt, retirementPropertyByAge, fireAnnualExpenses, fireAnnualSavings, earliestWorkableRetirementAge } from "./fire.js";
+import { annualSuperContributions } from "./tax.js";
 
 // ---------------- The retirement plan (v3.73.0) ----------------
 //

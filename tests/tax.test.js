@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { incomeTaxAU, marginalRateAU, medicareLevyAU, currentTaxFy, personSuperRows, statutorySuperGuaranteeRate, superGuaranteeRate, statutoryConcessionalCap } from "../src/calc/tax.js";
+import { incomeTaxAU, marginalRateAU, medicareLevyAU, currentTaxFy, personSuperRows, maximumSuperBase, statutorySuperGuaranteeRate, superGuaranteeRate, statutoryConcessionalCap } from "../src/calc/tax.js";
 
 // Expected figures pinned to the AU_TAX_BRACKETS table in src/constants.js — update alongside
 // it if the brackets are re-indexed for a new financial year.
@@ -1239,4 +1239,29 @@ test("standard concessional caps follow the published financial year", () => {
   assert.equal(statutoryConcessionalCap(2024), 30000);
   assert.equal(statutoryConcessionalCap(2025), 30000);
   assert.equal(statutoryConcessionalCap(2026), 32500);
+});
+
+// Item 278: the Maximum Super Contribution Base is year-dependent — an annual figure only from
+// 1 July 2026 (Payday Super); before that a quarterly figure, as an annual equivalent here.
+test("maximumSuperBase follows the ATO table by financial year", () => {
+  assert.equal(maximumSuperBase(2026), 270830);
+  assert.equal(maximumSuperBase(2025), 250000);
+  assert.equal(maximumSuperBase(2024), 260280);
+  assert.equal(maximumSuperBase(2021), 235680);
+  assert.equal(maximumSuperBase(2020), 235680, "before the table, the earliest base applies");
+  assert.equal(maximumSuperBase(2027), 270830, "after the table, the latest base applies");
+});
+
+test("the MSCB cap uses the year's base: $300k caps SG at $30,000 in FY2025, $32,499.60 in FY2026", () => {
+  // withIncome pins the SG rate at 12%, which is the statutory rate for both years here.
+  withIncome([grossRow("Sam", 300000)], function(){
+    var fy25 = personSuperRows("Sam", { fy: 2025 });
+    assert.equal(fy25.overCap, true);
+    assert.ok(Math.abs(fy25.rows.reduce(function(s, r){ return s + r.sg; }, 0) - 30000) < 1e-6,
+      "2025–26: 4 × $62,500 base × 12%");
+    var fy26 = personSuperRows("Sam", { fy: 2026 });
+    assert.equal(fy26.overCap, true);
+    assert.ok(Math.abs(fy26.rows.reduce(function(s, r){ return s + r.sg; }, 0) - 32499.60) < 1e-6,
+      "2026–27: $270,830 base × 12%");
+  });
 });

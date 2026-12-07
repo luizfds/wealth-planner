@@ -6200,10 +6200,13 @@ const JOURNEYS = {
         return [...new Set(out)];
       });
       check(!bad.length, "property " + tab + ": " + bad.slice(0, 6).join("; "));
+      const editor = page.locator('.row-dialog:modal');
+      if(await editor.isVisible()){
+        await page.keyboard.press('Escape');
+        await editor.waitFor({state:'detached'});
+      }
     }
-    // Clicking a visible label reaches its field; fields still save through the tied markup. A row the sweep above left
-    // open (its sheet's backdrop covers the page) is put away first.
-    for(let k = 0; k < 3 && await page.locator('.row-dialog:modal').isVisible(); k++){ await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
+    // Clicking a visible label reaches its field and the edit saves.
     await page.evaluate(() => document.querySelector('[data-prop-tab][data-tab="overview"]').click());
     await page.locator('.prop-tab-panel:not([hidden]) .prop-land-value').waitFor({ state: "visible" });
     const landLabel = await page.evaluate(() => document.querySelector(".prop-tab-panel:not([hidden]) .prop-land-value").labels[0].htmlFor);

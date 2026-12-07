@@ -382,7 +382,7 @@
   .m-row{ border-bottom:1px solid var(--border); }
   .m-row:last-child{ border-bottom:none; }
   .tx-row:not(.open){ position:relative; }
-  .tx-row:not(.open) > .m-row-summary{ padding-inline-end:54px; }
+  .tx-row:not(.open) > .m-row-summary, .tx-split-purchase > .m-row-summary{ padding-inline-end:54px; }
   .tx-action-list{ display:flex; flex-wrap:wrap; gap:8px; padding:0 16px 10px; }
   .m-row-summary{
     all:unset; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:10px;

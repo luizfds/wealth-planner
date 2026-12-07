@@ -4833,7 +4833,7 @@ near-duplicate import is not suppressed; a PDF statement's year is guessed; Exce
 numbers (lib/xlsx.js has no node test).
 Done when: each is fixed, or the import says plainly what it can't read.
 
-## 270. `[ ]` Accessibility follow-ups
+## 270. `[~]` Accessibility follow-ups
 Do: index.html has no `<main>` landmark; the row modal is a `<div role="dialog">`, not a native dialog; some
 statuses are colour-only; the checks badge and the swipe-only row actions have no visible control; heading
 order depends on JavaScript.

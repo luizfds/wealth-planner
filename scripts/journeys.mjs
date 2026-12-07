@@ -6913,7 +6913,7 @@ const JOURNEYS = {
     };
     const startBroken = async (raw, cloud, pin = "") => {
       const ctx = await browser.newContext({viewport:{width:390,height:844},colorScheme:'dark',serviceWorkers:'block'});
-      await ctx.route(/fonts\.(googleapis|gstatic)\.com|docs\.google\.com|coingecko|frankfurter/,r=>r.abort());
+      await ctx.route(/fonts\.(googleapis|gstatic)\.com|docs\.google\.com|coingecko|frankfurter|dropboxapi|anthropic/,r=>r.abort());
       const salt = '5f'.repeat(16);
       const hash = pin && Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin))).toString('hex');
       await ctx.addInitScript(({raw, cloud, salt, hash}) => {
@@ -6981,6 +6981,8 @@ const JOURNEYS = {
           {salt:bufToBase64(salt),iv:bufToBase64(iv),ciphertext:bufToBase64(bytes)});
       },{backup,passphrase});
       const endpoints = [];
+      // The normal app checks the Statements inbox once it reloads. Keep that request synthetic too.
+      await cloud.ctx.route('https://api.dropboxapi.com/2/files/list_folder', route => route.fulfill({json:{entries:[],has_more:false}}));
       await cloud.ctx.route('https://content.dropboxapi.com/2/files/*', route => {
         const endpoint = new URL(route.request().url()).pathname;
         endpoints.push(endpoint);

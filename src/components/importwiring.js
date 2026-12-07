@@ -71,10 +71,20 @@ export async function pickUpSharedFiles(){
     const prefix = new URL("shared-files/" + batch + "/", scope).href;
     const keys = batch === "1" ? [new URL("shared-statement", scope).href]
       : (await cache.keys()).map(request => request.url).filter(url => url.startsWith(prefix));
-    let savedId, remaining = keys.length, statement;
+    let savedId, remaining = keys.length, statement, legacyExpiry;
     for(const key of keys){
       const response = await cache.match(key);
       if(!response){ remaining--; continue; }
+      let expires = response.headers.get("X-Share-Expires");
+      if(expires === null){
+        legacyExpiry ??= (await cache.match(new URL("shared-files-legacy-expiry", scope).href))?.headers.get("X-Share-Expires") || "";
+        expires = legacyExpiry;
+      }
+      if(Number(expires) > 0 && Number(expires) <= Date.now()){
+        await cache.delete(key);
+        remaining--;
+        continue;
+      }
       const name = decodeURIComponent(response.headers.get("X-File-Name") || "Shared file");
       const file = new File([await response.blob()], name, { type:response.headers.get("Content-Type") || "" });
       const accepts = receiptAccepts(file);
@@ -104,7 +114,7 @@ export async function pickUpSharedFiles(){
     }else if(savedId){
       await revealReceiptInbox(savedId);
       if(!remaining) showToast("Shared receipt saved to Needs filing");
-    }
+    }else if(!remaining) showToast("These shared files are no longer waiting. Share them again or choose them in the app.");
     if(remaining) showPersistentToast("Shared files are still waiting on this device.", "Resume", pickUpSharedFiles);
   }catch{
     showPersistentToast("Couldn’t open the shared files.", "Retry", pickUpSharedFiles);

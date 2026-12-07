@@ -1293,6 +1293,24 @@ const JOURNEYS = {
     check(await st(page,'JSON.stringify(state)')===before&&await page.evaluate(()=>localStorage.getItem('wealthPlanner.v1'))===saved,'update cleanup changed household data');
     await page.reload();await quiet(page);
     check(JSON.stringify(await pending())===JSON.stringify(expected),'pending shared file did not survive reload after update');
+
+    const expired = await page.evaluate(async () => {
+      const batch = crypto.randomUUID();
+      const key = new URL('shared-files/' + batch + '/0', location.origin);
+      const cache = await caches.open('wealth-planner-share');
+      await cache.put(key, new Response('Old receipt', { headers:{
+        'Content-Type':'image/png', 'X-File-Name':'Expired%20receipt.png', 'X-Share-Expires':String(Date.now() - 1)
+      } }));
+      const url = new URL(location.href);
+      url.searchParams.set('shared', batch);
+      history.replaceState(history.state, '', url);
+      const { pickUpSharedFiles } = await import('/src/components/importwiring.js');
+      await pickUpSharedFiles();
+      return !await cache.match(key) && !new URL(location.href).searchParams.has('shared');
+    });
+    check(expired,'expired receipt was not cleared from the cache and URL');
+    await page.getByText('These shared files are no longer waiting.',{exact:false}).waitFor();
+    check(JSON.stringify(await pending())===JSON.stringify(expected),'expired receipt cleanup changed another pending share');
   },
   async propertypicker(page){
     await quiet(page);await go(page,'expenses','data-expenses-sub','spending');await page.locator('#bankImportCard').evaluate(el=>el.open=true);

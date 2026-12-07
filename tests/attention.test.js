@@ -90,7 +90,7 @@ test("the line is one button: the count, the first item, and louder when somethi
   assert.equal(attentionLineHtml({ todo: [], know: [] }), "");
   var html = attentionLineHtml({ todo: [{ tone: "todo", title: "Update <Everyday> balance" }], know: [{ tone: "info", title: "Wants were 18% of spending" }] });
   assert.match(html, /^<button type="button" class="attn-line" data-attn-line aria-haspopup="dialog">/);
-  assert.match(html, /<span class="attn-count">2 to look at<\/span><span class="attn-top">Update &lt;Everyday> balance<\/span>/);
+  assert.match(html, /<span class="attn-count">2 to look at<\/span><span class="attn-top">Update &lt;Everyday&gt; balance<\/span>/);
   assert.match(attentionLineHtml({ todo: [], know: [{ tone: "risk", title: "Short of cash" }] }), /class="attn-line loud"/);
 });
 

@@ -90,7 +90,7 @@ test("the review request and the answer's rendering", function(){
   assert.match(b.messages[0].content, /SUMMARY[\s\S]*general review/);
   assert.doesNotMatch(b.messages[0].content, /Should we buy/);
   var h = reviewHtml("## Buying\n- **Cash** is fine\n- rates <b>\n\nPlain line");
-  assert.match(h, /<h4>Buying<\/h4><ul><li><b>Cash<\/b> is fine<\/li><li>rates &lt;b><\/li><\/ul><p>Plain line<\/p>/);
+  assert.match(h, /<h4>Buying<\/h4><ul><li><b>Cash<\/b> is fine<\/li><li>rates &lt;b&gt;<\/li><\/ul><p>Plain line<\/p>/);
 });
 
 test("the prompt for any AI: how to answer, in the standard layout, then the approved figures only", function(){

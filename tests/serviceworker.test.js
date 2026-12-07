@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 const source = readFileSync(process.env.SW_TEST_SOURCE || new URL("../sw.js", import.meta.url), "utf8");
 const SCOPE = "https://example.test/planner/", SHARE = "wealth-planner-share", APP = "wealth-planner-cache-v1";
 const FILE = SCOPE + "shared-statement", SHELL = SCOPE + "index.html";
+const WEEK = 7 * 24 * 60 * 60 * 1000;
 const bytes = new TextEncoder().encode("Date,Description,Amount\n01/10/2026,Example Market,-100\n");
 const headers = { "Content-Type": "text/csv", "X-File-Name": encodeURIComponent("Example statement.csv") };
 
@@ -24,14 +25,16 @@ function worker(options = {}){
           if(options.failPut?.(name, url)) throw new Error("Synthetic cache write failure");
           data.set(url, response.clone());
         },
+        keys: async () => [...data.keys()].map(url => new Request(url)),
         match: async key => data.get(typeof key === "string" ? key : key.url)?.clone(),
-        delete: async key => data.delete(key)
+        delete: async key => data.delete(typeof key === "string" ? key : key.url)
       };
     }
   };
-  const self = { registration: { scope: SCOPE }, clients: { claim: async () => { claims++; } }, skipWaiting(){},
+  const self = { registration: { scope: SCOPE }, location: new URL(SCOPE), clients: { claim: async () => { claims++; } }, skipWaiting(){},
     addEventListener(type, fn){ (handlers[type] ||= []).push(fn); } };
-  runInNewContext(source, { self, caches, crypto, URL, Request, Response, fetch: async request => {
+  const clock = { now:options.now || Date.now };
+  runInNewContext(source, { self, caches, crypto, Date:clock, URL, Request, Response, fetch: async request => {
     requests.push(request); return options.fetch ? options.fetch(request) : new Response("fresh app shell");
   } });
   async function event(type, extra = {}){
@@ -92,7 +95,8 @@ test("activation keeps pending shares and the current app cache while removing s
 });
 
 test("shared receipts and statements have independent batches that survive update cleanup", async () => {
-  const w = worker(), form = new FormData();
+  const now = Date.parse("2026-12-07T10:00:00Z");
+  const w = worker({ now:() => now }), form = new FormData();
   form.append("statement", new File([bytes], "Example statement.csv", { type:"text/csv" }));
   form.append("statement", new File(["sample"], "Example invoice.pdf", { type:"application/pdf" }));
   const share = body => w.event("fetch", { request:new Request(SCOPE + "share-target",{ method:"POST", body }) });
@@ -107,5 +111,35 @@ test("shared receipts and statements have independent batches that survive updat
   const invoice = await cache.match(SCOPE + "shared-files/" + batch + "/1");
   assert.deepEqual(new Uint8Array(await statement.arrayBuffer()), bytes);
   assert.equal(invoice.headers.get("X-File-Name"), encodeURIComponent("Example invoice.pdf"));
+  assert.equal(invoice.headers.get("X-Share-Expires"), String(now + WEEK));
   assert.equal(await invoice.text(), "sample");
+});
+
+test("the share sweep removes expired files and keeps fresh files and other scopes", async () => {
+  let now = Date.parse("2026-12-07T10:00:00Z");
+  const w = worker({ now:() => now });
+  await seed(w);
+  const cache = await w.caches.open(SHARE);
+  const expired = SCOPE + "shared-files/old/0";
+  const fresh = SCOPE + "shared-files/new/0";
+  const otherScope = "https://example.test/other/shared-files/old/0";
+  await cache.put(expired, new Response(bytes, { headers:{ "X-Share-Expires":String(now) } }));
+  await cache.put(fresh, new Response(bytes, { headers:{ "X-Share-Expires":String(now + WEEK + 1) } }));
+  await cache.put(otherScope, new Response(bytes, { headers:{ "X-Share-Expires":String(now) } }));
+  await w.event("activate");
+  assert.equal(await cache.match(expired), undefined);
+  assert.ok(await cache.match(fresh));
+  assert.ok(await cache.match(otherScope));
+  await preserved(w);
+
+  const navigation = new Request(SHELL);
+  Object.defineProperty(navigation, "mode", { value:"navigate" });
+  now += WEEK - 1;
+  await w.event("fetch", { request:navigation });
+  await preserved(w);
+  now++;
+  await w.event("fetch", { request:navigation });
+  assert.equal(await cache.match(FILE), undefined);
+  assert.ok(await cache.match(fresh));
+  assert.ok(await cache.match(otherScope));
 });

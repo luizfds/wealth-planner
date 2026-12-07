@@ -526,7 +526,7 @@ test("submitQuickLog tags a refund with the purchase it was told it undoes", () 
     setQuickLogRefundOf("t1");
     const refund = submitQuickLog(129.99, "", "2026-09-21", "");
     assert.equal(refund.refundOf, "t1");
-    assert.match(transactionSummaryText(refund), /refund of 2026-09-03's \$129\.99/);
+    assert.match(transactionSummaryText(refund), /refund of 2026-09-03&#39;s \$129\.99/);
     closeQuickLog();
   } finally { state.shared = prevShared; state.transactions = prevTxns; }
 });
@@ -895,7 +895,7 @@ test("Received: a row per target with its bar and status; the sheet offers every
     assert.match(sheet, /placeholder="400\.00"/);
     // Item 276: the sheet offers the expected amount, filled in — not just a placeholder.
     assert.match(sheet, /value="400\.00"/);
-    assert.match(sheet, /Expected \$400\.00 — the line's usual monthly amount/);
+    assert.match(sheet, /Expected \$400\.00 — the line&#39;s usual monthly amount/);
     closeReceivedSheet();
     state.income = [{ id: "g1", what: "Pay", person: "Alex", incomeType: "Gross", amount: 96000, freq: "Yearly" },
       { syntheticNetFor: "Alex", computed: true, what: "Alex — Net income", incomeType: "Net", amount: 6000, freq: "Monthly" },
@@ -903,7 +903,7 @@ test("Received: a row per target with its bar and status; the sheet offers every
     openReceivedSheet("net:Alex");
     sheet = receivedSheetHtml();
     assert.match(sheet, /value="6000\.00"/);
-    assert.match(sheet, /Expected \$6,000\.00 — the plan's take-home for the month/);
+    assert.match(sheet, /Expected \$6,000\.00 — the plan&#39;s take-home for the month/);
     openReceivedSheet("oneoff:b1");
     sheet = receivedSheetHtml();
     assert.match(sheet, /value="" placeholder="0\.00"/);
@@ -956,7 +956,7 @@ test("Close the year and Checks render", async function(){
     // #453: a check says how sure it is, and where to go (a plan opens on Plan → Scenarios).
     var sure = healthHtml([{ id: "int-plan-buy:b1", severity: "info", confidence: "certain", title: "The plan <x> and 3 Example Ave differ", detail: "d", where: { page: "plan", sub: "scenarios", label: "Open the plan" } },
       { id: "int-twin-cash", severity: "warn", confidence: "possible", title: "t", detail: "d", where: { page: "assets" } }]);
-    assert.match(sure, /The plan &lt;x> and 3 Example Ave differ <span class="hc-conf hc-conf-certain">Certain<\/span>/);
+    assert.match(sure, /The plan &lt;x&gt; and 3 Example Ave differ <span class="hc-conf hc-conf-certain">Certain<\/span>/);
     assert.match(sure, /<span class="hc-conf hc-conf-possible">Worth a look<\/span>/);
     assert.match(sure, /data-hc-page="plan" data-hc-sub="scenarios">Open the plan<\/button>/);
   } finally { Object.assign(state, keep); }
@@ -1093,7 +1093,7 @@ test("Today gives purchase bills their own actions and counts the bills beyond t
   const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
   const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
   assert.match(html, /home-needs attn-bad[^>]*><span class="home-k">Needs you <span class="home-count">5/);
-  assert.match(html, /Property purchase bills[\s\S]*?Conveyancing · Example &lt;Home>[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
+  assert.match(html, /Property purchase bills[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
   assert.equal((html.match(/data-notif-action="purchasebill"/g) || []).length, 4);
   assert.match(html, /data-open-bell>All 5 to-dos/);
 });
@@ -1154,7 +1154,7 @@ test("Home summary for an empty household: the month and net worth say what's mi
 test("an empty state names its next step as a control, or says there's nothing to do (#255 step 3)", async function(){
   const { emptyStateHtml } = await import("../src/lib/empty.js");
   assert.match(emptyStateHtml("No accounts <yet>.", { add: "#addAccountBtn", label: "+ Add account" }),
-    /^<p class="ledger-note empty-state">No accounts &lt;yet>\. <button type="button" class="link-btn empty-state-go" data-empty-add="#addAccountBtn">\+ Add account<\/button><\/p>$/);
+    /^<p class="ledger-note empty-state">No accounts &lt;yet&gt;\. <button type="button" class="link-btn empty-state-go" data-empty-add="#addAccountBtn">\+ Add account<\/button><\/p>$/);
   assert.match(emptyStateHtml("Needs a person.", { go: "expenses/income", label: "Go to Income →" }), /data-go="expenses\/income">Go to Income →/);
   assert.match(emptyStateHtml("Up above.", { scroll: "#sharedGroups", label: "Go ↑" }), /data-empty-scroll="#sharedGroups"/);
   assert.match(emptyStateHtml("Pick one.", { attrs: { "data-asset-person-filter": "" }, label: "Show everyone" }), /data-asset-person-filter="">Show everyone/);
@@ -1262,9 +1262,26 @@ test("Keeping your data safe: backups, the folder option and the passcode", asyn
     assert.match(noAttachments, /data-empty="done">No receipts or invoices attached yet\./);
     html = safekeepingHtml(null, "2026-10-18", { total:2, available:1, bytes:24576, missing:[{name:"Example <invoice>.pdf"}] });
     assert.match(html, /1 of 2 available on this device · 24 KB/);
-    assert.match(html, /1 file missing from an export<\/summary><ul><li>Example &lt;invoice>\.pdf/);
+    assert.match(html, /1 file missing from an export<\/summary><ul><li>Example &lt;invoice&gt;\.pdf/);
     assert.match(html, /data-sk="recover-backup">Recover from a backup/);
   } finally { state.lastBackupDate = keep; }
+});
+
+test("Safekeeping describes Dropbox credentials before connection and during Dropbox sync", async function(){
+  const { safekeepingHtml } = await import("../src/components/safekeeping.js");
+  const { setSyncLocal } = await import("../src/lib/foldersync.js");
+  const key = "wealthPlanner.sync", saved = localStorage.getItem(key);
+  try {
+    setSyncLocal({ on:false });
+    assert.match(safekeepingHtml(null, "2026-10-18"), /Dropbox connection credentials in local storage without encryption/);
+    setSyncLocal({ on:true, via:"dropbox" });
+    assert.match(safekeepingHtml(null, "2026-10-18"), /Turn off sync to remove them from this device/);
+    setSyncLocal({ on:true, via:"folder" });
+    assert.doesNotMatch(safekeepingHtml(null, "2026-10-18"), /Dropbox connection credentials/);
+  } finally {
+    if(saved === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, saved);
+  }
 });
 
 test("year-end pack: the year's status steps and the hand-off buttons", async function(){
@@ -1355,7 +1372,7 @@ test("Money → Trips: each trip with its budget, the line's year shared out, pu
     state.projects = [{ id: "p1", name: "Furnish <home>", propertyName: "2 Example St", budget: 12000 }];
     state.transactions = [{ id: "a", date: "2027-03-11", amount: 6, linkedExpenseId: "cafe", what: "FERN CAFE" }, { id: "b", date: "2027-03-12", amount: 280, linkedExpenseId: "trips", trip: "t1" }, { project: "p1", amount: 2350.25 }];
     var html = tripsCardHtml("2027-03-11");
-    assert.match(html, /data-event-id="p1"><div class="trip-head"><div class="trip-main"><h3 class="section-title">Furnish &lt;home><\/h3><span>Paid from savings · 2 Example St/);
+    assert.match(html, /data-event-id="p1"><div class="trip-head"><div class="trip-main"><h3 class="section-title">Furnish &lt;home&gt;<\/h3><span>Paid from savings · 2 Example St/);
     assert.match(html, /\$2,350\.25<\/b><span>of \$12,000/);
     assert.match(html, /\$9,649\.75 left/);
     assert.match(html, /data-event-id="t1" data-trip-id="t1"><div class="trip-head"><div class="trip-main"><h3 class="section-title">Coast<\/h3><span>Paid from Holidays/);
@@ -1403,9 +1420,9 @@ test("Event budgets shows remaining repayments across active, past and savings e
     const queue = () => tripsCardHtml("2026-11-30").split('<ul class="trip-list">')[0];
     assert.match(queue(), /To collect<\/dt><dd>\$340/);
     assert.match(queue(), /To pay<\/dt><dd>\$45/);
-    assert.match(queue(), /aria-label="Settle up for Old &lt;weekend>"/);
+    assert.match(queue(), /aria-label="Settle up for Old &lt;weekend&gt;"/);
     assert.match(queue(), /Repayments between guests/);
-    assert.match(tripsCardHtml("2026-11-30"), /<details class="trip-past">[\s\S]*Old &lt;weekend>/);
+    assert.match(tripsCardHtml("2026-11-30"), /<details class="trip-past">[\s\S]*Old &lt;weekend&gt;/);
     state.transfers = [
       {id:"repay-maya",amount:80,eventRepayment:{eventId:"weekend",from:"maya",to:"household"}},
       {id:"repay-ben",amount:260,eventRepayment:{eventId:"weekend",from:"ben",to:"household"}},
@@ -1457,7 +1474,7 @@ test("Property → rent panel: a short month names the reason from the statement
       agentStatements: [{ id: "s1", date: win.start, rent: 20000, water: 0, fees: 140, waterRates: 50, others: [], net: 19810, txIds: [] }] };
     state.incomeLog = [{ id: "in1", date: win.start, amount: 500, target: "rent:p1" }];
     var html = rentPanelHtml(p, localDateStr());
-    assert.match(html, /less than expected — Manager's fee/);
+    assert.match(html, /less than expected — Manager&#39;s fee/);
     assert.match(html, /Water rates/);
     assert.doesNotMatch(html, /NaN|undefined/);
   } finally { Object.assign(state, keep); }
@@ -1696,10 +1713,10 @@ test("a home being bought: its card says the price, the settlement, what's paid 
     costs: [{ id: "c1", what: "Conveyancer", amount: 1500, paid: true }, { id: "c2", what: "Loan fees", amount: 600, paid: false }] };
   const html = buyingHtml([p], 50000, "2026-11-20");
   assert.match(html, /Buying · a home/);
-  assert.match(html, /1 Example St &lt;&amp;>/, "a typed name is escaped");
+  assert.match(html, /1 Example St &lt;&amp;&gt;/, "a typed name is escaped");
   assert.match(html, /Settles in 30 days/);
   // The owner couldn't find where to change the name or the date: Edit, and the settlement chip, open them.
-  assert.match(html, /data-buy-edit="what" aria-label="Edit 1 Example St &lt;&amp;>"/);
+  assert.match(html, /data-buy-edit="what" aria-label="Edit 1 Example St &lt;&amp;&gt;"/);
   assert.match(html, /<button type="button" class="buy-settle-btn" data-buy-edit="settlementDate">Settles in 30 days/);
   assert.match(html, /Cash at settlement<\/span><b>\$60,600<\/b>/);
   assert.match(html, /Cash check<small>Choose a settlement account/);
@@ -1769,12 +1786,12 @@ test("adding one question at a time: every question draws, typed answers escaped
   const bal = addFlowHtml(ui("property", owned, 5));
   assert.match(bal, /Its loan · 1 of 3/);
   assert.match(bal, /<input type="text" id="af-balance" class="field-control af-big af-num" data-af="balance" value="512,000" inputmode="decimal"[^>]*data-money/);
-  assert.match(bal, /60% of what it's worth\./);
+  assert.match(bal, /60% of what it&#39;s worth\./);
   const check = addFlowHtml(ui("property", owned, 8));
   assert.match(check, /data-af-goto="value"><span>Worth<\/span><b>\$850,000<\/b>/);
   assert.match(check, /data-af-goto="bought"><span>Bought<\/span><b>\$720,000 · 15 Mar 2021<\/b>/);
-  assert.match(check, /1 Example St &lt;&amp;>/);
-  assert.match(check, />Add 1 Example St &lt;&amp;><\/button>/);
+  assert.match(check, /1 Example St &lt;&amp;&gt;/);
+  assert.match(check, />Add 1 Example St &lt;&amp;&gt;<\/button>/);
   // A purchase starts from a scenario's plan with one tap; an offset with no loan free says why it can't be chosen.
   assert.match(addFlowHtml(ui("property", buying, 3, { plans: [{ name: "Buy a house", plan: {} }] })), /data-af-chip="plan" data-af-value="Buy a house">Start from Buy a house<\/button>/);
   assert.match(addFlowHtml(ui("account", {}, 0, { anyLoan: true })), /value="offset" data-af="kind" disabled>[\s\S]*?Every loan has its offset account already/);
@@ -1799,12 +1816,12 @@ test("adding one question at a time: every question draws, typed answers escaped
   }
   assert.match(addFlowHtml(ui("income", { person: "Sam" }, 0, { incomePeople: ["Sam", "Alex"] })), /Whose is it\?/);
   assert.match(addFlowHtml(ui("income", { person: "" }, 1, { incomePeople: ["Sam"] })), /value="Gross" data-af="incomeType" disabled>[\s\S]*?Pay belongs to a person/);
-  assert.match(addFlowHtml(ui("income", gross, 2, { incomePeople: ["Sam"] })), /data-af-chip="name" data-af-value="Sam's pay">Sam's pay<\/button>/);
-  assert.match(addFlowHtml(ui("income", gross, 3, { incomePeople: ["Sam"] })), /That's about \$10,000 a month\./);
+  assert.match(addFlowHtml(ui("income", gross, 2, { incomePeople: ["Sam"] })), /data-af-chip="name" data-af-value="Sam&#39;s pay">Sam&#39;s pay<\/button>/);
+  assert.match(addFlowHtml(ui("income", gross, 3, { incomePeople: ["Sam"] })), /That&#39;s about \$10,000 a month\./);
   const incomeCheck = addFlowHtml(ui("income", gross, 8, { incomePeople: ["Sam"], accounts: ["Bank One"] }));
   assert.match(incomeCheck, /data-af-goto="super"><span>Super<\/span><b>On top<\/b>/);
   assert.match(incomeCheck, /data-af-goto="sacrifice"><span>Sacrifice<\/span><b>A percentage · 10%<\/b>/);
-  assert.match(incomeCheck, />Add Sam's pay<\/button>/);
+  assert.match(incomeCheck, />Add Sam&#39;s pay<\/button>/);
   // A loan on its own (December 2026): the property's three loan questions, counted with the rest.
   const loan = { name: "Home loan", balance: "400000", rate: "6", termYears: "30", repaymentType: "PI", freq: "Monthly" };
   const loanIp = { name: "Investment loan", balance: "400000", rate: "6", termYears: "30", repaymentType: "IO", freq: "Monthly" };
@@ -1835,15 +1852,15 @@ test("adding one question at a time: every question draws, typed answers escaped
     assert.match(html, /<h2 class="af-q" id="addFlowQ" tabindex="-1">/, "cost " + step);
   });
   assert.match(addFlowHtml(ui("cost", {}, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /<p class="af-step">1 of 3<\/p>/);
-  assert.match(addFlowHtml(ui("cost", {}, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /What's it for\?/);
+  assert.match(addFlowHtml(ui("cost", {}, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /What&#39;s it for\?/);
   assert.match(addFlowHtml(ui("cost", cost, 0, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /data-af-chip="name" data-af-value="Council rates">Council rates<\/button>/);
-  assert.match(addFlowHtml(ui("cost", cost, 1, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /That's about \$693 a month\./);
+  assert.match(addFlowHtml(ui("cost", cost, 1, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" } })), /That&#39;s about \$693 a month\./);
   const costCheck = addFlowHtml(ui("cost", cost, 3, { costProperty: { id: "p1", what: "1 Example St", kind: "IP" }, accounts: ["Bank One"] }));
   assert.match(costCheck, /<span>On<\/span><b>1 Example St<\/b>/);
   assert.match(costCheck, /data-af-goto="name"><span>Name<\/span><b>Council rates<\/b>/);
   assert.match(costCheck, /data-af-goto="amountFreq"><span>Amount<\/span><b>\$2,080 quarterly<\/b>/);
   assert.match(costCheck, />Add Council rates<\/button>/);
-  assert.match(addFlowHtml(ui("person", { name: "Sam" }, 1)), /What's Sam's pay, before tax\?[\s\S]*value="Yearly" checked data-af="freq"/);
+  assert.match(addFlowHtml(ui("person", { name: "Sam" }, 1)), /What&#39;s Sam&#39;s pay, before tax\?[\s\S]*value="Yearly" checked data-af="freq"/);
   assert.match(addFlowHtml(ui("expense", {}, 0, { category: "Utilities" })), /It goes under Utilities\./);
   assert.match(addFlowHtml(ui("holding", { symbol: "vas" }, 2, { people: ["Alex", "Sam"] })), /name="af-person" value="Sam"[\s\S]*>Add VAS<\/button>/);
   assert.match(addFlowHtml(ui("property", {}, 0, { error: "Choose one to go on." })), /<p class="af-error field-error" id="addFlowError" aria-live="polite">Choose one to go on\.<\/p>/);
@@ -1854,7 +1871,7 @@ test("archived scenarios: each with when, Restore and a Delete that's a delete; 
   assert.equal(archivedScenariosHtml([]), "");
   const h = archivedScenariosHtml([{ name: "Buy a house <&>", archivedOn: "2026-11-20" }]);
   assert.match(h, /Archived scenarios/);
-  assert.match(h, /Buy a house &lt;&amp;>/);
+  assert.match(h, /Buy a house &lt;&amp;&gt;/);
   assert.match(h, /Archived 20 Nov 2026/);
   assert.match(h, /data-restore-archived="0">Restore/);
   assert.match(h, /class="btn btn-sm btn-danger" data-delete-archived="0"/);
@@ -1931,10 +1948,10 @@ test("the savings breakdown lists each line, a normal month, then the year's ave
   assert.match(html, /Left over in a normal month<\/span><b><\/b><em class="pos">\$4,000/);
   assert.match(html, /Left over a month across the year<\/span><b><\/b><em class="pos">\$4,500/);
   assert.match(html, /data-adv-go="properties"/);
-  assert.match(html, /Renting &lt;today>/, "the scenario's name is escaped");
+  assert.match(html, /Renting &lt;today&gt;/, "the scenario's name is escaped");
   // Item 256: a P&I loan paying down slower is said under the lines, not taken out of them.
   const withNotes = savingsBreakdownHtml({ income: [], out: [], regular: 0, oneOffMonthly: 0, average: 0, notes: ["Loan A pays down about $9,000 a year slower <b>"] }, "Buy");
-  assert.match(withNotes, /<ul class="savings-why-notes"><li>Loan A pays down about \$9,000 a year slower &lt;b><\/li><\/ul>/);
+  assert.match(withNotes, /<ul class="savings-why-notes"><li>Loan A pays down about \$9,000 a year slower &lt;b&gt;<\/li><\/ul>/);
 });
 test("the Budget lists each investment loan's repayment, read-only, with the group's total", async function(){
   const { propertyLoansGroupHtml } = await import("../src/components/expenses.js");
@@ -1946,7 +1963,7 @@ test("the Budget lists each investment loan's repayment, read-only, with the gro
   // The follow-up review: where the figures come from is said once, under the group's name, not on every row.
   assert.match(html, /Investment loan repayments<small class="m-card-sub">worked out from each loan — edit in Accounts → Property<\/small><\/div><div class="m-card-total">\$3,000/);
   assert.equal((html.match(/worked out from/g) || []).length, 1);
-  assert.match(html, /Loan &lt;A>/);
+  assert.match(html, /Loan &lt;A&gt;/);
   assert.match(html, /1 Example St — loan/);
   assert.doesNotMatch(html, /data-section=|data-del/, "nothing to edit or delete");
 });
@@ -1988,7 +2005,7 @@ test("the tax breakdown reconciles rounded gross pay and shows the taxable incom
     state.tax = {...keep.tax, settings:{}};
     setDeductibleItemsProvider(() => [{what:"Tools", amount:1700, freq:"Yearly", deductible:true, deductiblePct:100}]);
     const html = personBreakdownHtml("Sam");
-    assert.match(html, /Pay \$1,000\.00 \+ Allowance &lt;A> \$500\.00 \+\$0\.01 rounding = <b>\$1,500\.01/);
+    assert.match(html, /Pay \$1,000\.00 \+ Allowance &lt;A&gt; \$500\.00 \+\$0\.01 rounding = <b>\$1,500\.01/);
     assert.match(html, /Personal deductions<\/span><span class="rb-value">−\$1,700\.00/);
     assert.match(html, /Dividends incl\. franking credits<\/span><span class="rb-value">\+\$100\.00/);
     assert.match(html, /Adjustment to \$0 minimum<\/span><span class="rb-value">\+\$99\.99/);
@@ -2191,7 +2208,7 @@ test("bank review draws an unselected receipt choice and escapes the filename", 
     state.transactions = [];
     startBankImport("Date,Description,Debit\n2026-11-03,Creekside Bistro,48", "Sample statement.csv");
     renderBankImportPanel();
-    assert.match(panel.innerHTML, /Lunch &lt;example>\.png/);
+    assert.match(panel.innerHTML, /Lunch &lt;example&gt;\.png/);
     assert.match(panel.innerHTML, /data-bank-receipt-use="lunch"/);
     assert.doesNotMatch(panel.innerHTML, /Will attach on import/);
   }finally{
@@ -2207,7 +2224,7 @@ test("Needs filing offers reading beside the existing photo and PDF receipt cont
   const pdf = receiptReviewHtml(row);
   assert.match(pdf, /data-receipt-read>Read details/);
   assert.match(pdf, /role="status" data-receipt-read-status/);
-  assert.match(pdf, /Example &lt;receipt>\.pdf/);
+  assert.match(pdf, /Example &lt;receipt&gt;\.pdf/);
   assert.match(pdf, /data-receipt-save-details/);
   assert.match(pdf, /type="button"[^>]*data-receipt-log>Log spend from receipt/);
   assert.doesNotMatch(pdf, /data-receipt-create-cost/);
@@ -2690,8 +2707,8 @@ test("fieldHtml builds a labelled control for each kind, and escapes what it's g
 // Grouped claims keep their selected value and escape imported names.
 test("shared select groups preserve selection and escape labels", () => {
   const html=fieldHtml({id:"claim",label:"Claimed by",type:"select",value:"property:p1",options:[{value:"Alex"},{label:'<Property>',options:[{value:"property:p1",label:'<Example>'}]}]});
-  assert.match(html, /<optgroup label="&lt;Property>">/);
-  assert.match(html, /value="property:p1" selected>&lt;Example>/);
+  assert.match(html, /<optgroup label="&lt;Property&gt;">/);
+  assert.match(html, /value="property:p1" selected>&lt;Example&gt;/);
 });
 
 test("one property cost has stable, distinct field ids on Budget and Property", () => {
@@ -2794,11 +2811,11 @@ test('scenario summary selects safely, falls back to household and keeps complet
     compareDisplay.scenario='<Sample scenario>';
     const rows=[row('Household',true),row('<Sample scenario>',false)];
     const html=compareHtml(rows);
-    assert.match(html,/value="&lt;Sample scenario>" selected/);
+    assert.match(html,/value="&lt;Sample scenario&gt;" selected/);
     assert.doesNotMatch(html,/<Sample scenario>/);
     assert.match(html,/Funding incomplete/);
     assert.match(html,/Fund the gap before interpreting cash survival/);
-    assert.match(html,/Sample verdict &lt;text>/);
+    assert.match(html,/Sample verdict &lt;text&gt;/);
     assert.match(html,/data-cmp-full-table-toggle/);
     assert.match(html,/data-cmp-metric="Net worth in 20 years"/);
     compareDisplay.scenario='Removed';
@@ -2816,7 +2833,7 @@ test('projection reading preserves milestones, short horizons and safe scenario 
   try{
     projectionDisplay.scenario='<Sample scenario>';
     const html=projectionTablesHtml(rows,3,true);
-    assert.match(html,/value="&lt;Sample scenario>" selected/);
+    assert.match(html,/value="&lt;Sample scenario&gt;" selected/);
     assert.doesNotMatch(html,/<Sample scenario>/);
     assert.match(html,/today's dollars/);
     assert.match(html,/data-proj-reading-year="3"><dt>Year 3<\/dt><dd>\$1,600,000/);
@@ -2831,7 +2848,7 @@ test('projection reading preserves milestones, short horizons and safe scenario 
     assert.equal(projectionTablesHtml([],3,true),'');
     assert.equal(projectionTablesHtml([{...rows[0],points:[]}],3,true),'');
     projectionDisplay.scenario='Removed';
-    assert.match(projectionTablesHtml(rows,3,true),/value="&lt;Sample scenario>" selected/);
+    assert.match(projectionTablesHtml(rows,3,true),/value="&lt;Sample scenario&gt;" selected/);
     const stress=projectionTablesHtml([{...rows[0],illustrativeStress:true}],3,true);
     assert.match(stress,/Illustrative stress scenario; excluded from the saved-plan ranking/);
   } finally {projectionDisplay.scenario=before;}
@@ -2846,7 +2863,7 @@ test('spending month numbers retain refunds, zeroes, totals and partial-month co
     const html=trendNumbersTableHtml({months:['2026-09','2026-10'],complete:false,rows:[{category:'<Sample category>',values:[-100,0]}],totals:[-100,0]});
     assert.match(html,/value="2026-10" selected/);
     assert.match(html,/so far/);
-    assert.match(html,/&lt;Sample category>/); assert.doesNotMatch(html,/<Sample category>/);
+    assert.match(html,/&lt;Sample category&gt;/); assert.doesNotMatch(html,/<Sample category>/);
     assert.match(html,/-\$100/); assert.match(html,/\$0/);
     assert.match(html,/trend-month-total/);
     assert.match(html,/role="region" aria-label="Spending by category and month/);
@@ -2904,7 +2921,7 @@ test("budget comparison has explicit amounts and a text alternative to its rings
 
 test("Spending category figures have exact accessible values and escape category names", () => {
   const html = categoryChartHtml([{ key: 'Sample <category> "A"', monthly: 100 }, { key: 'Other', monthly: 100 }], '/mo');
-  assert.match(html, /role="img" aria-label="Sample &lt;category> &quot;A&quot;: \$100\/mo \(50%\)"/);
+  assert.match(html, /role="img" aria-label="Sample &lt;category&gt; &quot;A&quot;: \$100\/mo \(50%\)"/);
   assert.doesNotMatch(html, /Sample <category>/);
   const refund = categoryChartHtml([{ key: 'One', monthly: 100 }, { key: 'Two', monthly: -50 }], '');
   assert.match(refund, /net refund/);
@@ -3010,7 +3027,7 @@ test("payslip preview names its destination and requires an explicit YTD save", 
     assert.equal(state.tax.settings.Sam.ytd.gross,30000);
     payslipRead.Sam={error:'Unreadable <source>',pasted:true,sourceText:'</textarea><script>example</script>'};
     const failed=withholdingCheckHtml('Sam');
-    assert.match(failed,/&lt;\/textarea>&lt;script>/);
+    assert.match(failed,/&lt;\/textarea&gt;&lt;script&gt;/);
     assert.doesNotMatch(failed,/<script>example/);
     assert.match(failed,/Dismiss review/);
   }finally{state.tax=oldTax;state.income=oldIncome;delete payslipRead.Sam;}
@@ -3037,7 +3054,7 @@ test("broker review requires ambiguous destinations and keeps a selected holding
     b.tradesUi.choice.EXA=b.tradeHoldingKey(state.assets[0]);
     assert.match(b.currentTradePlan()[0].currencyProblem,/AUD.*USD/);
     b.tradesUi.sourceText='</textarea><script>example</script>';
-    assert.match(b.tradesCardHtml(),/&lt;\/textarea>&lt;script>/);
+    assert.match(b.tradesCardHtml(),/&lt;\/textarea&gt;&lt;script&gt;/);
     assert.doesNotMatch(b.tradesCardHtml(),/<script>example/);
     const request=b.beginTradesRead('Example draft'); b.cancelTradesRead();
     assert.equal(b.useParsedTrades({trades:[]},request),null);
@@ -3048,7 +3065,7 @@ test("broker review requires ambiguous destinations and keeps a selected holding
 test("a spreadsheet row import's panel: every state, destinations named, duplicates left out, text escaped (#265)", async () => {
   const { rowImportPanelHtml } = await import("../src/components/rowimport.js");
   const name = 'Example <b>"file"</b>.csv';
-  assert.match(rowImportPanelHtml("assets", { status: "reading", name }), /Reading <b>Example &lt;b>&quot;file&quot;&lt;\/b>\.csv<\/b>…/);
+  assert.match(rowImportPanelHtml("assets", { status: "reading", name }), /Reading <b>Example &lt;b&gt;&quot;file&quot;&lt;\/b&gt;\.csv<\/b>…/);
   assert.match(rowImportPanelHtml("assets", { status: "reading", name }), /data-rowimport-cancel/);
   assert.match(rowImportPanelHtml("income", { status: "error", name }), /data-rowimport-retry/);
   assert.match(rowImportPanelHtml("assets", { status: "review", name, parsed: { headerOk: false, valid: [], errors: [] } }), /"What" and "Category"/);
@@ -3087,11 +3104,11 @@ test("the pasted-price review: holdings, the rate, left-out reasons, a big chang
   const html = pricePastePanelHtml({ data, status: "review", note: "" });
   assert.match(html, /3 prices to update<\/b> · 1 left out/);
   assert.match(html, /Update 3 prices/);
-  assert.match(html, /Fund &lt;x> · Sam \(ASX\)/);
+  assert.match(html, /Fund &lt;x&gt; · Sam \(ASX\)/);
   assert.match(html, /\+60% · check/);
   assert.match(html, /USD → AUD exchange rate/);
   assert.match(html, /Benchmark, today/);
-  assert.match(html, /Line 3 \(&lt;B>\): no holding with this &quot;ticker&quot;/);
+  assert.match(html, /Line 3 \(&lt;B&gt;\): no holding with this &quot;ticker&quot;/);
   assert.ok(!/<x>|<B>/.test(html));
   assert.match(pricePastePanelHtml({ data, status: "unsaved", note: "" }), /Not saved — no prices were changed[\s\S]*>Try again</);
   const none = pricePastePanelHtml({ data: { household: {}, fx: null, benchmarks: [], updates: [], leftOut: data.leftOut }, status: "review", note: "" });
@@ -3108,9 +3125,9 @@ test("the take-home for a Needs target: every state in words, the scenario's nam
     const html = needsTargetCompareHtml({ needs: 3000, income: 7000 }, { needs: 4200, income: 7000 }, 'Buy <b>"home"</b>');
     assert.match(html, /Take-home for Essentials at 50%/);
     assert.match(html, /Within 50% — no more take-home needed/);
-    assert.match(html, /\$8,400\/mo take-home — \$1,400\/mo more, 20% above today’s|\$8,400\/mo take-home — \$1,400\/mo more, 20% above today's/);
+    assert.match(html, /\$8,400\/mo take-home — \$1,400\/mo more, 20% above today’s|\$8,400\/mo take-home — \$1,400\/mo more, 20% above today&#39;s/);
     assert.match(html, /needs \$1,400\/mo more take-home than today to keep Essentials at 50%/);
-    assert.ok(!html.includes('<b>"home"</b>') && html.includes("Buy &lt;b>&quot;home&quot;&lt;/b>"), "the scenario's name is escaped");
+    assert.ok(!html.includes('<b>"home"</b>') && html.includes("Buy &lt;b&gt;&quot;home&quot;&lt;/b&gt;"), "the scenario's name is escaped");
     assert.match(html, /a pay rise before tax would have to be larger/);
     assert.match(needsTargetLinesHtml(needsTargetFor({ needs: 9000, income: 6000 }, 50)), /\$3,000\/mo more than the whole take-home/);
     assert.match(needsTargetLinesHtml(needsTargetFor({ needs: 3000, income: 0 }, 50)), /No take-home in a normal month/);
@@ -3132,10 +3149,10 @@ test("the guided Year in review: a verdict and a way there per section, empty on
   ];
   const html = yearReviewSectionsHtml(sections);
   assert.match(html, /<h3 id="yr-money">Where the money went <span class="yr-tone">On track<\/span><\/h3>/);
-  assert.ok(html.includes('Kept &lt;b>&quot;all&quot;&lt;/b>'), "a verdict is text");
+  assert.ok(html.includes('Kept &lt;b&gt;&quot;all&quot;&lt;/b&gt;'), "a verdict is text");
   assert.match(html, /data-go="expenses\/spending">Go to Spending →/);
   assert.match(html, /class="ledger-note empty-state yr-empty"[^>]*>No savings goals yet\. <button type="button" class="link-btn empty-state-go" data-go="plan\/goals">Set a goal →/);
-  assert.match(html, /<a href="https:\/\/moneysmart\.gov\.au\/find-unclaimed-money" target="_blank" rel="noopener noreferrer">Unclaimed &lt;x><\/a>/);
+  assert.match(html, /<a href="https:\/\/moneysmart\.gov\.au\/find-unclaimed-money" target="_blank" rel="noopener noreferrer">Unclaimed &lt;x&gt;<\/a>/);
   const print = yearReviewSectionsHtml(sections, true);
   assert.ok(!/<button/.test(print), "no buttons in print");
 });
@@ -3152,7 +3169,7 @@ test("how the year adds up: in, spending, interest, kept, where it went, unaccou
   assert.match(html, /Kept<\/dt><dd>\+\$54,000/);
   assert.match(html, /Loans paid down<\/dt><dd>−\$2,000/);
   assert.match(html, /yr-recon-gap"><dt>Unaccounted<\/dt><dd>\+\$41,000/);
-  assert.match(html, /Card &lt;b>&quot;A&quot;&lt;\/b>/);
+  assert.match(html, /Card &lt;b&gt;&quot;A&quot;&lt;\/b&gt;/);
   assert.match(html, /Nothing logged in October 2025/);
   assert.ok(!/<details/.test(reconcileHtml(r, true)), "open in print");
   assert.match(reconcileHtml(Object.assign({}, r, { unaccounted: 100, complete: true, missing: { balances: [], months: [] } })), /account for what was kept, within rounding[\s\S]*Every month has something logged/);
@@ -3165,8 +3182,8 @@ test("savings account vs offset: the best offset's worth, each account against i
   const c = { best: { name: "Home <b>loan</b>", rate: 6, effective: 6, deductible: false }, accounts: [{ name: "Joint saver", balance: 20000, rate: 5, afterTax: 3.3, holder: "", yearly: 660 }],
     lines: [{ name: "Joint saver", balance: 20000, savingsYearly: 660, offsetYearly: 1200, gain: 540 }], missing: ["Everyday"] };
   const html = offsetCompareHtml(c);
-  assert.match(html, /Home &lt;b>loan&lt;\/b>'s offset saves 6% a year — the loan's full rate/);
-  assert.match(html, /Joint saver \(\$20,000\) earns 5%, 3\.3% after the household's tax: about \$660 a year\. In the offset it would save about \$1,200 — \$540 a year more\./);
+  assert.match(html, /Home &lt;b&gt;loan&lt;\/b&gt;&#39;s offset saves 6% a year — the loan&#39;s full rate/);
+  assert.match(html, /Joint saver \(\$20,000\) earns 5%, 3\.3% after the household&#39;s tax: about \$660 a year\. In the offset it would save about \$1,200 — \$540 a year more\./);
   assert.match(html, /No interest rate on Everyday[\s\S]*data-go="accounts">Go to Bank accounts →/);
   assert.match(html, /Redraw isn't counted as cash/);
   assert.match(offsetCompareHtml(Object.assign({}, c, { best: { name: "Investment loan", rate: 6.5, effective: 3.9, deductible: true } })), /after tax — Investment loan is an investment loan/);
@@ -3189,8 +3206,8 @@ test("next year's plan: closed, then drafts with their fields, status, the share
     { id: "p2", status: "problem", problem: "Choose the card or loan." }
   ], surplus: 120, used: 120, left: 0 };
   const html = nextYearPlanSectionHtml(ui, { monthly: 120, planned: 400, actual: 120, basis: "actual" }, plan, today);
-  assert.ok(html.includes('value="Trip &lt;b>&quot;x&quot;&lt;/b>"'), "a typed name is escaped");
-  assert.match(html, /what was actually kept last year, which is less than the budget's \$400 a month/);
+  assert.ok(html.includes('value="Trip &lt;b&gt;&quot;x&quot;&lt;/b&gt;"'), "a typed name is escaped");
+  assert.match(html, /what was actually kept last year, which is less than the budget&#39;s \$400 a month/);
   assert.match(html, /Part fits<\/span> Needs \$300 a month to get there by 30 Jun 2027 — \$120 a month fits, which gets there around November 2028\./);
   assert.match(html, /Incomplete<\/span> Choose the card or loan\./);
   assert.match(html, /data-plan-move="-1" data-plan-id="p1" disabled/);
@@ -3208,13 +3225,13 @@ test("next year's plan in the month review: each goal against the plan, its fore
     from: "2026-07-01", fromYearStart: true, start: -1800, actual: -900, expected: -900, gap: 0, pace: 300, forecast: 0, planAtYearEnd: 0, adjust: null, stale: [], problem: "" };
   const none = { id: "g3", name: "Car", status: "no-data", stale: [], problem: "No balance for Old account." };
   const html = planProgressHtml({ goals: [behind, card, none], behind: 1, noData: 1, stale: 1, attention: true });
-  assert.ok(html.includes("Trip &lt;b>&quot;x&quot;&lt;/b>"), "a goal's name is text");
+  assert.ok(html.includes("Trip &lt;b&gt;&quot;x&quot;&lt;/b&gt;"), "a goal's name is text");
   assert.match(html, /1 of 3 planned goals is behind\./);
-  assert.match(html, /should be \$3,000 by now — it's \$1,500, \$1,500 short\. Measured from when the plan was saved, 1 Aug 2026, at \$1,000 a month\./);
+  assert.match(html, /should be \$3,000 by now — it&#39;s \$1,500, \$1,500 short\. Measured from when the plan was saved, 1 Aug 2026, at \$1,000 a month\./);
   assert.match(html, /To catch up: put \$1,167 a month toward it from now \(\$167 more than planned\) to land on 1 Aug 2027 — or at the pace so far it gets there around August 2028\./);
-  assert.match(html, /The balance of Saver hasn't been updated in over six weeks/);
-  assert.match(html, /should be \$900 owed by now — it's \$900 owed\. Measured from the plan year's start, 1 Jul 2026/);
-  assert.match(html, /Can't tell yet<\/span><\/div><p class="pp-line">No balance for Old account\./);
+  assert.match(html, /The balance of Saver hasn&#39;t been updated in over six weeks/);
+  assert.match(html, /should be \$900 owed by now — it&#39;s \$900 owed\. Measured from the plan year&#39;s start, 1 Jul 2026/);
+  assert.match(html, /Can&#39;t tell yet<\/span><\/div><p class="pp-line">No balance for Old account\./);
   assert.match(html, /data-mr-go="accounts"/);
   assert.ok(!/\d{4}-\d{2}-\d{2}/.test(html), "no raw dates");
   const empty = planProgressHtml({ goals: [], behind: 0, noData: 0, stale: 0, attention: false });
@@ -3225,7 +3242,7 @@ test("next year's plan in the month review: each goal against the plan, its fore
 import { stackBarHtml, progressBarHtml } from "../src/lib/bars.js";
 test("pictures before words: a stacked bar names every part, folds the many into Other, and says itself in words", () => {
   const h = stackBarHtml([{ label: "Housing", value: 2000 }, { label: "Food <&>", value: 1000 }, { label: "Left over", value: 1000, tone: "good" }], { label: "A month" });
-  assert.match(h, /role="img" aria-label="A month: Housing \$2,000 \(50%\), Food &lt;&amp;> \$1,000 \(25%\), Left over \$1,000 \(25%\)"/);
+  assert.match(h, /role="img" aria-label="A month: Housing \$2,000 \(50%\), Food &lt;&amp;&gt; \$1,000 \(25%\), Left over \$1,000 \(25%\)"/);
   assert.match(h, /class="vbar-seg series-color-0" style="width:50.00%"/);
   assert.match(h, /class="vbar-seg tone-good"/, "a part with a tone takes it, not a series colour");
   assert.equal((h.match(/<li>/g) || []).length, 3, "every part is in the legend");
@@ -3311,8 +3328,8 @@ test("Tidy up: a misfiled purchase with Move / It's right, a line's shops, an op
     ];
     const strays = [{ id: "hardware co|lp", key: "hardware co", label: "Hardware <Co>", fromLineId: "lp", toLineId: "lh", txIds: ["x9"], count: 1, total: 30, mainCount: 5 }];
     let h = tidyHtml(strays, "2026-11-20");
-    assert.match(h, /Hardware &lt;Co>/);
-    assert.match(h, /1 purchase on Biscuit &lt;i> · your other 5 are on Home &amp; garden/);
+    assert.match(h, /Hardware &lt;Co&gt;/);
+    assert.match(h, /1 purchase on Biscuit &lt;i&gt; · your other 5 are on Home &amp; garden/);
     assert.match(h, /data-tidy-move="hardware co\|lp">Move to Home &amp; garden/);
     assert.match(h, /data-tidy-ok="hardware co\|lp"/);
     assert.match(h, /Choose a line…/);
@@ -3358,14 +3375,14 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   assert.match(h, /Also spent this month on no budget line: <b>\$4,000<\/b>/);
   assert.match(h, /data-inbox-toggle aria-expanded="false"[^>]*>.*2 to look at<\/b><small>Tidy up/);
   assert.doesNotMatch(h, /data-inbox-yes/, "the inbox opens on a tap");
-  assert.match(h, /Wed 25<\/span><span class="bh-due-what">Rent &amp; &lt;co>/);
-  assert.match(h, /Trips &lt;b><\/span><b class="">\$4,200<\/b><small>Lifestyle · \$1,700\/mo/);
+  assert.match(h, /Wed 25<\/span><span class="bh-due-what">Rent &amp; &lt;co&gt;/);
+  assert.match(h, /Trips &lt;b&gt;<\/span><b class="">\$4,200<\/b><small>Lifestyle · \$1,700\/mo/);
   assert.match(h, /<b class="over">\$120 short<\/b>/);
   assert.match(h, /data-go="expenses\/income"[^>]*>.*\$19,000 <small>of \$22,000 received/);
   budgetSplitUi.inboxOpen = true;
   h = budgetSplitHtml(m);
   assert.match(h, /aria-expanded="true"/);
-  assert.match(h, /Hardware &lt;Co>, \$103, is on Pet/);
+  assert.match(h, /Hardware &lt;Co&gt;, \$103, is on Pet/);
   assert.match(h, /data-inbox-yes="c1">Move to Home &amp; garden/);
   assert.match(h, /data-inbox-no="c1">It&#39;s right|data-inbox-no="c1">It's right/);
   assert.match(h, /data-inbox-later="c1"/);
@@ -3387,7 +3404,7 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   assert.match(withNotices, /Checks <span>2<\/span>/);
   assert.equal((withNotices.match(/data-review-row=/g) || []).length, 7);
   assert.match(withNotices, /Show 1 more tidy item<\/span>/);
-  assert.match(withNotices, /Over &lt;b> budget/);
+  assert.match(withNotices, /Over &lt;b&gt; budget/);
   assert.match(withNotices, /data-review-jump="historyBudgetCard" data-review-read="budgetsuggest:2:abc"/);
   assert.match(withNotices, /data-notice-dismiss="wants" aria-label="Dismiss: Lifestyle spending"/);
   assert.doesNotMatch(withNotices, /data-attn-line/);
@@ -3397,7 +3414,7 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
     id:"example-inbox", name:"Receipt <example>.pdf", receipts:[{ added:"2026-11-02" }]
   }] }));
   assert.match(files, /Needs filing <span>1<\/span>/);
-  assert.match(files, /Receipt &lt;example>\.pdf/);
+  assert.match(files, /Receipt &lt;example&gt;\.pdf/);
   assert.match(files, /data-receipt-inbox-review="example-inbox"/);
   budgetSplitUi.inboxOpen = false;
 });
@@ -3411,8 +3428,8 @@ test("Tidy up inside a line: the purchases its marker counts, with Move and It's
     const list = [{ id: "hardware co|lp", key: "hardware co", label: "Hardware \"Co\"", fromLineId: "lp", toLineId: "lh", txIds: ["x9"], count: 1, total: 30, mainCount: 5 }];
     const h = tidyStraysForLineHtml("lp", list);
     assert.match(h, /1 purchase here usually goes on another line/);
-    assert.match(h, /Hardware &quot;Co&quot;<\/b> <small>20 Sep 2026 \$30\.00 · your other 5 are on Home &amp; &lt;garden>/);
-    assert.match(h, /data-tidy-row-move="hardware co\|lp">Move to Home &amp; &lt;garden>/);
+    assert.match(h, /Hardware &quot;Co&quot;<\/b> <small>20 Sep 2026 \$30\.00 · your other 5 are on Home &amp; &lt;garden&gt;/);
+    assert.match(h, /data-tidy-row-move="hardware co\|lp">Move to Home &amp; &lt;garden&gt;/);
     assert.match(h, /data-tidy-row-ok="hardware co\|lp"/);
     assert.equal(tidyStraysForLineHtml("lh", list), "");
   } finally { state.shared = wasShared; state.transactions = wasTx; }
@@ -3426,7 +3443,7 @@ test("Adjust the plan: far lines with Use typical, a pick shown in the plan, the
   Object.assign(adjustUi, { picked: {}, filter: "far" });
   let h = adjustHtml({ rows, left: 5000 });
   assert.match(h, /Far from typical <span>2<\/span>/);
-  assert.match(h, /Online &lt;shopping> <small>· Lifestyle/);
+  assert.match(h, /Online &lt;shopping&gt; <small>· Lifestyle/);
   assert.match(h, /data-adjust-pick="s" aria-pressed="false">Use \$530\/mo/);
   assert.match(h, /data-adjust-pick="f" aria-pressed="false">Make it \$0/);
   assert.doesNotMatch(h, /Groceries/);
@@ -3468,8 +3485,8 @@ test("property money: What it's for, a property's Money, the settlement check an
     receipts:[invoice, { id:"invoice-photo", name:"Example invoice.jpg" }] }],
     purchaseInvoices:[{ id:"inspection", what:"Inspection", amount:300, receipts:[{ ...invoice, id:"inspection-proof" }] }] };
   const invoices = pmv.propertyMoneyHtml(property, st, "2026-11-23");
-  assert.match(invoices, /Purchase bills after settlement.*Conveyancing.*\$900 remaining.*Invoice &lt;Example>\.pdf/);
-  assert.match(invoices, /data-purchase-invoice-read="proof"[^>]+Read details for Invoice &lt;Example>\.pdf/);
+  assert.match(invoices, /Purchase bills after settlement.*Conveyancing.*\$900 remaining.*Invoice &lt;Example&gt;\.pdf/);
+  assert.match(invoices, /data-purchase-invoice-read="proof"[^>]+Read details for Invoice &lt;Example&gt;\.pdf/);
   assert.match(invoices, /data-purchase-invoice-read="invoice-photo"[^>]+Read details for Example invoice\.jpg/);
   assert.match(invoices, /Purchase invoices.*Inspection.*data-rc-open="inspection-proof"/);
   assert.doesNotMatch(invoices, /data-purchase-invoice-read="inspection-proof"/);

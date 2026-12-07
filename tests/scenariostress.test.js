@@ -300,7 +300,7 @@ test("comparison highlights explain trade-offs without ranking and escape scenar
   assert.match(highlights, /upfront funding gap \$12,000/);
   assert.match(highlights, /not a recommendation or ranking/);
   assert.doesNotMatch(highlights, /<Buy & move>/);
-  assert.match(highlights, /&lt;Buy &amp; move>/);
+  assert.match(highlights, /&lt;Buy &amp; move&gt;/);
   const html = scenarioTradeoffHtml(rows, "Rent", [], 10);
   assert.ok(html.indexOf('At a glance') < html.indexOf('<table>'));
   assert.equal(scenarioTradeoffHighlightsHtml([rows[0]], "Rent"), "");

@@ -102,7 +102,10 @@ if(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.met
   // --hashes: only the CSP's script hashes, for a pull request that adds or changes an inline <script>. The import
   // map is the release's to stamp — writing it in a PR conflicts with the next release.
   if(process.argv.includes("--hashes")){
-    fs.writeFileSync(indexPath, withScriptHashes(html));
+    for(const name of ["index.html", "welcome.html"]){
+      const page = path.join(root, name);
+      fs.writeFileSync(page, withScriptHashes(fs.readFileSync(page, "utf8")));
+    }
     console.log("Rehashed the inline scripts in the Content-Security-Policy");
     process.exit(0);
   }

@@ -2,6 +2,7 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { recordError, errorLog, clearErrorLog, errorLogHtml, MAX_ERRORS } from "../src/lib/errorlog.js";
+import { escapeAttr } from "../src/lib/html.js";
 
 test("an error is kept on this device, the same one within a minute counted, the oldest dropped past the cap", function(){
   clearErrorLog();
@@ -23,9 +24,13 @@ test("an error is kept on this device, the same one within a minute counted, the
 test("Settings shows nothing until there's something, then the newest first, escaped", function(){
   assert.equal(errorLogHtml([]), "");
   var html = errorLogHtml([{ at: "2026-11-01T10:00:00.000Z", message: "first", where: "a.js:1", count: 1 }, { at: "2026-11-01T11:00:00.000Z", message: "<b>second</b>", where: "b.js:2", count: 3 }],
-    function(s){ return String(s).replace(/</g, "&lt;"); });
+    escapeAttr);
   assert.ok(html.indexOf("second") < html.indexOf("first"));
-  assert.match(html, /&lt;b>second/);
+  assert.match(html, /&lt;b&gt;second/);
   assert.match(html, /×3/);
   assert.match(html, /data-el-copy/);
+});
+
+test("HTML attribute escaping encodes all five special characters", function(){
+  assert.equal(escapeAttr(`<O'Brien & "Sons">`), "&lt;O&#39;Brien &amp; &quot;Sons&quot;&gt;");
 });

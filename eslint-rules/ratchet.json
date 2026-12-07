@@ -92,7 +92,7 @@
   "stateWrites": 0
  },
  "src/components/rows.js": {
-  "persist": 4,
+  "persist": 3,
   "stateWrites": 0
  },
  "src/components/safekeepingwiring.js": {

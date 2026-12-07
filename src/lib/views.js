@@ -81,4 +81,11 @@ export function viewsReading(touched){
   return views.filter(function(v){ return all || v.reads.indexOf("*") !== -1 || v.reads.some(function(r){ return touched.indexOf(r) !== -1; }); })
     .map(function(v){ return v.name; });
 }
-export function redrawTouched(touched){ redraw(viewsReading(touched)); }
+export function redrawTouched(touched, options){
+  const names = viewsReading(touched).filter(name => {
+    if(!options?.deferAll && !options?.preserve?.includes(name)) return true;
+    stale[name] = true;
+    return false;
+  });
+  redraw(names);
+}

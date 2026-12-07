@@ -22,7 +22,7 @@ import { applyMode, initialMode } from "./lib/mode.js";
 import { renderSimpleOffer } from "./components/showmore.js";
 import { reportShown } from "./components/reports.js";
 import { showPage, parseRouteFromLocation, showAssetsSubpage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage, taxSubpage, setOverlayCleanup, PAGE_KEY, seedHomeBeneath, restoreScroll } from "./components/nav.js";
-import { wireLedgerEdits, wireRowEditors, wireMoreRowEditors, wireAddButtons } from "./components/rows.js";
+import { flushLedgerEdits, wireLedgerEdits, wireRowEditors, wireMoreRowEditors, wireAddButtons } from "./components/rows.js";
 import { wireSuggestions, renderGlobalMetrics, renderAll } from "./components/redraw.js";
 import { wirePhoneSheets, wireOverflowMenus, wireModalHistory } from "./components/overlays.js";
 import { wireCalculators } from "./components/calcwiring.js";
@@ -101,7 +101,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   setDeductionPeopleProvider(getTaxPeople);
   setDeductionPropertiesProvider(function(){ return state.properties.filter(function(p){ return p.kind === "IP"; }).map(function(p){ return { id: p.id, what: p.what }; }); });
   setRentLinesProvider(function(){ return { lines: RENT_EXPENSE_LINES, lineFor: rentLineFor }; });
-  setOverlayCleanup(function(){ closeActiveOverlayNow(); });
+  setOverlayCleanup(function(){ flushLedgerEdits(); closeActiveOverlayNow(); });
   wireAssetPersonSheet();
   wireOverflowMenus();
   wireRowEditors();

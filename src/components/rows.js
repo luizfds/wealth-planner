@@ -17,7 +17,7 @@ import { focusOnOpen } from "../lib/formfocus.js";
 import { readNumberField, markField } from "../lib/validate.js";
 import { sectionOf, parseAdd, runRowAction } from "../lib/sections.js";
 import { redraw } from "../lib/views.js";
-import { state, persist, onPendingWork } from "../state.js";
+import { state, commit, persist, hasTabSaveConflict, onPendingWork, onStateReplaced, storageWriteProblem } from "../state.js";
 import { modernAssetRowOpen } from "./assets.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { patchSharedGroupTotals, renderSharedGroups, modernSharedRowOpen, renderActualVsPlannedPanel, transactionSummaryText, budgetLineItems, revealBudgetLine } from "./expenses.js";
@@ -129,21 +129,36 @@ function restoreInvalidFields(row, item){
     });
   });
 }
+let pendingLedgerEdit = null, ledgerTimer;
+const EDITOR_VIEWS = ["incomeGroups", "sharedGroups", "homeBody", "properties", "transactions"];
+
+export function flushLedgerEdits(render = true){
+  if(!pendingLedgerEdit) return false;
+  const edit = pendingLedgerEdit;
+  pendingLedgerEdit = null;
+  clearTimeout(ledgerTimer);
+  finishLedgerEdit(edit, render);
+  return true;
+}
+
 function onLedgerInput(e){
   var tr = e.target.closest("[data-section]");
   if(!tr) return;
+  if(pendingLedgerEdit && pendingLedgerEdit.e.target !== e.target) flushLedgerEdits();
   var section = tr.getAttribute("data-section");
   var idx = Number(tr.getAttribute("data-index"));
   var arr = getArrayForSection(section);
   if(!arr) return;
   var sec = sectionOf(section);
   var item = arr[idx];
+  if(!item) return;
   var structural = false;
   // A deduction edit changes somebody's taxable income, which changes their net income row, which
   // changes every total on every page. Flagged here and acted on below rather than calling the
   // tax re-render from three separate branches.
   var taxDeductionsChanged = false;
   if(e.target.classList.contains("f-what")){
+    if(item.what === e.target.value) return;
     item.what = e.target.value;
     var nameEl = tr.querySelector(".m-row-name");
     if(nameEl) nameEl.textContent = item.what;
@@ -167,7 +182,7 @@ function onLedgerInput(e){
   }
   // #263: an amount is saved only when it reads — cleared to retype, or not a number, it stays as it was and says
   // why, instead of becoming $0. A negative is allowed, as before (docs/design/validation.md).
-  else if(e.target.classList.contains("f-amount")){ var amountRead = readField(e.target, RULES.amount); if(!amountRead) return; item.amount = amountRead.value; }
+  else if(e.target.classList.contains("f-amount")){ var amountRead = readField(e.target, RULES.amount); if(!amountRead || item.amount === amountRead.value) return; item.amount = amountRead.value; }
   else if(e.target.classList.contains("f-person")){ item.person = e.target.value; structural = true; }
   else if(e.target.classList.contains("f-incometype")){ item.incomeType = e.target.value; structural = true; }
   else if(e.target.classList.contains("f-superincluded")){ item.superMode = e.target.value; }
@@ -236,9 +251,25 @@ function onLedgerInput(e){
     var modernAmt = tr.querySelector('[data-computed="amt"]');
     if(modernAmt) modernAmt.textContent = fmtCurrency2.format(p.monthly) + "/mo";
   }
-  if(sec.def.beforeRecalc) sec.def.beforeRecalc(sec.arg, e);
+  const edit = { e, sec, section, item, structural, taxDeductionsChanged };
+  if(!structural && e.type === "input" && e.target.matches('input[type="text"], input[type="number"]')){
+    pendingLedgerEdit = edit;
+    clearTimeout(ledgerTimer);
+    ledgerTimer = setTimeout(flushLedgerEdits, 180);
+    return;
+  }
+  pendingLedgerEdit = null;
+  clearTimeout(ledgerTimer);
+  finishLedgerEdit(edit, true);
+}
+
+function finishLedgerEdit({ e, sec, section, item, structural, taxDeductionsChanged }, render){
+  const keys = [sec.def.ledgerKey || sec.kind];
+  if((taxDeductionsChanged || sec.def.taxes) && !keys.includes("income")) keys.push("income");
+  if(render && sec.def.beforeRecalc) sec.def.beforeRecalc(sec.arg, e);
 
   recalcComputedItems();
+  if(!render){ commit(keys, { views:{ deferAll:true } }); return; }
   if(taxDeductionsChanged){
     // recalcComputedItems() above has already rebuilt the synthetic net-income rows from the new
     // taxable income; these repaint the Tax & super card and the Income list that show them.
@@ -273,15 +304,12 @@ function onLedgerInput(e){
   }
   if(sec.def.afterAnyEdit) sec.def.afterAnyEdit(sec.arg);
 
-  // v3.206.0 (item 236b): the cards and Home's detail only if they're on screen — on Cash flow they're left
-  // stale for when Home or Plan opens, not redrawn on every keystroke. (Not a commit: that would redraw the
-  // list being typed into; the list is patched above.)
-  redraw(isBudgetListSection(section) ? ["cards", "detail", "budgetSplit"] : ["cards", "detail"]);
-  renderTotals();
+  // The editor and the related lists above are patched in place. Let the commit refresh
+  // other views, and redraw those lists on the next navigation.
   if(sec.def.homeTotals) renderHomeBodyTotalsOnly();
   renderProjectionsWhenSeen();
   if(sec.def.taxes) renderTaxSuper();
-  persist();
+  commit(keys, { views:{ preserve:EDITOR_VIEWS } });
 }
 function onLedgerClick(e){
   // A page's own buttons inside its rows (Income's breakdown and "Record a pay change", a line's scenario
@@ -404,6 +432,7 @@ function rememberRowOpener(target){
   };
 }
 function closeActiveModernRowUI(){
+  flushLedgerEdits();
   if(!activeModernRow) return;
   var modal = activeRowModal; activeRowModal = null;
   if(modal) modal.release();
@@ -577,8 +606,26 @@ function openNewRowModal(containerId, section, idx, openState, item){
 }
 
 export function wireLedgerEdits(){
+  onPendingWork(() => !!pendingLedgerEdit);
+  onStateReplaced(() => { pendingLedgerEdit = null; clearTimeout(ledgerTimer); });
+  document.addEventListener("focusout", e => {
+    if(pendingLedgerEdit?.e.target === e.target) flushLedgerEdits();
+  }, true);
+  document.addEventListener("keydown", e => {
+    if(e.key === "Enter" && !e.isComposing && pendingLedgerEdit?.e.target === e.target) flushLedgerEdits();
+  }, true);
+  document.addEventListener("visibilitychange", () => {
+    if(document.visibilityState === "hidden") flushLedgerEdits();
+  });
+  window.addEventListener("beforeunload", e => {
+    if(flushLedgerEdits(false) && (storageWriteProblem || hasTabSaveConflict())){
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+  window.addEventListener("pagehide", () => flushLedgerEdits(false));
   document.addEventListener("input", function(e){
-    if(e.target.closest("table.ledger-table") || e.target.closest(".m-rows")) onLedgerInput(e);
+    if(e.target.tagName !== "SELECT" && (e.target.closest("table.ledger-table") || e.target.closest(".m-rows"))) onLedgerInput(e);
   });
   // #263: a comma typed in a number field is dropped by the browser ("1,5" reads as 15). It can't be read as a
   // decimal here — "1,250" is a thousands separator — so say so while the field has focus, and let the person see

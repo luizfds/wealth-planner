@@ -13,8 +13,9 @@ import { keepUi } from "../lib/keepui.js";
 import { redraw } from "../lib/views.js";
 import { state, commit, onSaved } from "../state.js";
 import { parseCsv } from "../lib/backup.js";
-import { csvUnclosedQuote } from "../calc/importparse.js";
+import { csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
 import { matchPlannedEventPayments, matchPurchaseBillPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
+import { statementCsv } from "../calc/pdfstatement.js";
 import { cleanMerchantName } from "../calc/merchantbook.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { applySuggestions, learnRule, coverageOf, merchantKey, proposedLineFor, suggestedLineName, pruneRules, detectTransfer, closingBalance, matchIncomeTarget } from "../calc/import-rules.js";
@@ -82,11 +83,16 @@ function groupRows(rows){
 }
 
 // ---------------- Entry ----------------
-export function startBankImport(text, fileName){
+export function startBankImport(text, fileName, opts){
   bankRead = null;
+  opts = opts || {};
   // v3.169.0: an OFX, QFX or QIF statement is read into the CSV the rest of this already understands.
   var asCsv = statementTextToCsv(text, fileName);
-  var rows = parseCsv(asCsv != null ? asCsv : text);
+  // A European export separates with ";" and keeps the comma as its decimal point —
+  // read with the file's own delimiter, detected here (an OFX/QIF file is converted
+  // to CSV by the app itself, so it is always comma-separated).
+  var delimiter = asCsv == null ? detectCsvDelimiter(text) : ",";
+  var rows = parseCsv(asCsv != null ? asCsv : text, delimiter);
   // An unclosed quote swallows the rest of the file into one field: the last row is the
   // incomplete fragment, not a data row, so it is dropped rather than read as one.
   // Only for a CSV — an OFX/QIF file is converted to CSV by the app itself, so its quotes
@@ -101,7 +107,14 @@ export function startBankImport(text, fileName){
   }
   // Held here rather than handed back in by the caller: reparseBankImportWith() depends on it, and
   // a caller that forgot the second call would leave the date-order control silently doing nothing.
-  return rebuildBankImport(parsed, fileName, rows);
+  return rebuildBankImport(parsed, fileName, rows, null, new Map(), {
+    delimiter: delimiter,
+    encoding: opts.encoding || "UTF-8",
+    encodingGuessed: !!opts.encodingGuessed,
+    statement: opts.statement || null,
+    statementRows: opts.statement ? opts.statement.rows : null,
+    yearAssumed: opts.statement ? opts.statement.assumedYear : null
+  });
 }
 function parseStatement(rows, account, dateOrder){
   return parseBankCsv(rows, { existing:state.transactions, received:state.incomeLog, transfers:state.transfers,
@@ -119,6 +132,29 @@ export function reparseBankImportWith(order){
   var quote = (bankImport.parsed.errors || []).find(function(e){ return e.reason === UNCLOSED_QUOTE_REASON; });
   if(quote) parsed.errors.push(quote);
   return rebuildReview(parsed);
+}
+// Re-dates a PDF statement's yearless rows — what the "read as 2026" control calls. The
+// statement's own rows are held (with which ones had their year assumed), so the year can
+// be changed without finding the file again; the dates are re-read from those rows, not
+// from the already-shifted ones, so flipping twice doesn't drift. The date order the user
+// already picked is kept, and so are the review's choices.
+export function reparseBankImportYear(year){
+  if(!bankImport || !bankImport.statementRows) return null;
+  year = Number(year);
+  if(!Number.isFinite(year) || year < 1900 || year > 2100) return null;
+  var rows = bankImport.statementRows.map(function(r){
+    return r.assumedYear != null ? Object.assign({}, r, { date: year + "-" + String(r.date || "").slice(5) }) : r;
+  });
+  var parsedRows = parseCsv(statementCsv(rows), ",");
+  var parsed = parseStatement(parsedRows, bankImport.account, bankImport.parsed.dateOrder);
+  return rebuildBankImport(parsed, bankImport.fileName, parsedRows, bankImport.account, bankImport.matchChoices, {
+    delimiter: ",",
+    encoding: bankImport.encoding, encodingGuessed: bankImport.encodingGuessed,
+    statement: bankImport.statement, statementRows: bankImport.statementRows, yearAssumed: year,
+    setBalance: bankImport.setBalance,
+    propertyPayments: bankImport.propertyPayments, receiptSelections: bankImport.receiptSelections,
+    draftId: bankImport.draftId, draftFromInbox: bankImport.draftFromInbox
+  });
 }
 // Which account a statement is for (v3.64.0): one whose name appears in the file name, if exactly
 // one does — "Bank One savings 2026-09.csv" — else none, and the review asks.
@@ -172,7 +208,7 @@ function takeLoanRows(suggested, statementAccount){
       repayment: bankRepaymentOf(suggested.filter(function(r){ return r.direction === "credit" && loanRowKind(r) === "repayment"; })) }
   };
 }
-function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, proposedChoices = new Map()){
+function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, proposedChoices = new Map(), meta = null){
   var lines = loggableBudgetLineItems();
   const previous = bankImport?.rawRows === rawRows ? bankImport : null;
   var keepAccount = previous?.account ?? null;
@@ -229,19 +265,29 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
     summary: bankImportSummary(parsed),
     coverage: coverageOf(spend),
     groups: markTransfers(groupRows(spend), statementAccount, false),
-    propertyPayments:previous?.propertyPayments || new Map(),
-    receiptSelections:previous?.receiptSelections || new Map(),
+    propertyPayments: meta?.propertyPayments ?? previous?.propertyPayments ?? new Map(),
+    receiptSelections: meta?.receiptSelections ?? previous?.receiptSelections ?? new Map(),
     // v3.64.0: the account this statement is for, its closing balance, and whether to set it.
     account: statementAccount,
-    draftId:previous?.draftId,
-    draftFromInbox:previous?.draftFromInbox,
+    draftId: meta?.draftId ?? previous?.draftId,
+    draftFromInbox: meta?.draftFromInbox ?? previous?.draftFromInbox,
     changedDraftChoices:previous?.changedDraftChoices,
     // Item 243: a loan account's charges, drawdown and repayment (takeLoanRows), or null.
     loan: loanPart.loan,
     // Item 245: no loan account picked, but it reads like one — the review asks which loan.
     loanGuess: !loanPart.loan && looksLikeLoanStatement(suggested) && propertyLoans().length > 0,
     closing: closingBalance(parsed.rows),
-    setBalance: previous?.setBalance ?? true,
+    setBalance: meta?.setBalance ?? previous?.setBalance ?? true,
+    // How the file itself was read (roadmap item 269): its delimiter and encoding, and — for
+    // a PDF statement — the rows with their year assumed, so the preview can say all three
+    // plainly and the year can be corrected without finding the file again. A re-parse of
+    // the same review keeps them; a new file replaces them through meta.
+    delimiter: meta?.delimiter ?? previous?.delimiter ?? ",",
+    encoding: meta?.encoding ?? previous?.encoding ?? "UTF-8",
+    encodingGuessed: meta?.encodingGuessed ?? previous?.encodingGuessed ?? false,
+    statement: meta?.statement ?? previous?.statement ?? null,
+    statementRows: meta?.statementRows ?? previous?.statementRows ?? null,
+    yearAssumed: meta?.yearAssumed ?? previous?.yearAssumed ?? null,
     duplicates: suggested.filter(function(r){ return r.duplicate; }),
     possibleDuplicates,
     matchChoices,
@@ -1109,6 +1155,44 @@ function skippedReasonsHtml(){
   '</details>';
 }
 
+// How the file itself was read, said plainly (roadmap item 269): a semicolon or tab
+// delimiter, a non-UTF-8 encoding, and — for a PDF statement — the years assumed for
+// dates printed without one. The year itself is correctable below; the rest is a
+// statement of fact, so a file that read oddly says why instead of looking wrong.
+function fileFactsHtml(){
+  var facts = [];
+  if(bankImport.delimiter === ";") facts.push("Read as semicolon-separated");
+  else if(bankImport.delimiter === "\t") facts.push("Read as tab-separated");
+  if(bankImport.encoding && bankImport.encoding !== "UTF-8"){
+    facts.push("Read as " + bankImport.encoding + (bankImport.encodingGuessed ? " — guessed from the file's bytes, so check accented words look right" : ""));
+  }
+  var st = bankImport.statement;
+  if(st && st.assumedYears){
+    var years = Object.keys(st.assumedYears).sort();
+    if(years.length > 1) facts.push("Dates without a year were read as " + years.join(" and "));
+  }
+  if(!facts.length) return "";
+  return '<p class="ledger-note bank-import-meta">' + facts.map(escapeAttr).join(" · ") + '</p>';
+}
+
+// The year a PDF statement's yearless dates were read as — stated, and changeable
+// when one year covers them all. Offered only then: across a year boundary the
+// statement's own ordering anchors each row, and a single year for all of them
+// would be wrong for half the file.
+function yearAssumedHtml(){
+  var st = bankImport.statement;
+  if(!st || st.assumedYear == null) return "";
+  var base = Number(st.assumedYear);
+  var cur = bankImport.yearAssumed != null ? Number(bankImport.yearAssumed) : base;
+  var n = st.assumedYears && st.assumedYears[String(base)] != null ? st.assumedYears[String(base)] : 0;
+  var opts = [base - 1, base, base + 1].map(function(yy){
+    return '<option value="' + yy + '"' + (yy === cur ? " selected" : "") + '>' + yy + '</option>';
+  }).join("");
+  return '<p class="ledger-note bank-import-meta"><label>Dates without a year were read as ' +
+    '<select class="field-control" data-bank-year aria-label="Year for dates without one">' + opts + '</select>' +
+    (n ? ' (' + n + (n === 1 ? ' row' : ' rows') + ')' : '') + '</label></p>';
+}
+
 function bankImportHeaderHtml(s){
   var cov = bankImport.coverage;
   // Counted off the groups, not off summary.newSpend — the summary always excludes the possible
@@ -1152,6 +1236,7 @@ function bankImportHeaderHtml(s){
     skippedReasonsHtml() +
     (range ? '<p class="ledger-note bank-import-meta">' + escapeAttr(range) + ' · dates read as <b>' + orderLabel + '</b> ' +
       '<button type="button" class="calc-hint-link" data-bank-date-order="' + otherOrder + '">read them the other way</button></p>' : "") +
+    fileFactsHtml() + yearAssumedHtml() +
     (s.hasFutureDates ? '<p class="tax-cap-note warn" style="margin:8px 0 0">Some of these dates are months in the future, which is what a back-to-front date order looks like. Worth checking before you import.</p>' : "") +
     (cov.total ? '<p class="ledger-note bank-import-meta" data-bank-coverage>' + cov.placed + ' of ' + cov.total + ' placed automatically' +
       (cov.placed < cov.total ? ' — the rest are at the top, waiting on you.' : '.') + '</p>' : "") +

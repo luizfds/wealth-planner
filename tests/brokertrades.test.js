@@ -260,3 +260,22 @@ test("overflowing trade consideration is skipped before review", () => {
   const parsed=parseTrades('Date,Code,Side,Quantity,Price\n2026-10-01,EXA,Buy,'+n+','+n);
   assert.equal(parsed.trades.length,0); assert.equal(parsed.skipped,1);
 });
+
+// ---------------- Semicolon CSVs and near-duplicate lots (roadmap item 269) ----------------
+
+test("a semicolon-separated broker file reads with its own delimiter", function(){
+  var r = parseTrades("Trade Date;Symbol;Side;Quantity;Price\n03/02/2026;ABC;Buy;10;12,50\n");
+  assert.equal(r.delimiter, ";");
+  assert.equal(r.trades.length, 1);
+  assert.equal(r.trades[0].date, "2026-02-03");
+  assert.equal(r.trades[0].price, 12.5);
+});
+
+test("a lot typed to four decimals agrees with the broker's eight — but a different quantity is still new", function(){
+  var assets = [{ category: "Shares", what: "XYZ", symbol: "XYZ", quantity: 10.1234,
+    lots: [{ id: "L1", date: "2025-05-01", units: 10.1234, price: 9.5, brokerage: 0, soldUnits: 0 }] }];
+  var same = planTrades(assets, [{ date: "2025-05-01", code: "XYZ", side: "buy", units: 10.12344, price: 9.5, brokerage: 0 }]);
+  assert.equal(same[0].newBuys.length, 0);
+  var different = planTrades(assets, [{ date: "2025-05-01", code: "XYZ", side: "buy", units: 10.1235, price: 9.5, brokerage: 0 }]);
+  assert.equal(different[0].newBuys.length, 1);
+});

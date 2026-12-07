@@ -392,7 +392,13 @@ export function shareTableCsv(filename, headers, rows){
 // ("") quote (all of which csvCell() produces on the way out, so a round-tripped export needs to
 // read back correctly, and so does a real spreadsheet's own CSV export). Returns an array of
 // rows, each an array of raw string cells — no header handling or type coercion; callers own both.
-export function parseCsv(text){
+// delimiter is the field separator (roadmap item 269): a European export separates with ";"
+// and keeps the comma as its decimal point, so callers detect it first with
+// detectCsvDelimiter() and pass it in. A leading BOM is stripped — it is not part of the
+// first cell.
+export function parseCsv(text, delimiter){
+  var delim = delimiter || ",";
+  text = String(text || "").replace(/^\uFEFF/, "");
   var rows = [], row = [], field = "", inQuotes = false, i = 0, len = text.length;
   while(i < len){
     var c = text[i];
@@ -404,7 +410,7 @@ export function parseCsv(text){
       field += c; i++; continue;
     }
     if(c === '"'){ inQuotes = true; i++; continue; }
-    if(c === ","){ row.push(field); field = ""; i++; continue; }
+    if(c === delim){ row.push(field); field = ""; i++; continue; }
     if(c === "\r"){ i++; continue; } // swallowed — \n (or EOF) below ends the row either way
     if(c === "\n"){ row.push(field); rows.push(row); row = []; field = ""; i++; continue; }
     field += c; i++;

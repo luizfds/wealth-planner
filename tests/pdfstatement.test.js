@@ -167,3 +167,49 @@ test("a card statement with one unsigned amount: a purchase, not income; a minus
   // The same lines with no sign of a card stay a bank account's reading: unsigned is money in.
   assert.deepEqual(statementFromLines(lines.slice(1)).rows.map(function(r){ return [r.debit, r.credit]; }), [[0, 18], [200, 0]]);
 });
+
+// ---------------- The year for dates printed without one (roadmap item 269) ----------------
+
+test("dates without a year say which year was assumed, so the preview can state it and correct it", function(){
+  var lines = [
+    L(1, 800, [[60, 160, "Statement period 25 Jun 2026 to 24 Jul 2026"]]),
+    L(1, 700, [[58, 78, "Date"], [90, 140, "Transaction"], [362, 383, "Debit"], [411, 433, "Credit"], [499, 528, "Balance"]]),
+    L(1, 680, [[58, 200, "13 Jul Direct Credit BANK ONE"]]),
+    L(1, 670, [[90, 130, "DIVIDEND"], [418, 433, "20.00"], [502, 528, "70.00 CR"]])
+  ];
+  var r = statementFromLines(lines);
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].date, "2026-07-13");
+  assert.equal(r.rows[0].assumedYear, 2026);
+  assert.deepEqual(r.assumedYears, { "2026": 1 });
+  assert.equal(r.assumedYear, 2026);
+});
+
+test("across a year boundary each date takes the year the statement's order puts it in", function(){
+  var lines = [
+    L(1, 800, [[60, 160, "Statement period 28 Dec 2025 to 03 Jan 2026"]]),
+    L(1, 700, [[58, 78, "Date"], [90, 140, "Transaction"], [362, 383, "Debit"], [411, 433, "Credit"], [499, 528, "Balance"]]),
+    L(1, 680, [[58, 200, "28 Dec Shop One"]]),
+    L(1, 670, [[90, 130, "Groceries"], [362, 383, "45.20"], [502, 528, "100.00 CR"]]),
+    L(1, 650, [[58, 200, "03 Jan Shop Two"]]),
+    L(1, 640, [[90, 130, "Groceries"], [362, 383, "12.00"], [502, 528, "88.00 CR"]])
+  ];
+  var r = statementFromLines(lines);
+  assert.deepEqual(r.rows.map(function(x){ return [x.date, x.assumedYear]; }), [["2025-12-28", 2025], ["2026-01-03", 2026]]);
+  assert.deepEqual(r.assumedYears, { "2025": 1, "2026": 1 });
+  // Two years assumed, so no single year to offer as a correction.
+  assert.equal(r.assumedYear, null);
+});
+
+test("a date printed with its year is never an assumed one", function(){
+  var lines = [
+    L(1, 700, [[58, 78, "Date"], [90, 140, "Transaction"], [362, 383, "Debit"], [411, 433, "Credit"], [499, 528, "Balance"]]),
+    L(1, 680, [[58, 200, "13 Jul 2026 Direct Credit BANK ONE"]]),
+    L(1, 670, [[90, 130, "DIVIDEND"], [418, 433, "20.00"], [502, 528, "70.00 CR"]])
+  ];
+  var r = statementFromLines(lines);
+  assert.equal(r.rows[0].date, "2026-07-13");
+  assert.equal(r.rows[0].assumedYear, null);
+  assert.equal(r.assumedYears, null);
+  assert.equal(r.assumedYear, null);
+});

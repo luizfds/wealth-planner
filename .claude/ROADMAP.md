@@ -4827,7 +4827,7 @@ formula in a spreadsheet.
 Done when: the same file parses identically in every import; a round-tripped export reads back; a
 `=SUM(...)` cell opens as text.
 
-## 269. `[ ]` The remaining import rough edges
+## 269. `[~]` The remaining import rough edges
 Do: semicolon CSVs fail without saying the delimiter is the problem; there is no encoding detection; a
 near-duplicate import is not suppressed; a PDF statement's year is guessed; Excel serial dates read as raw
 numbers (lib/xlsx.js has no node test).

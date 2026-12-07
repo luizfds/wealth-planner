@@ -206,3 +206,81 @@ export function csvUnclosedQuote(text){
   }
   return inQuotes;
 }
+
+// ---------------- Delimiter and encoding (roadmap item 269) ----------------
+//
+// A European bank exports semicolon-separated CSV ("Date;Description;Amount" — the
+// comma is the decimal point there), and a file in Windows-1252 reads as mojibake
+// when it is decoded as UTF-8. Both used to fail without saying why. These two
+// helpers are the one place that answers them, so every import that reads text
+// files — bank, broker, row — answers the same way.
+
+// Which character separates this CSV's fields. The first few non-empty lines are
+// parsed with each candidate; the one that gives a consistent column count of two
+// or more wins. A tie, or no candidate winning, is a comma — the behaviour every
+// import already had, so a file that read before still reads the same way.
+export function detectCsvDelimiter(text){
+  var lines = String(text || "").split(/\r?\n/).filter(function(l){ return l.trim(); }).slice(0, 5);
+  if(!lines.length) return ",";
+  function score(delim){
+    var counts = lines.map(function(l){
+      var n = 0, inQuotes = false;
+      for(var i = 0; i < l.length; i++){
+        var c = l.charAt(i);
+        if(c === "\""){
+          if(inQuotes && l.charAt(i + 1) === "\""){ i++; continue; }
+          inQuotes = !inQuotes;
+        } else if(!inQuotes && c === delim) n++;
+      }
+      return n + 1;
+    });
+    // The modal column count wins: a footer line of a different width ("Balance:
+    // 123.45") must not veto the delimiter the data rows all use.
+    var freq = {};
+    counts.forEach(function(c){ freq[c] = (freq[c] || 0) + 1; });
+    var best = 0, bestCount = 0;
+    Object.keys(freq).forEach(function(k){ if(freq[k] > bestCount){ bestCount = freq[k]; best = Number(k); } });
+    if(best < 2 || bestCount < Math.ceil(counts.length / 2)) return 0;
+    return best * 10 + bestCount;
+  }
+  var semi = score(";"), tab = score("\t"), comma = score(",");
+  if(semi > 0 && semi >= comma && semi >= tab) return ";";
+  if(tab > 0 && tab >= comma && tab >= semi) return "\t";
+  return ",";
+}
+
+// Read a file's bytes as text. A BOM says the encoding outright (UTF-8, UTF-16LE,
+// UTF-16BE); without one, strict UTF-8 is tried first and Windows-1252 is the
+// fallback — a Latin-1 bank export's "Café" reads as Café, not "Caf�". The result
+// says which encoding was used and whether it was a guess, so the preview can say
+// so plainly instead of showing garbled words in silence. A leading BOM is
+// stripped either way: it is not part of the first cell.
+export function decodeImportBytes(bytes){
+  var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  function stripBom(s){ return s.charAt(0) === "\uFEFF" ? s.slice(1) : s; }
+  if(b.length >= 3 && b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF){
+    return { text: stripBom(new TextDecoder("utf-8").decode(b.subarray(3))), encoding: "UTF-8", guessed: false };
+  }
+  if(b.length >= 2 && b[0] === 0xFF && b[1] === 0xFE){
+    return { text: stripBom(new TextDecoder("utf-16le").decode(b.subarray(2))), encoding: "UTF-16", guessed: false };
+  }
+  if(b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF){
+    return { text: stripBom(new TextDecoder("utf-16be").decode(b.subarray(2))), encoding: "UTF-16", guessed: false };
+  }
+  try {
+    return { text: stripBom(new TextDecoder("utf-8", { fatal: true }).decode(b)), encoding: "UTF-8", guessed: false };
+  } catch(e){
+    return { text: stripBom(new TextDecoder("windows-1252").decode(b)), encoding: "Windows-1252", guessed: true };
+  }
+}
+
+// A name with only trivial differences removed — accents folded ("Café" is "cafe"),
+// separators collapsed, a trailing reference number dropped ("Fern Grocer 1234" is
+// "fern grocer") — so a row import can tell a near-duplicate from a new row without
+// calling two genuinely different rows the same. Words are never dropped: "Fern
+// Grocer (weekly)" stays different from "Fern Grocer", because the word in brackets
+// may be the whole distinction.
+export function nearDuplicateName(s){
+  return String(s == null ? "" : s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+\d+$/, "").trim();
+}

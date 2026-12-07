@@ -17,6 +17,7 @@
 //     removed since, or the household was replaced.
 import { recalcComputedItems } from "../calc/engine.js";
 import { markRowImportDuplicates, rowImportLostDestinations, rowImportTouched, applyRowImport, snapshotRowImport, undoRowImport } from "../calc/rowimport.js";
+import { decodeImportBytes } from "../calc/importparse.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
@@ -85,11 +86,17 @@ export function rowImportPanelHtml(kind, r){
   if(!p.headerOk) return status("Couldn't find " + k.needs + " columns in <b>" + from + "</b>. Download the import template from this page's ⋯ menu, or check your header row matches it.", true) + actions(DISMISS);
   if(!p.valid.length && !p.errors.length) return status("No rows found in <b>" + from + "</b>.", true) + actions(DISMISS);
   var chosen = chosenRows(r), dups = p.valid.filter(function(i){ return i.duplicate; });
+  // How the file itself was read, said plainly (roadmap item 269): a semicolon
+  // delimiter, or an encoding that isn't UTF-8.
+  var fileFacts = "";
+  if(p.delimiter === ";") fileFacts += " · read as semicolon-separated";
+  else if(p.delimiter === "\t") fileFacts += " · read as tab-separated";
+  if(r.encoding && r.encoding !== "UTF-8") fileFacts += " · read as " + r.encoding + (r.encodingGuessed ? " (guessed — check accented words look right)" : "");
   var lead = r.status === "unsaved"
     ? status("<b>Not saved — nothing was imported from " + from + ".</b> This browser couldn't save the household just now (the status in the header says why), so the rows were taken back out. The review is kept: try again once saving works, or cancel.", true)
     : status("<b>" + plural(chosen.length, k.one, k.many) + " ready to import</b> from " + from +
         (p.errors.length ? " · " + p.errors.length + " skipped" : "") +
-        (dups.length && !r.includeDups ? " · " + dups.length + " left out" : ""));
+        (dups.length && !r.includeDups ? " · " + dups.length + " left out" : "") + fileFacts);
   var note = r.note ? '<p class="ledger-note row-import-note">' + escapeAttr(r.note) + "</p>" : "";
   var errors = p.errors.length
     ? '<ul class="row-import-errors">' + p.errors.slice(0, 10).map(function(e){ return "<li>Row " + e.row + ": " + escapeAttr(e.reason) + "</li>"; }).join("") +
@@ -98,9 +105,13 @@ export function rowImportPanelHtml(kind, r){
   var dupHtml = "";
   if(dups.length){
     var existing = dups.filter(function(i){ return i.duplicate === "existing"; }).length;
+    // A near-duplicate matches on amount, frequency and destination with a name that
+    // only differs trivially (a reference number, an accent) — say that, rather than
+    // "same name", which it isn't.
+    var near = dups.some(function(i){ return i.nearDuplicate; });
     dupHtml = '<div class="row-import-dups"><p class="ledger-note"><b>' + plural(dups.length, "row looks", "rows look") + " like " + (dups.length === 1 ? "one" : "ones") + " you already have</b>" +
       " — " + (existing ? existing + " already in the household" : "") + (existing && existing < dups.length ? ", " : "") + (existing < dups.length ? (dups.length - existing) + " repeating an earlier row in this file" : "") +
-      ". Same name, amount, frequency and destination. Left out unless you include them.</p>" +
+      ". " + (near ? "Same amount, frequency and destination, and a name that matches once small differences (like a reference number or an accent) are ignored." : "Same name, amount, frequency and destination.") + " Left out unless you include them.</p>" +
       '<ul class="row-import-errors">' + dups.slice(0, SHOWN).map(function(i){ return "<li>" + escapeAttr(i.what) + " · " + escapeAttr(rowImportDestination(kind, i)) + "</li>"; }).join("") +
         (dups.length > SHOWN ? "<li>and " + (dups.length - SHOWN) + " more</li>" : "") + "</ul>" +
       '<label class="bank-import-balance"><input type="checkbox" data-rowimport-dups' + (r.includeDups ? " checked" : "") + "><span>Include " + (dups.length === 1 ? "it" : "them") + "</span></label></div>";
@@ -135,7 +146,13 @@ function read(kind, r){
   var reader = new FileReader();
   reader.onload = function(){
     if(reviews[kind] !== r) return; // cancelled, or a newer file chosen
-    r.text = String(reader.result);
+    // The file's bytes are decoded here, not read as text: a BOM says the encoding
+    // outright, and a Latin-1 export falls back to Windows-1252 instead of reading
+    // its accented words as mojibake (roadmap item 269).
+    var decoded = decodeImportBytes(new Uint8Array(reader.result));
+    r.text = decoded.text;
+    r.encoding = decoded.encoding;
+    r.encodingGuessed = decoded.guessed;
     review(kind, r);
     render(kind, true);
   };
@@ -144,7 +161,7 @@ function read(kind, r){
     r.status = "error";
     render(kind, true);
   };
-  reader.readAsText(r.file);
+  reader.readAsArrayBuffer(r.file);
 }
 function start(kind, file){
   var r = { token: ++nextToken, name: file.name, file: file, household: state, status: "reading", includeDups: false };

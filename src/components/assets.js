@@ -27,7 +27,7 @@ import { financialYearOf, fyLabel } from "../calc/property.js";
 import { renderProjectionOutputs } from "./projections.js";
 import { renderDashboardStats } from "./dashboard.js";
 import { parseCsv } from "../lib/backup.js";
-import { parseAmount, csvUnclosedQuote } from "../calc/importparse.js";
+import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
 import { priceSheetCardHtml, priceSheetUi } from "./pricesheet.js";
 import { pricePastePanelHtml, pricePasteText, pricePasteOpen } from "./pricepaste.js";
 import { autoPricesCardHtml } from "./autoprices.js";
@@ -1629,7 +1629,8 @@ function assetsImportCell(cells, colOf, key){
   return colOf[key] !== undefined ? (cells[colOf[key]] || "").trim() : "";
 }
 export function parseAssetsImportCsv(text){
-  var rows = parseCsv(text);
+  var delimiter = detectCsvDelimiter(text);
+  var rows = parseCsv(text, delimiter);
   // An unclosed quote swallows the rest of the file into one field: the last row is
   // the incomplete fragment, not a data row, so it is dropped rather than read as one.
   var unclosedQuote = csvUnclosedQuote(text);
@@ -1693,7 +1694,7 @@ export function parseAssetsImportCsv(text){
   // say so, rather than letting the import look complete with rows missing. The fragment
   // was the row after the last one read, so that is the row the error points at.
   if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
-  return { valid: valid, errors: errors, headerOk: true };
+  return { valid: valid, errors: errors, headerOk: true, delimiter: delimiter };
 }
 export function renderAssets(){ return keepUi(drawAssets); }
 function drawAssets(){

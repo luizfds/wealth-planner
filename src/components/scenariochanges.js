@@ -141,9 +141,9 @@ function amountChangeHtml(c, scenario){
     '<button type="button" class="btn btn-danger btn-sm" data-sc-del="' + escapeAttr(c.id) + '" data-sc-scenario="' + escapeAttr(scenario) + '" aria-label="' + escapeAttr("Remove the change to " + (r.what || "this line")) + '">✕</button></div>';
 }
 function includeChangeHtml(c, scenario, draftName){
-  var options = includeCandidates(scenario);
+  var options = includeCandidates(scenario, state);
   if(c.scenario && options.indexOf(c.scenario) === -1) options = [c.scenario].concat(options);
-  var theirs = c.scenario ? changesFor(c.scenario).filter(function(x){ return x && x.kind !== "include"; }) : [];
+  var theirs = c.scenario ? changesFor(c.scenario, state).filter(function(x){ return x && x.kind !== "include"; }) : [];
   var ctx = { money: function(n){ return fmtCurrency0.format(n); }, propertyName: function(id){ var p = (state.properties || []).find(function(x){ return x.id === id; }); return p ? p.what : null; } };
   var list = theirs.filter(function(x){ return x.kind !== "home"; }).map(function(x){ return x.kind === "amount" ? ((rowById(x.rowId) || {}).row || {}).what + " at " + fmtCurrency2.format(Number(x.amount) || 0) : changeSummary(x, ctx); }).filter(Boolean);
   var left = [];
@@ -160,7 +160,7 @@ function includeChangeHtml(c, scenario, draftName){
     '<button type="button" class="btn btn-danger btn-sm" data-sc-del="' + escapeAttr(c.id) + '" data-sc-scenario="' + escapeAttr(scenario) + '" aria-label="' + escapeAttr("Remove: " + changeSummary(c)) + '">✕</button></div>';
 }
 export function scenarioChangesHtml(scenario){
-  var all = changesFor(scenario);
+  var all = changesFor(scenario, state);
   var ctx = scenarioLegContext(scenario);
   var propName = function(id){ var p = (state.properties || []).find(function(x){ return x.id === id; }); return p ? p.what : null; };
   // v3.183.0: when a change waiting on cash starts, from the projection.
@@ -230,7 +230,7 @@ export function addChangeSheetHtml(){
   var hasLoan = (state.properties || []).some(function(p){ return (p.loans || []).length; });
   var items = CHANGE_KINDS.filter(function(k){ return k.key !== "amount"; }).map(function(k){
     var off = (k.key === "sell" && !(state.properties || []).length) ? "There's no property to sell yet" : (k.key === "extra" && !hasLoan) ? "There's no property loan yet"
-      : (k.key === "include" && !includeCandidates(scenario).length) ? "There's no other scenario to include yet" : "";
+      : (k.key === "include" && !includeCandidates(scenario, state).length) ? "There's no other scenario to include yet" : "";
     return '<button type="button" class="sq-choice" data-sc-new="' + k.key + '" data-sc-scenario="' + escapeAttr(scenario) + '"' + (off ? ' disabled title="' + escapeAttr(off) + '"' : '') + '><b>' + escapeAttr(k.label) + '</b><small>' + escapeAttr(off || k.hint) + '</small></button>';
   }).join("");
   return '<div class="review-backdrop" data-acs-backdrop><div class="review-panel sq-panel" role="dialog" aria-modal="true" aria-label="Add a change">' +

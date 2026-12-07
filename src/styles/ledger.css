@@ -1893,7 +1893,7 @@
   .bh-in b{ font-family: var(--font-num); font-weight:600; }
   .bh-in-go{ font-weight:600; color: var(--brass-strong); white-space:nowrap; }
   .bh-tools-head{ margin-top: 8px; }
-  /* The Lines list: which lines show, and their order (components/expenses.js lineView) */
+  /* The Lines list: which lines show, and their order (components/expenses-lines.js lineView) */
   .bl-bar{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin: 4px 0 12px; }
   .bl-chips{ display:flex; flex-wrap:wrap; gap:6px; }
   .bl-chip{ min-height:44px; padding:0 14px; border-radius:999px; border:1px solid var(--border); background: var(--paper-raised); color: var(--ink); font: inherit; font-size:var(--fs-sm); cursor:pointer; }

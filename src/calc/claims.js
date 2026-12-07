@@ -9,7 +9,7 @@ import { periodsOf, householdYearWindow, overlapDaysInclusive } from "./ledger.j
 // on the family card, the property's share of the tax agent's fee — gets onto the right return
 // without moving it out of the budget it's actually paid from.
 //
-// The list of budget lines comes from components/expenses.js's budgetLineItems(), registered once
+// The list of budget lines comes from components/expenses-lines.js's budgetLineItems(), registered once
 // at startup (calc/ can't import a component) — through tax.js's setDeductibleItemsProvider, so the
 // two can't disagree about which lines exist.
 var claimItemsProvider = null;

@@ -6,7 +6,8 @@
 import { openImportChooser } from "./importchooserwiring.js";
 import { persist } from "../state.js";
 import { detailTarget, detailView } from "./detail.js";
-import { renderSharedGroups, renderBudgetGroupByToggle, revealBudgetLine } from "./expenses.js";
+import { revealBudgetLine } from "./expenses-lines.js";
+import { renderSharedGroups, renderBudgetGroupByToggle } from "./expenses-budget.js";
 import { currentView, showPage, showAssetsSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, goBackInApp } from "./nav.js";
 import { openSearch, closeSearch, setSearchQuery, getSearchResult, searchFileMissing, unavailableSearchResult } from "./search.js";
 import { pushActiveOverlay, requestCloseActiveOverlay, forgetActiveOverlay } from "../lib/overlaystack.js";

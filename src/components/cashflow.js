@@ -12,7 +12,7 @@ import { usualCardSource } from "../calc/bills.js";
 import { emptyFilter, filterActive, effectiveFilter, viewMatching, describeFilter } from "../calc/txviews.js";
 
 // ---------------- Cash flow → Spending: the unified list's controls (v3.59.0) ----------------
-// components/expenses.js renders the list (its spending rows are the editable ones it always had);
+// components/expenses-transactions.js renders the list (its spending rows are the editable ones it always had);
 // this owns what sits around them — the filters, the in/transfer rows, the bulk-edit bar, the
 // transfer form and the split editor — and the session state each needs.
 // v3.168.0: trip, an amount range and dates too, and the lot can be saved as a view (calc/txviews.js).

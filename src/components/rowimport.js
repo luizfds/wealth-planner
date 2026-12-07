@@ -23,7 +23,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { redrawTouched } from "../lib/views.js";
 import { state, commit, onSaved, onStateReplaced } from "../state.js";
 import { parseAssetsImportCsv } from "./assets.js";
-import { parseExpensesImportCsv } from "./expenses.js";
+import { parseExpensesImportCsv } from "./expenses-lines.js";
 import { parseIncomeImportCsv } from "./income.js";
 
 var KINDS = {

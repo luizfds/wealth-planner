@@ -60,13 +60,13 @@ export function wireScenarioEditor(){
       var rowId = box && box.querySelector("[data-sc-row]").value, amt = box && box.querySelector("[data-sc-new-amount]").value;
       if(!rowId){ showToast("Choose the line that would be different"); return; }
       if(amt === "" || isNaN(Number(amt))){ showToast("Type its amount in " + sc); box.querySelector("[data-sc-new-amount]").focus(); return; }
-      setAmountChange(sc, rowId, Number(amt), function(){ return genId("chg"); });
+      setAmountChange(sc, rowId, Number(amt), function(){ return genId("chg"); }, state);
       afterScenarioChange();
       return;
     }
     var del = e.target.closest("[data-sc-del]");
     if(del){
-      var dsc = del.getAttribute("data-sc-scenario"), gone = removeChange(dsc, del.getAttribute("data-sc-del"));
+      var dsc = del.getAttribute("data-sc-scenario"), gone = removeChange(dsc, del.getAttribute("data-sc-del"), state);
       if(!gone) return;
       afterScenarioChange();
       showUndoToast("Removed the change", function(){ (state.scenarioChanges[dsc] = state.scenarioChanges[dsc] || []).push(gone); afterScenarioChange(); });
@@ -79,8 +79,8 @@ export function wireScenarioEditor(){
     var nb = e.target.closest("[data-sc-new]");
     if(nb){
       var sc = nb.getAttribute("data-sc-scenario");
-      var c = newChange(nb.getAttribute("data-sc-new"), genId("chg"), { properties: state.properties, state: (state.purchase[sc] && state.purchase[sc].state) || "NSW", include: includeCandidates(sc)[0] });
-      (state.scenarioChanges[sc] = changesFor(sc).slice()).push(c);
+      var c = newChange(nb.getAttribute("data-sc-new"), genId("chg"), { properties: state.properties, state: (state.purchase[sc] && state.purchase[sc].state) || "NSW", include: includeCandidates(sc, state)[0] });
+      (state.scenarioChanges[sc] = changesFor(sc, state).slice()).push(c);
       changeOpen[c.id] = true;
       afterScenarioChange();
       var first = document.querySelector('[data-scf-id="' + c.id + '"]');
@@ -93,7 +93,7 @@ export function wireScenarioEditor(){
   document.addEventListener("change", function(e){
     if(!e.target.matches || !e.target.matches("[data-scf]")) return;
     var sc = e.target.getAttribute("data-scf-scenario"), id = e.target.getAttribute("data-scf-id"), key = e.target.getAttribute("data-scf");
-    var c = changesFor(sc).find(function(x){ return x.id === id; });
+    var c = changesFor(sc, state).find(function(x){ return x.id === id; });
     if(!c) return;
     var v = e.target.value;
     c[key] = SC_NUMBERS[key] ? (v === "" ? 0 : Number(v)) : (key === "growthPct" ? (v === "" ? "" : Number(v)) : v);
@@ -108,7 +108,7 @@ export function wireScenarioEditor(){
     var sc = e.target.getAttribute("data-sc-scenario"), id = e.target.getAttribute("data-sc-amount");
     var c = (state.scenarioChanges[sc] || []).find(function(x){ return x.id === id; });
     if(!c || e.target.value === "" || isNaN(Number(e.target.value))) return;
-    setAmountChange(sc, c.rowId, Number(e.target.value), function(){ return genId("chg"); });
+    setAmountChange(sc, c.rowId, Number(e.target.value), function(){ return genId("chg"); }, state);
     afterScenarioChange();
   });
 

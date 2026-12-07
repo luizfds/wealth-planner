@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseExpensesImportCsv } from "../src/components/expenses.js";
+import { parseExpensesImportCsv } from "../src/components/expenses-lines.js";
 import { parseIncomeImportCsv } from "../src/components/income.js";
 import { parseAssetsImportCsv } from "../src/components/assets.js";
 

@@ -25,7 +25,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, persist, commit, setState } from "../state.js";
 import { openAddFlow } from "./addflowwiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
-import { budgetLineItems } from "./expenses.js";
+import { budgetLineItems } from "./expenses-lines.js";
 import { renderHealth } from "./health.js";
 import { renderHomeSummary } from "./home.js";
 import { patchOpenRowBreakdowns, patchIncomeGroupTotals, patchSyntheticIncomeRows, patchIncomeSuperNotes, renderTaxSuper, withholdingCheckText, flipTaxCard, patchAllTaxPersonOutputs, patchPhiNote, modernIncomeRowOpen, taxSacOpen } from "./income.js";

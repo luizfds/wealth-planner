@@ -20,7 +20,7 @@ import { persist, genId } from "../state.js";
 import { GOAL_KINDS, goalKindInfo, goalProgress, monthFraction } from "../calc/goals.js";
 import { computeNetWorthSeries, runwayMonths } from "../calc/engine.js";
 import { transactionsInMonth } from "../calc/ledger.js";
-import { transactionCategory } from "./expenses.js";
+import { transactionCategory } from "./expenses-lines.js";
 import { fmtCurrency0, fmtCompact, fmtPercent1, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 

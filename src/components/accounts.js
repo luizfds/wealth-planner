@@ -1,7 +1,7 @@
 import { state } from "../state.js";
 import { ACCOUNT_TYPES, accountTypeLabel, accountSourceOptions, accountBalance, accountsOverview, cashBalanceRecords, isOwedType, isAgentType, rolledBalance } from "../calc/accounts.js";
 import { categorySeries, observationDates } from "../calc/history.js";
-import { transactionAccount } from "./expenses.js";
+import { transactionAccount } from "./expenses-lines.js";
 import { currentStatementCycle } from "../calc/ledger.js";
 import { sparklineHtml, renderLineChart, dateAxisFormat } from "../lib/charts.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";

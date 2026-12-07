@@ -68,7 +68,7 @@ function entryActiveInMonth(entry, d){
 // added as a straight baseline total below rather than walked item-by-item.
 function collectCashFlowEntries(scenario){
   var txns = state.transactions;
-  var sharedResolved = scenarioSharedItems(scenario).map(function(item){
+  var sharedResolved = scenarioSharedItems(scenario, state).map(function(item){
     var amt = resolveSharedAmount(item, scenario);
     return amt === item.amount ? item : Object.assign({}, item, { amount: amt });
   });

@@ -47,9 +47,29 @@
   "persist": 10,
   "stateWrites": 3
  },
- "src/components/expenses.js": {
+ "src/components/expenses-accounts.js": {
   "persist": 0,
-  "stateWrites": 24
+  "stateWrites": 3
+ },
+ "src/components/expenses-budget.js": {
+  "persist": 0,
+  "stateWrites": 1
+ },
+ "src/components/expenses-categories.js": {
+  "persist": 0,
+  "stateWrites": 8
+ },
+ "src/components/expenses-lines.js": {
+  "persist": 0,
+  "stateWrites": 8
+ },
+ "src/components/expenses-quicklog.js": {
+  "persist": 0,
+  "stateWrites": 1
+ },
+ "src/components/expenses-transactions.js": {
+  "persist": 0,
+  "stateWrites": 3
  },
  "src/components/homewiring.js": {
   "persist": 2,

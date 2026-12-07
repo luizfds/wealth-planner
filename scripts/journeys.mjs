@@ -2332,8 +2332,8 @@ const JOURNEYS = {
     await waited(page,()=>document.body.dataset.currentPage==='calc','calculator action destination');
     await go(page,'expenses','data-expenses-sub','budget');
     const line = await page.evaluate(async()=>{
-      const expenses=await import('/src/components/expenses.js');
-      expenses.setAllBudgetGroupsCollapsed(true); expenses.renderSharedGroups();
+      const expenses=await import('/src/components/expenses-lines.js'), budget=await import('/src/components/expenses-budget.js');
+      expenses.setAllBudgetGroupsCollapsed(true); budget.renderSharedGroups();
       const row=expenses.budgetLineItems().find(l=>l.id);
       return {id:row.id,what:row.what,collapsed:expenses.allBudgetGroupsCollapsed()};
     });
@@ -2827,7 +2827,7 @@ const JOURNEYS = {
     await page.evaluate(async () => {
       // A shop's Details page draws the shared report chart (a line's draws its own 12 months against the plan).
       const detail = await import('/src/components/detail.js'), st = (await import('/src/state.js')).state;
-      const ledger = await import('/src/calc/ledger.js'), lines = (await import('/src/components/expenses.js')).budgetLineItems();
+      const ledger = await import('/src/calc/ledger.js'), lines = (await import('/src/components/expenses-lines.js')).budgetLineItems();
       const t = st.transactions.find(x => x.linkedExpenseId === 'demo-groceries');
       detail.detailTarget.kind = 'merchant'; detail.detailTarget.id = ledger.transactionDisplayName(t, lines);
       detail.renderDetailPage();
@@ -4654,7 +4654,7 @@ const JOURNEYS = {
     check(await plan.locator('details[open]').count()===0,'statement details open by default');
     await plan.locator('.bp-fold').first().locator('summary').click();
     check(await plan.locator('.bp-row').first().isVisible(),'income detail unavailable');
-    await page.evaluate(async()=> (await import('/src/components/expenses.js')).renderBudgetPlan());
+    await page.evaluate(async()=> (await import('/src/components/expenses-budget.js')).renderBudgetPlan());
     check(await plan.locator('.bp-fold').first().getAttribute('open')!==null,'redraw collapsed an open section');
     check((await plan.textContent()).includes('Running balance means'),'running balance explanation missing');
     for(const width of [320,390,768,1280]){
@@ -7677,7 +7677,7 @@ const JOURNEYS = {
   async budgethome(page){
     await quiet(page);
     // The list's own default — Needs a look — not the "all" every other journey starts with.
-    await page.evaluate(async () => { localStorage.removeItem('wealthPlanner.budgetLineFilter'); (await import('/src/components/expenses.js')).lineView.filter = 'look'; });
+    await page.evaluate(async () => { localStorage.removeItem('wealthPlanner.budgetLineFilter'); (await import('/src/components/expenses-lines.js')).lineView.filter = 'look'; });
     await page.evaluate(async () => {
       const m = await import('/src/state.js'), s = m.state, today = new Date();
       const day = i => { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i * 9); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -9223,7 +9223,7 @@ const JOURNEYS = {
     check(await scenario.inputValue()===choices[0],'missing funding selection did not fall back');
     await go(page,'reports');
     await page.evaluate(async()=>{
-      (await import('/src/components/expenses.js')).trendDisplay.month = 'Removed';
+      (await import('/src/components/expenses-trends.js')).trendDisplay.month = 'Removed';
       (await import('/src/components/reports.js')).renderReports();
     });
     check(await month.inputValue()===months.at(-1),'missing month did not fall back');
@@ -9305,7 +9305,7 @@ const JOURNEYS = {
     await chart.waitFor({state:'visible'});
 
     await go(page,'expenses','data-expenses-sub','spending');
-    await page.evaluate(async () => (await import('/src/components/expenses.js')).setTransactionsRange('all'));
+    await page.evaluate(async () => (await import('/src/components/expenses-transactions.js')).setTransactionsRange('all'));
     const rows = page.locator('#transactionsTable .m-rows > :is(.m-row,.cf-row,.cf-other)');
     check(await rows.count() === 5, 'the phone starting list does not have five rows');
     await page.locator('[data-tx-show-all-toggle="1"]').click();
@@ -10266,7 +10266,7 @@ const JOURNEYS = {
     check(r.docW <= 390, "the breakdown is wider than the phone");
     await go(page, "expenses", "data-expenses-sub", "budget");
     const b = await page.evaluate(async () => {
-      const m = await import("/src/components/expenses.js");
+      const m = await import("/src/components/expenses-bills.js");
       const group = document.querySelector("#propertyExpensesModern [data-budget-loans]");
       return { group: !!group, total: document.getElementById("totalSharedMonthly").textContent, expected: m.budgetMonthlyTotal(), loans: m.investmentLoanRepaymentsMonthly() };
     });
@@ -11861,7 +11861,7 @@ const JOURNEYS = {
     await page.setViewportSize({width:1280,height:900});
     const grid = on => page.evaluate(async enabled => {
       (await import('/src/components/cashflow.js')).setTxGrid(enabled);
-      (await import('/src/components/expenses.js')).renderTransactions();
+      (await import('/src/components/expenses-transactions.js')).renderTransactions();
     },on);
     await grid(true);
     await table.locator('.tx-grid #split-purchase-split-example-full > summary').getByText('$100.00',{exact:true}).waitFor();

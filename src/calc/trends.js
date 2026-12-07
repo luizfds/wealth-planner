@@ -13,7 +13,7 @@ import { localDateStr } from "../lib/format.js";
 // at more than one window at a time.
 //
 // Everything here is pure: it takes transactions and a category resolver, and knows nothing about
-// the DOM or about how a transaction finds its category (that lives in components/expenses.js's
+// the DOM or about how a transaction finds its category (that lives in components/expenses-lines.js's
 // transactionCategory(), which has to walk the budget lines).
 
 // The last `count` month keys ("YYYY-MM"), oldest first, ending with the month `todayStr` is in.

@@ -85,7 +85,7 @@ export function scenarioEditorHeadHtml(){
 }
 // v3.194.0 (item 225): why you're looking at it, and where it lives — under the head, which stays pinned.
 export function scenarioEditorSubHtml(){
-  var name = editing.name, key = editing.key, elsewhere = key && key !== name && livesElsewhere(key);
+  var name = editing.name, key = editing.key, elsewhere = key && key !== name && livesElsewhere(key, state);
   if(!name) return "";
   return '<div class="sc-edit-sub"><textarea class="sc-note field-control" data-sc-note rows="1" placeholder="Why you\'re looking at this — a note for later (shows on its card)" aria-label="A note on this scenario">' + escapeAttr((state.scenarioNotes || {})[name] || "") + '</textarea>' +
       (elsewhere ? '<p class="sc-elsewhere">Lives somewhere else — <b>' + fmtCurrency0.format(scenarioHomeMonthly(key)) + '/mo</b> to live there (rent and home costs), instead of today\'s home.</p>' : '') + '</div>';
@@ -149,7 +149,7 @@ export function scenarioEditorSummaryHtml(){
 }
 export function scenarioTimelineHtml(key){
   var cfg = state.purchase[key], inv = state.invest[key];
-  var changes = effectiveChanges(key);
+  var changes = effectiveChanges(key, state);
   var cashWaits = changes.some(function(c){ return c && c.when === "cash"; });
   var age = scenarioPlanningAge(state);
   var events = scenarioTimeline({ changes: changes, triggers: cashWaits ? computeNetWorthSeries(key, 30).triggers : {}, age: age,
@@ -241,7 +241,7 @@ export function renameScenarioTo(oldName, name){
     delete item.scenarioOverrides[oldName];
   });
   // v3.172.0: the scenario's own changes (calc/scenariochanges.js) go with its name.
-  renameScenarioChanges(oldName, name);
+  renameScenarioChanges(oldName, name, state);
   renameDraft(oldName, name);
   if(state.scenarioNotes && oldName in state.scenarioNotes){ state.scenarioNotes[name] = state.scenarioNotes[oldName]; delete state.scenarioNotes[oldName]; }
   if(editing.name === oldName){ editing.name = name; if(editing.key !== oldName) editing.key = DRAFT_PREFIX + name; else editing.key = name; }
@@ -283,10 +283,10 @@ export async function cloneScenario(sourceName){
   // A copy of the baseline is a what-if about today's home, so it gets that home as its own rows
   // and lives "elsewhere" from the start — editing its rent must not edit the household's.
   if(sourceName === state.baselineScenario){
-    state.home[name] = homeRowsFromBudget();
-    cloneScenarioChanges(sourceName, name, function(){ return genId("chg"); });
-    setLivesElsewhere(name, function(){ return genId("chg"); });
-  } else cloneScenarioChanges(sourceName, name, function(){ return genId("chg"); });
+    state.home[name] = homeRowsFromBudget(state);
+    cloneScenarioChanges(sourceName, name, function(){ return genId("chg"); }, state);
+    setLivesElsewhere(name, function(){ return genId("chg"); }, state);
+  } else cloneScenarioChanges(sourceName, name, function(){ return genId("chg"); }, state);
   // Matches addScenario()'s own call: a newly-created scenario (cloned or blank) is what the user
   // almost certainly wants to look at and start tweaking next, not whichever was active before.
   state.activeScenario = name;
@@ -306,7 +306,7 @@ export function deleteScenario(name){
   overridableRows().forEach(function(item){
     if(item.scenarioOverrides) delete item.scenarioOverrides[name];
   });
-  deleteScenarioChanges(name);
+  deleteScenarioChanges(name, state);
   discardDraft(name);
   if(state.scenarioNotes) delete state.scenarioNotes[name];
   if(state.activeScenario === name) state.activeScenario = state.scenarios[0];
@@ -387,7 +387,7 @@ export function renderHomeBody(){
       scenarioChangesHtml(scenario) +
       // v3.189.0 (item 220): what buying or investing comes to; the calculators open on their own page.
       buyInvestSummaryHtml(scenario) +
-      (!livesElsewhere(scenario) ? '' :
+      (!livesElsewhere(scenario, state) ? '' :
       '<div class="home-recurring-label">Recurring costs — per month</div>' +
       ((state.home[scenario] || []).length ? '<p class="income-summary-line home-recon-line">' + homeReconciliationHtml(scenario) + '</p>'
         : '<p class="ledger-note">Its rent is in the changes above. Add anything else living there costs — contents insurance, parking, utilities.</p>') +
@@ -565,8 +565,8 @@ export function patchInvestOutputs(panel, scenario){
 // home rows and any rent somewhere new for one that moves.
 function scenarioHomeMonthly(scenario){
   var own = scenario === state.baselineScenario && (state.home[scenario] || []).length;
-  if(!own && !livesElsewhere(scenario)) return todaysHomeMonthly();
-  return sumField(state.home[scenario], "monthly") + effectiveChanges(scenario).filter(function(c){ return c.kind === "rent"; })
+  if(!own && !livesElsewhere(scenario, state)) return todaysHomeMonthly();
+  return sumField(state.home[scenario], "monthly") + effectiveChanges(scenario, state).filter(function(c){ return c.kind === "rent"; })
     .reduce(function(sum, c){ return sum + periodsOf(Number(c.amount) || 0, c.freq || "Weekly").monthly; }, 0);
 }
 export function renderHomeBodyTotalsOnly(){

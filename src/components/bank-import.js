@@ -4,8 +4,8 @@ import { availableEventBudgets, eventBudget, fileProject } from "../calc/project
 import { cents, HOUSEHOLD, participants, recordRepayment, sharingSummary, suggestEventRepayment } from "../calc/eventsplits.js";
 // The bank-import review screen: drop a statement in, check what it worked out, confirm.
 //
-// Its own file rather than more of components/expenses.js, which is already 1,767 lines and twice
-// the size of the next biggest component. This is a self-contained flow — one entry point
+// Its own file rather than more of the budget-lines module, which was already the biggest
+// component. This is a self-contained flow — one entry point
 // (startBankImport), one exit (commitBankImport), and session-only state that nothing else reads —
 // so it splits cleanly, unlike the page-level render functions that genuinely belong together.
 // DOM event *registration* still lives in app.js, same as every other component here.
@@ -23,7 +23,7 @@ import { accountBalance, restoreImportedBalance, setAccountBalance, isOwedType, 
 import { splitLoanStatement, bankRepaymentOf, loanRowKind, looksLikeLoanStatement } from "../calc/loancharges.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
-import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories, transactionAccount } from "./expenses.js";
+import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories, transactionAccount } from "./expenses-lines.js";
 import { incomeTargets, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";

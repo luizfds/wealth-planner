@@ -13,7 +13,7 @@ import { renderMonthReview } from "./monthreview.js";
 import { renderHealth } from "./health.js";
 import { renderReports, reportShown } from "./reports.js";
 import { REPORTS } from "../calc/reports.js";
-import { closeScenarioOverridePanel } from "./expenses.js";
+import { closeScenarioOverridePanel } from "./expenses-budget.js";
 import { escapeAttr } from "../lib/html.js";
 import { lodgementStatus } from "../calc/taxyear.js";
 import { renderTaxYear } from "./taxyear.js";

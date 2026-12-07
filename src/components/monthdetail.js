@@ -4,7 +4,7 @@ import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { monthDetail, monthTrend, shiftMonth } from "../calc/monthdetail.js";
 import { ipLoansMonthly } from "../calc/property.js";
 import { netWorthCheck, gapReading } from "../calc/nwcheck.js";
-import { budgetLineItems, transactionCategory } from "./expenses.js";
+import { budgetLineItems, transactionCategory } from "./expenses-lines.js";
 import { emptyStateHtml } from "../lib/empty.js";
 
 // ---------------- Reports → Month in detail (v3.81.0) ----------------

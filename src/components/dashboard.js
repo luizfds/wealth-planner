@@ -11,7 +11,7 @@ import { scenarioTotals, savingsBreakdown, currentScenario, computeNetWorthSerie
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { liquidityForecast } from "../calc/liquidity.js";
 import { accountBalance, rolledBalances } from "../calc/accounts.js";
-import { transactionAccount } from "./expenses.js";
+import { transactionAccount } from "./expenses-lines.js";
 import { cashOnHand } from "./buying.js";
 import { pillsHtml, fieldHtml } from "../lib/field.js";
 import { emergencyFund } from "../calc/emergency.js";
@@ -36,7 +36,7 @@ import { emptyStateHtml } from "../lib/empty.js";
 // filled in just after the cards are drawn, and kept until what it depends on changes.
 var RATE_STEPS = [0.5, 1];
 export function scenarioSturdinessHtml(scenario, t){
-  var hasLoan = ipProperties().some(function(p){ return (p.loans || []).length; }) || scenarioBuysHome(scenario) || effectiveChanges(scenario).some(function(c){ return c && c.kind === "ip"; });
+  var hasLoan = ipProperties().some(function(p){ return (p.loans || []).length; }) || scenarioBuysHome(scenario) || effectiveChanges(scenario, state).some(function(c){ return c && c.kind === "ip"; });
   var stress = hasLoan ? RATE_STEPS.map(function(p){ return rateStress(scenario, p, t); }) : [];
   var money = function(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); };
   return (stress.length ? '<div class="card-stats card-stress" title="A normal month if every variable rate — your loans, this scenario\'s purchase and anything it buys — rose this much"><span>If rates rise ' + RATE_STEPS.map(function(p){ return p + "%"; }).join(" · ") + '</span><b>' +
@@ -66,7 +66,7 @@ function fillBreakEvensSoon(){
       // sample data, another tab's save) the cards still on screen name scenarios that are gone, and
       // scenarioTotals() threw on one — found by the keyboardaudit journey on a slowed CPU (#267).
       if((state.scenarios || []).indexOf(sc) === -1 || !state.home[sc]) return;
-      var key = baseKey + JSON.stringify([state.purchase[sc], effectiveChanges(sc), scenarioTotals(sc).netMonthly]);
+      var key = baseKey + JSON.stringify([state.purchase[sc], effectiveChanges(sc, state), scenarioTotals(sc).netMonthly]);
       var b = el.querySelector("b");
       if(b) b.textContent = breakEvenText(breakEvenGrowthCached(sc, 10, key)) || "—";
     });
@@ -686,7 +686,7 @@ export function renderDetail(){
   if(!acctList) return;
   // state.shared items may carry a per-scenario override (see scenarioOverrides) — resolve each to its effective
   // amount before this breakdown sums them, so it agrees with what scenarioTotals() uses.
-  var sharedForScenario = scenarioSharedItems(scenario).map(function(item){
+  var sharedForScenario = scenarioSharedItems(scenario, state).map(function(item){
     var amt = resolveSharedAmount(item, scenario);
     return amt === item.amount ? item : Object.assign({}, item, { amount: amt });
   });

@@ -7,7 +7,7 @@ import { adjustRows, adjustEffect } from "../calc/adjustplan.js";
 import { periodsOf, resolveSharedAmount } from "../calc/ledger.js";
 import { currentScenario, scenarioTotals } from "../calc/engine.js";
 import { classWord } from "../constants.js";
-import { loggableBudgetLineItems } from "./expenses.js";
+import { loggableBudgetLineItems } from "./expenses-lines.js";
 import { fmtCurrency0, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";

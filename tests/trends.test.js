@@ -79,7 +79,7 @@ test("spendByCategoryByMonth buckets unnamed categories rather than dropping the
 
 test("spendByCategoryByMonth resolves the category through the caller's own resolver", function(){
   // Real transactions often carry no category of their own and inherit their linked budget
-  // line's — that walk lives in components/expenses.js, so it's passed in.
+  // line's — that walk lives in components/expenses-lines.js, so it's passed in.
   var months = monthKeysBack(1, "2026-09-11");
   var rows = spendByCategoryByMonth(
     [{ date: "2026-09-02", amount: 60, linkedExpenseId: "e1" }],

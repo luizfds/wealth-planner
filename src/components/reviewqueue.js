@@ -5,7 +5,7 @@ import { monthLabel } from "../calc/monthreview.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { categoryIconHtml } from "../lib/caticons.js";
-import { budgetLineOptgroupsHtml, sortedCategories, transactionCategory, budgetLineItems } from "./expenses.js";
+import { budgetLineOptgroupsHtml, sortedCategories, transactionCategory, budgetLineItems } from "./expenses-lines.js";
 
 // ---------------- The review queue (v3.163.0, item 193) — calc/reviewqueue.js decides ----------------
 // One row at a time, oldest first. Keep it (→, or swipe right) or change where it goes (←, or swipe

@@ -13,12 +13,12 @@
 //                                           (state.home[name]) and today's home lines are left out
 // Today's home lines are ordinary budget lines marked homeCost: true.
 //
-// Pure apart from reading `state`; migrateScenarios takes the copy it changes.
+// Pure: every function takes the state it reads (no import of state.js — that import
+// was a cycle: state.js needs migrateScenarios, and this module used to read state).
+// migrateScenarios takes the copy it changes.
 
-import { state } from "../state.js";
 
 export function changesFor(name, st){
-  st = st || state;
   var all = st.scenarioChanges && st.scenarioChanges[name];
   return Array.isArray(all) ? all : [];
 }
@@ -32,7 +32,6 @@ export function changesFor(name, st){
 var INCLUDE_PREFIX = "Draft · ";
 function bare(name){ return String(name || "").indexOf(INCLUDE_PREFIX) === 0 ? String(name).slice(INCLUDE_PREFIX.length) : String(name || ""); }
 export function includedNames(name, st){
-  st = st || state;
   var seen = {}, out = [];
   seen[bare(name)] = true;
   (function walk(n){
@@ -46,7 +45,6 @@ export function includedNames(name, st){
 }
 var ONE_OF = { assume: 1, retire: 1 };
 export function effectiveChanges(name, st){
-  st = st || state;
   var own = changesFor(name, st).filter(function(c){ return c && c.kind !== "include"; });
   var names = includedNames(name, st);
   if(!names.length) return own;
@@ -64,7 +62,6 @@ export function effectiveChanges(name, st){
 }
 // The scenarios `name` could include: saved ones, not the household, not itself, not one including it.
 export function includeCandidates(name, st){
-  st = st || state;
   var me = bare(name);
   return (st.scenarios || []).filter(function(n){
     return n !== me && n !== st.baselineScenario && String(n).indexOf(INCLUDE_PREFIX) !== 0 && includedNames(n, st).indexOf(me) === -1;
@@ -80,7 +77,6 @@ export function amountChangeFor(name, rowId, st){
 // Lives elsewhere: its own home rows ("home"), a rent somewhere new ("rent", v3.173.0), or buying a
 // home to live in (the purchase calculator on, with the invest leg off).
 export function livesElsewhere(name, st){
-  st = st || state;
   if(effectiveChanges(name, st).some(function(x){ return x && (x.kind === "home" || x.kind === "rent"); })) return true;
   var cfg = st.purchase && st.purchase[name], inv = st.invest && st.invest[name];
   return !!(cfg && cfg.enabled && !(inv && inv.enabled) && name !== st.baselineScenario);
@@ -88,14 +84,12 @@ export function livesElsewhere(name, st){
 // The household's budget lines as a scenario sees them: today's home lines are left out by a
 // scenario that lives somewhere else.
 export function scenarioSharedItems(name, st){
-  st = st || state;
   var lines = st.shared || [];
   return livesElsewhere(name, st) ? lines.filter(function(l){ return !(l && l.homeCost); }) : lines;
 }
 
 // Set, or clear (amount null), a row's amount in a scenario.
 export function setAmountChange(name, rowId, amount, idFactory, st){
-  st = st || state;
   if(!st.scenarioChanges) st.scenarioChanges = {};
   var list = st.scenarioChanges[name] = changesFor(name, st).slice();
   var i = list.findIndex(function(x){ return x.kind === "amount" && x.rowId === rowId; });
@@ -107,14 +101,12 @@ export function setAmountChange(name, rowId, amount, idFactory, st){
 }
 // "This scenario lives elsewhere": its own home rows replace today's home lines.
 export function setLivesElsewhere(name, idFactory, st){
-  st = st || state;
   if(livesElsewhere(name, st)) return;
   if(!st.scenarioChanges) st.scenarioChanges = {};
   st.scenarioChanges[name] = changesFor(name, st).concat([{ id: idFactory ? idFactory() : "chg" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kind: "home" }]);
 }
 // Today's home lines, copied as a scenario's own home rows (a copy of the baseline starts from them).
 export function homeRowsFromBudget(st){
-  st = st || state;
   return (st.shared || []).filter(function(l){ return l && l.homeCost; }).map(function(l){
     var r = JSON.parse(JSON.stringify(l));
     delete r.homeCost; delete r.receipts;
@@ -122,7 +114,6 @@ export function homeRowsFromBudget(st){
   });
 }
 export function removeChange(name, id, st){
-  st = st || state;
   var list = changesFor(name, st);
   var i = list.findIndex(function(x){ return x.id === id; });
   if(i === -1) return null;
@@ -131,7 +122,6 @@ export function removeChange(name, id, st){
 }
 // Renaming, copying and deleting a scenario carry its changes.
 export function renameScenarioChanges(oldName, name, st){
-  st = st || state;
   if(!st.scenarioChanges) return;
   if(oldName in st.scenarioChanges){
     st.scenarioChanges[name] = st.scenarioChanges[oldName];
@@ -141,12 +131,10 @@ export function renameScenarioChanges(oldName, name, st){
   Object.keys(st.scenarioChanges).forEach(function(k){ (st.scenarioChanges[k] || []).forEach(function(c){ if(c && c.kind === "include" && c.scenario === oldName) c.scenario = name; }); });
 }
 export function cloneScenarioChanges(from, name, idFactory, st){
-  st = st || state;
   if(!st.scenarioChanges) st.scenarioChanges = {};
   st.scenarioChanges[name] = changesFor(from, st).map(function(c){ return Object.assign({}, JSON.parse(JSON.stringify(c)), { id: idFactory ? idFactory() : c.id + "c" }); });
 }
 export function deleteScenarioChanges(name, st){
-  st = st || state;
   if(!st.scenarioChanges) return;
   delete st.scenarioChanges[name];
   // And nothing goes on including a scenario that's gone.

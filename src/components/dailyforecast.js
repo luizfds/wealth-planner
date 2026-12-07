@@ -7,7 +7,7 @@
 import { state } from "../state.js";
 import { accountForecast, forecastWarnings } from "../calc/dailyforecast.js";
 import { cashSourceLinkHtml } from "./dashboard.js";
-import { transactionAccount } from "./expenses.js";
+import { transactionAccount } from "./expenses-lines.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { renderLineChart, dateAxisFormat } from "../lib/charts.js";

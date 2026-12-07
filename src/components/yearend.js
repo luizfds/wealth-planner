@@ -5,7 +5,7 @@ import { fyLabel } from "../calc/property.js";
 import { buildReport } from "../calc/reports.js";
 import { evidenceItems } from "./taxyear.js";
 import { reportTableHtml } from "./reports.js";
-import { transactionCategory } from "./expenses.js";
+import { transactionCategory } from "./expenses-lines.js";
 import { localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 

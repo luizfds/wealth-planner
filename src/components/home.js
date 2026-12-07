@@ -7,7 +7,7 @@ import { totalNetWorthValue, scenarioTotals, currentScenario, staleAssets } from
 import { goalsOverview } from "../calc/savegoals.js";
 import { goalCardHtml } from "./savegoals.js";
 import { monthReview } from "../calc/monthreview.js";
-import { budgetLineItems, loggableBudgetLineItems, transactionAccount, transactionCategory } from "./expenses.js";
+import { budgetLineItems, loggableBudgetLineItems, transactionAccount, transactionCategory } from "./expenses-lines.js";
 import { trendToToday } from "../calc/history.js";
 import { fmtCurrency0, fmtCompact, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";

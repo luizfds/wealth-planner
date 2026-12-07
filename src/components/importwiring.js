@@ -24,7 +24,8 @@ import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice,
 import { keepUi } from "../lib/keepui.js";
 import { currentHistoryBudget, renderBudgetFromHistory, renderRecurring } from "./budgettoolswiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
-import { renderSharedGroups, renderTransactions, renderActualVsPlannedPanel } from "./expenses.js";
+import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
+import { renderSharedGroups } from "./expenses-budget.js";
 import { renderHomeSummary } from "./home.js";
 import { withholdingCheckHtml, payslipRead, salaryRowFor } from "./income.js";
 import { showPage, showExpensesSubpage, showTaxSubpage, appAssetUrl } from "./nav.js";

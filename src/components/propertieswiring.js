@@ -27,7 +27,7 @@ import { recordLoanSnapshot } from "./taxwiring.js";
 import { openAddFlow } from "./addflowwiring.js";
 import { defineSection } from "../lib/sections.js";
 import { renderPropListModern, loanUi } from "./properties.js";
-import { renderSharedGroups } from "./expenses.js";
+import { renderSharedGroups } from "./expenses-budget.js";
 import { openStatementForm } from "./rentstatement.js";
 import { removeLedgerRecord } from "../calc/propertyactuals.js";
 import { recordCashRateMove, setCashRateMoveAside } from "../calc/cashrate.js";

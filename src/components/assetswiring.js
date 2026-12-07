@@ -18,7 +18,7 @@ import { readXlsx } from "../lib/xlsx.js";
 import { state, persist, commit, genId, normalizeShareAsset } from "../state.js";
 import { purchaseDisplay, patchHoldingRow, patchVehicleRow, patchAssetCategoryTotals, renderNetWorthPanel, renderAssets, renderBenchmark, logAssetSnapshot, logDebtSnapshot, setUsdAudRate, patchSharesGlance, setAssetPersonFilter, renderAssetPersonFilter, renderAssetPersonSheet, assetPersonSheetOpen, setAssetPersonSheetOpen, setSharesGainFilter, setSharesSortMode, setSharesChangeWindow, setAllocationRange, setPortfolioRange, dividendNoteText, recordAssetSale, deleteAssetSale, renderAssetsSummary, patchOffsetsRow, addAssetLot, syncAvgCostFromLots, lotsSectionHtml, lotsNoteText, addAssetStatement, statementsSectionHtml, payoutsSectionHtml, payoutsNoteText, addAssetPayout } from "./assets.js";
 import { refreshAutoPrices, autoPricesResultText } from "./autoprices.js";
-import { tradesUi, readTradesText, useParsedTrades, currentTradePlan, beginTradesRead, cancelTradesRead, failTradesRead, tradeHoldingKey, tradeReviewSignature } from "./brokertrades.js";
+import { tradesUi, readTradesText, useParsedTrades, currentTradePlan, beginTradesRead, cancelTradesRead, failTradesRead, reparseTradesWithDateOrder, tradeHoldingKey, tradeReviewSignature } from "./brokertrades.js";
 import { renderCards, renderDashboardStats, renderDetail, setProjectionReference, logNetWorthSnapshot } from "./dashboard.js";
 import { patchIncomeGroupTotals, patchSyntheticIncomeRows, renderTaxSuper } from "./income.js";
 import { bench, benchmarkCardHtml, targetMixCardHtml } from "./investreturn.js";
@@ -842,7 +842,11 @@ export function wireTrades(){
           ? f.arrayBuffer().then(readXlsx).then(function(sheets){ return sheets.map(function(x){ return x.grid; }); })
           : f.text().then(function(t){ return [parseCsvGrid(t)]; });
       })).then(function(lists){
-        afterTradesRead(useParsedTrades(parseTradeSheets([].concat.apply([], lists)), request));
+        // The grids are kept so the date-order flip can re-read the same file the other
+        // way without asking for it again.
+        var grids = [].concat.apply([], lists);
+        tradesUi.sourceGrids = grids;
+        afterTradesRead(useParsedTrades(parseTradeSheets(grids), request));
       }).catch(function(){ if(failTradesRead(request)){ renderAssets(); focusTrades("[data-tr-status]"); } });
       return;
     }
@@ -865,6 +869,14 @@ export function wireTrades(){
       var ta = document.querySelector("[data-tr-text]");
       if(!ta || !ta.value.trim()){ showToast("Choose a CSV or paste one first"); return; }
       afterTradesRead(readTradesText(ta.value));
+      return;
+    }
+    // The date-order flip: re-reads the same file with the other order, keeping the
+    // destinations already chosen. The preview's date range shows the new reading.
+    var dateOrderBtn = e.target.closest("[data-tr-date-order]");
+    if(dateOrderBtn){
+      var order = dateOrderBtn.getAttribute("data-tr-date-order");
+      if(order === "DMY" || order === "MDY"){ reparseTradesWithDateOrder(order); renderAssets(); focusTrades("[data-tr-status]"); }
       return;
     }
     if(e.target.closest("[data-tr-apply]")){

@@ -1163,6 +1163,21 @@ const JOURNEYS = {
     check(await budget() === budgetWas, 'Undo left imported rows or a category behind');
     check(await stored(page, 'JSON.stringify([state.shared, state.properties.map(p=>p.expenses), state.categories])') === budgetWas, 'Undo was not saved');
 
+    // Item 268: a decimal comma reads as a decimal point, and a malformed amount is
+    // flagged in the preview and left out — nothing is saved for it.
+    await choose('expenses', 'amounts.csv', 'What,Amount,Frequency\nExample decimal,"12,50",Monthly\nExample malformed,12.3.4,Monthly\n');
+    await reviewed('expenses');
+    var amountsText = await panel('expenses').innerText();
+    check(/1 expense ready to import/.test(amountsText) && /1 skipped/.test(amountsText), 'amount review counts: ' + amountsText);
+    check(/Row 3: "12\.3\.4" is not a readable amount/.test(amountsText), 'malformed amount not flagged: ' + amountsText);
+    await panel('expenses').locator('[data-rowimport-confirm]').click();
+    await waited(page, () => document.getElementById('expenseImportPreview').hidden, 'amounts import saved');
+    check(await st(page, "state.shared.some(r=>r.what==='Example decimal' && r.amount===12.5)"), 'decimal comma not imported as 12.50');
+    check(!await st(page, "state.shared.some(r=>r.what==='Example malformed')"), 'malformed amount was saved');
+    await undoLast();
+    await eventually(async () => await budget() === budgetWas);
+    check(await budget() === budgetWas, 'amounts Undo left an imported row behind');
+
     // Undo after other edits removes only the imported row; after the imported row is edited it refuses.
     await choose('expenses', 'one.csv', 'What,Amount,Frequency\nExample import,10,Monthly\n'); await reviewed('expenses');
     await panel('expenses').locator('[data-rowimport-confirm]').click();
@@ -1937,6 +1952,22 @@ const JOURNEYS = {
     await read(csv+'\n2026-10-01,EXA,Buy,100,20,0,USD\n2026-02-31,EXA,Buy,100,20,0,USD');
     check((await page.locator('[data-tr-review]').innerText()).includes('1 duplicate row ignored'),'input duplicates not reported');
     check((await page.locator('[data-tr-review]').innerText()).includes('1 row skipped'),'invalid row not reported');
+    // Item 268: a date that could be read either way is flagged in the preview, and the
+    // reader can flip the order — the dates re-read, and the destination already chosen
+    // is kept.
+    await read('Date,Code,Side,Quantity,Price,Brokerage,Currency\n03/02/2026,EXA,Buy,100,20,0,USD');
+    check((await page.locator('.tr-preview').innerText()).includes('could be read either way'),'ambiguous dates not flagged');
+    check((await page.locator('[data-tr-review]').innerText()).includes('3 Feb 2026'),'dates not shown as read');
+    await page.selectOption('[data-tr-pick="EXA"]','id:example-sam');
+    await page.locator('[data-tr-date-order]').click();
+    check((await page.locator('[data-tr-review]').innerText()).includes('2 Mar 2026'),'date-order flip did not re-read the dates');
+    check(await page.locator('[data-tr-pick="EXA"]').inputValue()==='id:example-sam','date-order flip lost the destination');
+    // A malformed amount is flagged before anything is saved: the trade is left out and
+    // no Apply button is offered.
+    await read('Date,Code,Side,Quantity,Price,Brokerage,Currency\n2026-10-01,EXA,Buy,100,12.3.4,0,USD');
+    check((await page.locator('.tr-preview').evaluate(el=>el.textContent)).includes('12.3.4'),'malformed amount not flagged');
+    check(!await page.locator('[data-tr-apply]').count(),'malformed amount offered apply');
+    await read(csv);
     await page.selectOption('[data-tr-pick="EXA"]','id:example-sam');
     await page.evaluate(async()=>{(await import('/src/state.js')).state.assets.reverse();});
     await page.locator('[data-tr-apply]').click();

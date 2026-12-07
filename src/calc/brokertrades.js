@@ -1,5 +1,6 @@
 import { parseCsvGrid } from "./pricesheet.js";
 import { lotsAverageCost, lotRemainingUnits } from "./tax.js";
+import { parseAmount, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote } from "./importparse.js";
 
 // ---------------- A broker's trade history into purchase lots (v3.91.0) ----------------
 //
@@ -11,25 +12,52 @@ import { lotsAverageCost, lotRemainingUnits } from "./tax.js";
 // Each buy becomes a lot; each sell, taken first-in first-out from the lots in date order, becomes
 // a recorded sale — without touching the units held, which are already today's. A trade already
 // there (same date, units and price) is skipped, so the same file can be read twice. Pure.
+//
+// Amounts and dates are read by the shared parser in ./importparse.js (roadmap item 268), not by
+// hand: a decimal comma is a decimal point, an accounting negative is negative, and a number the
+// parser cannot read cleanly is flagged in `errors` rather than silently truncated. Dates are
+// read in the file's own order — detected from the data when a day value over 12 pins it, and
+// chosen in the preview when a date could be read either way — because a US file read as DD/MM
+// swaps month and day on every trade.
 
 var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 function pad(n){ return String(n).padStart(2, "0"); }
-export function tradeDate(v){
+// -> "YYYY-MM-DD", or null. order is "DMY" (the default: 03/02 is 3 February) or "MDY"
+// (a US file: 03/02 is March 2). ISO dates and named months read the same in either order.
+// A date that cannot exist ("31/02/2025") is null, not a rolled-over date — the caller
+// can then tell a malformed date from a row that is simply not a date.
+export function tradeDate(v, order){
   var s = String(v || "").trim();
   var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
-  if(m) return m[1] + "-" + pad(m[2]) + "-" + pad(m[3]);
+  if(m) return validIso(m[1], m[2], m[3]);
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/.exec(s);
-  if(m){ var y = m[3].length === 2 ? "20" + m[3] : m[3]; return y + "-" + pad(m[2]) + "-" + pad(m[1]); }
+  if(m){
+    var y = m[3].length === 2 ? "20" + m[3] : m[3];
+    if(order === "MDY") return validIso(y, m[1], m[2]);
+    return validIso(y, m[2], m[1]);
+  }
   m = /^(\d{1,2})[\s-]([A-Za-z]{3})[A-Za-z]*[\s-](\d{2,4})/.exec(s);
-  if(m && MONTHS[m[2].toLowerCase()]){ var yy = m[3].length === 2 ? "20" + m[3] : m[3]; return yy + "-" + pad(MONTHS[m[2].toLowerCase()]) + "-" + pad(m[1]); }
+  if(m && MONTHS[m[2].toLowerCase()]){ var yy = m[3].length === 2 ? "20" + m[3] : m[3]; return validIso(yy, MONTHS[m[2].toLowerCase()], m[1]); }
   return null;
 }
+function validIso(y, mo, d){
+  var iso = y + "-" + pad(mo) + "-" + pad(d);
+  var dt = new Date(iso + "T00:00:00Z");
+  return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === iso ? iso : null;
+}
+// A number, or null when the cell is blank or unreadable. The shared parser does the reading;
+// this stays a thin wrapper so the call sites below don't change shape.
 function num(v){
-  var s = String(v == null ? "" : v).trim();
-  if(!s) return null;
-  var neg = /^\(.*\)$/.test(s) || /^-/.test(s);
-  var n = parseFloat(s.replace(/[^0-9.]/g, ""));
-  return isNaN(n) ? null : (neg ? -n : n);
+  var r = parseAmount(v);
+  return r == null || r.error ? null : r.value;
+}
+// The shared parser's error for a cell, or null when the cell is blank or reads cleanly —
+// the difference between "no fee" and a fee the parser cannot read.
+function amountError(v){
+  if(v == null) return null;
+  if(!String(v).trim()) return null;
+  var r = parseAmount(v);
+  return r && r.error ? r.error : null;
 }
 export function cleanCode(v){
   return String(v || "").trim().toUpperCase().replace(/\s*\/\s*(AUD|USD|USDT|USDC)$/, "").replace(/^(ASX|NYSE|NASDAQ|CXA|CHIA)[:.\s]+/, "").replace(/[.:](AX|ASX|AU|US)$/, "").replace(/\s.*$/, "");
@@ -81,23 +109,46 @@ function deduplicateTrades(result){
   return result;
 }
 
-// { trades: [{date, code, side, units, price, brokerage}], skipped: n, format }
-export function parseTrades(text){ return parseTradesGrid(parseCsvGrid(text)); }
+// { trades: [{date, code, side, units, price, brokerage}], skipped: n, format, errors,
+//   dateOrder, dateOrderAmbiguous }
+// opts.dateOrder pins the date order ("DMY" or "MDY"); without it the order is detected
+// from the file's date column, and dateOrderAmbiguous says when a date could be read
+// either way and the preview has to ask. errors names the rows that could not be read
+// and why — a malformed amount or date is flagged, never silently skipped as a number.
+// Rows that simply aren't trades (a deposit, interest, a footer) are still just skipped.
+export function parseTrades(text, opts){
+  var grid = parseCsvGrid(text);
+  // An unclosed quote swallows the rest of the file into one field: the last row is the
+  // incomplete fragment, not a data row, so it is dropped rather than read as one.
+  if(csvUnclosedQuote(text) && grid.length > 1) grid = grid.slice(0, -1);
+  var result = parseTradesGrid(grid, opts);
+  // An unclosed quote swallows the rest of the file, so the rows after it never arrive:
+  // say so, rather than letting the import look complete with half the trades missing.
+  if(csvUnclosedQuote(text)){
+    result.errors = (result.errors || []).concat([{ row: grid.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" }]);
+  }
+  return result;
+}
 // Several tables at once (a spreadsheet's sheets: Stake puts ASX and US trades on separate ones).
-export function parseTradeSheets(grids){
-  var all = { trades: [], skipped: 0, format: null };
+export function parseTradeSheets(grids, opts){
+  opts = opts || {};
+  var all = { trades: [], skipped: 0, format: null, errors: [], dateOrder: opts.dateOrder || "DMY", dateOrderAmbiguous: false };
   (grids || []).forEach(function(g){
-    var r = parseTradesGrid(g);
+    var r = parseTradesGrid(g, opts);
     if(!r.format){ all.skipped += r.skipped; all.unrecognised = (all.unrecognised || 0) + 1; return; }
     all.trades = all.trades.concat(r.trades);
     all.skipped += r.skipped;
+    all.errors = all.errors.concat(r.errors || []);
     if(r.duplicates) all.duplicates = (all.duplicates || 0) + r.duplicates;
+    if(all.format == null){ all.dateOrder = r.dateOrder; all.dateOrderAmbiguous = r.dateOrderAmbiguous; }
+    else if(r.dateOrderAmbiguous) all.dateOrderAmbiguous = true;
     all.format = all.format || r.format;
   });
   all.trades.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : a.side === "buy" ? -1 : 1; });
   return deduplicateTrades(all);
 }
-export function parseTradesGrid(rawGrid){
+export function parseTradesGrid(rawGrid, opts){
+  opts = opts || {};
   var grid = (rawGrid || []).map(function(r){ return (r || []).map(function(c){ return c == null ? "" : String(c); }); })
     .filter(function(r){ return r.some(function(c){ return String(c).trim(); }); });
   var hi = -1, idx = null;
@@ -105,8 +156,15 @@ export function parseTradesGrid(rawGrid){
     var t = headerIndex(grid[i]);
     if(t.date != null && (t.details != null || (t.code != null && (t.units != null || (t.rateEx != null && t.value != null))))){ hi = i; idx = t; break; }
   }
-  if(hi === -1) return { trades: [], skipped: grid.length, format: null };
-  var trades = [], skipped = 0;
+  if(hi === -1) return { trades: [], skipped: grid.length, format: null, errors: [], dateOrder: opts.dateOrder || "DMY", dateOrderAmbiguous: false };
+  var trades = [], skipped = 0, errors = [];
+  // The file's date order, from its own dates when it isn't pinned: a day value over 12
+  // proves it, and when nothing proves it the preview asks. The order applies to the
+  // whole import, not row by row — one file is written by one broker in one order.
+  var dataRows = grid.slice(hi + 1);
+  var dateCells = dataRows.map(function(r){ return r[idx.date]; });
+  var dateOrder = opts.dateOrder || detectDateOrder(dateCells);
+  var ambiguous = dateOrderAmbiguous(dateCells);
   function addTrade(trade, row){
     var date = new Date(trade.date + "T00:00:00Z");
     if(!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== trade.date ||
@@ -121,15 +179,31 @@ export function parseTradesGrid(rawGrid){
   }
   var commsec = idx.details != null && idx.code == null;
   if(idx.rateEx != null){ idx.units = idx.value; idx.value = null; idx.price = idx.rateEx; idx.fee = idx.feeAud != null ? idx.feeAud : idx.fee; idx.gst = null; }
-  grid.slice(hi + 1).forEach(function(r){
-    var date = tradeDate(r[idx.date]);
-    if(!date){ skipped++; return; }
+  dataRows.forEach(function(r, i){
+    var rowNum = hi + 2 + i;
+    var dateRaw = r[idx.date];
+    var date = tradeDate(dateRaw, dateOrder);
+    if(!date){
+      // A row that isn't a date at all — a footer, a total, a note — is just skipped, as
+      // before. A date-shaped cell that cannot be read ("31/02/2025") is flagged: it is
+      // a trade whose date is wrong, not a row to ignore quietly.
+      if(looksLikeDate(dateRaw)) errors.push({ row: rowNum, reason: "Couldn't read \"" + String(dateRaw).slice(0, 24) + "\" as a date" });
+      skipped++; return;
+    }
     if(commsec){
       // "B 100 IVV @ 41.250000" / "S 25 CBA @ 118.40". Anything else (deposits, interest) isn't a trade.
       var m = /^\s*([BS])\s+([\d,.]+)\s+([A-Z0-9.]+)\s+@\s+([\d,.]+)/i.exec(String(r[idx.details] || ""));
       if(!m){ skipped++; return; }
       var side = m[1].toUpperCase() === "B" ? "buy" : "sell";
       var units = num(m[2]), price = num(m[4]);
+      // The details regex only matches digits, commas and dots, so a units or price the
+      // parser cannot read ("12.3.4") is malformed, not a missing trade.
+      if(units == null || price == null){
+        errors.push({ row: rowNum, reason: "\"" + (units == null ? m[2] : m[4]) + "\" is not a readable amount" });
+        skipped++; return;
+      }
+      var cashErr = side === "buy" ? amountError(r[idx.debit]) : amountError(r[idx.credit]);
+      if(cashErr){ errors.push({ row: rowNum, reason: cashErr }); skipped++; return; }
       var gross = units * price;
       var cash = side === "buy" ? Math.abs(num(r[idx.debit]) || 0) : Math.abs(num(r[idx.credit]) || 0);
       var fee = cash ? Math.max(0, side === "buy" ? cash - gross : gross - cash) : 0;
@@ -137,6 +211,14 @@ export function parseTradesGrid(rawGrid){
       return;
     }
     var code = cleanCode(r[idx.code]);
+    // A malformed amount in any numeric column is flagged before anything is saved —
+    // a price of "12.3.4" must not silently become 12.3. A blank cell is just blank.
+    var amountErr = amountError(r[idx.units]) ||
+      (idx.price != null ? amountError(r[idx.price]) : null) ||
+      (idx.value != null ? amountError(r[idx.value]) : null) ||
+      (idx.fee != null ? amountError(r[idx.fee]) : null) ||
+      (idx.gst != null ? amountError(r[idx.gst]) : null);
+    if(amountErr){ errors.push({ row: rowNum, reason: amountErr }); skipped++; return; }
     var u = num(r[idx.units]);
     var sd = idx.side != null ? sideOf(r[idx.side]) : null;
     if(!sd && idx.side == null && u != null) sd = u < 0 ? "sell" : "buy";
@@ -150,7 +232,8 @@ export function parseTradesGrid(rawGrid){
     addTrade({ date: date, code: code, side: sd, units: u, price: Math.round(p * 1e6) / 1e6, brokerage: r2(fe) }, r);
   });
   trades.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : a.side === "buy" ? -1 : 1; });
-  return deduplicateTrades({ trades: trades, skipped: skipped, format: commsec ? "CommSec" : idx.rateEx != null ? "crypto exchange" : "columns" });
+  return deduplicateTrades({ trades: trades, skipped: skipped, format: commsec ? "CommSec" : idx.rateEx != null ? "crypto exchange" : "columns",
+    errors: errors, dateOrder: dateOrder, dateOrderAmbiguous: ambiguous });
 }
 
 // The holdings a code could mean: shares holdings with that symbol, in the order they're listed.

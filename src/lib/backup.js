@@ -357,11 +357,19 @@ function fallbackExport(payload, filename, mime, savedMsg){
 // A lighter-weight sibling to the full JSON backup above: one section's rows as a plain CSV,
 // for opening in a spreadsheet, sharing with an accountant, or a quick sanity check — not a
 // backup/restore format, so there's no matching CSV import (yet).
-function csvCell(v){
+// A cell that starts with =, + or @ opens as a formula in a spreadsheet — "=SUM(...)"
+// would run, not display — so it is written with a leading tab, which spreadsheets show
+// as text and this app's own parsers trim away on the way back in, so a round-tripped
+// export reads back identically (roadmap item 268). A negative number ("-45.20") is
+// left alone so it still opens as a number; only a "-" that is not a plain number
+// ("-2+3") is escaped the same way. The tab is inside the quotes when the cell is
+// quoted, so the cell still parses as one field.
+export function csvCell(v){
   var s = v == null ? "" : String(v);
-  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  if(/^[=+@]/.test(s) || (/^-/.test(s) && !/^-\d+(?:[.,]\d+)?$/.test(s))) s = "\t" + s;
+  return /[",\r\n\t]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
-function buildCsv(headers, rows){
+export function buildCsv(headers, rows){
   var lines = [headers.map(csvCell).join(",")];
   rows.forEach(function(row){ lines.push(row.map(csvCell).join(",")); });
   return lines.join("\r\n");

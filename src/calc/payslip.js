@@ -26,11 +26,17 @@ export function datesIn(text){
   return out;
 }
 // The amounts on a line — "4,500.00", "$1,234.56", "(120.00)" negative — leaving out anything that
-// sits inside a date and bare small integers like hours or rates of "38".
+// sits inside a date and bare small integers like hours or rates of "38". Cents are optional, but a
+// whole-dollar amount needs a marker — "$", a minus sign, or parentheses — so a bare "38" is still
+// not an amount, while "$4,500" reads as 4500.
 export function amountsIn(text){
   var s = String(text || "").replace(/(\d{4})-(\d{2})-(\d{2})|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/g, " ");
-  var out = [], m, re = /(\()?-?\$?\s?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})\)?/g;
-  while((m = re.exec(s))){ var v = Number(m[2].replace(/,/g, "") + "." + m[3]); out.push(m[1] ? -v : v); }
+  var out = [], m, re = /(\()?(-?)\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\)?/g;
+  while((m = re.exec(s))){
+    if(m[4] == null && m[0].indexOf("$") === -1 && !m[1] && m[2] !== "-") continue;
+    var v = Number(m[3].replace(/,/g, "") + "." + (m[4] || "00"));
+    out.push(m[1] || m[2] === "-" ? -v : v);
+  }
   return out;
 }
 

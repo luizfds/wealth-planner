@@ -38,6 +38,16 @@ test("dates and amounts on a line", () => {
   assert.deepEqual(amountsIn("Hours 38 rate 55.00 total $2,090.00 (12.50)"), [55, 2090, -12.5]);
 });
 
+// Cents are optional (roadmap item 268), but a whole-dollar amount needs a marker —
+// "$", a minus sign, or parentheses — so a bare integer like hours "38" or a rate of
+// "55" is still not an amount.
+test("a whole-dollar amount with a marker reads; a bare integer still does not", () => {
+  assert.deepEqual(amountsIn("Gross $4,500 tax $1,200"), [4500, 1200]);
+  assert.deepEqual(amountsIn("Gross $4,500.00 net (120)"), [4500, -120]);
+  assert.deepEqual(amountsIn("Hours 38 rate 55 total $2,090"), [2090]);
+  assert.deepEqual(amountsIn("Deduction -$450"), [-450]);
+});
+
 // v3.148.0: a layout that puts the summary column beside other figures, and names deductions
 // "before tax" / "after tax". Invented, like the one above.
 const SLIP2 = [

@@ -1,5 +1,9 @@
 // ---------------- A PDF bank or card statement into rows (v3.92.0) ----------------
 //
+// Amounts are read by the shared parser in ./importparse.js (roadmap item 268) — one
+// place that reads a number, so a fix in one import is a fix in all of them.
+import { parseAmount } from "./importparse.js";
+
 // Banks give a CSV for recent transactions and a PDF for everything else — a statement from last
 // year, a closed account, a card. lib/pdftext.js turns the PDF into lines of positioned text; this
 // turns those lines into transactions, then into the same CSV the bank import already reads, so a
@@ -39,12 +43,21 @@ export function leadingDate(text){
   return null;
 }
 
-var MONEY = /^\(?([+-]?)\$?([+-]?)\s?([\d,]+\.\d{2})\)?\s*(CR|DR|Cr|Dr|cr|dr)?\s*(-?)$/;
+// Cents are optional — a statement that prints a whole-dollar amount ("$45", "(45)",
+// "45 CR") is an amount, not a word. But a bare integer with no money marker at all
+// ("45" with no $, no parentheses, no sign, no CR/DR) is still not an amount: it is a
+// year or a reference number, and reading it as money would invent transactions.
+var MONEY = /^\(?([+-]?)\$?([+-]?)\s?([\d,]+(?:\.\d{1,2})?)\)?\s*(CR|DR|Cr|Dr|cr|dr)?\s*(-?)$/;
 export function moneyOf(text){
-  var m = MONEY.exec(String(text || "").trim());
+  var s = String(text || "").trim();
+  var m = MONEY.exec(s);
   if(!m) return null;
-  var v = parseFloat(m[3].replace(/,/g, ""));
-  var neg = m[1] === "-" || m[2] === "-" || m[5] === "-" || /^\(/.test(String(text).trim());
+  var parsed = parseAmount(m[3]);
+  if(!parsed || parsed.error) return null;
+  var hasMarker = /[$()+-]/.test(s) || !!m[4];
+  if(!hasMarker && !/\./.test(m[3])) return null;
+  var v = Math.abs(parsed.value);
+  var neg = m[1] === "-" || m[2] === "-" || m[5] === "-" || /^\(/.test(s) || /\)$/.test(s);
   return { value: v, neg: neg, cr: /^cr$/i.test(m[4] || ""), dr: /^dr$/i.test(m[4] || "") };
 }
 

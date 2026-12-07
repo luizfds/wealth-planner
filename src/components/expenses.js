@@ -33,6 +33,7 @@ import { modernPlainRowHtml, modernRowSummaryHtml, modernRowEditHtml, modernRowS
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { parseCsv, exportYearTransactionsCsv } from "../lib/backup.js";
+import { parseAmount, csvUnclosedQuote } from "../calc/importparse.js";
 import { categoryLook, renameCategoryLook, CATEGORY_COLORS, CATEGORY_ICONS } from "../calc/categorylook.js";
 import { FLEX_KINDS, FLEX_LABELS, flexKindOf, flexMonth, flexTotals } from "../calc/flexbudget.js";
 import { categoryIconHtml, categoryColorClass, iconSvg } from "../lib/caticons.js";
@@ -216,6 +217,10 @@ function matchExpensesImportHeader(headerRow){
 // message in the preview.
 export function parseExpensesImportCsv(text){
   var rows = parseCsv(text);
+  // An unclosed quote swallows the rest of the file into one field: the last row is
+  // the incomplete fragment, not a data row, so it is dropped rather than read as one.
+  var unclosedQuote = csvUnclosedQuote(text);
+  if(unclosedQuote && rows.length > 1) rows = rows.slice(0, -1);
   if(!rows.length) return { valid: [], errors: [], headerOk: false };
   var colOf = matchExpensesImportHeader(rows[0]);
   if(colOf.what === undefined || colOf.amount === undefined) return { valid: [], errors: [], headerOk: false };
@@ -226,8 +231,14 @@ export function parseExpensesImportCsv(text){
     var amountRaw = (cells[colOf.amount] || "").trim();
     if(!what && !amountRaw && cells.every(function(c){ return !c || !c.trim(); })) return; // fully blank row
     if(!what){ errors.push({ row: rowNum, reason: 'Missing "What"' }); return; }
-    var amount = parseFloat(amountRaw.replace(/[^0-9.-]/g, ""));
-    if(!amountRaw || isNaN(amount)){ errors.push({ row: rowNum, reason: 'Amount "' + amountRaw + '" isn\'t a number' }); return; }
+    // Amounts are read by the shared parser (roadmap item 268): a decimal comma is a
+    // decimal point ("12,50" is 12.50, not 1,250), an accounting negative in parentheses
+    // is negative, and a number the parser cannot read cleanly ("12.3.4") is flagged
+    // here instead of saving a wrong number — the row is left out, with the reason.
+    var parsedAmount = parseAmount(amountRaw);
+    if(parsedAmount && parsedAmount.error){ errors.push({ row: rowNum, reason: parsedAmount.error }); return; }
+    if(!amountRaw || parsedAmount == null){ errors.push({ row: rowNum, reason: 'Amount "' + amountRaw + '" isn\'t a number' }); return; }
+    var amount = parsedAmount.value;
     var classRaw = colOf.classification !== undefined ? (cells[colOf.classification] || "").trim() : "";
     var classMatch = CLASSES.find(function(c){ return c.toLowerCase() === classRaw.toLowerCase(); });
     var freqRaw = colOf.frequency !== undefined ? (cells[colOf.frequency] || "").trim() : "";
@@ -248,6 +259,10 @@ export function parseExpensesImportCsv(text){
     var propertyId = (source !== "Housing" && ipMatch) ? ipMatch.id : null;
     valid.push({ what: what, classification: classMatch || "Needs", category: category, amount: amount, freq: freqMatch || "Monthly", account: account, source: source, propertyId: propertyId });
   });
+  // An unclosed quote swallows the rest of the file, so the rows after it never arrive:
+  // say so, rather than letting the import look complete with rows missing. The fragment
+  // was the row after the last one read, so that is the row the error points at.
+  if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
   return { valid: valid, errors: errors, headerOk: true };
 }
 // Needs/Wants/Savings already carry fixed colors everywhere else in the app (the Dashboard's

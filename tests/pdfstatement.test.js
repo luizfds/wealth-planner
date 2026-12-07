@@ -18,6 +18,20 @@ test("dates and amounts as statements print them", function(){
   assert.equal(moneyOf("Page 2"), null);
 });
 
+// The shared number parser (roadmap item 268): a statement that prints a whole-dollar
+// amount is an amount, not a word — but a bare integer with no money marker is still a
+// year or a reference number, not money.
+test("a whole-dollar amount with a marker is money; a bare integer is not", function(){
+  assert.deepEqual(moneyOf("$45"), { value: 45, neg: false, cr: false, dr: false });
+  assert.deepEqual(moneyOf("(45)"), { value: 45, neg: true, cr: false, dr: false });
+  assert.deepEqual(moneyOf("45 CR"), { value: 45, neg: false, cr: true, dr: false });
+  assert.deepEqual(moneyOf("45-"), { value: 45, neg: true, cr: false, dr: false });
+  assert.deepEqual(moneyOf("$1,234"), { value: 1234, neg: false, cr: false, dr: false });
+  assert.equal(moneyOf("45"), null);
+  assert.equal(moneyOf("2026"), null);
+  assert.equal(moneyOf("12.3.4"), null);
+});
+
 test("a bank statement: columns from the header, amounts on the line below, years from the period", function(){
   var lines = [
     L(1, 800, [[60, 160, "Statement period 25 Jun 2026 to 24 Sep 2026"]]),

@@ -1,10 +1,10 @@
 import { state } from "../state.js";
-import { parseTrades, planTrades, holdingsFor } from "../calc/brokertrades.js";
+import { parseTrades, parseTradeSheets, planTrades, holdingsFor } from "../calc/brokertrades.js";
 import { escapeAttr } from "../lib/html.js";
 import { fmtDate, fmtCurrency2 } from "../lib/format.js";
 
 // Staged reads and destinations live only in this tab. No array position is a saved choice.
-export var tradesUi = { open: false, parsed: null, choice: {}, sourceText: "", loading: false, error: "", notice: "", result: "", request: 0, dirty: false, review: null };
+export var tradesUi = { open: false, parsed: null, choice: {}, sourceText: "", sourceGrids: null, dateOrder: null, loading: false, error: "", notice: "", result: "", request: 0, dirty: false, review: null };
 var holdingKeys = new WeakMap(), nextKey = 0;
 export function tradeHoldingKey(asset){
   if(asset.id) return "id:" + asset.id;
@@ -12,13 +12,13 @@ export function tradeHoldingKey(asset){
   return holdingKeys.get(asset);
 }
 export function beginTradesRead(text){
-  tradesUi.request++; tradesUi.sourceText = text || ""; tradesUi.parsed = null;
+  tradesUi.request++; tradesUi.sourceText = text || ""; tradesUi.sourceGrids = null; tradesUi.dateOrder = null; tradesUi.parsed = null;
   tradesUi.choice = {}; tradesUi.review = null; tradesUi.error = ""; tradesUi.notice = ""; tradesUi.result = "";
   tradesUi.loading = true; tradesUi.dirty = false; tradesUi.open = true;
   return tradesUi.request;
 }
 export function cancelTradesRead(){
-  tradesUi.request++; tradesUi.parsed = null; tradesUi.choice = {}; tradesUi.review = null;
+  tradesUi.request++; tradesUi.parsed = null; tradesUi.choice = {}; tradesUi.review = null; tradesUi.sourceGrids = null; tradesUi.dateOrder = null;
   tradesUi.loading = false; tradesUi.error = ""; tradesUi.notice = ""; tradesUi.result = ""; tradesUi.dirty = false;
 }
 export function failTradesRead(request){
@@ -29,6 +29,19 @@ export function failTradesRead(request){
 export function readTradesText(text){
   var request = beginTradesRead(text);
   return useParsedTrades(parseTrades(text), request);
+}
+// Re-reads the same trades with the other date order — what the "read them the other
+// way" control calls. The file is re-parsed from the source it came from (pasted text
+// or the grids from the chosen files), and the destinations already chosen are kept:
+// the same trades re-read must not drop them.
+export function reparseTradesWithDateOrder(order){
+  if(!tradesUi.parsed) return null;
+  tradesUi.dateOrder = order;
+  var keep = tradesUi.choice;
+  var parsed = tradesUi.sourceGrids ? parseTradeSheets(tradesUi.sourceGrids, { dateOrder: order }) : parseTrades(tradesUi.sourceText, { dateOrder: order });
+  useParsedTrades(parsed, tradesUi.request);
+  Object.keys(keep).forEach(function(code){ if(tradesUi.choice[code] !== undefined) tradesUi.choice[code] = keep[code]; });
+  return parsed;
 }
 export function useParsedTrades(parsed, request){
   if(request != null && request !== tradesUi.request) return null;
@@ -72,7 +85,39 @@ export function tradesCardHtml(){
     '<textarea class="tr-text field-control" rows="3" data-tr-text placeholder="Date,Code,Side,Quantity,Price,Brokerage" aria-label="Paste trades CSV">' + escapeAttr(tradesUi.sourceText) + '</textarea>' +
     '<div><button type="button" class="btn btn-sm" data-tr-read>Read trades</button> <button type="button" class="btn btn-sm btn-ghost" data-tr-cancel>Cancel review</button></div>' +
     '<p class="ledger-note" data-tr-status role="status" tabindex="-1">' + escapeAttr(tradesUi.loading ? "Reading files. Nothing has been imported." : tradesUi.error || tradesUi.result || tradesUi.notice || (tradesUi.dirty ? "Text changed. Read trades again before importing." : "")) + '</p>' +
-    (parsed ? '<div class="tr-preview">' + (parsed.trades.length ? tradesPreviewHtml(plan, state.assets, parsed) : '<p class="ledger-note" data-tr-review tabindex="-1">No trades found. Check the Date, Code, Side, Quantity and Price columns, then choose or paste the corrected file.</p>') + '</div>' : '') + '</details>';
+    (parsed ? '<div class="tr-preview">' + tradesPreviewHtml(plan, state.assets, parsed) + '</div>' : '') + '</details>';
+}
+
+// The date order is stated and changeable rather than quietly assumed, mirroring the
+// bank import: 03/02 read the other way moves every trade into the wrong month and
+// nothing about the result looks wrong enough to notice. The preview shows the dates
+// as they will be read (the range in the review line), and the button re-reads the
+// same file the other way.
+function tradesDateOrderHtml(parsed){
+  if(!parsed || !parsed.dateOrder) return "";
+  var label = parsed.dateOrder === "MDY" ? "MM/DD" : "DD/MM";
+  var other = parsed.dateOrder === "MDY" ? "DMY" : "MDY";
+  var note = parsed.dateOrderAmbiguous
+    ? "Dates in this file could be read either way, so they are shown as " + label + "."
+    : "Dates in this file are read as " + label + ".";
+  return '<p class="ledger-note">' + escapeAttr(note) + ' <button type="button" class="calc-hint-link" data-tr-date-order="' + other + '">read them the other way</button></p>';
+}
+
+// Rows the parser could not read, and why — a malformed amount or date is flagged
+// here, never silently skipped as a number. Rows that simply aren't trades (a deposit,
+// interest, a footer) are still just counted as skipped, not listed.
+function tradesErrorsHtml(parsed){
+  var errs = (parsed && parsed.errors) || [];
+  if(!errs.length) return "";
+  var shown = errs.slice(0, 3).map(function(e){
+    return '<li>' + (e.row != null ? 'Row ' + e.row + ': ' : '') + escapeAttr(e.reason) + '</li>';
+  }).join("");
+  var more = errs.length > 3 ? '<li>…and ' + (errs.length - 3) + ' more</li>' : "";
+  return '<details class="bank-import-help bank-import-skipped">' +
+    '<summary>Why ' + errs.length + ' row' + (errs.length === 1 ? " was" : "s were") + ' skipped</summary>' +
+    '<ul>' + shown + more + '</ul>' +
+    '<p>Skipped rows are left out of the import — nothing was saved for them.</p>' +
+    '</details>';
 }
 
 export function tradesPreviewHtml(plan, assets, parsed){
@@ -89,7 +134,15 @@ export function tradesPreviewHtml(plan, assets, parsed){
     var problem = p.currencyProblem || (p.needsChoice ? "Choose the destination, or explicitly leave this code out. A previous selection may no longer exist." : p.problem);
     return '<li><div class="tr-row"><b>' + escapeAttr(p.code) + '</b><span class="tr-pick">' + pick + '</span><span class="tr-new">' + escapeAttr(news) + '<br>' + escapeAttr(totals) + '</span></div>' + (problem ? '<p class="tr-problem">' + escapeAttr(problem) + '</p>' : '') + '</li>';
   }).join("");
-  var dates = parsed && parsed.trades.map(function(t){ return t.date; }).sort();
-  return '<p class="ledger-note" data-tr-review tabindex="-1">' + (parsed ? countTrades(parsed.trades.length, 'trade') + ' to review · ' + countTrades(parsed.duplicates || 0, 'duplicate row') + ' ignored · ' + countTrades(parsed.skipped || 0, 'row') + ' skipped' + (dates.length ? ' · ' + escapeAttr(fmtDate(dates[0],{year:true})) + ' to ' + escapeAttr(fmtDate(dates[dates.length-1],{year:true})) : '') + (parsed.unrecognised ? ' · ' + parsed.unrecognised + ' tables not recognised' : '') : 'Review the destinations') + '.</p>' +
-    '<ul class="tr-list">' + rows + '</ul><button type="button" class="btn btn-sm" data-tr-apply' + (!total || blocked || tradesUi.dirty ? ' disabled' : '') + '>Add ' + countTrades(total, 'trade') + '</button>';
+  var apply = '<button type="button" class="btn btn-sm" data-tr-apply' + (!total || blocked || tradesUi.dirty ? ' disabled' : '') + '>Add ' + countTrades(total, 'trade') + '</button>';
+  // Without a parsed read there is no review metadata — the list alone, as before.
+  if(!parsed) return '<ul class="tr-list">' + rows + '</ul>' + apply;
+  var dates = parsed.trades.map(function(t){ return t.date; }).sort();
+  var review = '<p class="ledger-note" data-tr-review tabindex="-1">' + countTrades(parsed.trades.length, 'trade') + ' to review · ' + countTrades(parsed.duplicates || 0, 'duplicate row') + ' ignored · ' + countTrades(parsed.skipped || 0, 'row') + ' skipped' + (dates.length ? ' · ' + escapeAttr(fmtDate(dates[0],{year:true})) + ' to ' + escapeAttr(fmtDate(dates[dates.length-1],{year:true})) : '') + (parsed.unrecognised ? ' · ' + parsed.unrecognised + ' tables not recognised' : '') + '.</p>';
+  var order = tradesDateOrderHtml(parsed);
+  var errors = tradesErrorsHtml(parsed);
+  if(!parsed.trades.length){
+    return review + order + errors + '<p class="ledger-note">No trades found. Check the Date, Code, Side, Quantity and Price columns, then choose or paste the corrected file.</p>';
+  }
+  return review + order + errors + '<ul class="tr-list">' + rows + '</ul>' + apply;
 }

@@ -1,0 +1,208 @@
+// One shared number/date parser for every import — bank CSV, broker trades, spreadsheet
+// row imports, PDF statements and payslips (roadmap item 268). Every importer used to
+// parse numbers and dates its own way, and each had a quiet failure: a decimal-comma
+// amount read 100x wrong in bank imports, "12.3.4" truncated to 12.3, a row import
+// flipping an accounting negative (45.20) to +45.20, broker trades always reading DD/MM
+// so a US file swapped month and day, and PDF statements dropping whole-dollar amounts.
+//
+// parseAmount(raw) is the one place an imported amount is read. It returns:
+//   null            — blank (no amount at all)
+//   { value }       — a number that read cleanly
+//   { error }       — text that says what could not be read, so the preview can flag the
+//                     row instead of saving a wrong number
+// parseImportDate(raw, order) reads one date as DD/MM (order "DMY") or MM/DD (order
+// "MDY"). detectDateOrder(rawDates) reads the file's format from its data — a day value
+// over 12 pins it — and dateOrderAmbiguous(rawDates) says when a date could be read
+// either way and the user needs to choose.
+//
+// This module is pure: no DOM, no state, no imports. The importers keep their own
+// shapes and error lists; they just stop parsing numbers and dates by hand.
+
+var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+var NUMERIC_DATE = /^(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{2,4})$/;
+var ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})/;
+var NAMED_DATE = /^(\d{1,2})\s*[-\s/]\s*([A-Za-z]{3,9})\s*[-\s/]\s*(\d{2,4})$/;
+var NAMED_FIRST_DATE = /^([A-Za-z]{3,9})\s*[-\s/,]+\s*(\d{1,2})\s*[-\s/,]+\s*(\d{2,4})$/;
+
+function malformed(raw){
+  return { error: "\"" + String(raw).trim() + "\" is not a readable amount" };
+}
+
+// Read one imported amount. A decimal comma is a decimal point ("12,50" is 12.50, not
+// 1,250); a single comma followed by exactly three digits is a thousands separator
+// ("1,234" is 1234); when both separators appear the last one is the decimal
+// ("1.234,56" is 1234.56, "1,234.56" is 1234.56). An accounting negative in
+// parentheses is negative, and so is a leading or trailing minus. Anything the parser
+// cannot read cleanly — "12.3.4", "12.5a", a lone comma — is an error, never a silent
+// truncation to a plausible-looking number.
+export function parseAmount(raw){
+  if(raw == null) return null;
+  var s = String(raw).trim();
+  if(!s) return null;
+  // An accounting negative: (45.20) is -45.20. The parentheses may carry the sign and
+  // the currency symbol inside or outside them.
+  var negative = false;
+  if(/^\(.*\)$/.test(s)){
+    negative = true;
+    s = s.slice(1, -1).trim();
+  }
+  // A leading or trailing minus (or a minus after the currency symbol) is a negative.
+  // The sign is stripped both before and after the currency code below, so "$-2.00"
+  // and "USD -45.20" both land: the code strip can expose a sign that was hidden
+  // behind the code.
+  var stripSign = function(s){
+    if(s.charAt(0) === "-"){ negative = true; s = s.slice(1).trim(); }
+    else if(s.charAt(0) === "+"){ s = s.slice(1).trim(); }
+    if(s.charAt(s.length - 1) === "-"){ negative = true; s = s.slice(0, -1).trim(); }
+    else if(s.charAt(s.length - 1) === "+"){ s = s.slice(0, -1).trim(); }
+    return s;
+  };
+  // Currency symbols and spaces go; a three-letter currency code ("45.20 AUD",
+  // "USD 45.20") goes too. Any other letter glued to a number ("12.5a") is not an
+  // amount at all — it is a malformed one, so flag it rather than stripping it.
+  var stripped = stripSign(s.replace(/[$€£¥₹\s]/g, ""));
+  stripped = stripSign(stripped.replace(/^([A-Za-z]{3})([+-]?\d)/, "$2").replace(/(\d)[A-Za-z]{3}$/, "$1"));
+  if(/[A-Za-z]/.test(stripped)) return malformed(raw);
+  // A cell with no digits at all — "-", "—", "$" — is a blank, not a malformed number:
+  // broker files write "-" where there is no fee, and a bank writes "-" where there is
+  // no amount. Only a cell that claims to be a number and isn't one is an error.
+  if(!/\d/.test(stripped)) return null;
+  if(!/^\d+(?:[.,]\d+)*$/.test(stripped)) return malformed(raw);
+  var sign = negative ? -1 : 1;
+  var parts = stripped.split(/[.,]/);
+  if(parts.length === 1) return { value: sign * Number(parts[0]) };
+  if(parts.length > 2){
+    var last = parts[parts.length - 1];
+    if(last.length === 3){
+      // Every group after the first is exactly three digits: "1,234,567" is 1234567.
+      for(var i = 1; i < parts.length; i++){
+        if(parts[i].length !== 3) return malformed(raw);
+      }
+      return { value: sign * Number(parts.join("")) };
+    }
+    // Otherwise the last separator is the decimal point and the groups before it are
+    // thousands groups: "1.234,56" is 1234.56, and "12.3.4" is malformed — it never
+    // silently becomes 12.3.
+    for(var j = 1; j < parts.length - 1; j++){
+      if(parts[j].length !== 3) return malformed(raw);
+    }
+    return { value: sign * Number(parts.slice(0, -1).join("") + "." + last) };
+  }
+  // Two groups: a comma followed by exactly three digits with a short first group is
+  // a thousands separator ("1,234" is 1234, "12,345" is 12345); otherwise the last
+  // separator is the decimal point ("12,50" is 12.50, "1.234" is 1.234).
+  if(stripped.indexOf(",") !== -1 && parts[1].length === 3 && parts[0].length <= 3){
+    return { value: sign * Number(parts[0] + parts[1]) };
+  }
+  return { value: sign * Number(parts[0] + "." + parts[1]) };
+}
+
+// True when a cell looks like a date at all — a numeric date, an ISO date, or a named
+// month — so a preview can tell a malformed date ("31/02/2025") from a row that is
+// simply not a date (a footer, a total, a note).
+export function looksLikeDate(raw){
+  if(raw == null) return false;
+  var s = String(raw).trim();
+  if(!s) return false;
+  if(NUMERIC_DATE.test(s) || ISO_DATE.test(s)) return true;
+  var m = NAMED_DATE.exec(s);
+  if(m && MONTHS[m[2].toLowerCase().slice(0, 3)]) return true;
+  m = NAMED_FIRST_DATE.exec(s);
+  if(m && MONTHS[m[1].toLowerCase().slice(0, 3)]) return true;
+  // A bare "12/2025" or "2025-03" is a date-shaped cell too, even though it has no day.
+  return /^\d{1,2}[/\-.]\d{4}$/.test(s) || /^\d{4}[/\-.]\d{1,2}$/.test(s);
+}
+
+function fullYear(y){
+  y = Number(y);
+  return y < 100 ? 2000 + y : y;
+}
+
+// A real calendar date, or null. Feb 29 only exists in leap years, and no month has
+// more than 31 days — "31/02/2025" is not a date in either order.
+function isoFrom(y, m, d){
+  y = fullYear(y); m = Number(m); d = Number(d);
+  if(m < 1 || m > 12 || d < 1 || d > 31) return null;
+  var dt = new Date(Date.UTC(y, m - 1, d));
+  if(dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return dt.toISOString().slice(0, 10);
+}
+
+// Read one imported date. order is "DMY" (12/03 is 12 March) or "MDY" (12/03 is
+// December 3). ISO dates and named months ("4 Mar 2025") read the same in either
+// order; a two-digit year is 20xx.
+export function parseImportDate(raw, order){
+  if(raw == null) return null;
+  var s = String(raw).trim();
+  if(!s) return null;
+  var m = ISO_DATE.exec(s);
+  if(m) return isoFrom(m[1], m[2], m[3]);
+  m = NUMERIC_DATE.exec(s);
+  if(m){
+    if(order === "MDY") return isoFrom(m[3], m[1], m[2]);
+    return isoFrom(m[3], m[2], m[1]);
+  }
+  m = NAMED_DATE.exec(s);
+  if(m){
+    var month = MONTHS[m[2].toLowerCase().slice(0, 3)];
+    if(month) return isoFrom(m[3], month, m[1]);
+  }
+  m = NAMED_FIRST_DATE.exec(s);
+  if(m){
+    var monthFirst = MONTHS[m[1].toLowerCase().slice(0, 3)];
+    if(monthFirst) return isoFrom(m[3], monthFirst, m[2]);
+  }
+  return null;
+}
+
+// Read the file's date format from its data: a day value over 12 pins it. A date
+// whose first part is over 12 can only be DMY; one whose second part is over 12 can
+// only be MDY. When nothing pins it, DMY is the default — Australian files are the
+// common case, and the preview lets the user flip it.
+export function detectDateOrder(rawDates){
+  var dates = (rawDates || []).filter(function(d){ return d != null && String(d).trim(); });
+  var dayFirstProof = 0, monthFirstProof = 0;
+  for(var i = 0; i < dates.length; i++){
+    var m = NUMERIC_DATE.exec(String(dates[i]).trim());
+    if(!m) continue;
+    var first = Number(m[1]), second = Number(m[2]);
+    if(first > 12 && second <= 12) dayFirstProof++;
+    else if(second > 12 && first <= 12) monthFirstProof++;
+  }
+  // Proof both ways means the file disagrees with itself — trust the local convention
+  // rather than whichever happened to come first.
+  if(monthFirstProof > 0 && dayFirstProof === 0) return "MDY";
+  return "DMY";
+}
+
+// True when a date in the file could be read either way — both parts are 12 or under
+// and no date in the file pins the format — so the preview has to ask.
+export function dateOrderAmbiguous(rawDates){
+  var dates = (rawDates || []).filter(function(d){ return d != null && String(d).trim(); });
+  var anyNumeric = false;
+  for(var i = 0; i < dates.length; i++){
+    var m = NUMERIC_DATE.exec(String(dates[i]).trim());
+    if(!m) continue;
+    anyNumeric = true;
+    var first = Number(m[1]), second = Number(m[2]);
+    if(first > 12 || second > 12) return false;
+  }
+  return anyNumeric;
+}
+
+// True when the CSV text ends inside a quoted cell — an unclosed quote swallows the
+// rest of the file, so the rows after it never arrive. parseCsv itself just ends the
+// field at EOF; callers check this first and flag the file.
+export function csvUnclosedQuote(text){
+  if(text == null) return false;
+  var s = String(text);
+  var inQuotes = false;
+  for(var i = 0; i < s.length; i++){
+    var c = s.charAt(i);
+    if(c === "\""){
+      if(inQuotes && s.charAt(i + 1) === "\""){ i++; continue; }
+      inQuotes = !inQuotes;
+    }
+  }
+  return inQuotes;
+}

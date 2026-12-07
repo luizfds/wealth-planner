@@ -4793,7 +4793,7 @@ files already waiting. The welcome page restricts scripts with a Content Securit
 `escapeAttr` covers all five HTML special characters. Safekeeping explains that Dropbox keeps
 connection credentials in unencrypted browser storage to persist the connection across restarts.
 
-## 265. `[ ]` The local store, encrypted at rest — or the trade-off stated
+## 265. `[~]` The local store, encrypted at rest — or the trade-off stated
 Do: the household lives in plain localStorage; the device passcode only gates the screen, and its own dialog
 already says it does not encrypt browser storage. Encrypted sync exists (item 163), but the store on this
 device is still plain. Decide whether the store is encrypted with the passcode, and if the trade-off stays,
@@ -4801,7 +4801,7 @@ say so in Safekeeping rather than leaving it to be discovered.
 Done when: the decision is recorded here, and if encryption ships, a locked device's storage reads as
 ciphertext.
 
-## 266. `[ ]` A corrupt or full store gets a recovery path
+## 266. `[~]` A corrupt or full store gets a recovery path
 Do: a corrupt saved copy today becomes an empty household with no warning (state.js catches the load and
 calls `defaultState()`); a migration step throwing loses the same way, with no per-step safety net; a full
 store only sets a "Not saved" status line. Quarantine the bad copy and offer a restore from a backup or

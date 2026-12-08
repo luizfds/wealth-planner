@@ -155,3 +155,10 @@ test("deleting one identical row and editing its neighbour keeps the edit, no co
   assert.deepEqual(mergeStates(base, o, t, { [r4.conflicts[0].id]: "ours" }).merged.shared.map(x => x.amount), [800, 110]);
   assert.deepEqual(mergeStates(base, o, t, { [r4.conflicts[0].id]: "theirs" }).merged.shared.map(x => x.amount), [800, 120]);
 });
+
+test("unchanged same-identity rows reserve their base matches before edited siblings", () => {
+  const household = (...amounts) => ({ shared: amounts.map(amount => ({ what:"Rent", amount, freq:"Monthly" })) });
+  const result = mergeStates(household(100,200), household(190,200), household(100,220));
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.merged.shared.map(row => row.amount), [190,220]);
+});

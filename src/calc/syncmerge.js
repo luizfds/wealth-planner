@@ -95,11 +95,24 @@ function keyer(lists){
   }
   return function(list){
     var counts = {}, usedByKey = {}, freshByKey = {}, out = [];
-    (list || []).forEach(function(r){
-      var k = plainKey(r);
+    var entries = (list || []).map(function(row){ return { row: row, key: plainKey(row), exact: -1 }; });
+    // An approximate match must never claim the base row of an unchanged sibling.
+    entries.forEach(function(entry){
+      var anchor = baseByIdentity[entry.key];
+      if(!anchor) return;
+      var used = usedByKey[entry.key] || (usedByKey[entry.key] = {});
+      entry.exact = anchor.findIndex(function(row, i){ return !used[i] && same(entry.row, row); });
+      if(entry.exact !== -1) used[entry.exact] = true;
+    });
+    entries.forEach(function(entry){
+      var r = entry.row, k = entry.key;
       var anchor = baseByIdentity[k];
+      if(anchor && entry.exact !== -1){
+        out.push({ key: entry.exact === 0 ? k : k + "#" + (entry.exact + 1), row: r });
+        return;
+      }
       if(anchor && anchor.length){
-        var used = usedByKey[k] || (usedByKey[k] = {});
+        var used = usedByKey[k];
         var best = -1, bestScore = null;
         anchor.forEach(function(br, i){
           if(used[i]) return;

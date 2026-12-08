@@ -2,16 +2,12 @@
 // or reloading the page — does not lose it. sessionStorage only: the
 // conversation ends with the session, it never lands in a backup, and a
 // different household never inherits it (the fingerprint must still match).
+import { contentHash } from "../calc/syncfile.js";
+
 export const PIP_CONVERSATION_KEY = "wealthPlanner.pipConversation";
 
-export function pipConversationFingerprint(state){
-  const ids = rows=>(rows || []).filter(row=>row?.id).map(row=>row.id);
-  return JSON.stringify({
-    lines:ids(state.shared),
-    accounts:(state.accounts || []).filter(account=>account?.name).map(account=>account.name),
-    income:ids(state.income),
-    scenarios:state.scenarios || []
-  });
+export function pipConversationFingerprint(state, scenario = ""){
+  return JSON.stringify([scenario, contentHash(state)]);
 }
 
 function isPlain(value){ return value !== null && typeof value === "object" && !Array.isArray(value); }

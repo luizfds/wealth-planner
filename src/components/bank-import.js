@@ -144,9 +144,12 @@ export function reparseBankImportWith(order){
 export function reparseBankImportYear(year){
   if(!bankImport || !bankImport.statementRows) return null;
   year = Number(year);
-  if(!Number.isFinite(year) || year < 1900 || year > 2100) return null;
+  if(!Number.isInteger(year) || year < 1900 || year > 2100) return null;
+  const base = statementBaseYear(bankImport.statement);
   var rows = bankImport.statementRows.map(function(r){
-    return r.assumedYear != null ? Object.assign({}, r, { date: year + "-" + String(r.date || "").slice(5) }) : r;
+    if(r.assumedYear == null) return r;
+    const rowYear = year + (r.assumedYear - base);
+    return { ...r, date: rowYear + "-" + r.date.slice(5) };
   });
   var parsedRows = parseCsv(statementCsv(rows), ",");
   var parsed = parseStatement(parsedRows, bankImport.account, bankImport.parsed.dateOrder);
@@ -580,6 +583,7 @@ export function saveBankReviewDraft(fromInbox = false){
   const draft = { version:1, id:genId("bankdraft"), fileName:bankImport.fileName, rows:bankImport.rawRows,
     account:bankImport.account, dateOrder:bankImport.parsed.dateOrder, setBalance:bankImport.setBalance,
     fromInbox:!!(fromInbox || bankImport.draftFromInbox),
+    statement:bankImport.statement, yearAssumed:bankImport.yearAssumed,
     matchChoices:[...bankImport.matchChoices],
     propertyPayments:[...bankImport.propertyPayments],
     receiptSelections:[...bankImport.receiptSelections],
@@ -646,7 +650,10 @@ export function resumeBankReviewDraft(id){
   if(!parsed.headerOk) return false;
   const savedMatches = new Map((Array.isArray(draft.matchChoices) ? draft.matchChoices : []).filter(entry =>
     Array.isArray(entry) && typeof entry[0] === "string" && entry[1]?.target && ["match","new","skip"].includes(entry[1].action)));
-  rebuildBankImport(parsed, draft.fileName, draft.rows, account, savedMatches);
+  const statement = draft.statement ?? null;
+  rebuildBankImport(parsed, draft.fileName, draft.rows, account, savedMatches, {
+    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed
+  });
   const optedIn = new Set(Array.isArray(draft.includedMaybes) ? draft.includedMaybes : []);
   if(optedIn.size){
     const legacy = new Map(bankImport.possibleDuplicates.filter(row => row.direction === "debit" && optedIn.has(rowKey(row)))
@@ -1181,24 +1188,30 @@ function fileFactsHtml(){
   return '<p class="ledger-note bank-import-meta">' + facts.map(escapeAttr).join(" · ") + '</p>';
 }
 
-// The year a PDF statement's yearless dates were read as — stated, and changeable
-// when one year covers them all. Offered only then: across a year boundary the
-// statement's own ordering anchors each row, and a single year for all of them
-// would be wrong for half the file. When nothing in the file dates the statement
-// (item 291) the control starts blank — "Unknown — choose a year" — instead of
-// presenting the current calendar year as if the statement said so.
+function statementBaseYear(statement){
+  return statement?.assumedYear ?? statement?.rows?.find(row => row.assumedYear != null)?.assumedYear;
+}
+
+function yearChoiceRequired(){
+  return bankImport?.statement?.yearUnknown && statementBaseYear(bankImport.statement) != null && bankImport.yearAssumed == null;
+}
+
+// For an undated statement spanning December and January, anchor the first row
+// and keep the relative year of each subsequent row.
 function yearAssumedHtml(){
   var st = bankImport.statement;
-  if(!st || st.assumedYear == null) return "";
-  var base = Number(st.assumedYear);
-  var unknown = st.yearUnknown && bankImport.yearAssumed == null;
+  var base = statementBaseYear(st);
+  if(base == null || (!st.yearUnknown && st.assumedYear == null)) return "";
+  var unknown = yearChoiceRequired();
   var cur = unknown ? null : (bankImport.yearAssumed != null ? Number(bankImport.yearAssumed) : base);
   var n = st.assumedYears && st.assumedYears[String(base)] != null ? st.assumedYears[String(base)] : 0;
+  const years = st.yearUnknown ? Array.from({ length: 201 }, (_, index) => 2100 - index) : [base - 1, base, base + 1];
   var opts = (unknown ? '<option value="" selected>Unknown — choose a year</option>' : "") +
-    [base - 1, base, base + 1].map(function(yy){
+    years.map(function(yy){
       return '<option value="' + yy + '"' + (yy === cur ? " selected" : "") + '>' + yy + '</option>';
     }).join("");
-  return '<p class="ledger-note bank-import-meta"><label>' + (unknown ? "Year for dates without one: " : "Dates without a year were read as ") +
+  return '<p class="ledger-note bank-import-meta"><label>' + (st.assumedYear == null ? "Year of the first statement row: " :
+      unknown ? "Year for dates without one: " : "Dates without a year were read as ") +
     '<select class="field-control" data-bank-year aria-label="Year for dates without one">' + opts + '</select>' +
     (n ? ' (' + n + (n === 1 ? ' row' : ' rows') + ')' : '') + '</label></p>';
 }
@@ -1569,7 +1582,7 @@ function bankImportActionsHtml(canImport){
       (splitPending ? (pending === 1 ? ' possible purchase match' : ' possible purchase matches') :
         (pending === 1 ? ' possible receipt match' : ' possible receipt matches')) + ' before importing.</p>' : '') +
     (canImport && (n || pending || reviewedStatementAccount()) ? '<button type="button" class="btn btn-sm btn-primary" id="bankImportConfirmBtn"' +
-      (pending ? ' disabled' : '') + '>' + (pending && !n ? "Import statement" : label) + '</button>' : "") +
+      (pending || yearChoiceRequired() ? ' disabled' : '') + '>' + (pending && !n ? "Import statement" : label) + '</button>' : "") +
     (canImport && bankImport.rawRows ? '<button type="button" class="btn btn-sm" data-bank-draft-save>Save review for later</button>' : '') +
     '<button type="button" class="btn btn-sm btn-ghost" id="bankImportCancelBtn">Cancel</button>' +
   '</div>';
@@ -1686,6 +1699,7 @@ function returnBankReceipts(moves){
 // and offers Undo; a rejected save stays available for recovery without another confirmation.
 export function commitBankImport(inboxSource){
   if(!bankImport || bankImport.saveFailed) return { saved: false, ids: [], learned: 0, lineIds: [], linesCreated: 0 };
+  if(yearChoiceRequired()) return { saved:false, problem:"Choose a statement year before importing." };
   const propertyRows = [], staleBillMatches = [];
   let staleBuyingMatch = false;
   let staleInstalment = false;

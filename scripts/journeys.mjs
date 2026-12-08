@@ -10348,6 +10348,23 @@ const JOURNEYS = {
     check(/13 Jul 2025/.test(flipped) && /22 Jul 2025/.test(flipped), "changing the year did not re-date the rows: " + flipped);
     await page.locator("#bankImportCancelBtn").click();
     check(await st(page, "state.transactions.length") === before + 3, "cancelled year review imported rows");
+    const undated = statementPdf([["Bank One Everyday Account statement"], ["Date", "Description", "Debit", "Credit", "Balance"],
+      ["31 Dec", "EXAMPLE DECEMBER", "18.40", "", "1,981.60"], ["1 Jan", "EXAMPLE JANUARY", "61.30", "", "1,920.30"]]);
+    await page.setInputFiles("#bankImportFile", { name:"undated.pdf", mimeType:"application/pdf", buffer:undated });
+    const year = page.locator("[data-bank-year]");
+    const confirm = page.locator("#bankImportConfirmBtn");
+    await year.waitFor({ state:"visible" });
+    check(await year.inputValue() === "" && await confirm.isDisabled(), "an undated statement could be imported");
+    await page.locator("[data-bank-draft-save]").click();
+    await page.locator("#bankReviewDraft [data-bank-draft-resume]").click();
+    check(await year.inputValue() === "" && await confirm.isDisabled(), "resuming an undated PDF bypassed the year requirement");
+    await year.selectOption("2024");
+    check(await confirm.isEnabled(), "selecting a year did not enable the import");
+    await confirm.click();
+    await eventually(async () => await st(page, "state.transactions.length") === before + 5);
+    const dates = await st(page, 'state.transactions.filter(t=>/EXAMPLE DECEMBER|EXAMPLE JANUARY/i.test(t.what || t.bankWhat)).map(t=>t.date).sort()');
+    check(JSON.stringify(dates) === '["2024-12-31","2025-01-01"]', "the selected statement year did not preserve the year boundary: " + dates);
+
   },
   // v3.208.0 (item 240): a property manager's statement dropped into the same import lands in its property's form.
   async rentstatement(page){

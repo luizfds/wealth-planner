@@ -101,7 +101,7 @@ function onTabKeydown(e){
   if(e.key !== "Tab" || !layers.length) return;
   var layer = layers[layers.length - 1];
   var root = layer.root;
-  if(!root.isConnected) return;
+  if(!root.isConnected || document.activeElement?.closest("dialog[open]")) return;
   var stops = focusableStops(root);
   if(!stops.length){ e.preventDefault(); return; }
   var active = document.activeElement;

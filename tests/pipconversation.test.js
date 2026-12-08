@@ -50,4 +50,6 @@ test("Pip restores history only for the same ledger and scenario", () => {
   const other = { ...household, transactions:[{ id:"tx", amount:500 }] };
   assert.equal(parsePipConversation(raw,pipConversationFingerprint(other,"Renting")),null);
   assert.deepEqual(parsePipConversation(raw,fingerprint),conversation);
+  const navigated = { ...household, activePage:"expenses", expensesSub:"spending", activity:[{ what:"Opened spending" }] };
+  assert.deepEqual(parsePipConversation(raw,pipConversationFingerprint(navigated,"Renting")),conversation);
 });

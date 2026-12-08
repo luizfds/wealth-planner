@@ -7,7 +7,22 @@ import { contentHash } from "../calc/syncfile.js";
 export const PIP_CONVERSATION_KEY = "wealthPlanner.pipConversation";
 
 export function pipConversationFingerprint(state, scenario = ""){
-  return JSON.stringify([scenario, contentHash(state)]);
+  // Navigation and startup bookkeeping can change on reload. Keep the
+  // fingerprint on records that identify the household and its ledger.
+  const plans = rows => (rows || []).filter(row=>row && !row.computed)
+    .map(row=>[row.id,row.what,row.amount,row.freq]);
+  const logged = rows => (rows || []).filter(Boolean)
+    .map(row=>[row.id,row.date,row.what,row.amount,row.account,row.linkedExpenseId,row.target,row.from,row.to]);
+  return contentHash({
+    scenario,
+    budget:plans(state.shared),
+    housing:plans(state.home?.[scenario]),
+    income:plans(state.income),
+    accounts:(state.accounts || []).filter(Boolean).map(account=>[account.id,account.name,account.link]),
+    transactions:logged(state.transactions),
+    received:logged(state.incomeLog),
+    transfers:logged(state.transfers)
+  });
 }
 
 function isPlain(value){ return value !== null && typeof value === "object" && !Array.isArray(value); }

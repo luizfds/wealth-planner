@@ -53,7 +53,7 @@ function openSettle(p){
   settleUi.bankAction = null;
   settleUi.laterBills = scheduledPurchaseCosts(purchaseCardFigures(p), p.settlementDate || localDateStr());
   var host = renderSettle();
-  pushActiveOverlay(function(){ settleUi.open = null; renderSettle(); var b = document.querySelector('[data-purchase="' + p.id + '"] [data-buy-settled]'); if(b) b.focus({ preventScroll: true }); });
+  pushActiveOverlay(function(){ settleUi.open = null; renderSettle(); var b = document.querySelector('[data-purchase="' + p.id + '"] [data-buy-settled]'); if(b) b.focus({ preventScroll: true }); }, false, host);
   var first = host.querySelector("[data-settle-go]");
   if(first) first.focus({ preventScroll: true });
 }

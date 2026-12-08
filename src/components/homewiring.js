@@ -89,7 +89,7 @@ function renderHomeArrange(focusSel){
   var f = homeArrangeOpen && homeArrangeRoot.querySelector(focusSel || "[data-ha-close]:not(.icon-btn)");
   if(f) f.focus({ preventScroll: !focusSel });
 }
-function openHomeArrange(){ homeArrangeOpen = true; renderHomeArrange(); pushActiveOverlay(function(){ homeArrangeOpen = false; renderHomeArrange(); }); }
+function openHomeArrange(){ var opener = document.activeElement; homeArrangeOpen = true; renderHomeArrange(); pushActiveOverlay(function(){ homeArrangeOpen = false; renderHomeArrange(); if(opener && opener.isConnected) opener.focus({ preventScroll: true }); }, false, document.getElementById("homeArrangeRoot")); }
 function changeHomeLayout(fn, focusSel){ var l = loadHomeLayout(); fn(l); saveHomeLayout(l); applyHomeLayout(); renderHomeArrange(focusSel); }
 
 // Archiving touches every per-scenario part at once, so its Undo puts the whole household back as it was.

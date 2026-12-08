@@ -3,11 +3,14 @@
 // The notifications panel and its badge, moved out of app.js as they were; app.js calls wireNotifications()
 // where its listeners used to be added.
 import { escapeAttr } from "../lib/html.js";
+import { trapSheetRoot, focusFirstStop } from "../lib/sheetfocus.js";
 import { getNotifications, unreadNotificationCount, markAllNotificationsRead } from "../lib/notifications.js";
 import { attentionItems, viewItems, canDismiss, attentionIconHtml } from "../lib/attention.js";
 import { currentView } from "./nav.js";
 
 var notifPanelOpen;
+var notifSheetRelease = null;
+var notifOpener = null;
 // #305: opened from a page's line, the list shows only what is about that view, with a way to the rest.
 var panelView = null;
 
@@ -25,8 +28,14 @@ export function closeNotifPanel(){
   if(!notifPanelOpen) return;
   notifPanelOpen = false;
   var root = document.getElementById("notifPanelRoot");
+  var focusInside = !!(root && root.contains(document.activeElement));
+  if(notifSheetRelease){ notifSheetRelease(); notifSheetRelease = null; }
   if(root) root.innerHTML = "";
   document.querySelectorAll(".notif-bell-btn").forEach(function(btn){ btn.setAttribute("aria-expanded", "false"); });
+  // Escape returns focus to the bell that opened the panel; an outside click or a
+  // notification's own navigation already put focus where it belongs.
+  if(focusInside && notifOpener && notifOpener.isConnected) notifOpener.focus({ preventScroll: true });
+  notifOpener = null;
 }
 // #305: one row for every item — its label (Urgent, To do, Watch, Opportunity, Worth knowing), its title and a
 // line of detail. A To do goes where it is done; an observation goes to its figures.
@@ -62,7 +71,7 @@ function renderNotifPanelContent(){
   var all = panelView ? viewItems(panelView) : attentionItems();
   var hasUnread = all.todo.some(function(n){ return !n.read; });
   var scope = panelView ? '<p class="notif-scope">About this page <button type="button" class="link-btn" data-notif-all>Show everything</button></p>' : '';
-  root.innerHTML = '<div class="notif-panel" id="notifPanel" role="dialog" aria-label="What needs attention">' +
+  root.innerHTML = '<div class="notif-panel" id="notifPanel" role="dialog" aria-modal="true" aria-label="What needs attention">' +
     '<div class="notif-panel-head"><h2>What needs attention</h2><button type="button" class="notif-mark-all-btn" id="notifMarkAllBtn"' + (hasUnread ? "" : " disabled") + '>Mark all read</button></div>' + scope +
     (panelView && !all.todo.length ? "" : groupHtml("To do", all.todo, "All done — nothing needs you right now.")) +
     (all.know.length ? groupHtml("Worth knowing", all.know, "") : "") +
@@ -88,6 +97,10 @@ function openNotifPanel(triggerBtn, view){
   renderNotifPanelContent();
   positionNotifPanel(triggerBtn);
   document.querySelectorAll(".notif-bell-btn").forEach(function(btn){ btn.setAttribute("aria-expanded", String(btn === triggerBtn)); });
+  notifOpener = triggerBtn || null;
+  var root = document.getElementById("notifPanelRoot");
+  if(root && !notifSheetRelease) notifSheetRelease = trapSheetRoot(root);
+  if(root) focusFirstStop(root);
 }
 
 // After an observation is put away from somewhere else while the list is open.

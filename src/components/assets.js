@@ -530,7 +530,7 @@ export function renderAssetPersonSheet(){
     '</button>';
   }).join("");
   root.innerHTML = '<div class="review-backdrop" data-asset-person-backdrop>' +
-    '<div class="review-panel qfab-panel" role="dialog" aria-label="Show assets for">' +
+    '<div class="review-panel qfab-panel" role="dialog" aria-modal="true" aria-label="Show assets for">' +
       '<div class="review-head"><h4>Show assets for</h4><button type="button" class="icon-btn" data-asset-person-close aria-label="Close">✕</button></div>' +
       '<div class="qfab-actions">' + rows + '</div>' +
     '</div></div>';

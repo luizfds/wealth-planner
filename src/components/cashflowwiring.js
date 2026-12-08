@@ -110,7 +110,7 @@ defineRowAction(".row-breakdown-toggle", function(breakdownBtn){
   }
 });
 defineRowAction("[data-vary-scenario]", function(varyBtn){
-  openScenarioOverridePanel(varyBtn.getAttribute("data-vary-section") || "shared", Number(varyBtn.getAttribute("data-vary-scenario")));
+  openScenarioOverridePanel(varyBtn.getAttribute("data-vary-section") || "shared", Number(varyBtn.getAttribute("data-vary-scenario")), varyBtn);
 });
 // "Record a pay change" (Income). Distinct from [data-log] below, which snapshots whatever is
 // already in the Amount field: this takes the new figure directly and *applies* it, which is
@@ -228,7 +228,7 @@ function openQuickLogSheet(projectId, itemId, payment, opener, receipt){
     closeQuickLog();
     if(typeof opener === "function") opener();
     else if(opener?.isConnected) opener.focus({preventScroll:true});
-  });
+  }, false, document.getElementById("quickLogRoot"));
 }
 export function openPurchaseBillPayment(id, billId, opener, instalmentId){
   const property = state.properties.find(row => row.id === id);
@@ -393,15 +393,19 @@ function renderReceivedSheet(){
   if(root) root.innerHTML = receivedSheetHtml();
   focusOnOpen(root?.querySelector("#rcvAmount"), root?.querySelector("[data-rcv-close]"), { preventScroll:true });
 }
+var receivedOpener = null;
 function closeReceivedSheetDom(){
   closeReceivedSheet();
   var root = document.getElementById("receivedRoot");
   if(root) root.innerHTML = "";
+  if(receivedOpener && receivedOpener.isConnected) receivedOpener.focus({ preventScroll: true });
+  receivedOpener = null;
 }
 function openReceivedSheetFor(target, date){
+  receivedOpener = document.activeElement;
   openReceivedSheet(target, date);
   renderReceivedSheet();
-  pushActiveOverlay(closeReceivedSheetDom);
+  pushActiveOverlay(closeReceivedSheetDom, false, document.getElementById("receivedRoot"));
 }
 function submitReceived(){
   if(!receivedSheet) return;
@@ -525,14 +529,14 @@ export function openBillsToConfirm(entries){
   openExpenseReview(entries);
   // openExpenseReview() can no-op (nothing due for review, or no expenses at all — see its own
   // early-return toasts), so check the panel actually rendered before claiming a history entry.
-  if(document.querySelector("[data-review-backdrop]")) pushActiveOverlay(closeExpenseReview);
+  if(document.querySelector("[data-review-backdrop]")) pushActiveOverlay(closeExpenseReview, false, document.getElementById("expenseReviewRoot"));
 }
 // "Paid" on a bill anywhere it's listed (Today's Bills card, Money → Bills): the payment, pre-filled, to check and save.
 function openBillPaidSheet(btn){
-  if(openBillPaid(btn.getAttribute("data-bill-paid"), btn.getAttribute("data-bill-due"), btn.getAttribute("data-bill-amount"))) pushActiveOverlay(closeExpenseReview);
+  if(openBillPaid(btn.getAttribute("data-bill-paid"), btn.getAttribute("data-bill-due"), btn.getAttribute("data-bill-amount"))) pushActiveOverlay(closeExpenseReview, false, document.getElementById("expenseReviewRoot"));
 }
 // The same, from a To do or the bell (a bill that's due): its line's own amount.
-export function openBillPaidFor(lineId, due, amount){ if(openBillPaid(lineId, due, amount)) pushActiveOverlay(closeExpenseReview); }
+export function openBillPaidFor(lineId, due, amount){ if(openBillPaid(lineId, due, amount)) pushActiveOverlay(closeExpenseReview, false, document.getElementById("expenseReviewRoot")); }
 export function wireCashflowSheets(){
   onPendingWork(() => !!quickLog?.receipt);
   document.addEventListener("click", function(e){

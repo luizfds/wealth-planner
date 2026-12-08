@@ -75,7 +75,7 @@ export function openCashRateDialog(){
     '<div class="review-panel cr-dialog" role="dialog" aria-modal="true" aria-label="Record the cash rate change">' +
       '<div class="review-head"><h4>Cash rate change</h4><button type="button" class="icon-btn" data-cr-close aria-label="Close">✕</button></div>' + form +
     '</div></div>';
-  pushActiveOverlay(closeCashRateDialog);
+  pushActiveOverlay(closeCashRateDialog, false, document.getElementById("cashRateRoot"));
   var first = root.querySelector("[data-cr-loan], [data-cr-dismiss]");
   if(first) first.focus();
   return true;

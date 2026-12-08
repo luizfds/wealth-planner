@@ -297,15 +297,10 @@ export function wireProperties(){
 
   // Item 249: the RBA moved the cash rate — record it on the loans ticked, or let it be. #305: in a dialog
   // (components/cashrate.js openCashRateDialog), opened from the To do; closing it without answering leaves the To do.
-  // Escape closes it, and Tab stays inside it while it is open.
+  // Escape closes it; Tab containment is the shared sheet trap (lib/sheetfocus.js), which also
+  // inerts the page behind it — this panel used to wrap Tab itself, and kept the shortcuts live.
   document.getElementById("cashRateRoot").addEventListener("keydown", function(e){
-    if(e.key === "Escape"){ e.preventDefault(); requestCloseActiveOverlay(); return; }
-    if(e.key !== "Tab") return;
-    var stops = Array.prototype.filter.call(e.currentTarget.querySelectorAll("button, input"), function(el){ return !el.disabled && el.getClientRects().length; });
-    if(!stops.length) return;
-    var first = stops[0], last = stops[stops.length - 1];
-    if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
-    else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    if(e.key === "Escape"){ e.preventDefault(); requestCloseActiveOverlay(); }
   });
   document.getElementById("cashRateRoot").addEventListener("click", function(e){
     if(e.target.closest("[data-cr-close]") || e.target === e.target.closest("[data-cr-backdrop]")){ requestCloseActiveOverlay(); return; }

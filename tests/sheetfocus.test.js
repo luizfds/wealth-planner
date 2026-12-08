@@ -38,7 +38,11 @@ class FakeEl {
   }
   closest(sel) {
     let n = this;
-    while (n) { if (sel === "[inert]" && n.inert) return n; n = n.parentElement; }
+    while (n) {
+      if (sel === "[inert]" && n.inert) return n;
+      if (sel === "dialog[open]" && n.tagName === "DIALOG" && n.open) return n;
+      n = n.parentElement;
+    }
     return null;
   }
   getClientRects() { return this._visible ? [{ width: 10, height: 10 }] : []; }
@@ -236,13 +240,21 @@ test("an open native dialog is never inerted", async () => {
   root.appendChild(button("Save"));
   const dialogHost = new FakeEl("div");
   const dialog = new FakeEl("dialog", { open: true });
-  dialog.appendChild(button("OK"));
+  const ok = button("OK");
+  dialog.appendChild(ok);
   dialogHost.appendChild(dialog);
   doc.body.appendChild(shell); doc.body.appendChild(root); doc.body.appendChild(dialogHost);
   const release = m.trapSheetRoot(root);
   assert.equal(shell.inert, true);
   assert.equal(dialogHost.inert, false);
   assert.equal(dialog.inert, false);
+  ok.focus();
+  for (const shiftKey of [false, true]) {
+    const tab = keyEvent("Tab", shiftKey);
+    doc.dispatch("keydown", tab);
+    assert.equal(tab.defaultPrevented, false);
+    assert.equal(doc.activeElement, ok);
+  }
   release();
   assert.equal(shell.inert, false);
 });

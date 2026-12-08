@@ -1,4 +1,4 @@
-import { state } from "../state.js";
+import { state, onStateReplaced } from "../state.js";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
@@ -70,6 +70,10 @@ function openSource(source){
 // Conversation state belongs to this app session, including while the dialog is closed.
 const PIP_HISTORY_LIMIT = 12;
 let conversation = null;
+onStateReplaced(() => {
+  conversation = null;
+  clearPipConversation(pipSessionStore);
+});
 function newConversation(){
   return { household:state, scenario:currentScenario(), messages:[], context:null, budgetContext:null, clarification:null, lastSource:null };
 }
@@ -126,7 +130,7 @@ function openMoneyQuestions(opener){
     // A reload loses the module-level conversation; the session copy brings
     // it back, messages and pending clarification included, when it is still
     // this household's conversation.
-    const saved = loadPipConversation(pipSessionStore,pipConversationFingerprint(state));
+    const saved = loadPipConversation(pipSessionStore,pipConversationFingerprint(state,conversation.scenario));
     if(saved) Object.assign(conversation,saved);
   }
   const close = ()=>requestCloseActiveOverlay();
@@ -310,7 +314,7 @@ function openMoneyQuestions(opener){
     const turn = {question,answer,interpreted,method:useWebLLM && !conversational ? answerMethod : ""};
     thread.messages.push(turn);
     if(thread.messages.length>PIP_HISTORY_LIMIT) thread.messages.shift();
-    savePipConversation(pipSessionStore,thread,pipConversationFingerprint(state));
+    if(thread.household===state && thread.scenario===currentScenario()) savePipConversation(pipSessionStore,thread,pipConversationFingerprint(state,thread.scenario));
     renderAnswer(card,turn);
     if(followAnswer) log.scrollTop = log.scrollHeight;
   }

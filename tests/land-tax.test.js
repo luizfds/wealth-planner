@@ -1,7 +1,8 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { state } from "../src/state.js";
+import { defaultState, setState, state } from "../src/state.js";
+import { computeNetWorthSeries, recalcComputedItems } from "../src/calc/engine.js";
 import { calcLandTax, landTaxByState, landTaxForProperty, landTaxDetailForProperty, totalLandTax, landTaxableProperties, projectedLandTaxByProperty } from "../src/calc/property.js";
 
 // Rates checked for the 2026 NSW and VIC assessments and 2026–27 QLD assessment — see LAND_TAX_BRACKETS. These assertions are worked from the
@@ -221,4 +222,41 @@ test("projected land tax aggregates a state's properties before applying the thr
     assert.ok(Math.abs(y5.p1 - y5.p2) < 1e-9, "equal values, equal shares");
     assert.ok(Math.abs((y5.p1 + y5.p2) - (100 + 0.016 * (1400000 * (Math.pow(1.05, 3) + Math.pow(1.05, 4) + Math.pow(1.05, 5)) / 3 - 1075000)) / Math.pow(1.03, 5)) < 0.01);
   });
+});
+
+test("the full projection charges each year's land tax when dated rows stay the same", () => {
+  const previous = state;
+  const next = defaultState();
+  next.properties = [{ id:"p1", what:"A", kind:"IP", state:"NSW", landValue:1575000, value:0,
+    income:[], expenses:[], loans:[], pmFee:{ percent:0, flat:0 } }];
+  Object.assign(next.projection,{ propertyAppreciationRate:5, investReturnRate:0, inflationRate:0, realTerms:false });
+  setState(next);
+  try {
+    recalcComputedItems();
+    const cache = {};
+    const points = computeNetWorthSeries(state.baselineScenario,5,{ cache });
+    for(const year of [1,2,5]){
+      const expected = projectedLandTaxByProperty(year,5,0).p1;
+      assert.ok(Math.abs(points[year-1].y - points[year].y - expected) < 0.01);
+    }
+    assert.deepEqual(computeNetWorthSeries(state.baselineScenario,5,{ cache }),points);
+  } finally { setState(previous); }
+});
+
+test("projected land tax reassesses the remaining properties after a sale", () => {
+  const previous = state;
+  const next = defaultState();
+  const scenario = next.baselineScenario;
+  next.properties = ["p1","p2"].map(id => ({ id, kind:"IP", state:"NSW", landValue:700000, value:0,
+    income:[], expenses:[], loans:[], pmFee:{ percent:0, flat:0 } }));
+  next.scenarioChanges = { [scenario]:[{ id:"sell", kind:"sell", propertyId:"p1", fromYear:1, sellingCostsPct:0 }] };
+  Object.assign(next.projection,{ propertyAppreciationRate:0, investReturnRate:0, inflationRate:0, realTerms:false });
+  setState(next);
+  try{
+    recalcComputedItems();
+    const points = computeNetWorthSeries(scenario,3);
+    assert.ok(Math.abs(points[0].y - points[1].y - 5300) < 0.01);
+    assert.ok(Math.abs(points[1].y - points[2].y) < 0.01);
+    assert.ok(Math.abs(points[2].y - points[3].y) < 0.01);
+  }finally{ setState(previous); }
 });

@@ -2,15 +2,26 @@
 // or reloading the page — does not lose it. sessionStorage only: the
 // conversation ends with the session, it never lands in a backup, and a
 // different household never inherits it (the fingerprint must still match).
+import { contentHash } from "../calc/syncfile.js";
+
 export const PIP_CONVERSATION_KEY = "wealthPlanner.pipConversation";
 
-export function pipConversationFingerprint(state){
-  const ids = rows=>(rows || []).filter(row=>row?.id).map(row=>row.id);
-  return JSON.stringify({
-    lines:ids(state.shared),
-    accounts:(state.accounts || []).filter(account=>account?.name).map(account=>account.name),
-    income:ids(state.income),
-    scenarios:state.scenarios || []
+export function pipConversationFingerprint(state, scenario = ""){
+  // Navigation and startup bookkeeping can change on reload. Keep the
+  // fingerprint on records that identify the household and its ledger.
+  const plans = rows => (rows || []).filter(row=>row && !row.computed)
+    .map(row=>[row.id,row.what,row.amount,row.freq]);
+  const logged = rows => (rows || []).filter(Boolean)
+    .map(row=>[row.id,row.date,row.what,row.amount,row.account,row.linkedExpenseId,row.target,row.from,row.to]);
+  return contentHash({
+    scenario,
+    budget:plans(state.shared),
+    housing:plans(state.home?.[scenario]),
+    income:plans(state.income),
+    accounts:(state.accounts || []).filter(Boolean).map(account=>[account.id,account.name,account.link]),
+    transactions:logged(state.transactions),
+    received:logged(state.incomeLog),
+    transfers:logged(state.transfers)
   });
 }
 

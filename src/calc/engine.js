@@ -366,22 +366,30 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // lines that have been logged (calc/actuals.js); everything else stays as planned.
   var ratios = (opts && opts.ratios) || projectionRatios();
   function activeInflatableMonthlyAt(year){
-    var base = (sumFieldActiveInYear(scenarioSharedItems(scenario, state), "monthly", year, todayStr, function(item){
+    return (sumFieldActiveInYear(scenarioSharedItems(scenario, state), "monthly", year, todayStr, function(item){
         return resolveSharedAmount(item, scenario);
       }) + (ratios.spendDelta || 0)) +
       ipProperties().reduce(function(sum, p){
         return sum + sumFieldActiveInYear(p.expenses, "monthly", year, todayStr);
       }, 0);
+  }
+
+  function landTaxAdjustmentMonthlyAt(year){
+    var adjustment = 0;
     // Item 288 (M12): the land-tax row in each IP's expenses is today's figure. The projection
     // replaces it with the year-specific one — land values grown at the property rate, NSW on
     // its three-year average, today's table (the table is not indexed; the row's note says so).
-    var projectedLandTax = projectedLandTaxByProperty(year, proj.propertyAppreciationRate, proj.inflationRate);
-    ipProperties().forEach(function(p){
+    // The sale leg already offsets the sold property's current costs. Reassess
+    // only the properties still held so the sale also changes their tax bracket.
+    const held = p => soldFrom[p.id] == null || year < soldFrom[p.id];
+    var projectedLandTax = projectedLandTaxByProperty(year, proj.propertyAppreciationRate, proj.inflationRate, held);
+    ipProperties().filter(held).forEach(function(p){
       var row = (p.expenses || []).find(function(i){ return i.id === "landTaxAuto"; });
-      if(!row || !isActiveInYear(row, year, todayStr)) return;
-      base += (projectedLandTax[p.id] || 0) / 12 - periodsOf(Number(row.amount) || 0, row.freq || "Monthly").monthly;
+      if(row && !isActiveInYear(row, year, todayStr)) return;
+      const current = row ? periodsOf(Number(row.amount) || 0, row.freq || "Monthly").monthly : 0;
+      adjustment += (projectedLandTax[p.id] || 0) / 12 - current;
     });
-    return base;
+    return adjustment;
   }
   // The scenario's own home costs, apart: a home bought later doesn't cost anything before it's bought.
   function activeHomeMonthlyAt(year){ return sumFieldActiveInYear(scenarioInflatableHomeItems(scenario), "monthly", year, todayStr); }
@@ -447,10 +455,13 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
         var key = yearKey(year) + (retireYear && year >= retireYear ? "|retired" : "");
         yc = key === lastYearKey && lastYc ? lastYc : { inflatable: activeInflatableMonthlyAt(year), home: activeHomeMonthlyAt(year), income: activeIncomeMonthlyAt(year) };
         lastYearKey = key; lastYc = yc;
+        // Land tax can change each year even while the same dated rows stay active.
+        yc = { ...yc, landTaxAdjustment: landTaxAdjustmentMonthlyAt(year) };
         if(cache) cache[year] = yc;
       }
+      var landTaxAdjustment = yc.landTaxAdjustment;
       var owned = ownedShare(year);
-      var inflatableThisYear = (yc.inflatable + (yc.home || 0) * owned) * Math.pow(1 + inflationRate, year);
+      var inflatableThisYear = (yc.inflatable + landTaxAdjustment + (yc.home || 0) * owned) * Math.pow(1 + inflationRate, year);
       // Pay already stopped inside activeIncomeMonthlyAt (the Gross rows are out of the tax
       // chain from the retirement year), so this is the income that still arrives — rent,
       // dividends, interest — grown as before. Zeroing it here used to wipe those too.

@@ -41,3 +41,15 @@ test("a Pip conversation from another household, or damaged data, does not resto
   assert.equal(loadPipConversation(broken,fingerprint),null);
   clearPipConversation(broken);
 });
+
+test("Pip restores history only for the same ledger and scenario", () => {
+  const household = { ...state, scenarios:["Renting","Buying"], transactions:[{ id:"tx", amount:50 }] };
+  const fingerprint = pipConversationFingerprint(household,"Renting");
+  const raw = serializePipConversation(conversation,fingerprint);
+  assert.equal(parsePipConversation(raw,pipConversationFingerprint(household,"Buying")),null);
+  const other = { ...household, transactions:[{ id:"tx", amount:500 }] };
+  assert.equal(parsePipConversation(raw,pipConversationFingerprint(other,"Renting")),null);
+  assert.deepEqual(parsePipConversation(raw,fingerprint),conversation);
+  const navigated = { ...household, activePage:"expenses", expensesSub:"spending", activity:[{ what:"Opened spending" }] };
+  assert.deepEqual(parsePipConversation(raw,pipConversationFingerprint(navigated,"Renting")),conversation);
+});

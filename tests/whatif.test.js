@@ -59,3 +59,15 @@ test("Keep this makes a scenario that projects exactly as previewed", function()
     assert.equal(state.projection.investReturnRate, 7, "the household's own assumptions are untouched");
   });
 });
+
+test("monthly cash adjustments enter net worth once and compound thereafter", () => {
+  withHousehold(() => {
+    const base = computeNetWorthSeries("Today", 2, { realTerms: false });
+    const monthlyCashAdjustments = Array(12).fill(0);
+    monthlyCashAdjustments[11] = -5000;
+    const trial = computeNetWorthSeries("Today", 2, { realTerms: false, monthlyCashAdjustments });
+    assert.equal(trial[0].y, base[0].y);
+    assert.ok(Math.abs(trial[1].y - base[1].y + 5000) < 0.01);
+    assert.ok(Math.abs(trial[2].y - base[2].y + 5350) < 0.01);
+  });
+});

@@ -1,4 +1,4 @@
-import { renderCashStress } from "./cashstress.js";
+import { renderCashStress, renderCashStressProjection, renderCashStressRetirement } from "./cashstress.js";
 import { renderCashDecision } from "./cashdecision.js";
 // ---------------- Drawing the app (v3.206.1, item 237) ----------------
 //
@@ -176,6 +176,8 @@ function defineViews(){
   // Insights' panels, now on Plan and Money (the follow-up review); on Today only when pinned there (Arrange).
   defineView("detail", ["dashboard", "plan", "expenses"], renderDetail, ["*"], { tabs: { plan: ["planSub-projections", "planSub-retirement"], expenses: ["expensesSub-bills"] } });
   // The cash forecast is Plan → Scenarios' now (the app assessment), drawn when that tab shows.
+  defineView("cashStressProjection", ["plan"], renderCashStressProjection, ["*"], { tabs: { plan: ["planSub-projections"] } });
+  defineView("cashStressRetirement", ["plan"], renderCashStressRetirement, ["*"], { tabs: { plan: ["planSub-retirement"] } });
   defineView("cashStress", ["plan"], renderCashStress, ["*"], { tabs: { plan: ["planSub-scenarios"] } });
   defineView("cashforecast", ["plan"], renderCashFlowForecastPanel, ["*"], { tabs: { plan: ["planSub-scenarios"] } });
   defineView("benchmarks", ["dashboard"], renderBenchmarks, ["*"]);

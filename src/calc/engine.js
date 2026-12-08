@@ -490,14 +490,16 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
       // growth rate instead of the generic portfolio rate — not an extra contribution on top of
       // it, which would double-count the same money. "manual" pins a fixed figure instead, and
       // whatever's left of the actual surplus still compounds in the generic portfolio as usual.
-      var investContribThisYear = investEnabled
-        ? (investCfg.contributionMode === "manual" ? (Number(investCfg.monthlyContribution) || 0) : savingsThisYear)
-        : 0;
       if(spendable) lowestSpendable = Math.min(lowestSpendable, cashTrack + investBalance - debts + (superOpen ? superBalance : 0));
       for(var m = 0; m < 12; m++){
-        portfolio = portfolio * (1 + monthlyInvestRate) + (savingsThisYear - investContribThisYear);
-        cashTrack = cashTrack * (1 + monthlyInvestRate) + (savingsThisYear - investContribThisYear);
-        if(investEnabled) investBalance = investBalance * (1 + investGrowthMonthly) + investContribThisYear;
+        // Cash-flow overrides are differences against the household baseline, in nominal dollars.
+        const monthlyCash = savingsThisYear + (opts?.monthlyCashAdjustments?.[(year - 1) * 12 + m] ?? 0);
+        const investContribution = investEnabled
+          ? (investCfg.contributionMode === "manual" ? (Number(investCfg.monthlyContribution) || 0) : monthlyCash)
+          : 0;
+        portfolio = portfolio * (1 + monthlyInvestRate) + (monthlyCash - investContribution);
+        cashTrack = cashTrack * (1 + monthlyInvestRate) + (monthlyCash - investContribution);
+        if(investEnabled) investBalance = investBalance * (1 + investGrowthMonthly) + investContribution;
         if(spendable){
           // Item 282 (M6): debts compound at the household's loan rate, not the investment
           // return — a liability grows at a borrowing cost. Super compounds at the return, as

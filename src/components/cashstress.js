@@ -1,3 +1,6 @@
+import { computeNetWorthSeries, currentScenario } from "../calc/engine.js";
+import { earliestWorkableRetirementAge, fireSettings, simulateRetirementAt } from "../calc/fire.js";
+import { redraw } from "../lib/views.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { compareCashStress } from "../calc/cashstress.js";
 import { liquidityInputs } from "./dashboard.js";
@@ -35,15 +38,23 @@ function outcome(title, forecast){
       money(forecast.reserveTarget) + ' cash reserve' + (firstBreach ? ' · first in ' + escapeAttr(label(firstBreach)) : '') + '</p>' : '') + '</article>';
 }
 
-export function renderCashStress(){
-  const root = document.getElementById("cashStress");
-  if(!root) return;
+function stressComparison(){
   const { months } = monthlyCashFlowForecast(12);
   const incomeStart = months.findIndex(month => key(month) === draft.incomeStart);
   const expenseMonth = months.findIndex(month => key(month) === draft.expenseMonth);
   const controls = { ...draft, incomeStart: incomeStart < 0 ? 1 : incomeStart, expenseMonth: expenseMonth < 0 ? 1 : expenseMonth };
-  const { baseline, trial, difference } = compareCashStress(liquidityInputs(months, 0), controls);
-  const active = draft.rateRise || draft.incomeChange || draft.expense;
+  return { months, controls, ...compareCashStress(liquidityInputs(months, 0), controls) };
+}
+
+function hasChanges(){
+  return Boolean(draft.rateRise || draft.incomeChange || draft.expense);
+}
+
+export function renderCashStress(){
+  const root = document.getElementById("cashStress");
+  if(!root) return;
+  const { months, controls, baseline, trial, difference } = stressComparison();
+  const active = hasChanges();
   root.innerHTML = '<section class="planning-panel" aria-labelledby="cashStressTitle">' +
     '<h2 class="section-title" id="cashStressTitle">What if things change?</h2>' +
     '<p>See what a rate rise, income change or large expense could do to your household cash over the next year.</p>' +
@@ -65,8 +76,65 @@ export function renderCashStress(){
       '<ul>' + trial.months.map((month, i) => '<li>' + escapeAttr(label(month)) + ' · ' + money(baseline.months[i].balance) +
         ' current, ' + money(month.balance) + ' with changes</li>').join("") + '</ul>') + '</details>' : '') +
     '<p class="planning-note">Income changes apply from the selected month. Rates use the forecast’s interest-cost estimate from this month. This comparison is temporary.</p>' +
-    '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/projections">Open long-term projections</button>' +
-    '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/retirement">Open retirement and super</button></section>';
+    '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/projections">Compare long-term projections</button>' +
+    '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/retirement">Compare retirement and super</button></section>';
+}
+
+function impactPanel(title, details, comparison){
+  const change = comparison.monthlyCashAdjustments.reduce((sum, month) => sum + month, 0);
+  return '<section class="planning-panel"><h2 class="section-title">' + title + '</h2>' +
+    '<p>First-year cash change <strong>' + money(change) + '</strong>. Income, expenses and rate assumptions return to the current plan after 12 months.</p>' +
+    (comparison.trial.missing.length ? '<ul>' + comparison.trial.missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : '') +
+    details + '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/scenarios" data-go-record="cashStress">Edit cash-flow what-if</button></section>';
+}
+
+function compareValue(title, baseline, trial){
+  return '<article class="planning-suggestion"><h3>' + title + '</h3><p>Current plan <strong>' + baseline +
+    '</strong></p><p>With changes <strong>' + trial + '</strong></p></article>';
+}
+
+export function renderCashStressProjection(){
+  const root = document.getElementById("cashStressProjection");
+  if(!root) return;
+  if(!hasChanges()){ root.innerHTML = ""; return; }
+  const comparison = stressComparison();
+  const scenario = currentScenario();
+  const baseline = computeNetWorthSeries(scenario, 20, { realTerms: true });
+  const trial = computeNetWorthSeries(scenario, 20, { realTerms: true, monthlyCashAdjustments: comparison.monthlyCashAdjustments });
+  root.innerHTML = impactPanel("Cash-flow what-if · Net worth",
+    '<p>Estimates in today’s dollars, based on your current household scenario.</p>' +
+    [5, 10, 20].map(year => compareValue("In " + year + " years", money(baseline[year].y), money(trial[year].y))).join(""), comparison);
+}
+
+export function renderCashStressRetirement(){
+  const root = document.getElementById("cashStressRetirement");
+  if(!root) return;
+  if(!hasChanges()){ root.innerHTML = ""; return; }
+  const comparison = stressComparison();
+  const { currentAge, retireAge } = fireSettings();
+  let details = '<p>Set your current age to estimate the retirement impact.</p>';
+  if(currentAge != null){
+    const scenario = currentScenario();
+    const firstYearCashAdjustment = comparison.monthlyCashAdjustments.reduce((sum, value) => sum + value, 0);
+    const base = { scenario }, trial = { scenario, firstYearCashAdjustment };
+    const showAge = age => age == null ? "Beyond the age-75 test" : String(age);
+    details = compareValue("Earliest workable retirement age", showAge(earliestWorkableRetirementAge(base)), showAge(earliestWorkableRetirementAge(trial)));
+    if(retireAge != null && retireAge >= currentAge){
+      const before = simulateRetirementAt(retireAge, base), after = simulateRetirementAt(retireAge, trial);
+      const runway = run => run.bridgeSurvives ? "Covered" : "Falls short";
+      details += compareValue("Accessible money at age " + retireAge, money(before.accessibleAtRetire), money(after.accessibleAtRetire)) +
+        (before.bridgeYears ? compareValue("Cash bridge until super access", runway(before), runway(after)) : "") +
+        compareValue("Super at age " + retireAge, money(before.superAtRetire), money(after.superAtRetire));
+    } else {
+      details += '<p>Set a retirement age to compare accessible money and super at that age.</p>';
+    }
+    details += '<p>The first-year cash change applies to accessible money. A take-home change alone does not change estimated super contributions.</p>';
+  }
+  root.innerHTML = impactPanel("Cash-flow what-if · Retirement and super", details, comparison);
+}
+
+function redrawStress(){
+  redraw(["cashStress", "cashStressProjection", "cashStressRetirement"]);
 }
 
 export function wireCashStress(){
@@ -78,12 +146,12 @@ export function wireCashStress(){
     const rateRise = Number(data.get("rateRise")), incomeChange = Number(data.get("incomeChange")), expense = Number(data.get("expense"));
     if(![rateRise, incomeChange, expense].every(Number.isFinite) || rateRise < 0 || rateRise > 10 || expense < 0) return;
     Object.assign(draft, { rateRise, incomeChange, expense, incomeStart: data.get("incomeStart"), expenseMonth: data.get("expenseMonth") });
-    renderCashStress();
+    redrawStress();
   });
   root?.addEventListener("reset", event => {
     if(!event.target.matches("[data-cash-stress]")) return;
     event.preventDefault();
     Object.assign(draft, { rateRise: 0, incomeChange: 0, expense: 0, incomeStart: "", expenseMonth: "" });
-    renderCashStress();
+    redrawStress();
   });
 }

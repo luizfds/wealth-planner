@@ -81,3 +81,16 @@ test("retirement rent grows with rent growth and stops deducting the loan once i
     assert.ok(Math.abs(grown[47].rent - (gross47 - 8000)) < 0.05, "rent grows after the loan ends: " + grown[47].rent);
   } finally { setState(keep); }
 });
+
+test("a first-year cash shock reaches accessible retirement money without reducing super", () => {
+  const opts = { currentAge: 55, preservationAge: 60, split: { accessible: 50000, superValue: 100000 },
+    annualExpenses: 10000, annualSavings: 5000, superContributions: 4000, realReturn: 0, propertyByAge: {} };
+  const base = simulateRetirementAt(57, opts);
+  const trial = simulateRetirementAt(57, { ...opts, firstYearCashAdjustment: -6000 });
+  assert.equal(trial.accessibleAtRetire, base.accessibleAtRetire - 6000);
+  assert.equal(trial.superAtRetire, base.superAtRetire);
+  assert.equal(simulateRetirementAt(55, opts).bridgeSurvives, true);
+  assert.equal(simulateRetirementAt(55, { ...opts, firstYearCashAdjustment: -6000 }).bridgeSurvives, false);
+  const retired = simulateRetirementAt(60, { ...opts, currentAge: 60, firstYearCashAdjustment: -6000 });
+  assert.equal(retired.potAtPreservation, 144000);
+});

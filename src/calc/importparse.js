@@ -32,8 +32,8 @@ function malformed(raw){
 // 1,250); a single comma followed by exactly three digits is a thousands separator
 // ("1,234" is 1234) — unless the first group starts with 0, in which case "0,123"
 // is ambiguous (0.123 or 123) and is an error for the preview to flag; when both
-// separators appear the last one is the decimal ("1.234,56" is 1234.56, "1,234.56"
-// parentheses is negative, and so is a leading or trailing minus. Anything the parser
+// separators appear the last one is the decimal ("1.234,56" and "1,234.56" are 1234.56).
+// An amount in parentheses is negative, and so is a leading or trailing minus. Anything the parser
 // cannot read cleanly — "12.3.4", "12.5a", a lone comma — is an error, never a silent
 // truncation to a plausible-looking number.
 export function parseAmount(raw){
@@ -68,13 +68,15 @@ export function parseAmount(raw){
   // broker files write "-" where there is no fee, and a bank writes "-" where there is
   // no amount. Only a cell that claims to be a number and isn't one is an error.
   if(!/\d/.test(stripped)) return null;
+  if(/^[.,]\d+$/.test(stripped)) return { value: (negative ? -1 : 1) * Number("0" + stripped.replace(",", ".")) };
   if(!/^\d+(?:[.,]\d+)*$/.test(stripped)) return malformed(raw);
   var sign = negative ? -1 : 1;
   var parts = stripped.split(/[.,]/);
   if(parts.length === 1) return { value: sign * Number(parts[0]) };
   if(parts.length > 2){
     var last = parts[parts.length - 1];
-    if(last.length === 3){
+    var mixed = stripped.includes(",") && stripped.includes(".");
+    if(!mixed && last.length === 3){
       // Every group after the first is exactly three digits: "1,234,567" is 1234567.
       for(var i = 1; i < parts.length; i++){
         if(parts[i].length !== 3) return malformed(raw);
@@ -84,6 +86,10 @@ export function parseAmount(raw){
     // Otherwise the last separator is the decimal point and the groups before it are
     // thousands groups: "1.234,56" is 1234.56, and "12.3.4" is malformed — it never
     // silently becomes 12.3.
+    if(mixed){
+      var decimalIndex = stripped.length - last.length - 1;
+      if(stripped.slice(0, decimalIndex).includes(stripped[decimalIndex])) return malformed(raw);
+    }
     for(var j = 1; j < parts.length - 1; j++){
       if(parts[j].length !== 3) return malformed(raw);
     }

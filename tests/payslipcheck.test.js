@@ -1,5 +1,5 @@
 import "./_env.js";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { recalcComputedItems } from "../src/calc/engine.js";
@@ -22,10 +22,12 @@ function withPlan(rows, fn){
     fn();
   } finally { Object.assign(state, keep); recalcComputedItems(); }
 }
-var TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = "2026-11-20";
+beforeEach(({ mock }) => {
+  mock.timers.enable({ apis:["Date"], now:new Date(TODAY + "T12:00:00") });
+});
 
 test("the monthly take-home is what withholding gives; pay that ends comes off from the day after; the year adds up", function(){
-  if(TODAY > "2026-12-31") return; // the fixture's allowance has ended
   withPlan([SALARY, ALLOWANCE], function(){
     var parts = personTakeHomeParts("Sam");
     var fy = currentTaxFy(), annual = (6000 + 400) * 12;
@@ -79,7 +81,7 @@ test("a payslip with more gross says by how much", function(){
 test("the take-home check expects what a payslip pays, not the year's take-home", function(){
   withPlan([SALARY], function(){
     var plan = monthlyPayNow(personTakeHomeParts("Sam"), TODAY);
-    var d = new Date(); var months = [1, 2, 3].map(function(i){ var x = new Date(d.getFullYear(), d.getMonth() - i, 15); return x.toISOString().slice(0, 10); });
+    var months = ["2026-08-15", "2026-09-15", "2026-10-15"];
     state.incomeLog = months.map(function(m, i){ return { id: "r" + i, target: "net:Sam", date: m, amount: Math.round((plan - 400) * 100) / 100 }; });
     var drift = takeHomeDrift("Sam", TODAY);
     assert.ok(drift && Math.abs(drift.plan - plan) < 0.01);
@@ -87,7 +89,6 @@ test("the take-home check expects what a payslip pays, not the year's take-home"
 });
 
 test("a heads-up from 45 days before pay ends, and the forecast drops it after", async function(){
-  if(TODAY > "2026-12-31") return;
   const { endingPayNotifications } = await import("../src/lib/notifications.js");
   const { scenarioIncomeRows } = await import("../src/calc/tax.js");
   withPlan([SALARY, ALLOWANCE], function(){

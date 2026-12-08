@@ -8203,7 +8203,13 @@ const JOURNEYS = {
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
     const quick = page.locator('#quickLogRoot');
     await page.locator('#quickLogBtn').click();
-    await quick.locator('#quickLogAmount').fill('580');
+    const amount = quick.locator('#quickLogAmount');
+    await amount.evaluate(input => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "580,00");
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles:true, cancelable:true }));
+    });
+    check(await amount.inputValue() === "580", "a pasted decimal comma changed the payment amount");
     await quick.locator('#quickLogNote').fill('Example inspection');
     await quick.getByRole('button', { name:'A property', exact:true }).click();
     await quick.getByLabel('Property', { exact:true }).selectOption(id);

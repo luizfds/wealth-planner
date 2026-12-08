@@ -5042,11 +5042,11 @@ Done when: no smooth scroll runs while `prefers-reduced-motion` is set.
 Do: checks badge (`src/components/redraw.js:256-264`: badge `aria-hidden="true"`, text `"!"`, button `aria-label` updated to "Today, N urgent items…") and notification bell (`src/components/notifpanel.js:16-17`: label updated to "Notifications, 6 unread") change with no live region — a screen-reader user already on the page is never told a new urgent item arrived. Announce count changes through the existing `role="status"` toast wrap or a visually-hidden live region.
 Done when: a new urgent item or notification is announced to a screen reader already on the page.
 
-## 314. `[ ]` T1 — src/calc/purchasepayments.js has no test at all
+## 314. `[~]` T1 — src/calc/purchasepayments.js has no test at all
 Do: High — 7 exports; only `nextDepositPayment` / `syncLinkedPurchaseDeposits` are reached indirectly via `tests/propertymoney.test.js`. `depositBalance` feeds the deposit-held figure (`src/calc/propertymoney.js:233`, `src/calc/integrity.js:225`). A wrong deposit-held figure would ship with a green suite. Write a direct test file for the module, starting with `depositBalance` against hand-computed cases.
 Done when: `purchasepayments.js` has direct tests, including `depositBalance` against hand-computed cases.
 
-## 315. `[ ]` T2 — Two payslip tests go vacuous after 31 Dec 2026
+## 315. `[~]` T2 — Two payslip tests go vacuous after 31 Dec 2026
 Do: `tests/payslipcheck.test.js:28,90` early-return when real today passes 2026-12-31 — within weeks of this review. The suite will stay green while the payslip check goes unexercised. Pin the tests to a fixed clock instead of real today.
 Done when: the payslip tests run their assertions whatever the real date is.
 
@@ -5054,7 +5054,7 @@ Done when: the payslip tests run their assertions whatever the real date is.
 Do: no calc cycles remain (the 272 work held), but 24 components in `src/components/` form one SCC with hub `redraw.js`. `state.js` has 159 importers but is in no cycle. Nothing the user sees directly — this is the next refactor's starting point, and the reason a UI change can still ripple unpredictably. Break the hub the way the calc cycles were broken — pass redraw in, or split the hub's responsibilities.
 Done when: the import graph under `src/components/` has no cycle around `redraw.js`.
 
-## 317. `[ ]` T4 — Typed vs imported decimal commas disagree
+## 317. `[~]` T4 — Typed vs imported decimal commas disagree
 Do: verified by execution — `parseAmount("12,50")` → 12.5 (`src/calc/importparse.js:38`) but `parseAmountInput("12,50")` → 1250 (`src/lib/format.js:100`, strips all commas). The typed/pasted path is live in `chromewiring.js:404`, `cashflowwiring.js:409`, `spendingwiring.js:625`, `receiptinboxwiring.js:135`, `taxyear.js:274`, `purchaseinvoice.js:23`. `tests/render-smoke.test.js:407–424` pins the thousands-comma behaviour, so this is a deliberate-behaviour question, not an accident: a European user typing 12,50 gets $1,250. Decide one convention for typed money and document it, or warn when a typed comma looks like a decimal.
 Done when: typing 12,50 and importing 12,50 agree — or the typed path warns when a comma looks like a decimal.
 

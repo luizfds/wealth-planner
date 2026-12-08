@@ -412,6 +412,13 @@ test("a pasted amount survives currency symbols, spaces, commas and a Unicode mi
   assert.equal(parseAmountInput("(24.99)"), -24.99, "accounting notation for a credit");
   assert.equal(parseAmountInput("+15"), 15);
   assert.equal(parseAmountInput(".5"), 0.5);
+  assert.equal(parseAmountInput("12,50"), 12.5);
+  assert.equal(parseAmountInput(",5"), 0.5);
+  assert.equal(parseAmountInput("1,250"), 1250);
+  assert.equal(parseAmountInput("1.234,56"), 1234.56);
+  assert.equal(parseAmountInput("1,234.567"), 1234.567);
+  assert.equal(parseAmountInput("(€1.234,56)"), -1234.56);
+  assert.equal(parseAmountInput("0,123"), null);
 });
 
 test("a pasted amount that is not a number at all returns null, not zero", () => {

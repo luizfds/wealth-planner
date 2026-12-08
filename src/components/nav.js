@@ -480,7 +480,7 @@ export function quickActionsSheetHtml(){
     if(rows) html += '<h5 class="qfab-group">' + g[1] + '</h5>' + (g[0] === "add" ? '<div class="qfab-chips">' + rows + '</div>' : rows);
   });
   return '<div class="review-backdrop" data-qfab-backdrop>' +
-    '<div class="review-panel qfab-panel" role="dialog" aria-label="Add, log or import">' +
+    '<div class="review-panel qfab-panel" role="dialog" aria-modal="true" aria-label="Add, log or import">' +
       '<div class="review-head"><h4>Add, log or import</h4><button type="button" class="icon-btn" data-qfab-close aria-label="Close">✕</button></div>' +
       '<div class="qfab-actions">' + html + '</div>' +
     '</div></div>';

@@ -167,14 +167,18 @@ function afterAssetSaleChange(){
   persist();
 }
 // ---------------- Assets: "Showing <person>" sheet ----------------
+var assetPersonOpener = null;
 function closeAssetPersonSheetUi(){
   setAssetPersonSheetOpen(false);
   renderAssetPersonSheet();
+  if(assetPersonOpener && assetPersonOpener.isConnected) assetPersonOpener.focus({ preventScroll: true });
+  assetPersonOpener = null;
 }
 function openAssetPersonSheet(){
+  assetPersonOpener = document.activeElement;
   setAssetPersonSheetOpen(true);
   renderAssetPersonSheet();
-  if(document.querySelector("[data-asset-person-backdrop]")) pushActiveOverlay(closeAssetPersonSheetUi);
+  if(document.querySelector("[data-asset-person-backdrop]")) pushActiveOverlay(closeAssetPersonSheetUi, false, document.getElementById("assetPersonSheetRoot"));
 }
 // ---------------- Share prices from a Google Sheet (v3.75.0) ----------------
 // Read once a day on open when a link is set; "Read now" reads on demand. Either way the result

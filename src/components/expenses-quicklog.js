@@ -440,7 +440,7 @@ export function renderQuickLogSheet(){
     // Nothing to log against yet — the sheet would be all "One-off", which teaches the wrong
     // model of what this page is for. Point at the budget instead.
     root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +
-      '<div class="review-panel qlog-panel" role="dialog" aria-label="Log spend">' +
+      '<div class="review-panel qlog-panel" role="dialog" aria-modal="true" aria-label="Log spend">' +
         '<div class="review-head"><h4>Log spend</h4><button type="button" class="icon-btn" data-qlog-close aria-label="Close">✕</button></div>' +
         '<p class="qlog-empty">Add a budget line above first — then logging what you actually spend against it is a couple of taps.</p>' +
         '<button type="button" class="btn btn-sm" data-qlog-close>Close</button>' +
@@ -461,7 +461,7 @@ export function renderQuickLogSheet(){
     // the last thing read on the way out of it, and a sheet titled "Log spend" over a button that
     // says "Log refund" is exactly the kind of small disagreement that makes someone stop and
     // check whether the app understood them.
-    '<div class="review-panel qlog-panel" role="dialog" aria-label="' + title + '">' +
+    '<div class="review-panel qlog-panel" role="dialog" aria-modal="true" aria-label="' + title + '">' +
       '<div class="review-head"><h4>' + title + '</h4>' +
       '<button type="button" class="icon-btn" data-qlog-close aria-label="Close">✕</button></div>' +
       (quickLog.receipt ? '<p class="field-help qlog-receipt">Receipt to attach · ' + escapeAttr(quickLog.receipt.ref.name) + '</p>' : '') +

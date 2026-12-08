@@ -122,7 +122,7 @@ export function wireScenarioEditor(){
     if(startQ.key) focusOnOpen(first, close);
     else (first || close)?.focus();
   }
-  function openStartSheet(){ startQ.open = true; startQ.key = null; renderStartSheet(); pushActiveOverlay(function(){ startQ.open = false; startQ.key = null; renderStartSheet(); }); }
+  function openStartSheet(){ var opener = document.activeElement; startQ.open = true; startQ.key = null; renderStartSheet(); pushActiveOverlay(function(){ startQ.open = false; startQ.key = null; renderStartSheet(); if(opener && opener.isConnected) opener.focus({ preventScroll: true }); }, false, document.getElementById("startSheetRoot")); }
   function makeScenarioFrom(built){
     var name = built.name, n = 2;
     while(state.scenarios.indexOf(name) !== -1) name = built.name + " (" + (n++) + ")";
@@ -232,7 +232,7 @@ export function wireScenarioEditor(){
     var b = e.target.closest && e.target.closest("[data-sc-addsheet]");
     if(!b) return;
     addSheet.open = true; addSheet.scenario = b.getAttribute("data-sc-addsheet"); renderAddSheet();
-    pushActiveOverlay(function(){ addSheet.open = false; renderAddSheet(); });
+    pushActiveOverlay(function(){ addSheet.open = false; renderAddSheet(); if(b && b.isConnected) b.focus({ preventScroll: true }); }, false, document.getElementById("addChangeRoot"));
   });
   addChangeRoot.addEventListener("click", function(e){
     if(e.target.closest("[data-acs-close]") || e.target === e.target.closest("[data-acs-backdrop]")){ requestCloseActiveOverlay(); return; }
@@ -306,9 +306,12 @@ export function wireScenarioEditor(){
     var b = e.target.closest && e.target.closest("[data-make-real]");
     if(!b) return;
     e.stopPropagation();
+    // The menu item detaches when its menu closes, so focus returns to the card's
+    // overflow toggle (the control that opened the menu) instead.
+    var opener = (b.closest(".page-overflow") || {}).querySelector ? b.closest(".page-overflow").querySelector("[data-overflow-toggle]") : null;
     mrQ.open = true; mrQ.name = b.getAttribute("data-make-real"); mrQ.removeAfter = true;
     renderMakeReal();
-    pushActiveOverlay(function(){ mrQ.open = false; renderMakeReal(); });
+    pushActiveOverlay(function(){ mrQ.open = false; renderMakeReal(); var target = (opener && opener.isConnected) ? opener : b; if(target && target.isConnected) target.focus({ preventScroll: true }); }, false, document.getElementById("makeRealRoot"));
   });
   makeRealRoot.addEventListener("change", function(e){ if(e.target.matches("[data-mr-remove]")) mrQ.removeAfter = e.target.checked; });
   makeRealRoot.addEventListener("click", function(e){

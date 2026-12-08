@@ -117,7 +117,7 @@ export function receivedSheetHtml(){
   // obvious; an irregular target has no usual amount, and the sheet says so instead.
   var exp = expectedReceived(receivedSheet.target);
   return '<div class="review-backdrop" data-rcv-backdrop>' +
-    '<div class="review-panel qlog-panel" role="dialog" aria-label="Log income received">' +
+    '<div class="review-panel qlog-panel" role="dialog" aria-modal="true" aria-label="Log income received">' +
       '<div class="review-head"><h4>Log income received</h4><button type="button" class="icon-btn" data-rcv-close aria-label="Close">✕</button></div>' +
       '<div class="qlog-amount-row"><span class="qlog-currency" aria-hidden="true">+$</span>' +
         '<input type="number" step="0.01" inputmode="decimal" id="rcvAmount" class="qlog-amount" value="' + (exp ? exp.amount.toFixed(2) : "") + '" placeholder="' + (exp ? exp.amount.toFixed(2) : "0.00") + '" aria-label="Amount received"></div>' +

@@ -1,15 +1,23 @@
 // One page-like editor plus a question above it. Wiring owns popstate listeners; these functions
 // own only history entries and cleanup. Every close waiter belongs to its particular editor.
+import { trapSheetRoot } from "./sheetfocus.js";
 var activeOverlay = null, pendingBack = null, nextId = 0;
+function releaseOverlayTrap(overlay){
+  if(overlay && overlay.trapRelease){ var release = overlay.trapRelease; overlay.trapRelease = null; release(); }
+}
 function settle(overlay, closed){
+  releaseOverlayTrap(overlay);
   clearTimeout(overlay.timer);
   overlay.waiters.splice(0).forEach(function(done){ done(closed); });
 }
-export function pushActiveOverlay(onClose, replace){
-  if(activeOverlay) settle(activeOverlay, false);
+export function pushActiveOverlay(onClose, replace, root){
+  if(activeOverlay){ releaseOverlayTrap(activeOverlay); settle(activeOverlay, false); }
   var overlay = { id: "editor-" + (++nextId) + "-" + Math.random().toString(36).slice(2), close: onClose, waiters: [], closing: false, entry: false,
     previous: history.state, url: location.href };
   activeOverlay = overlay;
+  // A div-based sheet opts into focus containment by passing its mount root: the trap is
+  // released before the close callback runs, so the callback can focus the opener again.
+  if(root) overlay.trapRelease = trapSheetRoot(root);
   try{
     history[replace ? "replaceState" : "pushState"]({ overlayOpen: true, overlayId: overlay.id }, "", location.href);
     overlay.entry = true;
@@ -44,6 +52,7 @@ export function closeActiveOverlayNow(closed){
   var overlay = activeOverlay;
   if(!overlay) return false;
   activeOverlay = null;
+  releaseOverlayTrap(overlay);
   try{ overlay.close(); }finally{ settle(overlay, closed !== false); }
   return true;
 }

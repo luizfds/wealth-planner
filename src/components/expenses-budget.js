@@ -13,6 +13,7 @@ import { strayCountByLine } from "../calc/tidy.js";
 import { escapeAttr } from "../lib/html.js";
 import { targetById, propertyTargets } from "../calc/propertymoney.js";
 import { receiptsFieldHtml } from "./receipts.js";
+import { trapSheetRoot } from "../lib/sheetfocus.js";
 import { modernPlainRowHtml } from "../lib/ledger-table.js";
 import { categoryIconHtml } from "../lib/caticons.js";
 import { emptyStateHtml } from "../lib/empty.js";
@@ -186,6 +187,8 @@ function overrideItemAt(section, idx){
 // Session-only (not persisted) — which row (if any) has its per-scenario override panel open,
 // as {section, idx}; mirrors homeBlockCollapsed/modernSharedRowOpen's pattern of session UI state
 export var scenarioOverrideOpen = null;
+var overrideSheetRelease = null;
+var overrideOpener = null;
 
 function scenarioOverridePanelHtml(section, idx){
   var item = overrideItemAt(section, idx);
@@ -213,7 +216,7 @@ function scenarioOverridePanelHtml(section, idx){
     '</div>';
   }).join("");
   return '<div class="scen-override-backdrop" data-override-backdrop data-override-section="' + escapeAttr(section) + '" data-override-idx="' + idx + '">' +
-    '<div class="scen-override-panel" role="dialog" aria-label="Vary &quot;' + escapeAttr(item.what) + '&quot; by scenario">' +
+    '<div class="scen-override-panel" role="dialog" aria-modal="true" aria-label="Vary &quot;' + escapeAttr(item.what) + '&quot; by scenario">' +
       '<div class="scen-override-head"><h4>Vary "' + escapeAttr(item.what) + '" by scenario</h4>' +
         '<button type="button" class="icon-btn" data-override-close aria-label="Close">✕</button></div>' +
       '<p class="scen-override-note">' + (section === "income" ? "Default" : "Shared") + ' amount (used by any scenario without its own value below): <b>' + baseLabel + '</b></p>' +
@@ -223,15 +226,24 @@ function scenarioOverridePanelHtml(section, idx){
   '</div>';
 }
 
-export function openScenarioOverridePanel(section, idx){
+export function openScenarioOverridePanel(section, idx, opener){
   scenarioOverrideOpen = { section: section, idx: idx };
+  overrideOpener = opener || null;
   renderScenarioOverridePanel();
+  var root = document.getElementById("scenarioOverrideRoot");
+  if(root && root.children.length && !overrideSheetRelease) overrideSheetRelease = trapSheetRoot(root);
 }
 
 export function closeScenarioOverridePanel(){
   scenarioOverrideOpen = null;
   var root = document.getElementById("scenarioOverrideRoot");
+  var focusInside = !!(root && root.contains(document.activeElement));
+  if(overrideSheetRelease){ overrideSheetRelease(); overrideSheetRelease = null; }
   if(root) root.innerHTML = "";
+  // Escape returns focus to the button that opened the panel; a backdrop click already
+  // put focus where the click landed.
+  if(focusInside && overrideOpener && overrideOpener.isConnected) overrideOpener.focus({ preventScroll: true });
+  overrideOpener = null;
 }
 
 export function renderScenarioOverridePanel(){
@@ -239,8 +251,7 @@ export function renderScenarioOverridePanel(){
   if(!root) return;
   var open = scenarioOverrideOpen;
   if(!open || !overrideItemAt(open.section, open.idx)){
-    scenarioOverrideOpen = null;
-    root.innerHTML = "";
+    closeScenarioOverridePanel();
     return;
   }
   root.innerHTML = scenarioOverridePanelHtml(open.section, open.idx);

@@ -86,6 +86,8 @@ export function renderPropertyExpensesSummary(){
 // made the flow structurally incapable of covering housing (a different array) and quietly wrong
 // if a row was added or deleted mid-review. Every budget line carries a stable id now, so the
 export var expenseReview = null;
+// The control that opened the review panel, for focus to return to on close (A1).
+var expenseReviewOpener = null;
 // import flags the hand-logged one (item 113).
 
 // A shared expense's amount/freq is purely the planned budget — logging against it (below,
@@ -111,6 +113,7 @@ export function openExpenseReview(entries){
   if(entries) due = due.filter(b => entries.includes(billOccurrenceKey(b)));
   if(!due.length){ showToast("No bill payments to confirm."); return; }
   expenseReview = { bills: due.map(function(b, i){ return Object.assign({ key: i, checked: true }, b); }), confirmed: null };
+  expenseReviewOpener = document.activeElement;
   renderExpenseReviewPanel();
 }
 // from — logging a property's council rates was a hunt through Log spend's line picker (the owner, November 2026).
@@ -126,6 +129,7 @@ export function openBillPaid(lineId, due, amount){
   var everyday = (state.accounts || []).find(function(a){ return a && a.type === "everyday"; });
   var from = (last && last.account) || item.account || (everyday ? everyday.name : "");
   expenseReview = { single: true, account: from, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: due || today, paidOn: due && due < today ? due : today, amount: Number(amount) || Number(item.amount) || 0 }], confirmed: null };
+  expenseReviewOpener = document.activeElement;
   renderExpenseReviewPanel();
   return true;
 }
@@ -138,6 +142,8 @@ export function closeExpenseReview(){
   expenseReview = null;
   var root = document.getElementById("expenseReviewRoot");
   if(root) root.innerHTML = "";
+  if(expenseReviewOpener && expenseReviewOpener.isConnected) expenseReviewOpener.focus({ preventScroll: true });
+  expenseReviewOpener = null;
 }
 // Returns how many were logged. Caller refreshes and persists. Never touches a line's planned amount.
 
@@ -214,7 +220,7 @@ export function renderExpenseReviewPanel(){
   if(!expenseReview){ root.innerHTML = ""; return; }
   var head = function(title){ return '<div class="review-head"><h2>' + title + '</h2><button type="button" class="icon-btn" data-review-close aria-label="Close">✕</button></div>'; };
   if(expenseReview.confirmed != null){
-    root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel" role="dialog" aria-label="Bills confirmed">' + head("Done") +
+    root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel" role="dialog" aria-modal="true" aria-label="Bills confirmed">' + head("Done") +
       '<p class="review-complete-note">Logged ' + expenseReview.confirmed + ' bill' + (expenseReview.confirmed === 1 ? '' : 's') + '. When a statement brings the same payment in, the import points out the one logged here.</p>' +
       '<button type="button" class="btn btn-sm" data-review-close>Close</button></div></div>';
     return;
@@ -223,14 +229,14 @@ export function renderExpenseReviewPanel(){
   var rows = expenseReviewRowsHtml(bills, budgetLineItems(currentScenario()), !expenseReview.single);
   if(expenseReview.single){
     var one = bills[0];
-    root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel" role="dialog" aria-label="Log a payment">' + head("Log a payment") +
+    root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel" role="dialog" aria-modal="true" aria-label="Log a payment">' + head("Log a payment") +
       '<div class="bc-confirm-list is-single">' + rows + '</div>' +
       '<label class="bc-confirm-account"><span>Paid from</span><select class="field-control" data-review-account aria-label="Paid from, for ' + escapeAttr(one.what || "this bill") + '">' + transactionAccountOptionsHtml(expenseReview.account) + '</select></label>' +
       '<div class="review-actions"><button type="button" class="btn btn-primary" data-review-confirm>Save</button></div></div></div>';
     return;
   }
   var repeated = bills.some(function(b, index){ return bills.findIndex(function(other){ return other.id === b.id; }) !== index; });
-  root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel review-panel-wide" role="dialog" aria-label="Bills to confirm">' +
+  root.innerHTML = '<div class="review-backdrop" data-review-backdrop><div class="review-panel review-panel-wide" role="dialog" aria-modal="true" aria-label="Bills to confirm">' +
     head(reviewBillTitle(bills.length)) +
     '<p class="review-hint" style="margin:0 0 10px">Check the amount and date for each bill you paid. Untick any you want to review later, or dismiss an occurrence to clear its reminder.</p>' +
     (bills.some(function(b){ return b.card; }) ? '<p class="review-hint">Bills on a card are logged on the card, and go out with its repayment.</p>' : '') +

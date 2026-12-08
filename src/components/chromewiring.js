@@ -43,6 +43,7 @@ import { renderTotals, renderAll } from "./redraw.js";
 import { runSync, initialSync } from "./safekeepingwiring.js";
 import { openSearchOverlay } from "./searchwiring.js";
 import { pushActiveOverlay, requestCloseActiveOverlay, overlayOpen, forgetActiveOverlay } from "../lib/overlaystack.js";
+import { sheetTrapOpen } from "../lib/sheetfocus.js";
 import { openImportChooser } from "./importchooserwiring.js";
 import { chooseOne } from "../lib/chooser.js";
 import { clearUse } from "../lib/pageuse.js";
@@ -54,12 +55,16 @@ import { initSectionPickers } from "../lib/sectionpicker.js";
 var navMenuToggle, topbar, compact, periodBtn, periodMenu, GO_KEYS, goPending;
 
 // ---------------- Quick actions menu (#304: opened from the avatar menu, or by the button on a page with no action of its own) ----------------
+var quickActionsOpener = null;
 function openQuickActions(){
   document.getElementById("quickFabRoot").innerHTML = quickActionsSheetHtml();
-  pushActiveOverlay(closeQuickActions);
+  quickActionsOpener = document.activeElement;
+  pushActiveOverlay(closeQuickActions, false, document.getElementById("quickFabRoot"));
 }
 function closeQuickActions(){
   document.getElementById("quickFabRoot").innerHTML = "";
+  if(quickActionsOpener && quickActionsOpener.isConnected) quickActionsOpener.focus({ preventScroll: true });
+  quickActionsOpener = null;
 }
 function visiblePlusButton(){
   return [document.getElementById("headerAddBtn"), document.getElementById("quickFab")].find(function(b){ return b && b.getClientRects().length; }) || null;
@@ -612,7 +617,13 @@ export function wireShortcuts(){
     var t = e.target;
     if(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if(document.querySelector('.row-dialog[open]')) return;
+    // A2: a sheet is open — no shortcut navigates or opens anything. "?" is blocked too
+    // while a sheet is on top, but still works when a native dialog sits above the sheet
+    // (the dialog's own carve-out, kept). Other overlays (Pip, first run) block
+    // everything but "?".
     if(document.querySelector("dialog[open]") && e.key !== "?") return;
+    if(sheetTrapOpen() && !(e.key === "?" && document.querySelector("dialog[open]"))) return;
+    if(overlayOpen() && e.key !== "?") return;
     if(goPending && Date.now() - goPending < 1200 && GO_KEYS[e.key]){
       goPending = 0; e.preventDefault();
       var nav = document.querySelector('.nav-item[data-page="' + GO_KEYS[e.key][0] + '"]');

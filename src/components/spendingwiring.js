@@ -380,7 +380,7 @@ function openTxReview(button){
     var target = button.isConnected ? button : document.querySelector(fallback);
     if(!target && fromBudget) target = document.getElementById("budgetSplitCard");
     if(target && target.getClientRects().length) target.focus({ preventScroll: true });
-  });
+  }, false, document.getElementById("txReviewRoot"));
 }
 function txrCurrent(){ return toReview(state.transactions, txReview.range)[0]; }
 function finishTxReview(n, touched){

@@ -25,6 +25,18 @@ test("a comma followed by exactly three digits is a thousands separator", functi
   assert.equal(parseAmount("1.234,56").value, 1234.56);
 });
 
+// Item 290: "0,123" is ambiguous — 0.123 as a decimal comma, 123 as a thousands
+// group — so it is flagged, never guessed. The thousands reading still holds
+// wherever the first group cannot be a leading zero.
+test("a three-decimal comma amount with a leading zero is flagged, not read 1000x wrong", function(){
+  assert.equal(parseAmount("0,123").error, "\"0,123\" could be 0.123 or 123 — check the amount");
+  assert.equal(parseAmount("01,234").error, "\"01,234\" could be 01.234 or 1234 — check the amount");
+  assert.equal(parseAmount("(0,123)").error, "\"(0,123)\" could be 0.123 or 123 — check the amount");
+  assert.equal(parseAmount("0,123 AUD").error, "\"0,123 AUD\" could be 0.123 or 123 — check the amount");
+  assert.equal(parseAmount("1,234").value, 1234);
+  assert.equal(parseAmount("0,99").value, 0.99);
+});
+
 test("an accounting negative in parentheses is negative, and so is a minus anywhere it belongs", function(){
   assert.equal(parseAmount("(45.20)").value, -45.2);
   assert.equal(parseAmount("(1,234.50)").value, -1234.5);
@@ -163,6 +175,27 @@ test("a file's bytes are decoded by BOM first, then strict UTF-8, then Windows-1
   var utf16 = decodeImportBytes(new Uint8Array([0xFF, 0xFE, 0x44, 0x00, 0x61, 0x00, 0x74, 0x00, 0x65, 0x00]));
   assert.equal(utf16.text, "Date");
   assert.equal(utf16.encoding, "UTF-16");
+});
+
+// Item 292: a BOM-less UTF-16 file — null bytes on one parity — is sniffed as
+// UTF-16 instead of falling back to Windows-1252 and garbling every description.
+// The fixtures are real UTF-16 bytes, built a code unit at a time.
+test("a BOM-less UTF-16 file is sniffed from its null bytes, not read as Windows-1252", function(){
+  function utf16le(s){ var out = []; for(var i = 0; i < s.length; i++){ var c = s.charCodeAt(i); out.push(c & 0xFF, c >> 8); } return new Uint8Array(out); }
+  function utf16be(s){ var out = []; for(var i = 0; i < s.length; i++){ var c = s.charCodeAt(i); out.push(c >> 8, c & 0xFF); } return new Uint8Array(out); }
+  var csv = "Date,Description,Amount\n10/11/2026,Fern Grocer Café,12.50\n";
+  var le = decodeImportBytes(utf16le(csv));
+  assert.equal(le.text, csv);
+  assert.equal(le.encoding, "UTF-16");
+  assert.equal(le.guessed, true);
+  var be = decodeImportBytes(utf16be(csv));
+  assert.equal(be.text, csv);
+  assert.equal(be.encoding, "UTF-16");
+  assert.equal(be.guessed, true);
+  // A UTF-8 file with a stray null in it is still UTF-8 — one null is not a pattern.
+  var stray = decodeImportBytes(new TextEncoder().encode("Date,Description\n10/11/2026,Fern\u0000Grocer\n"));
+  assert.equal(stray.encoding, "UTF-8");
+  assert.equal(stray.guessed, false);
 });
 
 test("a near-duplicate name drops only trivial differences", function(){

@@ -13,7 +13,7 @@ import { copyBenchmarkTemplateToClipboard } from "../lib/backup.js";
 import { localDateStr } from "../lib/format.js";
 import { loadHomeLayout, saveHomeLayout, moveCard, applyHomeLayout, homeArrangeHtml } from "../lib/homelayout.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { state, persist, commit, setState } from "../state.js";
+import { state, commit, setState } from "../state.js";
 import { archiveScenario, restoreScenario, deleteArchived, archiveBlocker, restoredName } from "../calc/scenarioarchive.js";
 import { renderBenchmarks, setBenchmarkField, applyBenchmarkPaste, addGoal, setGoalField, removeGoal, setPropertyMarketField } from "./benchmarks.js";
 import { openReceivedSheetFor } from "./cashflowwiring.js";
@@ -286,7 +286,7 @@ export function wireBenchmarks(){  // v3.35.0: Dashboard → Benchmarks controls
       var idx = Number(goalDel.getAttribute("data-goal-del"));
       var removed = removeGoal(idx);
       renderBenchmarks();
-      if(removed) showUndoToast("Target removed", function(){ state.goals.splice(idx, 0, removed); persist(); renderBenchmarks(); });
+      if(removed) showUndoToast("Target removed", function(){ state.goals.splice(idx, 0, removed); commit(["goals"]); renderBenchmarks(); });
       return;
     }
     if(e.target.closest("[data-bm-paste-apply]")){
@@ -351,7 +351,7 @@ export function wireHomeSummary(){
       return;
     }
     if(e.target.closest("[data-wk-dismiss]")){
-      dismissWeekRecap(state, localDateStr()); weekView.back = 0; persist();
+      dismissWeekRecap(state, localDateStr()); weekView.back = 0; commit(["weekRecaps"]);
       renderHomeSummary(); renderNotifBadge();
       showToast("Put away until next Monday");
       return;

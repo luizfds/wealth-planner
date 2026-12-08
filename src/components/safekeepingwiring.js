@@ -18,7 +18,7 @@ import { attachmentCheck, inlineReceiptBlob, restoreReceiptRecords, unpackReceip
 import { chooseFolder, backupToFolder, forgetFolder, maybeAutoBackup, setPasscode, clearPasscode, checkPasscode, newestFolderBackup, savedFolder,
   folderBackupStatus, folderBackupDue, configureFolderBackups, unlockFolderBackups, lockFolderBackups, archivedHousehold, clearArchivedHousehold } from "../lib/safekeeping.js";
 import { showToast, showPersistentToast } from "../lib/toast.js";
-import { state, setState, persist, migrateState, onSaved, hasTabSaveConflict, storageChangedElsewhere, storageWriteProblem } from "../state.js";
+import { state, setState, commit, migrateState, onSaved, hasTabSaveConflict, storageChangedElsewhere, storageWriteProblem } from "../state.js";
 import { importBackup } from "./datawiring.js";
 import { downloadDamagedHousehold, missingBackupFilesText, readBackupSource } from "../lib/backup.js";
 import { renderHomeSummary } from "./home.js";
@@ -179,7 +179,7 @@ function runSync(opts){
     if(r.status === "pull"){
       try { var pulledObj = JSON.parse(r.text); unpackReceipts(takeReceiptFiles(pulledObj)).catch(function(){}); setState(migrateState(pulledObj)); } catch(e){ showToast("The synced copy couldn't be read"); return r; }
       pulled(r.rev);
-      recalcComputedItems(); renderAll(); persist();
+      recalcComputedItems(); renderAll(); commit(["*"]);
       showToast("Loaded the newer copy from " + r.folder + " (" + whenText(r.savedAt) + ")");
     } else if(r.status === "pushed"){ if(opts.manual) showToast("Synced"); renderSafekeeping(); }
     else if(r.status === "same"){ if(opts.manual) showToast("Already in sync"); renderSafekeeping(); }
@@ -215,7 +215,7 @@ function mergeSync(r){
     }
     mergeAskedAt = 0;
     try { setState(migrateState(res.merged)); } catch(e){ showToast("Couldn't combine the two copies"); return; }
-    recalcComputedItems(); renderAll(); persist();
+    recalcComputedItems(); renderAll(); commit(["*"]);
     syncMerged(r.rev, theirsText).then(function(){ runSync({}); });
     var n = res.fromTheirs;
     showToast("Combined with the copy in " + r.folder + (n ? " — " + n + " change" + (n === 1 ? "" : "s") + " from there" : ""));

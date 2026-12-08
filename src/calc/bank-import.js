@@ -359,12 +359,30 @@ export function parseBankCsv(rows, opts){
   // The near pass runs after every exact match has had its pick, so a near match never takes the
   // entry that belonged to an exact one later in the file. A row from another account isn't
   // matched against this statement's rows when both say which account they're from.
+  // Item 293: the same amount on a nearby day is not enough on its own when the logged
+  // row names the purchase — two different shops at the same price three days apart
+  // are two purchases, not one twice. A day either side is still a posting lag, so
+  // the amount and date stand there; further out the words have to agree (a shared
+  // word, or the same name once trivial differences are dropped). A row with no name
+  // at all — logged by hand, money received, a transfer — has nothing to compare, so
+  // the amount and date are still all the evidence there is.
+  var words = function(s){ return String(s || "").toLowerCase().split(/[^a-z]+/).filter(function(w){ return w.length >= 4; }); };
+  function samePurchase(e, desc){
+    if(e.kind !== "tx" || !e.described) return true;
+    var logged = normaliseDescription(e.transaction.bankWhat || e.what);
+    var bank = normaliseDescription(desc);
+    if(!bank) return true;
+    if(logged === bank) return true;
+    var bankWords = words(bank);
+    return words(logged).some(function(w){ return bankWords.indexOf(w) !== -1; });
+  }
   out.forEach(function(r){
     if(r.duplicate || r.possibleDuplicate) return;
     var cents = Math.round(r.amount * 100), spend = r.direction === "debit";
     var m = takePossible(function(e){
       return e.cents === cents && e.spend === spend && e.date && daysApart(e.date, r.date) <= NEAR_DAYS &&
-        !(opts.account && e.account && e.account !== opts.account);
+        !(opts.account && e.account && e.account !== opts.account) &&
+        (daysApart(e.date, r.date) <= 1 || samePurchase(e, r.description));
     });
     if(m){ r.possibleDuplicate = true; r.matched = matchOf(m,r.amount); }
   });
@@ -373,7 +391,6 @@ export function parseBankCsv(rows, opts){
   // statement line (logged before its 3% fee). Still only possible: within 3.5% (or 5c), last of all,
   // so it never takes an entry an exact or same-amount match wanted. A bare different amount with
   // nothing in common stays new.
-  var words = function(s){ return String(s || "").toLowerCase().split(/[^a-z]+/).filter(function(w){ return w.length >= 4; }); };
   out.forEach(function(r){
     if(r.duplicate || r.possibleDuplicate) return;
     var cents = Math.round(r.amount * 100), spend = r.direction === "debit";

@@ -2,7 +2,7 @@ import { ageOn, savedPlanningAge } from "./people.js";
 import { localDateStr } from "../lib/format.js";
 import { state } from "../state.js";
 import { toAudAmount, totalDebtsValue, totalNetWorthValue, liquidAssetsValue, scenarioTotals, currentScenario, scenarioLegChanges, scenarioLegContext } from "./engine.js";
-import { ipProperties, propertyIlliquidEquityToday, propertyLoanRepaymentMonthly } from "./property.js";
+import { ipProperties, propertyIlliquidEquityToday, loanRepaymentMonthly, loanEndDate, addYearsIso } from "./property.js";
 import { sumField } from "./ledger.js";
 import { getTaxPeople, annualSuperContributions } from "./tax.js";
 import { projectionRatios } from "./actuals.js";
@@ -89,16 +89,36 @@ export function retirementPropertyByAge(currentAge, scenario = currentScenario()
 
   var sales = scenarioLegChanges(scenario).filter(function(c){ return c.kind === "sell"; });
   var context = sales.length ? scenarioLegContext(scenario) : null;
+  // Item 283 (M7): rent grows and repayments stop. Everything here is in today's dollars, so
+  // rent grows at the *real* rent-growth rate — nominal income growth deflated by inflation
+  // (0 by default: income growth defaults to inflation, state.js). Expenses stay flat in real
+  // terms, and the repayment stays flat in real terms until the loan ends (a fixed rate;
+  // conservative, as this module is everywhere). An interest-only loan's principal at term end
+  // is not modelled, as before — the loan just stops costing a repayment. The old version held
+  // rent flat at today's level and deducted the full repayment to age 95 even after the loan
+  // was paid off, which understated both.
+  var todayStr = localDateStr();
+  var incomeGrowth = (Number(state.projection && state.projection.incomeGrowthRate) || 0) / 100;
+  var inflation = (Number(state.projection && state.projection.inflationRate) || 0) / 100;
+  var rentGrowthReal = (1 + incomeGrowth) / (1 + inflation) - 1;
   properties.forEach(function(p){
     var sale = sales.find(function(c){ return c.propertyId === p.id; });
     var saleYear = sale ? Math.max(0, Math.floor(Number(sale.fromYear) || 0)) + 1 : Infinity;
-    var rent = sumField(p.income || [], "yearly") - sumField(p.expenses || [], "yearly") - propertyLoanRepaymentMonthly(p) * 12;
+    var rentGross = sumField(p.income || [], "yearly");
+    var expenses = sumField(p.expenses || [], "yearly");
     var equity = Math.max(0, propertyIlliquidEquityToday(p));
     for(var age = currentAge; age <= toAge; age++){
       var year = age - currentAge + 1;
       var flow = byAge[age] || (byAge[age] = { rent: 0, equity: 0, proceeds: 0, workingAdjustment: 0 });
       if(year < saleYear){
-        flow.rent += rent;
+        var ageDate = addYearsIso(todayStr, age - currentAge);
+        var repayment = 0;
+        (p.loans || []).forEach(function(l){
+          var end = loanEndDate(l, todayStr);
+          if(end && ageDate > end) return;
+          repayment += loanRepaymentMonthly(l) * 12;
+        });
+        flow.rent += rentGross * Math.pow(1 + rentGrowthReal, age - currentAge) - expenses - repayment;
         flow.equity += equity;
         // scenarioTotals already removed this property's cash flow in its eventual monthly total.
         if(sale) flow.workingAdjustment += context.sold[p.id].cashMonthly * 12;

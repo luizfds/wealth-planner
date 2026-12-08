@@ -20,12 +20,15 @@ test("NSW general transfer duty matches the 2026–27 rates", () => {
   }
 });
 
-// State Revenue Office Victoria, general rates for properties other than a principal residence.
-// https://www.sro.vic.gov.au/about-us/rates-and-statistics/current-rates/land-transfer-duty-non-principal-place-residence-current-rates
-test("Victorian general duty moves from marginal bands to 5.5% of the whole price and back", () => {
+// State Revenue Office Victoria, principal-place-of-residence rates — the calculator is for a
+// home to live in, so up to $550,000 it pays the PPR scale (item 281), not the general one:
+// 5% instead of 6% on the $130,000–$440,000 slice. Above $550,000 the general scale applies
+// to the whole value, so the higher cases are the general figures.
+// https://www.sro.vic.gov.au/buying-property/land-transfer-stamp-duty/concessions-exemptions-and-waivers/principal-place-residence-concession
+test("Victorian duty on a home to live in uses the PPR scale to $550,000, then the general scale", () => {
   const cases = [
     [20000, 280], [25000, 350], [25100, 352.40], [130000, 2870],
-    [130100, 2876], [960000, 52670], [960100, 52805.50],
+    [130100, 2875], [960000, 52670], [960100, 52805.50],
     [1500000, 82500], [2000000, 110000], [2000100, 110006.50], [2500000, 142500]
   ];
   for(const [price, duty] of cases){

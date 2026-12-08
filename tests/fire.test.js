@@ -1,7 +1,10 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { earliestWorkableRetirementAge, simulateRetirementAt } from "../src/calc/fire.js";
+import { state, setState, migrateState } from "../src/state.js";
+import { earliestWorkableRetirementAge, simulateRetirementAt, retirementPropertyByAge } from "../src/calc/fire.js";
+import { addYearsIso } from "../src/calc/property.js";
+import { localDateStr } from "../src/lib/format.js";
 
 const bridge = {
   currentAge: 58, preservationAge: 60, realReturn: 0, annualExpenses: 20000,
@@ -44,4 +47,37 @@ test("the earliest retirement age has to pass both tests", () => {
     split: { accessible: 12000, superValue: 600000 } };
   assert.equal(earliestWorkableRetirementAge({ ...opts, maxAge: 58 }), null);
   assert.equal(earliestWorkableRetirementAge({ ...opts, maxAge: 60 }), 59);
+});
+
+// Item 283 (M7): after retirement the rent grows with rent growth and the loan repayment stops
+// at the loan's end date — the old version held rent flat at today's level and deducted the full
+// repayment to age 95 even after the loan was paid off, which understated both.
+test("retirement rent grows with rent growth and stops deducting the loan once it ends", () => {
+  var keep = state;
+  try {
+    // An invented IP: $1,000 a week rent, $8,000 a year of costs, a $300,000 P&I loan at 6% over
+    // 10 years, settled 4 years ago — so it ends 6 years from today, when the owner is 46.
+    var settled = addYearsIso(localDateStr(), -4);
+    setState(migrateState({
+      scenarios: ["Today"], baselineScenario: "Today", activeScenario: "Today", scenarioModel: 2,
+      projection: { horizonYears: 20, investReturnRate: 7, propertyAppreciationRate: 5, inflationRate: 3, incomeGrowthRate: 3, realTerms: true, investVolatility: 12, propertyVolatility: 6 },
+      income: [], shared: [], assets: [],
+      properties: [{ id: "ip1", kind: "IP", what: "Unit", state: "NSW", value: 700000, purchasePrice: 600000, acquisitionCosts: [], landValue: 400000,
+        income: [{ amount: 1000, freq: "Weekly" }], expenses: [{ amount: 8000, freq: "Yearly" }],
+        loans: [{ id: "l1", balance: 300000, rate: 6, termYears: 10, repaymentType: "PI", repaymentMode: "auto", settlementDate: settled }] }]
+    }));
+    var byAge = retirementPropertyByAge(40, "Today", 95);
+    // $52,000 rent − $8,000 costs − $39,967.38 a year of repayments ($3,330.62 a month on
+    // $300,000 at 6% over 10 years) while the loan runs; $44,000 once it has ended.
+    assert.ok(Math.abs(byAge[40].rent - 4032.62) < 0.05, "rent at 40: " + byAge[40].rent);
+    assert.ok(Math.abs(byAge[46].rent - byAge[40].rent) < 0.01, "the loan runs through its end date");
+    assert.ok(Math.abs(byAge[47].rent - 44000) < 0.01, "no repayment after the loan ends: " + byAge[47].rent);
+    // Rent growth: income growth 5% against inflation 3% is ~1.94% real a year.
+    state.projection.incomeGrowthRate = 5;
+    var grown = retirementPropertyByAge(40, "Today", 95);
+    var gross45 = 52000 * Math.pow(1.05 / 1.03, 5);
+    assert.ok(Math.abs(grown[45].rent - (gross45 - 8000 - 39967.38)) < 0.05, "rent grows while the loan runs: " + grown[45].rent);
+    var gross47 = 52000 * Math.pow(1.05 / 1.03, 7);
+    assert.ok(Math.abs(grown[47].rent - (gross47 - 8000)) < 0.05, "rent grows after the loan ends: " + grown[47].rent);
+  } finally { setState(keep); }
 });

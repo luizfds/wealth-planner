@@ -65,7 +65,7 @@ export function newChange(kind, id, ctx){
   if(kind === "extra") return { id: id, kind: "extra", propertyId: (ctx.properties && ctx.properties[0] && ctx.properties[0].id) || "", amount: 500, freq: "Monthly", rate: (ctx.loanRate != null ? ctx.loanRate : 6), fromYear: 0 };
   if(kind === "sell") return { id: id, kind: "sell", propertyId: (ctx.properties && ctx.properties[0] && ctx.properties[0].id) || "", fromYear: 1, sellingCostsPct: 2.5 };
   return { id: id, kind: "ip", what: "Investment property", price: 650000, depositPct: 20, rate: 6.2, termYears: 30, repaymentType: "IO",
-    state: ctx.state || "NSW", rentWeekly: 580, vacancyWeeks: 2, mgmtPct: 7, costsYearly: 4500, growthPct: "", depreciationYearly: 4000, owner: "", fromYear: 0 };
+    state: ctx.state || "NSW", rentWeekly: 580, vacancyWeeks: 2, mgmtPct: 7, costsYearly: 4500, growthPct: "", depreciationYearly: 4000, owner: "", fromYear: 0, lmiCapitalized: false };
 }
 
 // What an investment property does, in a year once bought, today's dollars. ctx.marginalRate: the
@@ -76,10 +76,17 @@ export function ipFigures(c, ctx){
   var deposit = price * Math.max(0, Math.min(100, num(c.depositPct, 20))) / 100;
   var loan = Math.max(0, price - deposit);
   var rate = num(c.rate) + num(ctx.rateShockPts);
-  var repaymentMonthly = calcRepaymentMonthly(loan, rate, num(c.termYears, 30), c.repaymentType === "IO" ? "IO" : "PI");
+  // Item 287 (M11): like the purchase leg (property.js recalcPurchase), the LMI can be added to
+  // the loan instead of paid in cash at settlement — the repayments and the interest are then
+  // worked out on the bigger loan, and the upfront cash drops by the LMI. The loan-to-value
+  // ratio is always on the pre-capitalisation loan, as the lender prices it.
+  var lmi = calcLMI(loan, price > 0 ? loan / price : 0);
+  var lmiCapitalized = !!c.lmiCapitalized;
+  var loanBalance = lmiCapitalized ? loan + lmi : loan;
+  var repaymentMonthly = calcRepaymentMonthly(loanBalance, rate, num(c.termYears, 30), c.repaymentType === "IO" ? "IO" : "PI");
   // Interest in its first year: a whole year of the interest-only payment, or a P&I loan's own split.
-  var balAfter = loanBalanceAfterMonths(loan, rate, num(c.termYears, 30), 12, c.repaymentType === "IO" ? "IO" : "PI");
-  var interestYearly = repaymentMonthly * 12 - (loan - balAfter);
+  var balAfter = loanBalanceAfterMonths(loanBalance, rate, num(c.termYears, 30), 12, c.repaymentType === "IO" ? "IO" : "PI");
+  var interestYearly = repaymentMonthly * 12 - (loanBalance - balAfter);
   var rentYearly = Math.max(0, num(c.rentWeekly)) * Math.max(0, 52 - Math.max(0, num(c.vacancyWeeks)));
   var mgmtYearly = rentYearly * Math.max(0, num(c.mgmtPct)) / 100;
   var costsYearly = Math.max(0, num(c.costsYearly));
@@ -89,16 +96,15 @@ export function ipFigures(c, ctx){
   // A loss (negative result) comes back as a refund. With the household to hand (ctx.taxEffect, v3.176.0)
   // it's the owners' tax worked out in full; on its own, the marginal rate plus the Medicare levy.
   var taxEffectYearly = ctx.taxEffect ? ctx.taxEffect(taxableYearly) : -taxableYearly * taxRate;
-  var stampDuty = calcStampDuty(c.state || "NSW", price, false);
-  var lmi = calcLMI(loan, price > 0 ? loan / price : 0);
+  var stampDuty = calcStampDuty(c.state || "NSW", price, false, false); // an investment, never a PPR (item 281)
   var otherUpfront = num(ctx.otherUpfront, 2500);
   var cashBeforeTaxMonthly = (rentYearly - mgmtYearly - costsYearly) / 12 - repaymentMonthly;
   return {
-    price: price, deposit: r2(deposit), loan: r2(loan), repaymentMonthly: r2(repaymentMonthly), interestYearly: r2(interestYearly),
+    price: price, deposit: r2(deposit), loan: r2(loan), loanBalance: r2(loanBalance), lmiCapitalized: lmiCapitalized, repaymentMonthly: r2(repaymentMonthly), interestYearly: r2(interestYearly),
     rentYearly: r2(rentYearly), mgmtYearly: r2(mgmtYearly), costsYearly: r2(costsYearly), depreciationYearly: r2(depreciationYearly),
     taxableYearly: r2(taxableYearly), taxRate: taxRate, taxEffectYearly: r2(taxEffectYearly),
     cashBeforeTaxMonthly: r2(cashBeforeTaxMonthly), cashAfterTaxMonthly: r2(cashBeforeTaxMonthly + taxEffectYearly / 12),
-    upfront: r2(deposit + (stampDuty || 0) + lmi + otherUpfront), stampDuty: stampDuty || 0, lmi: r2(lmi)
+    upfront: r2(deposit + (stampDuty || 0) + (lmiCapitalized ? 0 : lmi) + otherUpfront), stampDuty: stampDuty || 0, lmi: r2(lmi)
   };
 }
 
@@ -163,7 +169,9 @@ export function legsInYear(changes, year, ctx){
       var rate = num(c.rate) + num(ctx.rateShockPts), term = num(c.termYears, 30), type = c.repaymentType === "IO" ? "IO" : "PI";
       var f = ipFigures(c, { marginalRate: ctx.marginalRateFor ? ctx.marginalRateFor(c.owner) : 0, rateShockPts: ctx.rateShockPts });
       // Bought at the start of its year, at the price grown to then; the loan is fixed in dollars from there.
-      var atBuy = Math.pow(1 + g, from), loan = f.loan * atBuy, repay = f.repaymentMonthly * atBuy;
+      // Item 287: the loan at buy is the capitalised one when LMI is capitalised — it scales with
+      // the price like the loan does (the LMI is priced on the loan).
+      var atBuy = Math.pow(1 + g, from), loan = f.loanBalance * atBuy, repay = f.repaymentMonthly * atBuy;
       if(year === startYear) out.lump -= f.upfront * atBuy;
       var held = year - startYear; // whole years held before this one
       var balStart = loanBalanceAfterMonths(loan, rate, term, held * 12, type), balEnd = loanBalanceAfterMonths(loan, rate, term, (held + 1) * 12, type);

@@ -1,7 +1,7 @@
 import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
-import { getTaxPeople, personTaxSettings, todayTaxFy, currentTaxFy, statutoryConcessionalCap, wfhRateForFy, rentalTaxSaving } from "../calc/tax.js";
+import { getTaxPeople, personTaxSettings, todayTaxFy, currentTaxFy, taxTablesFor, statutoryConcessionalCap, wfhRateForFy, rentalTaxSaving } from "../calc/tax.js";
 import { fyLabel } from "../calc/property.js";
 import { personReferences, ageOn } from "../calc/people.js";
 import { fmtCurrency2, localDateStr } from "../lib/format.js";
@@ -61,6 +61,15 @@ export function personCardHtml(person, index, today){
   var ppid = "pp-" + index + "-";
   var rentalSaving = 0;
   try { rentalSaving = rentalTaxSaving(person); } catch(e){}
+  // Item 284: the SAPTO flag — the Medicare levy thresholds are higher for a person entitled to
+  // the seniors and pensioners tax offset. The figures are the current year's table, so the note
+  // stays right when the ATO moves them.
+  var med = taxTablesFor(currentTaxFy()).medicare;
+  var saptoNote = med.sapto
+    ? "No levy to $" + formatMoney(med.sapto.lower) + " as a single in " + fyLabel(currentTaxFy()) + " (instead of $" + formatMoney(med.lower) + "). Tick it only if the offset applies — myGov or the last notice of assessment says."
+    : "The higher Medicare levy thresholds for seniors and pensioners.";
+  var saptoBox = '<label class="pp-sapto-row"><input type="checkbox" class="pp-in pp-sapto" data-pp-person="' + pid + '"' + (st.sapto ? " checked" : "") + '> ' +
+    '<span>Entitled to the seniors and pensioners tax offset (SAPTO) <small>' + saptoNote + '</small></span></label>';
   return '<div class="pp-card" data-error-scope="Tax details for ' + pid + '" data-pp-card="' + pid + '">' + errorSummaryLiveHtml() +
     '<div class="pp-head"><span class="m-avatar series-color-' + (index % 8) + '" aria-hidden="true">' + escapeAttr(person.charAt(0).toUpperCase()) + '</span>' +
       '<input type="text" class="pp-name inline-name" data-pp-person="' + pid + '" value="' + pid + '" aria-label="Name" aria-describedby="pp-' + index + '-uses">' +
@@ -81,6 +90,7 @@ export function personCardHtml(person, index, today){
       field(ppid + "week", "Hours worked a week", person, '<input type="number" min="0" max="168" step="0.5" class="pp-in pp-week field-control" data-pp-person="' + pid + '" id="' + ppid + 'week" aria-describedby="' + ppid + 'week-help" value="' + (st.hoursPerWeek != null && st.hoursPerWeek !== "" ? st.hoursPerWeek : "") + '" placeholder="38">',
         "What Money → Budget → Money in divides by when it's shown per hour. Empty counts as 38.") +
     '</div>' +
+    saptoBox +
     (rentalSaving > 0.5 || st.withholdingVariation ? '<label class="pp-variation"><input type="checkbox" class="pp-in pp-var" data-pp-person="' + pid + '"' + (st.withholdingVariation ? " checked" : "") + '> ' +
       '<span>Pay already allows for the rental’s loss <small>' + (rentalSaving > 0.5 ?
         'A PAYG withholding variation puts the estimated ' + fmtCurrency2.format(rentalSaving) +
@@ -115,6 +125,9 @@ export function setPersonField(person, cls, value, fy){
   else if(cls === "pp-losses") st.capitalLossCarriedForward = n;
   // v3.138.0: hours a week, for income per hour; empty goes back to the 38 it's read as.
   else if(cls === "pp-var"){ if(value === true || value === "true") st.withholdingVariation = true; else delete st.withholdingVariation; }
+  // Item 284: entitled to the seniors and pensioners tax offset — the higher Medicare levy
+  // thresholds (see medicareLevyAU). A flag, like withholdingVariation: set or deleted.
+  else if(cls === "pp-sapto"){ if(value === true || value === "true") st.sapto = true; else delete st.sapto; }
   else if(cls === "pp-week"){ if(value === "" || value == null) delete st.hoursPerWeek; else st.hoursPerWeek = Math.min(168, n); }
   else if(cls === "pp-wfh"){
     if(!st.wfhHours || typeof st.wfhHours !== "object") st.wfhHours = {};

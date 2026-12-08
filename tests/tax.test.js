@@ -40,6 +40,61 @@ test("medicareLevyAU shades in between the low-income thresholds, then flat 2%",
   assert.ok(Math.abs(medicareLevyAU(40000, 2024) - 800) < 1e-9);
 });
 
+// Item 284 (M8): the Medicare levy thresholds for a person entitled to the seniors and
+// pensioners tax offset (SAPTO) — ATO, 2025–26: no levy to $44,268, full 2% above $55,335
+// (family $61,623); the standard thresholds that year are $28,011 / $35,013. The taper is the
+// same 10c shade-in, to the higher full-levy point. (The review's "$43,500" is the 2024–25
+// figure, $43,020 — the ATO raised it to $44,268 for 2025–26.)
+test("medicareLevyAU uses the SAPTO thresholds for a person entitled to the offset", function(){
+  assert.equal(medicareLevyAU(40000, 2025, true), 0, "a $40,000 SAPTO income owes no levy");
+  assert.equal(medicareLevyAU(40000, 2025), 800, "the same income without the offset owes the full 2%");
+  assert.ok(Math.abs(medicareLevyAU(50000, 2025, true) - 573.20) < 1e-9, "10c over the $44,268 threshold");
+  assert.equal(medicareLevyAU(60000, 2025, true), 1200, "above $55,335 the full 2%");
+  assert.equal(medicareLevyAU(30000, 2024, true), 0, "2024–25 SAPTO threshold is $43,020");
+  assert.ok(Math.abs(medicareLevyAU(44000, 2024, true) - 98) < 1e-9, "10c over the 2024–25 threshold");
+});
+
+test("the SAPTO flag on a person moves their levy to the higher thresholds", function(){
+  withIncome([grossRow("Sam", 40000)], function(){
+    assert.equal(computePersonTax("Sam").medicare, 800, "no flag: the standard thresholds");
+    state.tax.settings.Sam = { sapto: true };
+    assert.equal(computePersonTax("Sam").medicare, 0, "flagged: no levy to $44,268");
+  });
+});
+
+// Item 285 (M9): the 15% rate becomes 14% from 1 July 2027 — Treasury Laws Amendment (More
+// Cost of Living Relief) Act 2025, Sch 1 (legislated). Tax on $45,000 is $3,752, $268 less
+// than 2026–27's $4,020, and the higher bands' bases move with it.
+test("FY2027/28 taxes the $18,201–$45,000 bracket at 14%, not 15%", function(){
+  assert.equal(taxTablesFor(2027).brackets[1].rate, 0.14);
+  assert.ok(Math.abs(incomeTaxAU(45000, 2027) - 3752) < 1e-9, "$26,800 at 14%");
+  assert.ok(Math.abs(incomeTaxAU(45000, 2026) - 4020) < 1e-9);
+  assert.ok(Math.abs(incomeTaxAU(100000, 2027) - (3752 + 0.30 * 55000)) < 1e-9, "the $268 difference carries above $45,000");
+  assert.ok(Math.abs(incomeTaxAU(135000, 2027) - 30752) < 1e-9);
+  assert.ok(Math.abs(incomeTaxAU(190000, 2027) - 51102) < 1e-9);
+});
+
+// Item 286 (M10): Division 293 income is taxable income plus concessional contributions, with
+// net investment losses added back (ATO: income for surcharge purposes). The model path used
+// to omit the add-back the live path applies, so a negatively-geared scenario near the line
+// understated the tax the lodged return would charge. (The review's narrative had the
+// direction backwards — the model showed *less* Div 293 tax, not a spurious extra warning —
+// but the fix is the same either way: the two paths now agree.)
+test("Division 293 adds back a rental loss in model mode, as the lodged return does", function(){
+  withIncome([grossRow("Sam", 240000)], function(){
+    state.properties = [{ id: "ip", kind: "IP", what: "Unit", state: "NSW", value: 600000, purchasePrice: 500000, acquisitionCosts: [], landValue: 300000,
+      income: [], expenses: [{ amount: 15000, freq: "Yearly" }], loans: [], depreciationYearly: 0 }];
+    var r = computePersonTax("Sam");
+    // Taxable $225,000 ($240,000 − $15,000 loss); SG $28,800, within the cap. Income for
+    // surcharge purposes is $225,000 + $28,800 + $15,000 added back = $268,800 — $18,800 over
+    // the $250,000 line, so Div 293 is 15% of the $18,800 excess = $2,820. The old model path
+    // omitted the add-back and charged 15% of $3,800 = $570.
+    assert.equal(r.taxable, 225000);
+    assert.equal(r.div293Income, 268800);
+    assert.equal(r.div293Tax, 2820);
+  });
+});
+
 // ---------------- Per-scenario income (v2.79.0) ----------------
 //
 // An income row can carry the same sparse scenarioOverrides map a shared expense can. The reason
@@ -944,7 +999,7 @@ test("FY26/27 has the 15% rate; FY25/26 still 16%", function(){
 test("a year past the newest table borrows it and says so", function(){
   var t = taxTablesFor(2031);
   assert.equal(t.assumed, true);
-  assert.equal(t.borrowedFrom, 2026);
+  assert.equal(t.borrowedFrom, 2027);
   assert.equal(taxTablesFor(2025).assumed, false);
 });
 

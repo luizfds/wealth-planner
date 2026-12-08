@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, cardSpendingSinceRepayment, groundPipInterpretation } from "../src/calc/moneyquestions.js";
 import { demoHousehold } from "../src/calc/demo.js";
-import { periodsOf } from "../src/calc/ledger.js";
+import { periodsOf, lastPayDate } from "../src/calc/ledger.js";
+import { rolledBalances } from "../src/calc/accounts.js";
 import { filterEntries } from "../src/calc/cashflowlist.js";
 import { PIP_COMMANDS, pipCommandMatches, pipConversationReply, readPipCommand } from "../src/calc/pipcommands.js";
 
@@ -985,4 +986,205 @@ test("Pip names a shop as typed when it has no recorded name, and keeps the refu
     const answer = answerPipQuestion(question,opts).answer;
     assert.equal(answer.detail.includes("Uses logged spending after refunds"),false,question);
   }
+});
+
+// ---- Pip continued (review 2, items 297–305 / P3–P11) ----
+//
+// The demo household is "today" Sunday 6 Dec 2026. Ledger figures below
+// were checked against the demo ledger by hand, not copied from the review:
+// Groceries 23 Nov $0 + 24 Nov $255.23 (Bank St Butcher); Dec purchases
+// 1–6 Dec total $1,638.32, smallest $40.51 (City Transit, 5 Dec).
+
+const demoOpts = (today = "2026-12-06", extraLines = [])=>{
+  const household = demoHousehold(today,{pipTrial:true});
+  return { household, lines:[...household.shared,...extraLines], categories:[...new Set(household.shared.map(line=>line.category))],
+    today, baseMonth:today.slice(0,7), monthlyOf:line=>periodsOf(Number(line.amount)||0,line.freq).monthly,
+    yearWindow:{start:"2026-07-01",end:"2027-06-30"} };
+};
+
+test("P3: a weekday pair shifts into the explicit window instead of answering this week's pair",()=>{
+  const opts = demoOpts();
+  const lastWeek = answerMoneyQuestion("How much did I spend on Groceries on Monday and Tuesday last week?",opts);
+  assert.equal(lastWeek.title,"$255.23 spent · Groceries");
+  assert.equal(lastWeek.source.from,"2026-11-23");
+  assert.equal(lastWeek.source.to,"2026-11-24");
+  // No explicit window: the most recent pair is unchanged.
+  const recent = answerMoneyQuestion("How much did I spend on Groceries on Monday and Tuesday?",opts);
+  assert.equal(recent.title,"$311.01 spent · Groceries");
+  assert.equal(recent.source.from,"2026-11-30");
+  assert.equal(recent.source.to,"2026-12-01");
+  // A pair that cannot be placed in the window refuses plainly.
+  const refused = answerMoneyQuestion("How much did I spend on Groceries on Monday and Tuesday today?",opts);
+  assert.equal(refused.title,"I can't combine those two yet");
+  assert.match(refused.detail,/from 23 Nov to 24 Nov/);
+});
+
+test("P4: date-only snapshots exclude same-day movements regardless of when they are viewed",()=>{
+  const household = (snapshotDate, txnDate)=>({
+    accounts:[{id:"acct1",name:"Everyday Account",type:"everyday",link:"asset:cash1"}],
+    assets:[{id:"cash1",what:"Cash",category:"Cash",amount:7000,history:[{date:snapshotDate,value:7000}]}],
+    transactions:[{date:txnDate,amount:50,account:"Everyday Account",linkedExpenseId:"demo-groceries"}],
+    incomeLog:[], transfers:[]
+  });
+  const balance = (h)=>rolledBalances(h.accounts,{household:h,today:"2026-12-06",accountOf:r=>r.account||""})[0];
+  assert.deepEqual(balance(household("2026-12-06","2026-12-06")),{balance:7000,recorded:7000,date:"2026-12-06",moved:0,count:0});
+  assert.deepEqual(balance(household("2026-12-05","2026-12-06")),{balance:6950,recorded:7000,date:"2026-12-05",moved:-50,count:1});
+  // A snapshot from a month ago: its same-day movement may predate it, so it stays out.
+  assert.deepEqual(balance(household("2026-11-05","2026-11-05")),{balance:7000,recorded:7000,date:"2026-11-05",moved:0,count:0});
+});
+
+test("P5: a past month's budget answer says plainly it is at today's plan",()=>{
+  const opts = demoOpts();
+  const lastMonth = answerMoneyQuestion("How much is left for Groceries last month?",opts);
+  // Groceries is $260 a week, so $1,126.67 a month; November spending $1,044.85.
+  assert.equal(lastMonth.title,"$81.82 left · Groceries");
+  assert.match(lastMonth.detail,/Planned amounts are today's/);
+  assert.match(lastMonth.detail,/November 2026 monthly plan/);
+});
+
+test("P6: income answers by source, and 'receive' is an income word in the present tense",()=>{
+  const incomeTargets = [
+    {key:"net:Alex",label:"Alex — take-home pay",kind:"net",monthly:7456.16,account:"Everyday Account"},
+    {key:"net:Sam",label:"Sam — take-home pay",kind:"net",monthly:5819.48,account:"Everyday Account"},
+    {key:"rent:demo-ip",label:"1 Example St — rent",kind:"rent",monthly:2377.70,account:"Offset"}
+  ];
+  const opts = demoOpts();
+  opts.household = {...opts.household,incomeLog:[
+    {date:"2026-11-15",amount:7456.16,what:"Alex take-home",target:"net:Alex",account:"Everyday Account"},
+    {date:"2026-11-16",amount:5819.48,what:"Sam take-home",target:"net:Sam",account:"Everyday Account"},
+    {date:"2026-11-20",amount:2377.70,what:"Rent received",target:"rent:demo-ip",account:"Offset"}
+  ]};
+  opts.incomeLabels = ()=>incomeTargets;
+  const rent = answerMoneyQuestion("How much income did I receive from rent last month?",opts);
+  assert.equal(rent.title,"$2,377.70 received");
+  assert.deepEqual(rent.rows,[{label:"1 Example St — rent",value:"$2,377.70"}]);
+  const job = answerMoneyQuestion("How much did I earn from my job last month?",opts);
+  assert.equal(job.title,"$13,275.64 received");
+  assert.deepEqual(job.rows.map(row=>row.label),["Alex — take-home pay","Sam — take-home pay"]);
+  const unknown = answerMoneyQuestion("How much did I receive from dividends last month?",opts);
+  assert.equal(unknown.title,"Which income source did you mean?");
+  const follow = answerPipQuestion("And this month?",opts,rent.context).answer;
+  assert.deepEqual(follow.context.incomeSourceKeys,["rent:demo-ip"]);
+  const all = answerMoneyQuestion("How much did I receive last month?",opts);
+  assert.equal(all.title,"$15,653.34 received");
+  // "receive" in the present tense reaches the income branch — with nothing
+  // logged this month it says so instead of falling back.
+  assert.equal(answerMoneyQuestion("How much did I receive this month?",opts).title,"No income logged");
+});
+
+test("P7: payday and due-date questions answer from the pay schedule and the bills calendar",()=>{
+  const household = demoHousehold("2026-12-06",{pipTrial:true});
+  const opts = demoOpts("2026-12-06",household.home["Renting"]);
+  const payday = answerMoneyQuestion("When is my next payday?",opts);
+  assert.equal(payday.title,"Next payday · 15 Dec 2026");
+  assert.match(payday.detail,/Alex's salary \(Employer A\) is next, paid monthly/);
+  const rent = answerMoneyQuestion("When is rent due?",opts);
+  assert.equal(rent.title,"Rent due · 10 Dec 2026");
+  assert.equal(rent.detail,"Rent, $620.00, is due 10 Dec 2026.");
+  // No pay schedule, or no such bill: a plain refusal, never a date prompt.
+  const noPay = answerMoneyQuestion("When is my next payday?",{...opts,household:{...household,income:[]}});
+  assert.equal(noPay.title,"There’s no scheduled payday to use");
+  const noRent = answerMoneyQuestion("When is rent due?",demoOpts());
+  assert.equal(noRent.title,"I couldn’t find a bill for rent");
+  // lastPayDate: the most recent pay day before today, or today on payday.
+  const alex = household.income.find(line=>line.id==="demo-pay-alex");
+  assert.equal(lastPayDate(alex,household.transactions,"2026-12-06"),"2026-11-15");
+  assert.equal(lastPayDate(alex,household.transactions,"2026-12-15"),"2026-12-15");
+  assert.equal(lastPayDate(alex,household.transactions,"2026-12-14"),"2026-11-15");
+});
+
+test("P8: smallest/cheapest purchases and per-day / per-week averages never answer with the month total",()=>{
+  const opts = demoOpts();
+  const smallest = answerMoneyQuestion("What was my smallest purchase this month?",opts);
+  assert.equal(smallest.title,"Smallest purchases");
+  assert.deepEqual(smallest.rows[0],{label:"City Transit · 5 Dec 2026",value:"$40.51"});
+  assert.deepEqual(smallest.rows[1],{label:"Friday’s takeaway · 4 Dec 2026",value:"$42.00"});
+  const split = {date:"2026-12-05",what:"Split purchase",splitGroup:"test-smallest",account:"Everyday Account"};
+  const splitOpts = {...opts,household:{...opts.household,transactions:[
+    {...split,amount:5},{...split,amount:95},{date:"2026-12-05",what:"Single purchase",amount:10}
+  ]}};
+  const ranked = answerMoneyQuestion("What was my smallest purchase this month?",splitOpts);
+  assert.deepEqual(ranked.rows.map(row=>row.value),["$10.00","$100.00"]);
+  assert.equal(answerMoneyQuestion("What was my cheapest purchase this month?",opts).title,"Smallest purchases");
+  // $1,638.32 over the 6 days of December so far.
+  assert.equal(answerMoneyQuestion("How much did I spend each day this month?",opts).title,"$273.05 a day");
+  // Groceries $311.01 over 6 days is $362.85 a week.
+  assert.equal(answerMoneyQuestion("How much did I spend per week on groceries?",opts).title,"$362.85 a week · Groceries");
+});
+
+test("P9: weekends, fortnights, since-payday and last Christmas answer, and bills/balance follow-ups continue",()=>{
+  const household = demoHousehold("2026-12-06",{pipTrial:true});
+  const opts = demoOpts("2026-12-06",household.home["Renting"]);
+  const weekend = answerMoneyQuestion("How much did I spend this weekend?",opts);
+  assert.equal(weekend.title,"$270.51 spent");
+  assert.equal(weekend.source.from,"2026-12-05");
+  assert.equal(weekend.source.to,"2026-12-06");
+  const fortnight = answerMoneyQuestion("How much did I spend this fortnight?",opts);
+  assert.equal(fortnight.title,"$2,718.74 spent");
+  assert.equal(fortnight.source.from,"2026-11-23");
+  assert.equal(fortnight.source.to,"2026-12-06");
+  opts.household.transactions.push({date:"2026-11-15",what:"Before the latest payday",amount:100});
+  const sincePay = answerMoneyQuestion("How much did I spend since payday?",opts);
+  assert.equal(sincePay.title,"$4,231.91 spent");
+  assert.equal(sincePay.source.from,"2026-11-16");
+  const christmas = answerMoneyQuestion("How much did I spend last Christmas?",opts);
+  assert.equal(christmas.title,"$694.42 spent");
+  assert.equal(christmas.source.from,"2025-12-25");
+  assert.equal(christmas.source.to,"2025-12-25");
+  const sinceFriday = answerMoneyQuestion("How much did I spend since last Friday?",opts);
+  assert.equal(sinceFriday.title,"$377.31 spent");
+  assert.equal(sinceFriday.source.from,"2026-12-04");
+  // Bills use the requested calendar window and keep it on follow-up.
+  const bills = answerPipQuestion("What bills are due next week?",opts).answer;
+  assert.equal(bills.title,"$785.00 across 2 bills");
+  assert.match(bills.detail,/from 7 Dec to 13 Dec 2026/);
+  const monday = demoOpts("2026-12-07",household.home["Renting"]);
+  const thisWeekend = answerPipQuestion("What bills are due this weekend?",monday).answer;
+  assert.match(thisWeekend.detail,/from 12 Dec to 13 Dec 2026/);
+  assert.ok(thisWeekend.rows.every(row=>!/9 Dec|10 Dec/.test(row.label)));
+  const nextWeekend = answerPipQuestion("And next weekend?",monday,thisWeekend.context).answer;
+  assert.match(nextWeekend.detail,/from 19 Dec to 20 Dec 2026/);
+  assert.equal(bills.context.intent,"bills");
+  assert.equal(answerPipQuestion("And next week?",opts,bills.context).answer.title,"$785.00 across 2 bills");
+  // Balances: the follow-up reaches the balances answer again.
+  const balance = answerPipQuestion("What's my total balance?",opts).answer;
+  assert.equal(balance.context.intent,"balances");
+  assert.equal(answerPipQuestion("And my savings?",opts,balance.context).answer.title,"Account balances");
+});
+
+test("P10: a line's planned amount, a count of purchases, and a budget trial without $",()=>{
+  const household = demoHousehold("2026-12-06",{pipTrial:true});
+  const opts = demoOpts("2026-12-06",household.home["Renting"]);
+  // Rent is $620 a week in the demo household.
+  assert.equal(answerMoneyQuestion("How much is my rent?",opts).title,"$620.00 a week · Rent");
+  assert.equal(answerMoneyQuestion("What is my rent?",opts).title,"$620.00 a week · Rent");
+  // No Fern Grocer purchase 1–6 Dec; two in November.
+  assert.equal(answerMoneyQuestion("How many times did I shop at Fern Grocer this month?",opts).title,"No spending logged · Fern Grocer");
+  const november = answerMoneyQuestion("How many times did I shop at Fern Grocer last month?",opts);
+  assert.equal(november.title,"2 times · Fern Grocer");
+  assert.deepEqual(november.rows,[
+    {label:"Fern Grocer · 3 Nov 2026",value:"$294.31"},
+    {label:"Fern Grocer · 10 Nov 2026",value:"$277.33"}
+  ]);
+  // "90 dollars" works like "$90", and the line-choice dead end is resumable.
+  // (The trial runs in the wiring before answerPipQuestion, so it is called
+  // directly here, as in the existing trial test.)
+  const trial = answerPipBudgetTrial("Can I spend 90 dollars on dinner this month?",opts);
+  assert.equal(trial.title,"$38.00 left after the purchase · Eating out");
+  const unscoped = answerPipBudgetTrial("Can I spend $90 on food this month?",opts);
+  assert.equal(unscoped.title,"Which budget line should I use?");
+  assert.deepEqual(unscoped.clarification,{kind:"budgetline",amount:"90",month:"2026-12"});
+  const resumed = answerPipQuestion("Eating out",opts,null,unscoped.clarification).answer;
+  assert.equal(resumed.title,"$38.00 left after the purchase · Eating out");
+});
+
+test("P11: an ambiguous slash date states the day-first reading in the answer",()=>{
+  const opts = demoOpts();
+  const ambiguous = answerMoneyQuestion("How much did I spend on 12/6/2026?",opts);
+  assert.equal(ambiguous.title,"$58.57 spent");
+  assert.match(ambiguous.detail,/Dates are read day-first, so 12\/6\/2026 is 12 June 2026/);
+  // An unambiguous slash date gets no note.
+  const plain = answerMoneyQuestion("How much did I spend on 25/6/2026?",opts);
+  assert.equal(plain.title,"$708.28 spent");
+  assert.equal(plain.detail.includes("day-first"),false);
 });

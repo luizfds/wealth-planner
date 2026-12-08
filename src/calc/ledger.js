@@ -720,6 +720,20 @@ export function nextPayDate(item, transactions, todayStr){
   }
   return localDateStr(candidate);
 }
+// The most recent pay date on or before today — the other end of nextPayDate,
+// for "since payday": one whole period before the next payday, or today itself
+// when today is payday. Returns null when the row hasn't been told enough.
+export function lastPayDate(item, transactions, todayStr){
+  if(!item) return null;
+  var next = nextPayDate(item, transactions, todayStr);
+  if(!next) return null;
+  if(next === todayStr) return next;
+  var kind = payScheduleKindFor(item.freq);
+  var d = new Date(next + "T00:00:00");
+  if(kind === "weekday") return localDateStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7));
+  if(kind === "anchor") return localDateStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 14));
+  return localDateStr(monthDayIn(d.getFullYear(), d.getMonth() - freqStepMonths(item.freq), item.payDay));
+}
 export function resolvedDueMonth(item, transactions){
   if(item.dueMonth) return item.dueMonth;
   var last = lastKnownDateFor(item, transactions);

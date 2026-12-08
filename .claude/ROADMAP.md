@@ -4942,27 +4942,27 @@ Done when: the IP leg offers the LMI capitalise toggle and uses it in the upfron
 Do: the display staleness flag exists, but the projection applies the current land-tax table to every future year, and NSW's 3-year average land value is not modelled at all. Long-horizon land-tax figures drift from reality as thresholds move and as NSW averages in new valuations. Index thresholds (or flag the projection as today's-table) and model the NSW 3-year average from the valuation history.
 Done when: the land-tax projection no longer silently applies today's table to every future year, and NSW averages land values over 3 years.
 
-## 289. `[~]` D1 — Three-way merge misattributes edits when a row is deleted
+## 289. `[x]` D1 — Three-way merge misattributes edits when a row is deleted
 Do: High — reproduced in node against `src/calc/syncmerge.js`: base has two identical-identity budget rows (same what/freq/category, amounts 800 and 100); ours deletes the first, theirs edits the second 100→120. The merge returns `[100]` with 1 conflict on the positional `#2` key. Picking "ours" (the default) drops the edit — wrong amount 100, should be 120; picking "theirs" resurrects both rows (`[100, 120]`, double-count). Root cause: the `#2` suffix is positional, so deleting a row renumbers survivors and breaks identity matching. It affects id-less rows matched by `identityKey` (budget lines, income, property rents) in both the two-tab review (`src/components/datawiring.js:199`) and folder sync. Give merged rows stable identities (e.g. match by content + amount, or assign ids at creation) instead of positional suffixes.
 Done when: deleting one row and editing its neighbour merges to the edited row only, with no wrong choice on offer.
 
-## 290. `[~]` D2 — Shared parser: a 3-decimal amount imports 1000× wrong
+## 290. `[x]` D2 — Shared parser: a 3-decimal amount imports 1000× wrong
 Do: verified by execution — `parseAmount("0,123")` → 123, not 0.123: a single comma followed by exactly 3 digits is read as a thousands separator. A European decimal-comma amount with exactly 3 decimals therefore imports 1000× wrong and looks plausible in the preview (an imported €0.123 fee becomes $123.00 in the ledger). When a single comma is followed by exactly 3 digits and there is no other group separator, ask in the preview (as the parser already does for ambiguous dates) instead of guessing (`src/calc/importparse.js:38`).
 Done when: a 3-decimal comma amount is flagged in the preview instead of importing 1000× wrong.
 
-## 291. `[~]` D3 — PDF year fallback is the current calendar year when no dated rows exist
+## 291. `[x]` D3 — PDF year fallback is the current calendar year when no dated rows exist
 Do: `src/calc/pdfstatement.js:216` uses `new Date().getFullYear()` when the statement has no dated rows. Mitigated by item 269's stated/correctable year control — the user can see and fix it — so this is a paper cut, not a silent error. Default the year control to blank / "unknown" instead of the current year when nothing dates the statement.
 Done when: a yearless PDF with no dated rows shows the year as unknown instead of the current year.
 
-## 292. `[~]` D4 — UTF-16 without BOM falls back to Windows-1252
+## 292. `[x]` D4 — UTF-16 without BOM falls back to Windows-1252
 Do: a UTF-16 CSV with no byte-order mark is decoded as Windows-1252, so descriptions come out garbled. Visible, not silent — the user sees the mojibake in the preview — but the import is unusable until re-saved. Sniff for UTF-16 (null bytes) alongside the existing encoding detection from item 269.
 Done when: a BOM-less UTF-16 CSV reads its descriptions correctly.
 
-## 293. `[~]` D5 — Near-duplicate suppression flags same-cents/same-direction within ±4 days regardless of description
+## 293. `[x]` D5 — Near-duplicate suppression flags same-cents/same-direction within ±4 days regardless of description
 Do: `src/calc/bank-import.js:360–372` — the near pass matches on amount, direction and date window only, so two genuinely different same-price purchases 3 days apart are flagged as possible duplicates. The preview shows them with an include control (`setIncludePossibleDuplicates`, `src/components/bank-import.js:380`), so it is a visible trade-off, not a silent drop. Require a description similarity signal before flagging, or label the flag "same amount, different shop?" in the preview.
 Done when: two different same-price purchases 3 days apart are not flagged as possible duplicates without a description match.
 
-## 294. `[~]` D6 — Still open from review 1: Dropbox tokens, persist() allowances, direct state writes
+## 294. `[x]` D6 — Still open from review 1: Dropbox tokens, persist() allowances, direct state writes
 Do: three leftovers from the first review. (a) Dropbox tokens sit in plaintext localStorage (`src/lib/dropbox.js:19–20, 69`) — the same accepted-trade-off class as the plaintext household store, but tokens are the more sensitive half; move them to the same encrypted store as the passcode-protected backups, or document the trade-off. (b) 168 bare `persist()` allowances in `eslint-rules/ratchet.json` across 39 files; 179 state writes — the ratchet is holding the line, not shrinking it. (c) 45 direct `state.*` writes outside `state.js` (was 52) — still the main coupling risk for the store.
 Done when: Dropbox tokens are no longer in plaintext (or the trade-off is documented), and the `persist()` allowance and direct state-write counts are falling, not just held.
 
@@ -4974,39 +4974,39 @@ Done when: "at Fern Grocer on the 10th?" answers with the 10 Nov figure ($277.33
 Do: High — `src/calc/moneyquestions.js:57,995,1078`: after `dateWords`, leftover words in `rest` are never validated, and with no month/window the window defaults to the current month's bounds, so the whole-month total is presented as the answer. "How much did I spend on groceries in 2025?" → $311.01 (1–6 Dec 2026) against ledger Groceries 2025 = $6,951.95. "This financial year?" → $1,638.32 (1–6 Dec) against Pip's own FYTD $32,732.79. "This quarter?" → $1,638.32 against Oct–Dec $13,142.76. "In November and December?" → $5,418.65 (Nov only) against Nov+Dec $7,056.97. "On groceries on December 6, 2026?" → $311.01 (1–6 Dec) against $0.00 on 6 Dec. After date extraction, reject/prompt when `rest` still contains a bare year (`\b\d{4}\b`), "quarter", "financial year", a second month name, or a comma date — the same "restate, don't guess" stance as :1037.
 Done when: each of those five questions either answers with the right period's figure or asks for a restatement — never December's total for a different period.
 
-## 297. `[ ]` P3 — "Monday and Tuesday last week" answers this week's Monday/Tuesday
+## 297. `[~]` P3 — "Monday and Tuesday last week" answers this week's Monday/Tuesday
 Do: Medium-high — `src/calc/moneyquestions.js:621,1078`: `weekdayPairWindow` ignores any explicit window, and `window = pairWindow || dates.window` lets the pair win. "How much did I spend on Groceries on Monday and Tuesday last week?" → $311.01, detail "30 Nov to 1 Dec 2026", while ledger Groceries 23+24 Nov = $255.23. The detail states the (wrong) period, so a careful reader can spot it, but the figure answers a different week than asked. When `dates.window` exists alongside a pair, shift the pair into that window, or refuse ("I can't combine those two yet — try 'from 23 Nov to 24 Nov'").
 Done when: "Monday and Tuesday last week" answers with 23+24 Nov's figure, not this week's.
 
-## 298. `[ ]` P4 — Balance recorded today ignores today's spending
+## 298. `[~]` P4 — Balance recorded today ignores today's spending
 Do: `src/calc/accounts.js:189,206` — `rolledBalances` counts a movement only if `date > since` (snapshot date), so same-day movements are excluded; `src/calc/moneyquestions.js:413` `answerBalances` then says "Balances use recorded snapshots and any later transactions logged here." Probe: snapshot $7,000.00 recorded 6 Dec + $50 spent 6 Dec → Pip shows $7,000.00 (control with the snapshot dated 5 Dec → $6,950.00). On the day a balance is recorded the balance is stale by that day's spending, and the detail sentence is false that day. Count movements with `date >= since` when the snapshot date is today, or record/keep the snapshot time and count only later movements; at minimum, don't claim same-day transactions are included.
 Done when: a balance recorded today reflects today's spending, and the detail sentence is true on the day.
 
-## 299. `[ ]` P5 — A past month's budget answer uses today's plan, not that month's plan
+## 299. `[~]` P5 — A past month's budget answer uses today's plan, not that month's plan
 Do: `src/calc/moneyquestions.js:312`, `src/calc/budgetsplit.js:56` — `monthlyFigures`/`monthSplit` apply the current `monthlyOf(line)` to whatever month is asked, and the app stores no line-amount history, so there is nothing else it could read. "How much is left for Groceries last month?" → $81.82 left with Groceries at $260/week; change the line to $900/week and the same question gives $2,855.15 left for the same November spending ($1,044.85). The answer is a function of today's amount, not November's plan. Store per-month planned amounts (or a line-amount history) and use it for past months; until then, label past-month budget answers "at today's plan" so the figure isn't taken as November's.
 Done when: a past month's budget answer uses that month's plan — or says plainly it is at today's plan.
 
-## 300. `[ ]` P6 — Income by source is refused, and "receive" isn't an income word
+## 300. `[~]` P6 — Income by source is refused, and "receive" isn't an income word
 Do: `src/calc/moneyquestions.js:1087–1089` — the income branch rejects any question containing `from|on|for|in + word` as a supposed account qualifier, so "How much did I earn from my job this month?" and "How much income did I receive from rent last month?" both fall back. Separately, `incomeWords` (:1057) matches `received` but not `receive`: "How much did I receive this month?" falls back, while "How much income did I receive this month?" works. Narrow the guard to actual account names/types (reuse `accountQualifier`'s selection instead of a bare preposition test); add `receive` to `incomeWords`. (Income amounts couldn't be verified from the demo fixture — `incomeLog` is empty there — so this is parse-level.)
 Done when: "How much did I earn from my job this month?" and "How much did I receive this month?" both answer instead of falling back.
 
-## 301. `[ ]` P7 — "When is my next payday?" gets a date prompt that can't answer it
+## 301. `[~]` P7 — "When is my next payday?" gets a date prompt that can't answer it
 Do: `src/calc/moneyquestions.js:25,1037` — "payday" matches `unclearDate`'s `[a-z]*day`, so the question is treated as a bad date range: "Can you restate the date range?" Replying with a date starts a fresh question, never a payday answer. "When is rent due?" falls back. The ledger already knows the answer (`nextPayDate`, used by bills-before-payday). Add a payday/due-date intent answering from `nextPayDate` / `upcomingBills`, or refuse plainly instead of prompting for a date.
 Done when: "When is my next payday?" answers with the next pay date, and "When is rent due?" answers or refuses plainly.
 
-## 302. `[ ]` P8 — Unknown qualifiers are answered as a plain total
+## 302. `[~]` P8 — Unknown qualifiers are answered as a plain total
 Do: `src/calc/moneyquestions.js:1055` — the `biggest` regex knows largest/heaviest/most expensive/top, but not smallest/cheapest/average; leftover qualifier words are ignored (same root as P2). "What was my smallest purchase this month?" → "$1,638.32 spent" (the month total; smallest Dec purchase = $40.51). "What was my cheapest purchase this month?" → the same $1,638.32. "How much did I spend each day this month?" → $1,638.32. "How much did I spend per week on groceries?" → $311.01 (the Dec total, presented as a weekly figure). Add a smallest/cheapest intent (mirror `largestPurchases`) and an average/per-day computation, or reject leftover qualifier words as in P2.
 Done when: "smallest purchase", "cheapest purchase", "each day" and "per week" each answer with the right figure — never the month total dressed up as something else.
 
-## 303. `[ ]` P9 — Weekend / "since payday" / "last Christmas" have no parser support
+## 303. `[~]` P9 — Weekend / "since payday" / "last Christmas" have no parser support
 Do: "How much did I spend this weekend?" / "last weekend?" / "since payday?" / "since last Friday?" / "last Christmas?" → "Can you restate the date range?" (`needsDate`, no clarification state — replying "Saturday and Sunday" starts a fresh question and falls back). "What bills are due next week?" / "this weekend?" → "Choose a number of days for bills" (guided, but "next week" is the natural phrasing). "This fortnight" → generic fallback (`fortnight` is explicitly refused at :~1040). Also: bills and balance answers carry no `context`, so follow-ups can't continue them — "And next week?" after bills → restate prompt; "And my savings?" after a balance → generic fallback. Add Sat–Sun weekend and fortnight windows to `dateWords`; carry `context` on bills/balance answers so follow-ups work.
 Done when: "this weekend", "next week" for bills, and "this fortnight" answer, and "And next week?" / "And my savings?" continue the previous answer.
 
-## 304. `[ ]` P10 — A few plausible questions have no intent at all
+## 304. `[~]` P10 — A few plausible questions have no intent at all
 Do: clean refusals, not wrong answers. "How much is my rent?" / "What is my rent?" → fallback (the line's planned amount is answerable, unlike "how much is left"). "How much money do I have?" → fallback (cf. "What's my total balance?" works). "What is my net worth?" → fallback (deliberately excluded; computable via `accountsOverview` but a product decision). "How many times did I shop at Fern Grocer this month?" → fallback (no count/frequency intent). "Can I spend 90 dollars on dinner this month?" (no `$`) → the budget trial returns null and the fallback offers "Did you mean Eating out?" with no resumable state; "Can I spend $90 on food this month?" → "Which budget line should I use?" (trial regex needs `$` and an exact line name). Small intent additions (line planned amount, count of matching transactions); accept "90 dollars" in `answerPipBudgetTrial` (:326).
 Done when: "How much is my rent?", "How many times did I shop at Fern Grocer this month?" and "Can I spend 90 dollars on dinner this month?" each get an answer or a resumable prompt.
 
-## 305. `[ ]` P11 — "12/6/2026" is read day-first with no warning
+## 305. `[~]` P11 — "12/6/2026" is read day-first with no warning
 Do: a note, not a defect. "How much did I spend on 12/6/2026?" → $58.57, 12 Jun 2026 — correct under the app's AU day-first convention, but a month-first typist silently gets June's figure. "12/25/2026" is caught (invalid month → restate). The import parser (item 268) asks when a date is ambiguous; Pip doesn't. Decide whether Pip should flag `dd/mm` vs `mm/dd` ambiguity, or state the day-first convention in the answer.
 Done when: an ambiguous slash date is either flagged to the user or the day-first convention is stated in the answer.
 

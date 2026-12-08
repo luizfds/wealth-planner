@@ -2,12 +2,12 @@ import { computeNetWorthSeries, currentScenario } from "../calc/engine.js";
 import { earliestWorkableRetirementAge, fireSettings, simulateRetirementAt } from "../calc/fire.js";
 import { redraw } from "../lib/views.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
-import { compareCashStress } from "../calc/cashstress.js";
+import { cashStressResponses, compareCashStress } from "../calc/cashstress.js";
 import { liquidityInputs } from "./dashboard.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 
-const draft = { rateRise: 0, incomeChange: 0, incomeStart: "", expense: 0, expenseMonth: "" };
+const draft = { rateRise: 0, incomeChange: 0, incomeStart: "", expense: 0, expenseMonth: "", monthlyImprovement: 0 };
 const money = n => fmtCurrency0.format(n);
 const formatter = new Intl.DateTimeFormat("en-AU", { month: "short", year: "numeric", timeZone: "UTC" });
 const label = month => formatter.format(new Date(Date.UTC(month.year, month.month - 1, 1)));
@@ -43,20 +43,21 @@ function stressComparison(){
   const incomeStart = months.findIndex(month => key(month) === draft.incomeStart);
   const expenseMonth = months.findIndex(month => key(month) === draft.expenseMonth);
   const controls = { ...draft, incomeStart: incomeStart < 0 ? 1 : incomeStart, expenseMonth: expenseMonth < 0 ? 1 : expenseMonth };
-  return { months, controls, ...compareCashStress(liquidityInputs(months, 0), controls) };
+  const inputs = liquidityInputs(months, 0);
+  return { months, controls, inputs, ...compareCashStress(inputs, controls) };
 }
 
 function hasChanges(){
-  return Boolean(draft.rateRise || draft.incomeChange || draft.expense);
+  return Boolean(draft.rateRise || draft.incomeChange || draft.expense || draft.monthlyImprovement);
 }
 
 export function renderCashStress(){
   const root = document.getElementById("cashStress");
   if(!root) return;
-  const { months, controls, baseline, trial, difference } = stressComparison();
+  const { months, controls, inputs, baseline, trial, difference } = stressComparison();
   const active = hasChanges();
   root.innerHTML = '<section class="planning-panel" aria-labelledby="cashStressTitle">' +
-    '<h2 class="section-title" id="cashStressTitle">What if things change?</h2>' +
+    '<h2 class="section-title" id="cashStressTitle" tabindex="-1">What if things change?</h2>' +
     '<p>See what a rate rise, income change or large expense could do to your household cash over the next year.</p>' +
     '<form class="planning-fields" data-cash-stress>' +
     numberInput("Rate rise (percentage points)", "rateRise", draft.rateRise, 'min="0" max="10" step="0.25"') +
@@ -64,6 +65,7 @@ export function renderCashStress(){
     monthChoice("Income change starts", "incomeStart", months, key(months[controls.incomeStart])) +
     numberInput("One-off expense ($)", "expense", draft.expense, 'min="0" step="0.01"') +
     monthChoice("Expense month", "expenseMonth", months, key(months[controls.expenseMonth])) +
+    numberInput("Extra saved each month ($)", "monthlyImprovement", draft.monthlyImprovement, 'min="0" step="0.01"') +
     '<button class="btn" type="submit">Compare</button>' +
     (active ? '<button class="btn btn-ghost" type="reset">Reset</button>' : '') + '</form>' +
     (difference == null ? '<p>Record a cash or offset balance to estimate the lowest cash balance.</p>' :
@@ -71,6 +73,7 @@ export function renderCashStress(){
         '<p class="planning-result' + (difference < 0 ? ' is-bad' : '') + '"><strong>' + (difference === 0 ? "The lowest cash balance stays the same." :
           money(Math.abs(difference)) + (difference < 0 ? " less" : " more") + " at the lowest point than in the current plan.") +
         '</strong></p>' : '')) +
+    (active ? responsesHtml(cashStressResponses(inputs, controls, trial), months) : "") +
     (active && trial.missing.length && difference != null ? '<ul>' + trial.missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : '') +
     (active ? '<details><summary>Month-by-month balances</summary>' + (difference == null ? '<p>Add a starting balance to compare monthly balances.</p>' :
       '<ul>' + trial.months.map((month, i) => '<li>' + escapeAttr(label(month)) + ' · ' + money(baseline.months[i].balance) +
@@ -80,10 +83,25 @@ export function renderCashStress(){
     '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/retirement">Compare retirement and super</button></section>';
 }
 
+function responsesHtml(responses, months){
+  if(!responses) return "";
+  const { target, monthlyExtra, improvedLow, delay, openingGap } = responses;
+  const threshold = target ? "the cash reserve" : "zero cash";
+  return '<section aria-label="Ways to protect cash"><h3>Ways to protect cash</h3>' +
+    (openingGap > 0 ? '<p>Today’s balance is already ' + money(openingGap) + ' below ' + threshold + '.</p>' : '') +
+    (delay ? '<article class="planning-suggestion"><h3>Move the expense to ' + escapeAttr(label(months[delay.month])) + '</h3>' +
+      '<p>The lowest month-end balance improves by ' + money(delay.improvement) + ' to ' + money(delay.lowest) +
+      (delay.lowest < target ? ', still below ' + threshold : '') + '.</p>' +
+      '<button type="button" class="btn btn-sm" data-cash-response="delay">Try this month</button></article>' : '') +
+    '<article class="planning-suggestion"><h3>Keep ' + money(monthlyExtra) + ' more each month</h3>' +
+    '<p>Starting this month, extra take-home income or lower spending could bring the lowest month-end balance to ' +
+    money(improvedLow) + '.</p><button type="button" class="btn btn-sm" data-cash-response="save">Try this amount</button></article></section>';
+}
+
 function impactPanel(title, details, comparison){
   const change = comparison.monthlyCashAdjustments.reduce((sum, month) => sum + month, 0);
   return '<section class="planning-panel"><h2 class="section-title">' + title + '</h2>' +
-    '<p>First-year cash change <strong>' + money(change) + '</strong>. Income, expenses and rate assumptions return to the current plan after 12 months.</p>' +
+    '<p>First-year cash change <strong>' + money(change) + '</strong>. Cash-flow assumptions return to the current plan after 12 months.</p>' +
     (comparison.trial.missing.length ? '<ul>' + comparison.trial.missing.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : '') +
     details + '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/scenarios" data-go-record="cashStress">Edit cash-flow what-if</button></section>';
 }
@@ -144,14 +162,27 @@ export function wireCashStress(){
     event.preventDefault();
     const data = new FormData(event.target);
     const rateRise = Number(data.get("rateRise")), incomeChange = Number(data.get("incomeChange")), expense = Number(data.get("expense"));
-    if(![rateRise, incomeChange, expense].every(Number.isFinite) || rateRise < 0 || rateRise > 10 || expense < 0) return;
-    Object.assign(draft, { rateRise, incomeChange, expense, incomeStart: data.get("incomeStart"), expenseMonth: data.get("expenseMonth") });
+    const monthlyImprovement = Number(data.get("monthlyImprovement"));
+    if(![rateRise, incomeChange, expense, monthlyImprovement].every(Number.isFinite) ||
+      rateRise < 0 || rateRise > 10 || expense < 0 || monthlyImprovement < 0) return;
+    Object.assign(draft, { rateRise, incomeChange, expense, incomeStart: data.get("incomeStart"), expenseMonth: data.get("expenseMonth"), monthlyImprovement });
     redrawStress();
+  });
+  root?.addEventListener("click", event => {
+    const action = event.target.closest("[data-cash-response]")?.dataset.cashResponse;
+    if(!action) return;
+    const { inputs, controls, trial, months } = stressComparison();
+    const responses = cashStressResponses(inputs, controls, trial);
+    if(!responses) return;
+    if(action === "delay" && responses.delay) draft.expenseMonth = key(months[responses.delay.month]);
+    if(action === "save") draft.monthlyImprovement = responses.monthlyImprovement;
+    redrawStress();
+    root.querySelector("#cashStressTitle")?.focus();
   });
   root?.addEventListener("reset", event => {
     if(!event.target.matches("[data-cash-stress]")) return;
     event.preventDefault();
-    Object.assign(draft, { rateRise: 0, incomeChange: 0, expense: 0, incomeStart: "", expenseMonth: "" });
+    Object.assign(draft, { rateRise: 0, incomeChange: 0, expense: 0, incomeStart: "", expenseMonth: "", monthlyImprovement: 0 });
     redrawStress();
   });
 }

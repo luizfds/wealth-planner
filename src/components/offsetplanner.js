@@ -18,7 +18,7 @@ const esc = escapeAttr;
 const money = n => fmtCurrency0.format(n);
 const settings = () => state.offsetPlanning || { accounts: {}, loans: {}, decisions: {} };
 
-function model(today){
+export function offsetPlanningModel(today){
   const config = settings();
   const purchases = state.purchases || [];
   const loans = state.properties.flatMap(property => (property.loans || []).map(loan => ({ property, loan, start: loan.settlementDate })));
@@ -85,20 +85,20 @@ function model(today){
   return { targets, sources, liquidity, lines, taxDelta, today };
 }
 
-function comparison(data, source, amount, start, days){
+export function offsetComparison(data, source, amount, start, days){
   if(!source?.rateKnown || start < data.today || days < 1 || days > 365 || !Number.isInteger(days)) return [];
   return compareOffsets({ source, targets: data.targets.filter(t => t.fraction > 0), amount, start,
     end: addDays(start, days), taxDelta: data.taxDelta });
 }
 
-function minimumCash(data){
+export function minimumCash(data){
   const f = data.liquidity;
   if(f.startCash == null || !f.lowest) return null;
   return Math.min(f.lowest.balance, f.available);
 }
 
 function proposals(today){
-  const data = model(today);
+  const data = offsetPlanningModel(today);
   const f = data.liquidity;
   const suggestions = billIncreases(data.lines, state.transactions, today).map(({ id, title, detail }) => ({
     id, title, detail: money(detail.previous.amount) + " on " + fmtDate(detail.previous.date) + " → " +
@@ -124,7 +124,7 @@ function proposals(today){
     const spare = Math.floor(minimum - threshold);
     const candidates = spare > 0 ? data.sources.filter(s => s.eligible && s.rateKnown && s.balance >= 1).flatMap(source => {
       const amount = Math.min(spare, Math.floor(source.balance));
-      const best = comparison(data, source, amount, today, 365).best;
+      const best = offsetComparison(data, source, amount, today, 365).best;
       return best ? [{ source, best, amount }] : [];
     }) : [];
     const pick = candidates.sort((a, b) => b.best.net - a.best.net)[0];
@@ -152,14 +152,14 @@ function options(rows, picked){
 export function renderOffsetPlanner(){
   const root = document.getElementById("offsetPlanner");
   if(!root) return;
-  const today = localDateStr(), data = model(today);
+  const today = localDateStr(), data = offsetPlanningModel(today);
   const saved = Object.values(settings().decisions).slice().reverse().find(decision => decision.status === "confirmed" && decision.plan)?.plan;
   const source = data.sources.find(s => s.id === (ui.source || saved?.source)) || data.sources.find(s => s.balance > 0);
   const start = ui.start || (saved?.start >= today ? saved.start : today);
   const days = ui.source ? ui.days : (saved?.days || ui.days);
   const amount = Number(ui.amount || saved?.amount || Math.min(10000, Math.max(0, source?.balance || 0)));
   const termsOpen = root.querySelector("details")?.open;
-  const rows = comparison(data, source, amount, start, days);
+  const rows = offsetComparison(data, source, amount, start, days);
   const minimum = minimumCash(data);
   root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
     '<h2 class="section-title" id="offsetPlannerTitle">Where should spare cash go?</h2>' +
@@ -233,13 +233,13 @@ export function wireOffsetPlanner(){
   });
   document.getElementById("offsetPlanner")?.addEventListener("click", event => {
     if(!event.target.closest("[data-save-offset]")) return;
-    const today = localDateStr(), data = model(today);
+    const today = localDateStr(), data = offsetPlanningModel(today);
     const prior = Object.values(settings().decisions).slice().reverse().find(decision => decision.status === "confirmed" && decision.plan)?.plan;
     const source = data.sources.find(s => s.id === (ui.source || prior?.source)) || data.sources.find(s => s.balance > 0);
     const amount = Number(ui.amount || prior?.amount || Math.min(10000, Math.max(0, source?.balance || 0)));
     const start = ui.start || (prior?.start >= today ? prior.start : today);
     const days = ui.source ? ui.days : (prior?.days || ui.days);
-    const best = comparison(data, source, amount, start, days).best;
+    const best = offsetComparison(data, source, amount, start, days).best;
     if(!best){ renderOffsetPlanner(); return; }
     const detail = allocationText(best) + " could save " + money(best.net) + " after tax over " + days + " days.";
     if(!event.target.closest(".planning-result")?.textContent.includes(money(best.net))){

@@ -1,3 +1,4 @@
+import { wireCashDecision } from "./cashdecision.js";
 // ---------------- Accounts and goals, wired (v3.206.1, item 237) ----------------
 //
 // Accounts — named money sources, their balances and statement cycles — Plan → Goals, savings goals and the
@@ -200,7 +201,9 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
   });
 }
 
-export function wireGoals(){  // ---------------- Accounts → Emergency fund (v3.94.0) ----------------
+export function wireGoals(){
+  wireCashDecision();
+  // ---------------- Accounts → Emergency fund (v3.94.0) ----------------
   document.getElementById("emergencyBody").addEventListener("click", function(e){
     var m = e.target.closest("[data-ef-months]");
     if(m){

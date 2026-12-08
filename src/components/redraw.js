@@ -1,3 +1,4 @@
+import { renderCashDecision } from "./cashdecision.js";
 // ---------------- Drawing the app (v3.206.1, item 237) ----------------
 //
 // The full redraw (renderAll, the views it's made of — lib/views.js), the header's figures, the badges, the
@@ -204,6 +205,7 @@ function defineViews(){
   defineView("activity", ["settings"], renderActivity, ["*"]);
   defineView("compare", ["plan"], renderCompare, ["*"]);
   defineView("savingsGoals", ["plan"], renderSavingsGoals, ["*"]);
+  defineView("cashDecision", ["plan"], renderCashDecision, ["*"], { tabs: { plan: ["planSub-goals"] } });
   defineView("goalsFire", ["plan"], function(){ var goalsFire = document.getElementById("goalsFireBody"); if(goalsFire) goalsFire.innerHTML = goalsFireHtml(); }, ["*"]);
   // Home → Insights only: since #305 the other pages' notice strips are one line (attentionLine, below), and drawing
   // the advice here on Cash flow, Plan and Tax worked it all out after every save for nothing on screen.

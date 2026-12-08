@@ -55,7 +55,11 @@ export function defaultInvestConfig(assetType){
 }
 
 export function deepClone(o){ return JSON.parse(JSON.stringify(o)); }
-export function genId(prefix){ return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function randomIdSuffix(){
+  const words = globalThis.crypto.getRandomValues(new Uint32Array(2));
+  return Array.from(words, word => word.toString(36).padStart(7, "0")).join("");
+}
+export function genId(prefix){ return prefix + Date.now().toString(36) + randomIdSuffix(); }
 
 // Fills in a Shares-holding asset's quantity/price/avgCost/market/symbol from whatever it had
 // before (a plain dollar amount, most commonly) — used both by migrateState() below for
@@ -1381,7 +1385,7 @@ export function saveTabMerge(review, merged){
 export function deviceId(){
   try{
     var id = localStorage.getItem("wealthPlanner.deviceId");
-    if(!id){ id = "dev" + Math.random().toString(36).slice(2, 10); localStorage.setItem("wealthPlanner.deviceId", id); }
+    if(!id){ id = "dev" + randomIdSuffix(); localStorage.setItem("wealthPlanner.deviceId", id); }
     return id;
   }catch(e){ return "unknown"; }
 }

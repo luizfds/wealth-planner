@@ -4910,59 +4910,59 @@ Done when: the NSW first-home-buyer duty matches Revenue NSW's worked examples a
 Do: High — residential property over $3,870,000 attracts $194,137 + 7% on the excess, but the code has no premium band. At $5m the duty is understated by $16,950. Add the premium band to the NSW table with a test at $5m.
 Done when: a $5m NSW purchase quotes the premium duty correctly.
 
-## 281. `[~]` M5 — VIC principal-place-of-residence duty concession not modelled
+## 281. `[x]` M5 — VIC principal-place-of-residence duty concession not modelled
 Do: Victoria gives a concession on PPR purchases ≤$550,000 (up to $3,100 off), but the code applies the standard VIC scale only, so a Victorian first-home/PPR buyer overstates duty by up to $3,100. Add the VIC PPR concession band with a test at $500k and $550k.
 Done when: a VIC PPR purchase at $500k and $550k quotes the concession.
 
-## 282. `[~]` M6 — cashLastsOdds super handling and debt compounding
+## 282. `[x]` M6 — cashLastsOdds super handling and debt compounding
 Do: `src/calc/engine.js:449` — the "cash lasts" odds path still treats super the old way (review 1's T3) and compounds debts at the investment return rate rather than the loan rate. The odds that money lasts are computed on a super balance that never grows from contributions (see M1) while debts grow at the wrong rate — the two errors partly cancel, which is why no single figure looks absurd. Fold this path into the same corrected projection as M1, with debts at the loan rate.
 Done when: the cash-lasts odds use the corrected projection with debts at the loan rate.
 
-## 283. `[~]` M7 — Retirement rent frozen with today's full loan repayment to age 95
+## 283. `[x]` M7 — Retirement rent frozen with today's full loan repayment to age 95
 Do: `src/calc/fire.js:85–104` — after retirement the rent figure stays at today's level and the full loan repayment keeps being deducted until age 95, even after the loan term ends. The retirement forecast is too pessimistic for anyone whose mortgage ends before 95 — the "you run out at age X" date comes too early. Stop repayments at the loan's end date and index rent with the rent-growth assumption.
 Done when: the retirement forecast stops loan repayments at the loan's end date and indexes rent.
 
-## 284. `[~]` M8 — SAPTO Medicare levy thresholds not modelled
+## 284. `[x]` M8 — SAPTO Medicare levy thresholds not modelled
 Do: seniors and pensioners get higher Medicare levy thresholds (single $43,500 for 2025–26), but the code applies the standard $26,000 threshold to everyone. At $40,000 taxable income the code charges $800 levy vs $0 correct — a retiree/pensioner is told they owe $800 Medicare levy they don't owe. Add the SAPTO threshold when the household flags a senior/pensioner, with a test at $40k.
 Done when: a senior/pensioner at $40,000 taxable income owes $0 Medicare levy.
 
-## 285. `[~]` M9 — FY2027/28 legislated 14% rate not in the tables
+## 285. `[x]` M9 — FY2027/28 legislated 14% rate not in the tables
 Do: the 15% → 14% cut to the $18,201–$45,000 bracket (legislated, from 1 Jul 2027) is absent, so FY2027/28 tax is overstated by $268/yr for anyone earning ≥$45k. Add the FY2027/28 bracket; test the $45k boundary.
 Done when: FY2027/28 tax at $45k reflects the 14% rate.
 
-## 286. `[~]` M10 — Division 293 ignores net investment losses in model mode
+## 286. `[x]` M10 — Division 293 ignores net investment losses in model mode
 Do: the Div 293 calculation uses income plus concessional contributions but does not subtract net investment losses in the modelled (what-if) path, so a negatively-geared investor can be flagged for Div 293 tax they wouldn't pay — a spurious $2,500-ish extra-tax warning on a modelled scenario. Apply the same net-investment-loss adjustment the live path uses.
 Done when: a modelled negatively-geared scenario no longer flags Div 293 tax the live path wouldn't charge.
 
-## 287. `[~]` M11 — LMI capitalisation: investment-property leg has no option
+## 287. `[x]` M11 — LMI capitalisation: investment-property leg has no option
 Do: `src/calc/scenariolegs.js:92–93` — the purchase leg can capitalise LMI into the loan; the IP leg cannot, so an investor modelling LMI-on-loan for a rental gets the LMI as an upfront cash cost instead, and the IP scenario's upfront cash is overstated by the LMI amount. Offer the same capitalise toggle on the IP leg.
 Done when: the IP leg offers the LMI capitalise toggle and uses it in the upfront cash.
 
-## 288. `[~]` M12 — Land-tax projection uses today's table forever
+## 288. `[x]` M12 — Land-tax projection uses today's table forever
 Do: the display staleness flag exists, but the projection applies the current land-tax table to every future year, and NSW's 3-year average land value is not modelled at all. Long-horizon land-tax figures drift from reality as thresholds move and as NSW averages in new valuations. Index thresholds (or flag the projection as today's-table) and model the NSW 3-year average from the valuation history.
 Done when: the land-tax projection no longer silently applies today's table to every future year, and NSW averages land values over 3 years.
 
-## 289. `[ ]` D1 — Three-way merge misattributes edits when a row is deleted
+## 289. `[~]` D1 — Three-way merge misattributes edits when a row is deleted
 Do: High — reproduced in node against `src/calc/syncmerge.js`: base has two identical-identity budget rows (same what/freq/category, amounts 800 and 100); ours deletes the first, theirs edits the second 100→120. The merge returns `[100]` with 1 conflict on the positional `#2` key. Picking "ours" (the default) drops the edit — wrong amount 100, should be 120; picking "theirs" resurrects both rows (`[100, 120]`, double-count). Root cause: the `#2` suffix is positional, so deleting a row renumbers survivors and breaks identity matching. It affects id-less rows matched by `identityKey` (budget lines, income, property rents) in both the two-tab review (`src/components/datawiring.js:199`) and folder sync. Give merged rows stable identities (e.g. match by content + amount, or assign ids at creation) instead of positional suffixes.
 Done when: deleting one row and editing its neighbour merges to the edited row only, with no wrong choice on offer.
 
-## 290. `[ ]` D2 — Shared parser: a 3-decimal amount imports 1000× wrong
+## 290. `[~]` D2 — Shared parser: a 3-decimal amount imports 1000× wrong
 Do: verified by execution — `parseAmount("0,123")` → 123, not 0.123: a single comma followed by exactly 3 digits is read as a thousands separator. A European decimal-comma amount with exactly 3 decimals therefore imports 1000× wrong and looks plausible in the preview (an imported €0.123 fee becomes $123.00 in the ledger). When a single comma is followed by exactly 3 digits and there is no other group separator, ask in the preview (as the parser already does for ambiguous dates) instead of guessing (`src/calc/importparse.js:38`).
 Done when: a 3-decimal comma amount is flagged in the preview instead of importing 1000× wrong.
 
-## 291. `[ ]` D3 — PDF year fallback is the current calendar year when no dated rows exist
+## 291. `[~]` D3 — PDF year fallback is the current calendar year when no dated rows exist
 Do: `src/calc/pdfstatement.js:216` uses `new Date().getFullYear()` when the statement has no dated rows. Mitigated by item 269's stated/correctable year control — the user can see and fix it — so this is a paper cut, not a silent error. Default the year control to blank / "unknown" instead of the current year when nothing dates the statement.
 Done when: a yearless PDF with no dated rows shows the year as unknown instead of the current year.
 
-## 292. `[ ]` D4 — UTF-16 without BOM falls back to Windows-1252
+## 292. `[~]` D4 — UTF-16 without BOM falls back to Windows-1252
 Do: a UTF-16 CSV with no byte-order mark is decoded as Windows-1252, so descriptions come out garbled. Visible, not silent — the user sees the mojibake in the preview — but the import is unusable until re-saved. Sniff for UTF-16 (null bytes) alongside the existing encoding detection from item 269.
 Done when: a BOM-less UTF-16 CSV reads its descriptions correctly.
 
-## 293. `[ ]` D5 — Near-duplicate suppression flags same-cents/same-direction within ±4 days regardless of description
+## 293. `[~]` D5 — Near-duplicate suppression flags same-cents/same-direction within ±4 days regardless of description
 Do: `src/calc/bank-import.js:360–372` — the near pass matches on amount, direction and date window only, so two genuinely different same-price purchases 3 days apart are flagged as possible duplicates. The preview shows them with an include control (`setIncludePossibleDuplicates`, `src/components/bank-import.js:380`), so it is a visible trade-off, not a silent drop. Require a description similarity signal before flagging, or label the flag "same amount, different shop?" in the preview.
 Done when: two different same-price purchases 3 days apart are not flagged as possible duplicates without a description match.
 
-## 294. `[ ]` D6 — Still open from review 1: Dropbox tokens, persist() allowances, direct state writes
+## 294. `[~]` D6 — Still open from review 1: Dropbox tokens, persist() allowances, direct state writes
 Do: three leftovers from the first review. (a) Dropbox tokens sit in plaintext localStorage (`src/lib/dropbox.js:19–20, 69`) — the same accepted-trade-off class as the plaintext household store, but tokens are the more sensitive half; move them to the same encrypted store as the passcode-protected backups, or document the trade-off. (b) 168 bare `persist()` allowances in `eslint-rules/ratchet.json` across 39 files; 179 state writes — the ratchet is holding the line, not shrinking it. (c) 45 direct `state.*` writes outside `state.js` (was 52) — still the main coupling risk for the store.
 Done when: Dropbox tokens are no longer in plaintext (or the trade-off is documented), and the `persist()` allowance and direct state-write counts are falling, not just held.
 

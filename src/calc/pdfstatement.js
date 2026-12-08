@@ -88,13 +88,17 @@ var SKIP_DESC = /\b(opening balance|closing balance|brought forward|carried forw
 var NOISE = /^(page \d+( of \d+)?\)?|copyright|abn \d|continued|statement \d+|\(?page \d)/i;
 
 // lines: [{page, y, cells:[{x, x2, s}]}] → { rows: [{date, description, debit, credit, balance, assumedYear}],
-//   columns, skipped, card, assumedYears, assumedYear }
+//   columns, skipped, card, assumedYears, assumedYear, yearUnknown }
 // A row's date had no year on the statement when assumedYear is set — the year placeYear chose for
 // it (roadmap item 269). assumedYears counts those rows per year, and assumedYear is the one year
 // when they all share it (else null): the preview states the assumption and lets the person
 // correct it, rather than a silently wrong year moving a year's spending into the wrong one.
+// yearUnknown (item 291) is true when nothing in the file dates the statement at all —
+// no full date anywhere, no month heading with a year — so the year placeYear fell back
+// to is the current calendar year, not one the statement gave. The preview then shows
+// the year as unknown instead of presenting that fallback as fact.
 export function statementFromLines(lines){
-  var cols = null, monthCtx = null, blocks = [], cur = null;
+  var cols = null, monthCtx = null, blocks = [], cur = null, sawMonthHeading = false;
   // Every full date in the document, to place dates printed without a year.
   var fullDates = [];
   (lines || []).forEach(function(l){
@@ -120,7 +124,7 @@ export function statementFromLines(lines){
     var text = l.cells.map(function(c){ return c.s; }).join(" ");
     // A month heading ("Oct 2025") sets the year for the dates under it.
     var mh = /^([A-Za-z]{3,9})\s(\d{4})$/.exec(text.trim());
-    if(mh && monIdx(mh[1]) !== -1){ close(); monthCtx = { year: +mh[2], month: monIdx(mh[1]) + 1 }; return; }
+    if(mh && monIdx(mh[1]) !== -1){ close(); monthCtx = { year: +mh[2], month: monIdx(mh[1]) + 1 }; sawMonthHeading = true; return; }
     // A margin note printed flush against the date gets joined to it; start the line again from
     // the run that sits in the date column.
     if(cols && l.cells[0] && l.cells[0].x < cols.date.x - 6 && l.raw){
@@ -203,7 +207,8 @@ export function statementFromLines(lines){
   var assumedKeys = Object.keys(assumedYears);
   return { rows: rows, columns: cols, skipped: skipped, card: isCard,
     assumedYears: assumedKeys.length ? assumedYears : null,
-    assumedYear: assumedKeys.length === 1 ? Number(assumedKeys[0]) : null };
+    assumedYear: assumedKeys.length === 1 ? Number(assumedKeys[0]) : null,
+    yearUnknown: !fullDates.length && !sawMonthHeading };
 }
 
 // The year for a date printed without one: the one in the statement's range, nearest the date

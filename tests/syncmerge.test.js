@@ -128,3 +128,30 @@ test("a row with no id, edited on each device, is one row: one side's change tak
   const two = { shared: [{ what: "Groceries", amount: 100, freq: "Weekly" }, { what: "Groceries", amount: 50, freq: "Weekly" }] };
   assert.equal(mergeStates(two, two, two).merged.shared.length, 2);
 });
+
+// Item 289: two identical budget rows are told apart by what they are, not by their
+// position. Deleting the first while the other side edits the second merges to the
+// edited row only — before the fix it returned [100] with a conflict on the
+// positional "#2" key, and either choice was wrong (ours dropped the edit,
+// theirs resurrected both rows). Invented figures.
+test("deleting one identical row and editing its neighbour keeps the edit, no conflict", () => {
+  const row = amount => ({ what: "Groceries", amount, freq: "Monthly", category: "Needs" });
+  const base = { shared: [row(800), row(100)] };
+  const r = mergeStates(base, { shared: [row(100)] }, { shared: [row(800), row(120)] });
+  assert.equal(r.conflicts.length, 0);
+  assert.deepEqual(r.merged.shared.map(x => x.amount), [120]);
+  // The mirror image: deleting the second while the first is edited.
+  const r2 = mergeStates(base, { shared: [row(800)] }, { shared: [row(900), row(100)] });
+  assert.equal(r2.conflicts.length, 0);
+  assert.deepEqual(r2.merged.shared.map(x => x.amount), [900]);
+  // Editing different rows on each side keeps both edits, still two rows.
+  const r3 = mergeStates(base, { shared: [row(900), row(100)] }, { shared: [row(800), row(120)] });
+  assert.equal(r3.conflicts.length, 0);
+  assert.deepEqual(r3.merged.shared.map(x => x.amount), [900, 120]);
+  // Editing the same row on both sides is still asked — and either answer is one row.
+  const o = { shared: [row(800), row(110)] }, t = { shared: [row(800), row(120)] };
+  const r4 = mergeStates(base, o, t);
+  assert.equal(r4.conflicts.length, 1);
+  assert.deepEqual(mergeStates(base, o, t, { [r4.conflicts[0].id]: "ours" }).merged.shared.map(x => x.amount), [800, 110]);
+  assert.deepEqual(mergeStates(base, o, t, { [r4.conflicts[0].id]: "theirs" }).merged.shared.map(x => x.amount), [800, 120]);
+});

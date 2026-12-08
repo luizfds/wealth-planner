@@ -4,7 +4,7 @@
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
 import { openImportChooser } from "./importchooserwiring.js";
-import { persist } from "../state.js";
+import { commit } from "../state.js";
 import { detailTarget, detailView } from "./detail.js";
 import { revealBudgetLine } from "./expenses-lines.js";
 import { renderSharedGroups, renderBudgetGroupByToggle } from "./expenses-budget.js";
@@ -40,7 +40,8 @@ function goToPlace(page, extra, opts){
   if(extra.lineId && revealBudgetLine(extra.lineId)){
     renderSharedGroups();
     renderBudgetGroupByToggle();
-    persist();
+    // Item 294: what changed is the collapsed state of one budget group.
+    commit(["budgetGroupsCollapsed"]);
   }
   if(extra.scrollToId || extra.lineId){
     // Give showPage's own render + view-transition a moment to finish before scrolling —

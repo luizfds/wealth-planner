@@ -113,7 +113,10 @@ export function startBankImport(text, fileName, opts){
     encodingGuessed: !!opts.encodingGuessed,
     statement: opts.statement || null,
     statementRows: opts.statement ? opts.statement.rows : null,
-    yearAssumed: opts.statement ? opts.statement.assumedYear : null
+    // Item 291: when nothing in the file dates the statement, the year is unknown —
+    // leave it blank in the preview instead of presenting the current calendar year
+    // (the fallback the rows were placed with) as if the statement said so.
+    yearAssumed: opts.statement && !opts.statement.yearUnknown ? opts.statement.assumedYear : null
   });
 }
 function parseStatement(rows, account, dateOrder){
@@ -1171,6 +1174,9 @@ function fileFactsHtml(){
     var years = Object.keys(st.assumedYears).sort();
     if(years.length > 1) facts.push("Dates without a year were read as " + years.join(" and "));
   }
+  // Item 291: nothing in the file dates the statement, so the year is unknown —
+  // said plainly here as well as in the year control below.
+  if(st && st.yearUnknown && st.assumedYears) facts.push("The year is unknown — nothing in the file dates it");
   if(!facts.length) return "";
   return '<p class="ledger-note bank-import-meta">' + facts.map(escapeAttr).join(" · ") + '</p>';
 }
@@ -1178,17 +1184,21 @@ function fileFactsHtml(){
 // The year a PDF statement's yearless dates were read as — stated, and changeable
 // when one year covers them all. Offered only then: across a year boundary the
 // statement's own ordering anchors each row, and a single year for all of them
-// would be wrong for half the file.
+// would be wrong for half the file. When nothing in the file dates the statement
+// (item 291) the control starts blank — "Unknown — choose a year" — instead of
+// presenting the current calendar year as if the statement said so.
 function yearAssumedHtml(){
   var st = bankImport.statement;
   if(!st || st.assumedYear == null) return "";
   var base = Number(st.assumedYear);
-  var cur = bankImport.yearAssumed != null ? Number(bankImport.yearAssumed) : base;
+  var unknown = st.yearUnknown && bankImport.yearAssumed == null;
+  var cur = unknown ? null : (bankImport.yearAssumed != null ? Number(bankImport.yearAssumed) : base);
   var n = st.assumedYears && st.assumedYears[String(base)] != null ? st.assumedYears[String(base)] : 0;
-  var opts = [base - 1, base, base + 1].map(function(yy){
-    return '<option value="' + yy + '"' + (yy === cur ? " selected" : "") + '>' + yy + '</option>';
-  }).join("");
-  return '<p class="ledger-note bank-import-meta"><label>Dates without a year were read as ' +
+  var opts = (unknown ? '<option value="" selected>Unknown — choose a year</option>' : "") +
+    [base - 1, base, base + 1].map(function(yy){
+      return '<option value="' + yy + '"' + (yy === cur ? " selected" : "") + '>' + yy + '</option>';
+    }).join("");
+  return '<p class="ledger-note bank-import-meta"><label>' + (unknown ? "Year for dates without one: " : "Dates without a year were read as ") +
     '<select class="field-control" data-bank-year aria-label="Year for dates without one">' + opts + '</select>' +
     (n ? ' (' + n + (n === 1 ? ' row' : ' rows') + ')' : '') + '</label></p>';
 }

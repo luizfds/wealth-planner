@@ -535,3 +535,21 @@ test("a near-duplicate on the same day is a possible duplicate, not a new row â€
   assert.equal(fifth.duplicate, false);
   assert.equal(fifth.possibleDuplicate, false);
 });
+
+// Item 293: two different shops at the same price are two purchases, not one twice â€”
+// once the gap is past a posting lag, the words have to agree. A day either side is
+// still a lag, so the amount and date stand there; a row with no name at all has
+// nothing to compare, so it still matches on amount and date alone.
+test("two different same-price purchases three days apart are not flagged without a description match", function(){
+  var existing = [{ id: "t1", date: "2026-11-10", amount: 45.2, what: "Fern Grocer", bankWhat: "FERN GROCER 1234", account: "Bank One" }];
+  function row(date, desc, amount){
+    return parseBankCsv([["Date", "Description", "Amount"], [date, desc, amount]], { existing: existing }).rows[0];
+  }
+  assert.equal(row("13/11/2026", "BANK ST BUTCHER", "-45.20").possibleDuplicate, false);
+  assert.equal(row("13/11/2026", "FERN GROCER 1234", "-45.20").possibleDuplicate, true, "the same shop three days on still matches");
+  assert.equal(row("11/11/2026", "BANK ST BUTCHER", "-45.20").possibleDuplicate, true, "a day on is a posting lag, not a second shop");
+  // A hand-logged row names nothing, so the amount and date are all there is.
+  var handLogged = [{ id: "t2", date: "2026-11-10", amount: 45.2, what: "" }];
+  var hand = parseBankCsv([["Date", "Description", "Amount"], ["13/11/2026", "BANK ST BUTCHER", "-45.20"]], { existing: handLogged }).rows[0];
+  assert.equal(hand.possibleDuplicate, true);
+});

@@ -1,10 +1,10 @@
 {
  "src/app.js": {
-  "persist": 1,
+  "persist": 0,
   "stateWrites": 1
  },
  "src/components/accountswiring.js": {
-  "persist": 1,
+  "persist": 0,
   "stateWrites": 6
  },
  "src/components/assets.js": {
@@ -72,7 +72,7 @@
   "stateWrites": 3
  },
  "src/components/homewiring.js": {
-  "persist": 2,
+  "persist": 0,
   "stateWrites": 1
  },
  "src/components/importwiring.js": {
@@ -107,16 +107,12 @@
   "persist": 0,
   "stateWrites": 2
  },
- "src/components/reportswiring.js": {
-  "persist": 2,
-  "stateWrites": 0
- },
  "src/components/rows.js": {
   "persist": 3,
   "stateWrites": 0
  },
  "src/components/safekeepingwiring.js": {
-  "persist": 2,
+  "persist": 0,
   "stateWrites": 1
  },
  "src/components/scenarios.js": {
@@ -126,10 +122,6 @@
  "src/components/scenariowiring.js": {
   "persist": 0,
   "stateWrites": 12
- },
- "src/components/searchwiring.js": {
-  "persist": 1,
-  "stateWrites": 0
  },
  "src/components/settingswiring.js": {
   "persist": 10,

@@ -59,11 +59,64 @@ function keyer(lists){
   var noId = rows.filter(function(r){ return r == null || r.id == null; });
   var byDate = noId.length && noId.every(function(r){ return r && typeof r.date === "string"; }) &&
     lists.every(function(l){ var seen = {}; return (l || []).every(function(r){ if(r.id != null) return true; if(seen[r.date]) return false; seen[r.date] = 1; return true; }); });
+  // The unsuffixed key: an id, what the computed row is for, its date, or what the row is.
+  function plainKey(r){
+    var auto = autoKey(r);
+    return r != null && r.id != null ? "id:" + r.id : auto ? auto : byDate ? "date:" + r.date : identityKey(r) || "row:" + canon(r);
+  }
+  // Item 289: the base list anchors identity-matched rows ("what:…"). Two rows that
+  // are the same thing used to be told apart by their order in each list ("#2"), so
+  // deleting a neighbour renumbered the survivors into the deleted row's key and a
+  // merge misattributed the edit — ours deleting the first of two identical rows
+  // while theirs edited the second read as ours editing the first and theirs
+  // adding a row. Instead a row in ours or theirs inherits the number of the base
+  // row it best matches — the same content first, then fewest differing fields,
+  // then the closest amount — so a survivor keeps its base number whatever its
+  // neighbours did. A row with no base row left to match is genuinely added, and
+  // takes a fresh number past the base count. Rows with an id, a date or an auto
+  // key are already stable and never reach this.
+  var baseByIdentity = {};
+  (lists[0] || []).forEach(function(r){
+    var k = plainKey(r);
+    if(k.indexOf("what:") !== 0) return;
+    (baseByIdentity[k] = baseByIdentity[k] || []).push(r);
+  });
+  // How different two rows are: count the fields that differ, then how far apart
+  // the amounts are — an edited amount matches the row it came from, not the
+  // neighbour that happens to come first.
+  function diffScore(a, b){
+    if(same(a, b)) return [0, 0];
+    var diff = 0, keys = {};
+    Object.keys(a || {}).forEach(function(k){ keys[k] = 1; });
+    Object.keys(b || {}).forEach(function(k){ keys[k] = 1; });
+    Object.keys(keys).forEach(function(k){ if(!same((a || {})[k], (b || {})[k])) diff++; });
+    var an = Number(a && a.amount), bn = Number(b && b.amount);
+    return [diff, isFinite(an) && isFinite(bn) ? Math.abs(an - bn) : 0];
+  }
   return function(list){
-    var counts = {}, out = [];
+    var counts = {}, usedByKey = {}, freshByKey = {}, out = [];
     (list || []).forEach(function(r){
-      var auto = autoKey(r);
-      var k = r != null && r.id != null ? "id:" + r.id : auto ? auto : byDate ? "date:" + r.date : identityKey(r) || "row:" + canon(r);
+      var k = plainKey(r);
+      var anchor = baseByIdentity[k];
+      if(anchor && anchor.length){
+        var used = usedByKey[k] || (usedByKey[k] = {});
+        var best = -1, bestScore = null;
+        anchor.forEach(function(br, i){
+          if(used[i]) return;
+          var s = diffScore(r, br);
+          if(bestScore == null || s[0] < bestScore[0] || (s[0] === bestScore[0] && s[1] < bestScore[1])){ best = i; bestScore = s; }
+        });
+        if(best !== -1){
+          used[best] = true;
+          out.push({ key: best === 0 ? k : k + "#" + (best + 1), row: r });
+          return;
+        }
+        // No unused base row left: added — a fresh number past the base count.
+        var n = anchor.length + 1 + (freshByKey[k] || 0);
+        freshByKey[k] = (freshByKey[k] || 0) + 1;
+        out.push({ key: k + "#" + n, row: r });
+        return;
+      }
       if(counts[k]){ counts[k]++; k += "#" + counts[k]; } else counts[k] = 1;
       out.push({ key: k, row: r });
     });

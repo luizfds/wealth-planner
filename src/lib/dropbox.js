@@ -9,6 +9,21 @@
 // site is registered with; until it's set, Settings lets you paste your own key from the Dropbox App
 // Console, kept on this device. This device's tokens are kept in localStorage: an access token that
 // lasts hours and a refresh token, both only usable with this app's key, revoked on Disconnect.
+//
+// Item 294: the tokens are plaintext, and that is a documented trade-off, not an oversight.
+// The encrypted store the passcode-protected folder backups use (lib/safekeeping.js) is not a
+// place these tokens can move to as-is: it is unlocked by a passphrase the person types, held
+// in memory only for that session, and only when the person set up encrypted folder backups at
+// all. Dropbox sync has to work without that — on load, in the background, on phones that can't
+// keep a folder, for people who never configured folder backups. Encrypting the tokens with
+// that passphrase would make sync stop working whenever folder backups are locked or not set
+// up. And there is no always-available key to encrypt them with instead: the household itself
+// is plaintext in localStorage by design, so a key stored next to the tokens would be theatre,
+// not protection. What limits the exposure is the scope — the tokens reach only this app's own
+// Dropbox folder, only with this app's key — plus the short-lived access token and Disconnect
+// revoking both. A genuine move would need a device-held key (for example a non-extractable
+// WebCrypto key in IndexedDB), which is its own piece of work: key loss on a browser-data clear
+// means re-authenticating, and the migration for already-connected devices needs designing.
 export var DROPBOX_APP_KEY = "zgcb95kaqz9ial4";
 var KEY_LS = "wealthPlanner.dropboxKey", TOKENS_LS = "wealthPlanner.dropbox", PKCE_SS = "wealthPlanner.dropboxPkce";
 var PATH = "/wealth-planner-sync.json";

@@ -30,8 +30,9 @@ function malformed(raw){
 
 // Read one imported amount. A decimal comma is a decimal point ("12,50" is 12.50, not
 // 1,250); a single comma followed by exactly three digits is a thousands separator
-// ("1,234" is 1234); when both separators appear the last one is the decimal
-// ("1.234,56" is 1234.56, "1,234.56" is 1234.56). An accounting negative in
+// ("1,234" is 1234) — unless the first group starts with 0, in which case "0,123"
+// is ambiguous (0.123 or 123) and is an error for the preview to flag; when both
+// separators appear the last one is the decimal ("1.234,56" is 1234.56, "1,234.56"
 // parentheses is negative, and so is a leading or trailing minus. Anything the parser
 // cannot read cleanly — "12.3.4", "12.5a", a lone comma — is an error, never a silent
 // truncation to a plausible-looking number.
@@ -92,6 +93,11 @@ export function parseAmount(raw){
   // a thousands separator ("1,234" is 1234, "12,345" is 12345); otherwise the last
   // separator is the decimal point ("12,50" is 12.50, "1.234" is 1.234).
   if(stripped.indexOf(",") !== -1 && parts[1].length === 3 && parts[0].length <= 3){
+    // Item 290: "0,123" is ambiguous, not a thousands group — no formatter writes
+    // 123 as "0,123", while as a decimal comma it is 0.123. Either reading is a
+    // plausible-looking number, so neither is guessed: it is an error, and the
+    // preview flags the row instead of importing 1000x wrong.
+    if(parts[0].charAt(0) === "0") return { error: "\"" + String(raw).trim() + "\" could be " + parts[0] + "." + parts[1] + " or " + Number(parts[0] + parts[1]) + " — check the amount" };
     return { value: sign * Number(parts[0] + parts[1]) };
   }
   return { value: sign * Number(parts[0] + "." + parts[1]) };
@@ -250,11 +256,11 @@ export function detectCsvDelimiter(text){
 }
 
 // Read a file's bytes as text. A BOM says the encoding outright (UTF-8, UTF-16LE,
-// UTF-16BE); without one, strict UTF-8 is tried first and Windows-1252 is the
-// fallback — a Latin-1 bank export's "Café" reads as Café, not "Caf�". The result
-// says which encoding was used and whether it was a guess, so the preview can say
-// so plainly instead of showing garbled words in silence. A leading BOM is
-// stripped either way: it is not part of the first cell.
+// UTF-16BE); without one, BOM-less UTF-16 is sniffed from its null bytes, then strict
+// UTF-8 is tried and Windows-1252 is the fallback — a Latin-1 bank export's "Café"
+// reads as Café, not "Caf�". The result says which encoding was used and whether it
+// was a guess, so the preview can say so plainly instead of showing garbled words
+// in silence. A leading BOM is stripped either way: it is not part of the first cell.
 export function decodeImportBytes(bytes){
   var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
   function stripBom(s){ return s.charAt(0) === "\uFEFF" ? s.slice(1) : s; }
@@ -267,11 +273,32 @@ export function decodeImportBytes(bytes){
   if(b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF){
     return { text: stripBom(new TextDecoder("utf-16be").decode(b.subarray(2))), encoding: "UTF-16", guessed: false };
   }
+  // Item 292: BOM-less UTF-16. Pure-ASCII UTF-16LE decodes "successfully" as UTF-8
+  // (null bytes are valid UTF-8), and non-ASCII UTF-16LE fails strict UTF-8 and
+  // lands in Windows-1252 — either way garbled. So null bytes are sniffed before
+  // the UTF-8 attempt: in UTF-16LE the high byte of every Latin-1 character is
+  // 0x00 (odd positions in the byte stream), in UTF-16BE the low byte is (even
+  // positions). A file whose nulls sit mostly on one parity is UTF-16; a stray
+  // null or two in a UTF-8 file is not.
+  var sniffed = sniffUtf16(b);
+  if(sniffed) return { text: stripBom(new TextDecoder(sniffed).decode(b)), encoding: "UTF-16", guessed: true };
   try {
     return { text: stripBom(new TextDecoder("utf-8", { fatal: true }).decode(b)), encoding: "UTF-8", guessed: false };
   } catch(e){
     return { text: stripBom(new TextDecoder("windows-1252").decode(b)), encoding: "Windows-1252", guessed: true };
   }
+}
+
+function sniffUtf16(b){
+  if(b.length < 4) return null;
+  var n = Math.min(b.length, 512), evenNull = 0, oddNull = 0, even = 0, odd = 0;
+  for(var i = 0; i < n; i++){
+    if(i % 2 === 0){ even++; if(b[i] === 0) evenNull++; }
+    else { odd++; if(b[i] === 0) oddNull++; }
+  }
+  if(odd && oddNull / odd >= 0.5 && evenNull / even <= 0.1) return "utf-16le";
+  if(even && evenNull / even >= 0.5 && oddNull / odd <= 0.1) return "utf-16be";
+  return null;
 }
 
 // A name with only trivial differences removed — accents folded ("Café" is "cafe"),

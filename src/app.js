@@ -1,6 +1,6 @@
 import { wireFolds } from "./lib/folds.js";
 // v3.202.0 (item 233): first, so it is listening before any other module runs.
-import { state, startupStorageRecovery, persist } from "./state.js";
+import { state, startupStorageRecovery, persist, commit } from "./state.js";
 import { confirmDialog } from "./lib/dialogs.js";
 import { localDateStr } from "./lib/format.js";
 import { showToast } from "./lib/toast.js";
@@ -279,7 +279,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   // revisited after setup, so the URL alone is never permission to discard saved data.
   var entryQuery = new URLSearchParams(location.search);
   var wantsSample = entryQuery.get("mock") === "1";
-  function fillSample(){ buildDemoState(entryQuery.get("webllm") === "1"); renderAll(); persist(); showToast("Sample data generated"); offerTour(); }
+  function fillSample(){ buildDemoState(entryQuery.get("webllm") === "1"); renderAll(); commit(["*"]); showToast("Sample data generated"); offerTour(); }
   if(wantsSample && !hasRealUserData()) fillSample();
   else if(wantsSample) queueMicrotask(function(){
     confirmDialog("Replace this household with sample data? Export a backup first to keep your data.", {title:"Use sample data",accept:"Replace with sample",danger:true})

@@ -14,7 +14,7 @@ import { focusOnOpen } from "../lib/formfocus.js";
 import { readNumberField, markField, readInput } from "../lib/validate.js";
 import { confirmDialog, textDialog } from "../lib/dialogs.js";
 import { redraw } from "../lib/views.js";
-import { state, persist, commit, genId } from "../state.js";
+import { state, commit, genId } from "../state.js";
 import { openAccounts, balanceEditing, renderCashHistory } from "./accounts.js";
 import { renderEmergencyFund, existingEmergencyGoal } from "./emergency.js";
 import { renameAccountEverywhere } from "./expenses-lines.js";
@@ -206,7 +206,7 @@ export function wireGoals(){  // ---------------- Accounts → Emergency fund (v
     if(m){
       if(!state.emergency) state.emergency = {};
       state.emergency.months = Number(m.getAttribute("data-ef-months"));
-      persist(); renderEmergencyFund();
+      commit(["emergency"]); renderEmergencyFund();
       return;
     }
     if(e.target.closest("[data-ef-goal]")){

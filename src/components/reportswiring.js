@@ -8,7 +8,7 @@ import { shareTableCsv, exportTableCsv } from "../lib/backup.js";
 import { localDateStr } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
 import { showFormDialog } from "../lib/formfocus.js";
-import { state, persist, commit } from "../state.js";
+import { state, commit } from "../state.js";
 import { monthDetailUi, shownMonth as mdShownMonth } from "./monthdetail.js";
 import { renderMonthReview } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showTaxSubpage, syncReportRoute } from "./nav.js";
@@ -201,8 +201,8 @@ export function wireReports(){
     var saved = e.target.closest("[data-report-saved]");
     if(saved){ if(openSavedReport(saved.getAttribute("data-report-saved"))){ rememberReport(reportShown.key); renderReports(); syncReportRoute(); } return; }
     var unpin = e.target.closest("[data-report-unpin]");
-    if(unpin){ unpinReport(unpin.getAttribute("data-report-unpin")); persist(); renderReports(); return; }
-    if(e.target.closest("[data-report-pin]")){ var pinned = pinReport(); if(pinned){ persist(); showToast("Pinned: " + pinned.name); } else showToast("Already pinned."); renderReports(); return; }
+    if(unpin){ unpinReport(unpin.getAttribute("data-report-unpin")); commit(["savedReports"]); renderReports(); return; }
+    if(e.target.closest("[data-report-pin]")){ var pinned = pinReport(); if(pinned){ commit(["savedReports"]); showToast("Pinned: " + pinned.name); } else showToast("Already pinned."); renderReports(); return; }
     // v3.118.0: a group row opens (or closes) the transactions behind it.
     var drill = e.target.closest("[data-rf-drill]");
     if(drill){

@@ -215,6 +215,36 @@ test("a date printed with its year is never an assumed one", function(){
   assert.equal(r.assumedYear, null);
 });
 
+// Item 291: a yearless statement with nothing to date it — no statement period, no
+// month heading, no full date anywhere — has its year unknown, even though the rows
+// still have to be placed somewhere (the current calendar year) to be readable at
+// all. The preview shows the year as unknown instead of presenting that fallback
+// as fact.
+test("a yearless statement with nothing to date it has its year unknown", function(){
+  var lines = [
+    L(1, 700, [[58, 78, "Date"], [90, 140, "Transaction"], [362, 383, "Debit"], [411, 433, "Credit"], [499, 528, "Balance"]]),
+    L(1, 680, [[58, 200, "13 Jul Direct Credit BANK ONE"]]),
+    L(1, 670, [[90, 130, "DIVIDEND"], [418, 433, "20.00"], [502, 528, "70.00 CR"]])
+  ];
+  var r = statementFromLines(lines);
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.yearUnknown, true);
+  // The row is still placed — with the year before the current one, which is what
+  // placeYear falls back to with nothing to anchor on — so it can be re-dated once
+  // the person picks a year; the unknown flag is what the preview shows.
+  assert.equal(r.rows[0].date, (new Date().getFullYear() - 1) + "-07-13");
+  assert.equal(r.rows[0].assumedYear, new Date().getFullYear() - 1);
+  assert.equal(r.assumedYear, new Date().getFullYear() - 1);
+  // The same rows under a month heading are dated, not unknown.
+  var headed = [
+    L(1, 720, [[60, 160, "Jul 2026"]]),
+    L(1, 700, [[58, 78, "Date"], [90, 140, "Transaction"], [362, 383, "Debit"], [411, 433, "Credit"], [499, 528, "Balance"]]),
+    L(1, 680, [[58, 200, "13 Jul Direct Credit BANK ONE"]]),
+    L(1, 670, [[90, 130, "DIVIDEND"], [418, 433, "20.00"], [502, 528, "70.00 CR"]])
+  ];
+  assert.equal(statementFromLines(headed).yearUnknown, false);
+});
+
 test("the bundled PDF decoder reads bank statement bytes into dated debits and credits", async t => {
   // PDF.js constructs a matrix when loading its renderer. Extracting text never uses it.
   if(typeof globalThis.DOMMatrix === "undefined"){

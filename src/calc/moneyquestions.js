@@ -125,7 +125,7 @@ function dateWords(raw, base, today, yearWindow, household){
     .replace(/\bsince payday\b/gi,(_text,offset,input)=>{
       checkModifier(input,offset);
       const last = scheduledPayLines(household,today)
-        .map(line=>lastPayDate(line,household.transactions || [],today)).filter(Boolean).sort()[0];
+        .map(line=>lastPayDate(line,household.transactions || [],today)).filter(Boolean).sort().at(-1);
       if(!last){ invalid = true; return " "; }
       return takeWindow(last,today);
     })
@@ -549,7 +549,7 @@ function answerBalances(text, household, today, accountOf){
     }
     return { label, value:"No current balance" };
   });
-  const detail = "Balances use recorded snapshots and any later transactions logged here." +
+  const detail = "Balances use recorded snapshots and transactions dated after the snapshot. Transactions on the snapshot date are excluded." +
     (ledgerFallback.length ? " " + new Intl.ListFormat("en-AU").format(ledgerFallback) + (ledgerFallback.length===1 ? " has" : " have") +
       " no recorded balance — the figure shown is what has been spent on the card since then, not a balance." : "");
   return reply(named ? named.name+" balance" : "Account balances", detail, rows, source,
@@ -567,22 +567,17 @@ function answerIncome(household, win, incomeLabels, account, sourceKeys){
     {kind:"transactions",direction:"in",from:win.start,to:win.end,account:account?.name});
 }
 
-// "from rent" / "from my job" name an income source, not an account: match the
-// words against the income targets and answer for that source alone. A job is
-// take-home pay; anything else matches a word in the target's label. Null
-// when no source is named — the whole income, as before.
-function incomeSourceKeys(text, incomeLabels){
-  const targets = incomeLabels?.() || [];
-  if(!targets.length) return null;
-  const words = tidyText(text).split(" ").filter(Boolean);
-  const job = words.some(word=>["job","salary","salaries","wages","wage","paycheck","paycheque"].includes(word));
+function incomeSourceKeys(source, incomeLabels){
+  const words = tidyText(source).replace(/^(?:my|our|the) /,"").replace(/ please$/,"").split(" ");
+  const jobs = new Set(["job","salary","salaries","wages","wage","paycheck","paycheque"]);
   const matched = new Set();
-  for(const target of targets){
+  for(const target of incomeLabels?.() || []){
     const label = tidyText(target.label || "");
-    if(job && /salary|take home pay|wages/.test(label)){ matched.add(target.key); continue; }
-    if(label.split(" ").filter(word=>word.length>=4).some(word=>words.includes(word))) matched.add(target.key);
+    const labelWords = label.split(" ");
+    const isJob = target.kind === "net" || /\b(?:salary|take home pay|wages)\b/.test(label);
+    if(words.every(word=>labelWords.includes(word) || (jobs.has(word) && isJob))) matched.add(target.key);
   }
-  return matched.size ? matched : null;
+  return matched;
 }
 
 function rankedPurchases(rows, splits, nameOf, smallest){
@@ -618,21 +613,31 @@ function answerBills(text, household, lines, today){
   const overdue = /\boverdue\b/.test(text);
   const tomorrow = /\btomorrow\b/.test(text) && !byPayday && !overdue;
   const days = text.match(/\bnext (\d{1,3}) days?\b/);
-  const start = tomorrow ? addDays(today,1) : today;
-  // "This week" runs today through Sunday; on a Sunday the remainder is 0,
-  // which would collapse the window to today alone, so it means the coming week.
-  const weekEnd = /\bthis week\b/.test(text) ? (7-weekdayOf(today))%7 || 7 : null;
-  // "This weekend" runs today through Sunday; "next weekend" the Sunday after.
-  // "Next week" is the coming 7 days — the same window the prompt already suggests.
-  const weekendEnd = /\bthis weekend\b/.test(text) ? (7-weekdayOf(today))%7 :
-    /\bnext weekend\b/.test(text) ? (7-weekdayOf(today))%7+7 : null;
-  let through = overdue || /\btoday\b/.test(text) ? 0 : tomorrow ? 1 : days ? Number(days[1]) : weekEnd ?? weekendEnd ?? 7;
+  const weekday = weekdayOf(today);
+  const thisSunday = (7-weekday)%7;
+  const nextWeek = /\bnext week\b/.test(text);
+  const weekend = text.match(/\b(this|next) weekend\b/);
+  const endOfWeekend = weekend ? thisSunday + (weekend[1]==="next" ? 7 : 0) : null;
+  const weekEnd = /\bthis week\b/.test(text) ? thisSunday || 7 : nextWeek ? thisSunday + 7 : null;
+  let start = today;
+  let through = 7;
+  if(overdue || /\btoday\b/.test(text)) through = 0;
+  else if(tomorrow){ start = addDays(today,1); through = 1; }
+  else if(days) through = Number(days[1]);
+  else if(endOfWeekend != null){
+    start = addDays(today,Math.max(0,endOfWeekend-1));
+    through = endOfWeekend;
+  }else if(weekEnd != null){
+    if(nextWeek) start = addDays(today,thisSunday+1);
+    through = weekEnd;
+  }
   let payday;
   if(byPayday){
     payday = scheduledPayLines(household,today)
       .map(line=>nextPayDate(line,household.transactions || [],today)).filter(Boolean).sort()[0];
     if(!payday) return reply("There’s no scheduled payday to use", "Set a pay schedule in Money → Income, or ask what’s due in the next 7 days.",[],{ kind:"income" },
       {intent:"bills",month:today.slice(0,7)});
+    start = today;
     through = daysUntil(payday,today)-1;
   }
   if(through > 31 || through < -1) return reply("Choose a shorter bill window", "Ask about the next 1 to 31 days, or open the Bills calendar.",[],{ kind:"bills" },
@@ -1375,14 +1380,14 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const inheritedWindow = pairWindow || dates.window || (follow && !explicitDates ? prior.window : null);
   const availableAccounts = ()=> (household.accounts || []).filter(account=>account?.name);
   if(intent === "income"){
-    // The old guard rejected any "from|on|for|in + word" as a supposed
-    // account qualifier; accountQualifier above already took the real account
-    // names, so what is left in the text is a source ("from rent", "from my
-    // job"), not an account — answer it, filtered to that source.
     if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected|will)\b/.test(text)) return fallback(false);
-    const context = {intent,month,window:inheritedWindow,scope:null,account};
+    const requestedSource = text.match(/\bfrom (.+)$/)?.[1];
+    if(!requestedSource && !account && /\b(?:on|for|in|money hit) \S/.test(text.replace(/\bmoney in\b/,""))) return fallback(false);
+    const sourceKeys = requestedSource ? incomeSourceKeys(requestedSource,incomeLabels) : follow ? prior.incomeSourceKeys : null;
+    const context = {intent,month,window:inheritedWindow,scope:null,account,incomeSourceKeys:sourceKeys ? [...sourceKeys] : null};
     if(missingAccount) return askForAccount(selection,availableAccounts(),context);
-    const answer = answerIncome(household,win,incomeLabels,account,incomeSourceKeys(text,incomeLabels));
+    if(requestedSource && !sourceKeys?.size) return reply("Which income source did you mean?", "Use the name from Money → Income.",[],{kind:"income"});
+    const answer = answerIncome(household,win,incomeLabels,account,sourceKeys ? new Set(sourceKeys) : null);
     answer.detail += slashNote;
     answer.context = context;
     return answer;
@@ -1455,7 +1460,7 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const nameOf = row=>transactionDisplayName(row,lines);
   const householdCosts = kind === "budget" || scope?.kind === "group";
   const all = spendingTransactions(householdCosts ? { ...household, transactions:budgetTransactions(household) } : household);
-  const splits = kind==="largest" || scope?.kind==="merchant" ? splitPurchases(household.transactions,accountOf) : new Map();
+  const splits = kind==="largest" || kind==="smallest" || scope?.kind==="merchant" ? splitPurchases(household.transactions,accountOf) : new Map();
   const inScope = row=>!scope || (scope.kind === "group" ? monthKindOfTx(row,lineMap) === scope.value :
     scope.kind === "line" ? scope.ids.includes(row.linkedExpenseId) : scope.kind === "merchant" ?
       matchesCashflowMerchant({ label:nameOf(row), purchaseName:splits.get(row.splitGroup)?.what },scope.value) : categoryOf(row) === scope.value);

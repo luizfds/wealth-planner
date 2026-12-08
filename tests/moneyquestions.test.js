@@ -1019,7 +1019,7 @@ test("P3: a weekday pair shifts into the explicit window instead of answering th
   assert.match(refused.detail,/from 23 Nov to 24 Nov/);
 });
 
-test("P4: a balance recorded today reflects today's spending, and an older snapshot keeps its same-day movements out",()=>{
+test("P4: date-only snapshots exclude same-day movements regardless of when they are viewed",()=>{
   const household = (snapshotDate, txnDate)=>({
     accounts:[{id:"acct1",name:"Everyday Account",type:"everyday",link:"asset:cash1"}],
     assets:[{id:"cash1",what:"Cash",category:"Cash",amount:7000,history:[{date:snapshotDate,value:7000}]}],
@@ -1027,7 +1027,7 @@ test("P4: a balance recorded today reflects today's spending, and an older snaps
     incomeLog:[], transfers:[]
   });
   const balance = (h)=>rolledBalances(h.accounts,{household:h,today:"2026-12-06",accountOf:r=>r.account||""})[0];
-  assert.deepEqual(balance(household("2026-12-06","2026-12-06")),{balance:6950,recorded:7000,date:"2026-12-06",moved:-50,count:1});
+  assert.deepEqual(balance(household("2026-12-06","2026-12-06")),{balance:7000,recorded:7000,date:"2026-12-06",moved:0,count:0});
   assert.deepEqual(balance(household("2026-12-05","2026-12-06")),{balance:6950,recorded:7000,date:"2026-12-05",moved:-50,count:1});
   // A snapshot from a month ago: its same-day movement may predate it, so it stays out.
   assert.deepEqual(balance(household("2026-11-05","2026-11-05")),{balance:7000,recorded:7000,date:"2026-11-05",moved:0,count:0});
@@ -1061,6 +1061,10 @@ test("P6: income answers by source, and 'receive' is an income word in the prese
   const job = answerMoneyQuestion("How much did I earn from my job last month?",opts);
   assert.equal(job.title,"$13,275.64 received");
   assert.deepEqual(job.rows.map(row=>row.label),["Alex — take-home pay","Sam — take-home pay"]);
+  const unknown = answerMoneyQuestion("How much did I receive from dividends last month?",opts);
+  assert.equal(unknown.title,"Which income source did you mean?");
+  const follow = answerPipQuestion("And this month?",opts,rent.context).answer;
+  assert.deepEqual(follow.context.incomeSourceKeys,["rent:demo-ip"]);
   const all = answerMoneyQuestion("How much did I receive last month?",opts);
   assert.equal(all.title,"$15,653.34 received");
   // "receive" in the present tense reaches the income branch — with nothing
@@ -1095,6 +1099,12 @@ test("P8: smallest/cheapest purchases and per-day / per-week averages never answ
   assert.equal(smallest.title,"Smallest purchases");
   assert.deepEqual(smallest.rows[0],{label:"City Transit · 5 Dec 2026",value:"$40.51"});
   assert.deepEqual(smallest.rows[1],{label:"Friday’s takeaway · 4 Dec 2026",value:"$42.00"});
+  const split = {date:"2026-12-05",what:"Split purchase",splitGroup:"test-smallest",account:"Everyday Account"};
+  const splitOpts = {...opts,household:{...opts.household,transactions:[
+    {...split,amount:5},{...split,amount:95},{date:"2026-12-05",what:"Single purchase",amount:10}
+  ]}};
+  const ranked = answerMoneyQuestion("What was my smallest purchase this month?",splitOpts);
+  assert.deepEqual(ranked.rows.map(row=>row.value),["$10.00","$100.00"]);
   assert.equal(answerMoneyQuestion("What was my cheapest purchase this month?",opts).title,"Smallest purchases");
   // $1,638.32 over the 6 days of December so far.
   assert.equal(answerMoneyQuestion("How much did I spend each day this month?",opts).title,"$273.05 a day");
@@ -1113,9 +1123,10 @@ test("P9: weekends, fortnights, since-payday and last Christmas answer, and bill
   assert.equal(fortnight.title,"$2,718.74 spent");
   assert.equal(fortnight.source.from,"2026-11-23");
   assert.equal(fortnight.source.to,"2026-12-06");
+  opts.household.transactions.push({date:"2026-11-15",what:"Before the latest payday",amount:100});
   const sincePay = answerMoneyQuestion("How much did I spend since payday?",opts);
   assert.equal(sincePay.title,"$4,231.91 spent");
-  assert.equal(sincePay.source.from,"2026-11-15");
+  assert.equal(sincePay.source.from,"2026-11-16");
   const christmas = answerMoneyQuestion("How much did I spend last Christmas?",opts);
   assert.equal(christmas.title,"$694.42 spent");
   assert.equal(christmas.source.from,"2025-12-25");
@@ -1123,10 +1134,16 @@ test("P9: weekends, fortnights, since-payday and last Christmas answer, and bill
   const sinceFriday = answerMoneyQuestion("How much did I spend since last Friday?",opts);
   assert.equal(sinceFriday.title,"$377.31 spent");
   assert.equal(sinceFriday.source.from,"2026-12-04");
-  // Bills: "next week" is the coming 7 days, and the follow-up reuses it.
+  // Bills use the requested calendar window and keep it on follow-up.
   const bills = answerPipQuestion("What bills are due next week?",opts).answer;
   assert.equal(bills.title,"$785.00 across 2 bills");
-  assert.match(bills.detail,/from 6 Dec to 13 Dec 2026/);
+  assert.match(bills.detail,/from 7 Dec to 13 Dec 2026/);
+  const monday = demoOpts("2026-12-07",household.home["Renting"]);
+  const thisWeekend = answerPipQuestion("What bills are due this weekend?",monday).answer;
+  assert.match(thisWeekend.detail,/from 12 Dec to 13 Dec 2026/);
+  assert.ok(thisWeekend.rows.every(row=>!/9 Dec|10 Dec/.test(row.label)));
+  const nextWeekend = answerPipQuestion("And next weekend?",monday,thisWeekend.context).answer;
+  assert.match(nextWeekend.detail,/from 19 Dec to 20 Dec 2026/);
   assert.equal(bills.context.intent,"bills");
   assert.equal(answerPipQuestion("And next week?",opts,bills.context).answer.title,"$785.00 across 2 bills");
   // Balances: the follow-up reaches the balances answer again.

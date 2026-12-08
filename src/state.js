@@ -1,3 +1,4 @@
+import { genId, randomIdSuffix } from "./lib/ids.js";
 import { hasSharedActivity, normaliseEventSharing, sharingFor } from "./calc/eventsplits.js";
 import { STORAGE_KEY, HOME_CATEGORIES, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, OLD_DEFAULT_REG_FEES, INVEST_LEG_TYPES, DEFAULT_CATEGORIES, IP_CATEGORY } from "./constants.js";
 import { showToast } from "./lib/toast.js";
@@ -55,7 +56,7 @@ export function defaultInvestConfig(assetType){
 }
 
 export function deepClone(o){ return JSON.parse(JSON.stringify(o)); }
-export function genId(prefix){ return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+export { genId };
 
 // Fills in a Shares-holding asset's quantity/price/avgCost/market/symbol from whatever it had
 // before (a plain dollar amount, most commonly) — used both by migrateState() below for
@@ -113,6 +114,7 @@ export function defaultState(){
     // #305: observations put away — {adviceId: the title it had}. One comes back when its title (its figures) changes.
     noticesDismissed: {},
     dismissedBillOccurrences: {},
+    offsetPlanning: { accounts: {}, loans: {}, decisions: {} },
     // Budget → Tidy up (calc/tidy.js): {"<merchant>|<lineId>": true} — a merchant someone said belongs on that line.
     tidyOk: {},
     // What the bank-import review screen has been taught: {id, match, linkedExpenseId, category,
@@ -1146,6 +1148,13 @@ export var MIGRATION_STEPS = [
   { n: 57, name: "eligible dependent children for the Medicare levy", run: function(s){
     var children = Number(s.tax.medicareDependentChildren);
     s.tax.medicareDependentChildren = Number.isInteger(children) && children > 0 ? children : 0;
+  } },
+  { n: 58, name: "offset terms and planning decisions", run: function(s){
+    const config = s.offsetPlanning;
+    s.offsetPlanning = Object.fromEntries(["accounts", "loans", "decisions"].map(key => {
+      const value = config?.[key];
+      return [key, value && typeof value === "object" && !Array.isArray(value) ? value : {}];
+    }));
   } }
 ];
 
@@ -1373,7 +1382,7 @@ export function saveTabMerge(review, merged){
 export function deviceId(){
   try{
     var id = localStorage.getItem("wealthPlanner.deviceId");
-    if(!id){ id = "dev" + Math.random().toString(36).slice(2, 10); localStorage.setItem("wealthPlanner.deviceId", id); }
+    if(!id){ id = "dev" + randomIdSuffix(); localStorage.setItem("wealthPlanner.deviceId", id); }
     return id;
   }catch(e){ return "unknown"; }
 }
@@ -1463,6 +1472,12 @@ export function commit(touched, opts){
   notifyCommit(t, opts?.views);
   return t;
 }
+export function updateOffsetPlanning(patch){
+  const previous = state.offsetPlanning;
+  state.offsetPlanning = { ...previous, ...patch };
+  commit(["offsetPlanning"], { rollback: () => { state.offsetPlanning = previous; } });
+}
+
 export function setStatus(ok, text){
   document.getElementById("statusDot").className = "status-dot" + (ok ? "" : " warn");
   document.getElementById("statusText").textContent = text;

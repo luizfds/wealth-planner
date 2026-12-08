@@ -1,3 +1,4 @@
+import { genId as defaultId } from "../lib/ids.js";
 import { parseAmountInput } from "../lib/format.js";
 import { state } from "../state.js";
 import { periodsOf } from "./ledger.js";
@@ -327,7 +328,7 @@ export function matchPerson(name, people){
 }
 export function mergeTaxYearFile(data, people, opts){
   opts = opts || {};
-  var genId = opts.genId || function(p){ return p + Math.random().toString(36).slice(2, 9); };
+  var genId = opts.genId || defaultId;
   if(!data || data.kind !== TAX_YEAR_FILE_KIND) throw new Error("Not a tax year file");
   var fy = Number(data.fy);
   if(!(fy > 2000)) throw new Error("The file has no financial year");

@@ -1264,7 +1264,7 @@ export function computePersonTax(person, opts){
     manualSacrifice = 0; autoSacrifice = 0; sacrifice = 0;
   }
   // The selected financial year's bank interest can be used in both estimates.
-  var interest = interestIncome(fy, person);
+  var interest = interestIncome(fy, person) + (Number(opts?.planningInterest?.[person]) || 0);
   if(yearMode && !withoutRental){
     // The rent schedule for that year: actuals typed from the year's documents, the model for any
     // line left blank, and that year's borrowing costs and depreciation rather than this year's.
@@ -1272,6 +1272,7 @@ export function computePersonTax(person, opts){
       return sum + rentalSchedule(p, fy).net * (propertyOwnershipPct(p, person, people) / 100);
     }, 0);
   }
+  if(!withoutRental) ipShare += Number(opts?.planningRental?.[person]) || 0;
   // v3.47.0: the year's flagged budget lines, each of which can be left out, plus typed claims.
   var yearDed = yearMode ? yearDeductions(fy, person, deductibleItems ? deductionRows(deductibleItems, person) : []) : null;
   if(yearDed){

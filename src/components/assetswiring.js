@@ -1,3 +1,4 @@
+import { wireOffsetPlanner } from "./offsetplanner.js";
 // ---------------- Investments, wired (v3.206.1, item 237) ----------------
 //
 // Investments' rows (assets, shares, super), debts, the Offsets tab, "Showing <person>", lots, payouts,
@@ -273,6 +274,7 @@ defineSavedValue("v-purchaseprice", function(it){ return it.purchasePrice; });
 defineSavedValue("v-deprate", function(it){ return it.depreciationRate; });
 
 export function wireAssets(){
+  wireOffsetPlanner();
   document.getElementById('netWorthPanel').addEventListener('change', function(e){
     if(e.target.matches('[data-funding-scenario]')){
       purchaseDisplay.scenario = e.target.value;

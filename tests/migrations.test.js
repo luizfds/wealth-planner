@@ -620,3 +620,12 @@ test("step 57: preserves an explicit child count and defaults older households t
     assert.equal(migrateState({ tax: { medicareDependentChildren: invalid } }).tax.medicareDependentChildren, 0);
   }
 });
+
+test("step 58: supplies planning defaults and preserves saved decisions", () => {
+  const older = {};
+  step(58).run(older);
+  assert.deepEqual(older.offsetPlanning, { accounts: {}, loans: {}, decisions: {} });
+  older.offsetPlanning.decisions["bill:example"] = { status: "dismissed" };
+  step(58).run(older);
+  assert.equal(older.offsetPlanning.decisions["bill:example"].status, "dismissed");
+});

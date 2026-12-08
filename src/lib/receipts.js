@@ -1,3 +1,4 @@
+import { genId } from "./ids.js";
 // ---------------- Receipts' files on this device (v3.170.0, item 201) — calc/receipts.js decides ----------------
 //
 // The bytes of each receipt, in IndexedDB (its own database, so clearing it never touches sync's or
@@ -24,7 +25,7 @@ function store(mode, fn){
     };
   });
 }
-function newId(){ return "rc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function newId(){ return genId("rc"); }
 const fileTypesByExtension = { pdf:"application/pdf", png:"image/png", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif",
   webp:"image/webp", heic:"image/heic", heif:"image/heif" };
 

@@ -1,3 +1,4 @@
+import { genId } from "../lib/ids.js";
 import { spendingTransactions } from "../calc/propertymoney.js";
 import { isSimple } from "../lib/mode.js";
 import { canShareCsv } from "../lib/backup.js";
@@ -326,7 +327,7 @@ export function pinReport(){
   if(rep.reviewMonth) frame.reviewMonth = rep.reviewMonth;
   var name = savedReportName(rep, frame);
   if(state.savedReports.some(function(r){ return r.name === name && r.key === reportShown.key; })) return null;
-  var saved = { id: "rp" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name, key: reportShown.key, frame: frame };
+  var saved = { id: genId("rp"), name: name, key: reportShown.key, frame: frame };
   state.savedReports.push(saved);
   return saved;
 }

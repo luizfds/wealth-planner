@@ -1,3 +1,4 @@
+import { genId } from "../lib/ids.js";
 import { state } from "../state.js";
 import { periodsOf, isActiveOn, resolveSharedAmount } from "./ledger.js";
 import { scenarioTotals } from "./engine.js";
@@ -152,7 +153,7 @@ export function setLeanLevel(line, scenario, level){
   var base = Number(line.amount) || 0;
   if(line.id == null) return;
   if(level === "keep"){ setAmountChange(scenario, line.id, null, undefined, state); return; }
-  setAmountChange(scenario, line.id, level === "pause" ? 0 : Math.round(base / 2 * 100) / 100, function(){ return "chg" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }, state);
+  setAmountChange(scenario, line.id, level === "pause" ? 0 : Math.round(base / 2 * 100) / 100, function(){ return genId("chg"); }, state);
 }
 // What the lean settings change in a scenario: what a normal month leaves with and without them.
 export function leanEffect(scenario, opts){

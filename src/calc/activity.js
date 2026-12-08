@@ -1,3 +1,4 @@
+import { genId } from "../lib/ids.js";
 // ---------------- Who changed what (v3.171.0, item 202) ----------------
 //
 // Two people syncing could see that the numbers moved but not who moved them. Each device now says
@@ -83,7 +84,7 @@ export function diffForLog(before, after){
 export function entriesFor(changes, opts){
   opts = opts || {};
   var at = opts.at || new Date().toISOString();
-  var mk = function(e){ return Object.assign({ id: opts.idFactory ? opts.idFactory() : "a" + Math.random().toString(36).slice(2, 10), at: at, by: opts.by || "", device: opts.device || "" }, e); };
+  var mk = function(e){ return Object.assign({ id: opts.idFactory ? opts.idFactory() : genId("a"), at: at, by: opts.by || "", device: opts.device || "" }, e); };
   var groups = {};
   changes.forEach(function(c){ var k = c.section + "|" + c.kind; (groups[k] = groups[k] || []).push(c); });
   var out = [];

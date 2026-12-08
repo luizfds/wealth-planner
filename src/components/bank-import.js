@@ -1,3 +1,4 @@
+import { genId as defaultId } from "../lib/ids.js";
 import { eventPaymentSchedule } from "../calc/liquidity.js";
 import { canReviewBankBalance, recordBankStatement, setBankStatement } from "../calc/monthreview.js";
 import { availableEventBudgets, eventBudget, fileProject } from "../calc/projects.js";
@@ -44,7 +45,7 @@ var bankSaveRevision = 0, watchingBankSaves = false;
 export function setBankRead(read){ bankRead = read; }
 
 
-function genId(prefix){ return prefix + "_" + Math.random().toString(36).slice(2, 10); }
+function genId(prefix){ return defaultId(prefix + "_"); }
 
 // ---------------- Grouping ----------------
 // The single decision that makes this usable on a phone: one row per *merchant*, not one per

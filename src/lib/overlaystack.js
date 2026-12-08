@@ -1,3 +1,4 @@
+import { genId } from "./ids.js";
 // One page-like editor plus a question above it. Wiring owns popstate listeners; these functions
 // own only history entries and cleanup. Every close waiter belongs to its particular editor.
 import { trapSheetRoot } from "./sheetfocus.js";
@@ -12,7 +13,7 @@ function settle(overlay, closed){
 }
 export function pushActiveOverlay(onClose, replace, root){
   if(activeOverlay){ releaseOverlayTrap(activeOverlay); settle(activeOverlay, false); }
-  var overlay = { id: "editor-" + (++nextId) + "-" + Math.random().toString(36).slice(2), close: onClose, waiters: [], closing: false, entry: false,
+  var overlay = { id: genId("editor-" + (++nextId) + "-"), close: onClose, waiters: [], closing: false, entry: false,
     previous: history.state, url: location.href };
   activeOverlay = overlay;
   // A div-based sheet opts into focus containment by passing its mount root: the trap is

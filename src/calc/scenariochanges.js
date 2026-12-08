@@ -1,3 +1,4 @@
+import { genId } from "../lib/ids.js";
 // ---------------- Scenarios as sealed sandboxes (v3.172.0, item 207) ----------------
 //
 // The household is the only truth, and every page shows it. A scenario lives on Plan → Scenarios:
@@ -103,7 +104,7 @@ export function setAmountChange(name, rowId, amount, idFactory, st){
 export function setLivesElsewhere(name, idFactory, st){
   if(livesElsewhere(name, st)) return;
   if(!st.scenarioChanges) st.scenarioChanges = {};
-  st.scenarioChanges[name] = changesFor(name, st).concat([{ id: idFactory ? idFactory() : "chg" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kind: "home" }]);
+  st.scenarioChanges[name] = changesFor(name, st).concat([{ id: idFactory ? idFactory() : genId("chg"), kind: "home" }]);
 }
 // Today's home lines, copied as a scenario's own home rows (a copy of the baseline starts from them).
 export function homeRowsFromBudget(st){

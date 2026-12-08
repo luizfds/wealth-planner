@@ -1,3 +1,4 @@
+import { genId, randomIdSuffix } from "./lib/ids.js";
 import { hasSharedActivity, normaliseEventSharing, sharingFor } from "./calc/eventsplits.js";
 import { STORAGE_KEY, HOME_CATEGORIES, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, OLD_DEFAULT_REG_FEES, INVEST_LEG_TYPES, DEFAULT_CATEGORIES, IP_CATEGORY } from "./constants.js";
 import { showToast } from "./lib/toast.js";
@@ -55,11 +56,7 @@ export function defaultInvestConfig(assetType){
 }
 
 export function deepClone(o){ return JSON.parse(JSON.stringify(o)); }
-function randomIdSuffix(){
-  const words = globalThis.crypto.getRandomValues(new Uint32Array(2));
-  return Array.from(words, word => word.toString(36).padStart(7, "0")).join("");
-}
-export function genId(prefix){ return prefix + Date.now().toString(36) + randomIdSuffix(); }
+export { genId };
 
 // Fills in a Shares-holding asset's quantity/price/avgCost/market/symbol from whatever it had
 // before (a plain dollar amount, most commonly) — used both by migrateState() below for

@@ -1,3 +1,4 @@
+import { genId } from "../lib/ids.js";
 import { parseCsvGrid } from "./pricesheet.js";
 import { lotsAverageCost, lotRemainingUnits } from "./tax.js";
 import { parseAmount, detectDateOrder, dateOrderAmbiguous, looksLikeDate, csvUnclosedQuote, detectCsvDelimiter } from "./importparse.js";
@@ -309,7 +310,7 @@ export function applyTrades(assets, plan, idFactory){
     if(!Array.isArray(a.lots)) a.lots = [];
     if(!Array.isArray(a.sales)) a.sales = [];
     p.newBuys.forEach(function(t){
-      a.lots.push({ id: idFactory ? idFactory() : "lot" + Math.random().toString(36).slice(2), date: t.date, units: t.units, price: t.price, brokerage: t.brokerage, soldUnits: 0, imported: true });
+      a.lots.push({ id: idFactory ? idFactory() : genId("lot"), date: t.date, units: t.units, price: t.price, brokerage: t.brokerage, soldUnits: 0, imported: true });
       lotsAdded++;
     });
     a.lots.sort(function(x, y){ return (x.date || "").localeCompare(y.date || ""); });

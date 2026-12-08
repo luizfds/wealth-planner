@@ -19,7 +19,7 @@ import { pdfLines } from "../lib/pdftext.js";
 import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
-import { BANK_DRAFT_KEY, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
+import { BANK_DRAFT_KEY, confirmSavedPdfDates, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
 import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
 import { keepUi } from "../lib/keepui.js";
@@ -521,6 +521,13 @@ export function wireImports(){
     if(loanPick){
       useLoanForStatement(loanPick.parentElement.querySelector("[data-bank-loanpick-sel]").value);
       renderBankImportPanel();
+      return;
+    }
+    if(e.target.closest("[data-bank-confirm-dates]")){
+      confirmSavedPdfDates();
+      renderBankImportPanel();
+      const next = document.querySelector("#bankImportConfirmBtn:enabled, .bank-import-actions [data-bank-draft-save]");
+      if(next instanceof HTMLElement) next.focus();
       return;
     }
     if(e.target.closest("[data-bank-draft-save]")){

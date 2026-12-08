@@ -10364,6 +10364,21 @@ const JOURNEYS = {
     await eventually(async () => await st(page, "state.transactions.length") === before + 5);
     const dates = await st(page, 'state.transactions.filter(t=>/EXAMPLE DECEMBER|EXAMPLE JANUARY/i.test(t.what || t.bankWhat)).map(t=>t.date).sort()');
     check(JSON.stringify(dates) === '["2024-12-31","2025-01-01"]', "the selected statement year did not preserve the year boundary: " + dates);
+    await page.setInputFiles("#bankImportFile", { name:"old-review.pdf", mimeType:"application/pdf", buffer:undated });
+    await year.waitFor({ state:"visible" });
+    await page.locator("[data-bank-draft-save]").click();
+    await page.evaluate(async () => {
+      const { BANK_DRAFT_KEY } = await import("/src/components/bank-import.js");
+      const draft = JSON.parse(localStorage.getItem(BANK_DRAFT_KEY));
+      delete draft.statement;
+      delete draft.reviewSavedPdfDates;
+      localStorage.setItem(BANK_DRAFT_KEY, JSON.stringify(draft));
+    });
+    await page.locator("#bankReviewDraft [data-bank-draft-resume]").click();
+    check(await confirm.isDisabled(), "a legacy PDF draft could be imported without reviewing its dates");
+    await page.locator("[data-bank-confirm-dates]").click();
+    check(await confirm.isEnabled(), "confirming the legacy PDF dates did not enable the import");
+    await page.locator("#bankImportCancelBtn").click();
 
   },
   // v3.208.0 (item 240): a property manager's statement dropped into the same import lands in its property's form.

@@ -294,6 +294,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
     statement: meta?.statement ?? previous?.statement ?? null,
     statementRows: meta?.statementRows ?? previous?.statementRows ?? null,
     yearAssumed: meta?.yearAssumed ?? previous?.yearAssumed ?? null,
+    reviewSavedPdfDates: meta?.reviewSavedPdfDates ?? previous?.reviewSavedPdfDates ?? false,
     duplicates: suggested.filter(function(r){ return r.duplicate; }),
     possibleDuplicates,
     matchChoices,
@@ -583,7 +584,7 @@ export function saveBankReviewDraft(fromInbox = false){
   const draft = { version:1, id:genId("bankdraft"), fileName:bankImport.fileName, rows:bankImport.rawRows,
     account:bankImport.account, dateOrder:bankImport.parsed.dateOrder, setBalance:bankImport.setBalance,
     fromInbox:!!(fromInbox || bankImport.draftFromInbox),
-    statement:bankImport.statement, yearAssumed:bankImport.yearAssumed,
+    statement:bankImport.statement, yearAssumed:bankImport.yearAssumed, reviewSavedPdfDates:bankImport.reviewSavedPdfDates,
     matchChoices:[...bankImport.matchChoices],
     propertyPayments:[...bankImport.propertyPayments],
     receiptSelections:[...bankImport.receiptSelections],
@@ -652,7 +653,9 @@ export function resumeBankReviewDraft(id){
     Array.isArray(entry) && typeof entry[0] === "string" && entry[1]?.target && ["match","new","skip"].includes(entry[1].action)));
   const statement = draft.statement ?? null;
   rebuildBankImport(parsed, draft.fileName, draft.rows, account, savedMatches, {
-    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed
+    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed,
+    // Older PDF drafts kept the parsed dates but no information about how they were chosen.
+    reviewSavedPdfDates:draft.reviewSavedPdfDates ?? (!Object.hasOwn(draft,"statement") && /\.pdf$/i.test(draft.fileName))
   });
   const optedIn = new Set(Array.isArray(draft.includedMaybes) ? draft.includedMaybes : []);
   if(optedIn.size){
@@ -989,6 +992,9 @@ export function setStatementAccount(name){
   rebuildReview(parseStatement(bankImport.rawRows, account, bankImport.parsed.dateOrder), account, choices);
 }
 export function setStatementBalanceOn(on){ if(bankImport) bankImport.setBalance = !!on; }
+export function confirmSavedPdfDates(){
+  if(bankImport) bankImport.reviewSavedPdfDates = false;
+}
 function receivedOptgroupHtml(g){
   var targets = incomeTargets();
   if(!targets.length) return "";
@@ -1578,11 +1584,14 @@ function bankImportActionsHtml(canImport){
   const pending = bankImport.possibleDuplicates.filter(row => bankMatchAction(row) === null).length;
   const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row)===null);
   return '<div class="bank-import-actions">' +
+    (canImport && bankImport.reviewSavedPdfDates
+      ? '<p class="ledger-note">This saved PDF review has no year information. Check the dates shown or reopen the original PDF to change them.</p>' +
+        '<button type="button" class="btn btn-sm" data-bank-confirm-dates>Confirm these dates</button>' : "") +
     (pending ? '<p class="ledger-note bank-match-pending" role="status">Review ' + pending +
       (splitPending ? (pending === 1 ? ' possible purchase match' : ' possible purchase matches') :
         (pending === 1 ? ' possible receipt match' : ' possible receipt matches')) + ' before importing.</p>' : '') +
     (canImport && (n || pending || reviewedStatementAccount()) ? '<button type="button" class="btn btn-sm btn-primary" id="bankImportConfirmBtn"' +
-      (pending || yearChoiceRequired() ? ' disabled' : '') + '>' + (pending && !n ? "Import statement" : label) + '</button>' : "") +
+      (pending || yearChoiceRequired() || bankImport.reviewSavedPdfDates ? ' disabled' : '') + '>' + (pending && !n ? "Import statement" : label) + '</button>' : "") +
     (canImport && bankImport.rawRows ? '<button type="button" class="btn btn-sm" data-bank-draft-save>Save review for later</button>' : '') +
     '<button type="button" class="btn btn-sm btn-ghost" id="bankImportCancelBtn">Cancel</button>' +
   '</div>';
@@ -1700,6 +1709,7 @@ function returnBankReceipts(moves){
 export function commitBankImport(inboxSource){
   if(!bankImport || bankImport.saveFailed) return { saved: false, ids: [], learned: 0, lineIds: [], linesCreated: 0 };
   if(yearChoiceRequired()) return { saved:false, problem:"Choose a statement year before importing." };
+  if(bankImport.reviewSavedPdfDates) return { saved:false, problem:"Confirm the dates shown before importing." };
   const propertyRows = [], staleBillMatches = [];
   let staleBuyingMatch = false;
   let staleInstalment = false;

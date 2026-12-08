@@ -11,6 +11,7 @@ export function compareCashStress(inputs, changes){
   return {
     baseline,
     trial,
+    monthlyCashAdjustments: trial.months.map((month, i) => Math.round((month.net - baseline.months[i].net) * 100) / 100),
     difference: baseline.startCash == null || !baseline.lowest || !trial.lowest ? null : trial.lowest.balance - baseline.lowest.balance
   };
 }

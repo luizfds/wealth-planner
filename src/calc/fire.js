@@ -161,6 +161,10 @@ export function simulateRetirementAt(retireAge, opts){
   var propertyByAge = opts.propertyByAge || retirementPropertyByAge(currentAge, opts.scenario, Math.max(95, opts.toAge || 0, retireAge));
   var accessible = split.accessible;
   var superValue = split.superValue;
+  // The what-if applies to the first year. Working cash changes land alongside normal
+  // savings; in retirement they change the funds available to pay that year's expenses.
+  const firstYearCashAdjustment = opts.firstYearCashAdjustment ?? 0;
+  const cashAtAge = age => age === currentAge ? firstYearCashAdjustment : 0;
   // v3.125.0: opts.returns — one real return per year from now — replaces the steady rate, for the
   // range of outcomes (calc/outcomes.js).
   var path = opts.returns;
@@ -170,7 +174,7 @@ export function simulateRetirementAt(retireAge, opts){
   for(var age = currentAge; age < retireAge; age++){
     var workingProperty = propertyByAge[age];
     if(workingProperty) accessible += workingProperty.proceeds;
-    accessible = accessible * (1 + rAt(age)) + annualSavings + (workingProperty ? workingProperty.workingAdjustment : 0);
+    accessible = accessible * (1 + rAt(age)) + annualSavings + cashAtAge(age) + (workingProperty ? workingProperty.workingAdjustment : 0);
     superValue = superValue * (1 + rAt(age)) + superContrib;
   }
   var accessibleAtRetire = accessible, superAtRetire = superValue;
@@ -181,7 +185,7 @@ export function simulateRetirementAt(retireAge, opts){
   for(var y = 0; y < bridgeYears; y++){
     var ry = rAt(retireAge + y);
     var bridgeProperty = propertyByAge[retireAge + y];
-    var outlay = annualExpenses - (bridgeProperty ? bridgeProperty.rent + bridgeProperty.proceeds : 0);
+    var outlay = annualExpenses - cashAtAge(retireAge + y) - (bridgeProperty ? bridgeProperty.rent + bridgeProperty.proceeds : 0);
     bridgeOutlay += outlay;
     bridgeNeeded = Math.max(bridgeNeeded, bridgeOutlay);
     accessible -= outlay;
@@ -193,7 +197,7 @@ export function simulateRetirementAt(retireAge, opts){
   // Phase 3 — super unlocks and the whole pot has to sustain the 4% draw.
   var from = Math.max(retireAge, preservationAge);
   var openingProperty = propertyByAge[from];
-  var potAtPreservation = accessible + superValue + (openingProperty ? openingProperty.proceeds : 0);
+  var potAtPreservation = accessible + superValue + cashAtAge(from) + (openingProperty ? openingProperty.proceeds : 0);
   var targetFI = annualExpenses * 25;
   // v3.125.0: with opts.toAge, also spend the pot down year by year to that age — the test a run of
   // uneven returns is judged by, since the 4% rule is itself a summary of such runs.
@@ -203,7 +207,7 @@ export function simulateRetirementAt(retireAge, opts){
     lastsTo = opts.toAge;
     for(var a2 = from; a2 < opts.toAge; a2++){
       var retiredProperty = propertyByAge[a2];
-      pot -= annualExpenses - (retiredProperty ? retiredProperty.rent + retiredProperty.proceeds : 0);
+      pot -= annualExpenses - cashAtAge(a2) - (retiredProperty ? retiredProperty.rent + retiredProperty.proceeds : 0);
       if(pot < 0){ lastsTo = a2; break; }
       pot *= 1 + rAt(a2);
     }
@@ -260,6 +264,7 @@ export function earliestWorkableRetirementAge(opts){
     annualSavings: opts.annualSavings != null ? opts.annualSavings : fireAnnualSavings(opts.scenario),
     superContributions: opts.superContributions != null ? opts.superContributions : annualSuperContributions(),
     currentAge: currentAge,
+    firstYearCashAdjustment: opts.firstYearCashAdjustment,
     propertyByAge: opts.propertyByAge || retirementPropertyByAge(currentAge, opts.scenario, Math.max(95, cap)),
     preservationAge: opts.preservationAge != null ? opts.preservationAge : settings.preservationAge
   };

@@ -9,6 +9,8 @@ test("starts income changes in the chosen month and counts an expense once", () 
   }, { rateRise: 1, incomeChange: -200, incomeStart: 1, expense: 300, expenseMonth: 2 });
   assert.deepEqual(baseline.months.map(m => m.balance), [1100, 1200, 1300, 1400]);
   assert.deepEqual(trial.months.map(m => m.balance), [1000, 800, 300, 100]);
+  assert.deepEqual(compareCashStress({ months, startCash: 1000, loans: [{ balance: 120000 }] },
+    { rateRise: 1, incomeChange: -200, incomeStart: 1, expense: 300, expenseMonth: 2 }).monthlyCashAdjustments, [-100, -300, -600, -300]);
   assert.equal(trial.monthsUnderReserve, 2);
   assert.equal(difference, -900);
   assert.ok(months.every(m => m.net === 100));

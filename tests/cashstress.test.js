@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareCashStress } from "../src/calc/cashstress.js";
+import { cashStressResponses, compareCashStress } from "../src/calc/cashstress.js";
 
 test("starts income changes in the chosen month and counts an expense once", () => {
   const months = [1, 2, 3, 4].map(month => ({ year: 2027, month, net: 100, items: [] }));
@@ -21,4 +21,33 @@ test("an unrecorded balance does not produce a lowest-cash comparison", () => {
     months: [{ year: 2027, month: 1, net: 100 }]
   }, { rateRise: 0, incomeChange: 100, incomeStart: 0, expense: 0, expenseMonth: 0 });
   assert.equal(result.difference, null);
+});
+
+test("suggests the first expense month that preserves the reserve and a sufficient monthly saving", () => {
+  const inputs = {
+    months: [1, 2, 3, 4].map(month => ({ year: 2027, month, net: 200, items: [] })),
+    startCash: 1000, reserveTarget: 800, today: "2027-01-05"
+  };
+  const changes = { rateRise: 0, incomeChange: 0, incomeStart: 0, expense: 750, expenseMonth: 0 };
+  const { trial } = compareCashStress(inputs, changes);
+  const options = cashStressResponses(inputs, changes, trial);
+  assert.equal(options.monthlyExtra, 350);
+  assert.equal(options.improvedLow, 800);
+  assert.deepEqual(options.delay, { month: 2, lowest: 850, improvement: 400 });
+  const revised = { ...changes, monthlyImprovement: options.monthlyImprovement };
+  assert.equal(cashStressResponses(inputs, revised, compareCashStress(inputs, revised).trial), null);
+  assert.equal(changes.expenseMonth, 0);
+});
+
+test("shows the current reserve gap independently of the month-end improvement", () => {
+  const inputs = {
+    months: [{ year: 2027, month: 1, net: -100, items: [] }],
+    startCash: 750, reserveTarget: 800, today: "2027-01-05"
+  };
+  const changes = { rateRise: 0, incomeChange: 0, incomeStart: 0, expense: 0, expenseMonth: 0, monthlyImprovement: 20 };
+  const options = cashStressResponses(inputs, changes, compareCashStress(inputs, changes).trial);
+  assert.equal(options.openingGap, 50);
+  assert.equal(options.monthlyExtra, 130);
+  assert.equal(options.monthlyImprovement, 150);
+  assert.equal(options.delay, null);
 });

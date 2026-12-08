@@ -379,8 +379,11 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
     // Item 288 (M12): the land-tax row in each IP's expenses is today's figure. The projection
     // replaces it with the year-specific one — land values grown at the property rate, NSW on
     // its three-year average, today's table (the table is not indexed; the row's note says so).
-    var projectedLandTax = projectedLandTaxByProperty(year, proj.propertyAppreciationRate, proj.inflationRate);
-    ipProperties().forEach(function(p){
+    // The sale leg already offsets the sold property's current costs. Reassess
+    // only the properties still held so the sale also changes their tax bracket.
+    const held = p => soldFrom[p.id] == null || year < soldFrom[p.id];
+    var projectedLandTax = projectedLandTaxByProperty(year, proj.propertyAppreciationRate, proj.inflationRate, held);
+    ipProperties().filter(held).forEach(function(p){
       var row = (p.expenses || []).find(function(i){ return i.id === "landTaxAuto"; });
       if(row && !isActiveInYear(row, year, todayStr)) return;
       const current = row ? periodsOf(Number(row.amount) || 0, row.freq || "Monthly").monthly : 0;

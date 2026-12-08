@@ -242,3 +242,21 @@ test("the full projection charges each year's land tax when dated rows stay the 
     assert.deepEqual(computeNetWorthSeries(state.baselineScenario,5,{ cache }),points);
   } finally { setState(previous); }
 });
+
+test("projected land tax reassesses the remaining properties after a sale", () => {
+  const previous = state;
+  const next = defaultState();
+  const scenario = next.baselineScenario;
+  next.properties = ["p1","p2"].map(id => ({ id, kind:"IP", state:"NSW", landValue:700000, value:0,
+    income:[], expenses:[], loans:[], pmFee:{ percent:0, flat:0 } }));
+  next.scenarioChanges = { [scenario]:[{ id:"sell", kind:"sell", propertyId:"p1", fromYear:1, sellingCostsPct:0 }] };
+  Object.assign(next.projection,{ propertyAppreciationRate:0, investReturnRate:0, inflationRate:0, realTerms:false });
+  setState(next);
+  try{
+    recalcComputedItems();
+    const points = computeNetWorthSeries(scenario,3);
+    assert.ok(Math.abs(points[0].y - points[1].y - 5300) < 0.01);
+    assert.ok(Math.abs(points[1].y - points[2].y) < 0.01);
+    assert.ok(Math.abs(points[2].y - points[3].y) < 0.01);
+  }finally{ setState(previous); }
+});

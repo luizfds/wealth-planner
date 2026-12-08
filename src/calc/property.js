@@ -871,12 +871,13 @@ export function landTaxByState(){
 //     move them irregularly by budget, so no defensible growth rate exists for them. The
 //     projection says so on the row's note (engine.js) rather than inventing one. The result is
 //     deflated by inflation^year because the projection re-inflates the inflatable sum.
-export function projectedLandTaxByProperty(year, propRate, inflationRate){
+export function projectedLandTaxByProperty(year, propRate, inflationRate, included = null){
   var out = {};
   var g = 1 + (Number(propRate) || 0) / 100;
   var infl = Math.pow(1 + (Number(inflationRate) || 0) / 100, year);
   var byState = {};
   landTaxableProperties().forEach(function(p){
+    if(included && !included(p)) return;
     var lv = Number(p.landValue) || 0;
     var value = p.state === "NSW"
       ? (year <= 0 ? lv : lv * (Math.pow(g, year - 2) + Math.pow(g, year - 1) + Math.pow(g, year)) / 3)

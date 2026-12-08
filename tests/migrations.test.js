@@ -629,3 +629,15 @@ test("step 58: supplies planning defaults and preserves saved decisions", () => 
   step(58).run(older);
   assert.equal(older.offsetPlanning.decisions["bill:example"].status, "dismissed");
 });
+
+test("step 59: keeps valid saved cash what-ifs and drops invalid or duplicate rows", () => {
+  const household = {};
+  step(59).run(household);
+  assert.deepEqual(household.cashWhatIfs, []);
+  const record = { id: "cash-test", name: "Household contingency", rateRise: 1, incomeChange: -200,
+    incomeStart: 1, expense: 1000, expenseMonth: 4, monthlyImprovement: 50 };
+  household.cashWhatIfs = [record, record, { ...record, id: "bad-month", expenseMonth: 12 }, null];
+  step(59).run(household);
+  step(59).run(household);
+  assert.deepEqual(household.cashWhatIfs, [record]);
+});

@@ -2,7 +2,7 @@ import { monthKindOfTx, monthSplit } from "./budgetsplit.js";
 import { upcomingBills } from "./bills.js";
 import { autoPaysBetween } from "./autopay.js";
 import { budgetTransactions } from "./eventsplits.js";
-import { daysUntil, isActiveOn, nextPayDate, transactionDisplayName } from "./ledger.js";
+import { daysUntil, isActiveOn, lastPayDate, nextPayDate, transactionDisplayName } from "./ledger.js";
 import { accountBalance, rolledBalances } from "./accounts.js";
 import { MONTH_NAMES, monthBounds, monthLabel, shiftMonth } from "./monthreview.js";
 import { spendingTransactions } from "./propertymoney.js";
@@ -64,7 +64,7 @@ function quarterStart(today){
   return today.slice(0,4)+"-"+String(month).padStart(2,"0")+"-01";
 }
 
-function dateWords(raw, base, today, yearWindow){
+function dateWords(raw, base, today, yearWindow, household){
   const months = [];
   const windows = [];
   let invalid = false, unsupportedModifier = false;
@@ -118,6 +118,27 @@ function dateWords(raw, base, today, yearWindow){
       if(!date){ invalid = true; return " "; }
       return takeWindow(date,date);
     })
+    // "since payday" starts at the last pay date across the household's pay
+    // lines; "since last Friday" at the most recent Friday; "last Christmas"
+    // is Christmas Day, most recent. These run before the relative-weekday
+    // replace, which would otherwise read "last Friday" as a single day.
+    .replace(/\bsince payday\b/gi,(_text,offset,input)=>{
+      checkModifier(input,offset);
+      const last = scheduledPayLines(household,today)
+        .map(line=>lastPayDate(line,household.transactions || [],today)).filter(Boolean).sort()[0];
+      if(!last){ invalid = true; return " "; }
+      return takeWindow(last,today);
+    })
+    .replace(/\bsince (?:last )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi,(_text,day,offset,input)=>{
+      checkModifier(input,offset);
+      return takeWindow(weekdayDate(weekdayIndex(day),today,false),today);
+    })
+    .replace(/\blast christmas\b/gi,(_text,offset,input)=>{
+      checkModifier(input,offset);
+      const year = Number(today.slice(0,4));
+      const date = (year+"-12-25")<=today ? year+"-12-25" : (year-1)+"-12-25";
+      return takeWindow(date,date);
+    })
     .replace(relativeWeekday,(text,when,day,offset,input)=>{
       checkModifier(input,offset);
       if(anotherWeekday.test(input.slice(offset+text.length))) invalid = true;
@@ -130,13 +151,22 @@ function dateWords(raw, base, today, yearWindow){
       if(n<1 || n>(daily ? 366 : 12)){ invalid = true; return " "; }
       return takeWindow(daily ? addDays(today,1-n) : monthBounds(shiftMonth(today.slice(0,7),1-n)).start,today);
     })
-    .replace(/\b(?:(?:in|over|during) )?(today|yesterday|this week|last week|year to date|this year|last year|this quarter|last quarter|this financial year|last financial year|financial year)\b/gi,(_text,phrase,offset,input)=>{
+    .replace(/\b(?:(?:in|over|during) )?(today|yesterday|this week|last week|this weekend|last weekend|next weekend|this fortnight|last fortnight|year to date|this year|last year|this quarter|last quarter|this financial year|last financial year|financial year)\b/gi,(_text,phrase,offset,input)=>{
       checkModifier(input,offset);
       switch(phrase.toLowerCase()){
         case "today": return takeWindow(today,today);
         case "yesterday": { const date=addDays(today,-1); return takeWindow(date,date); }
         case "this week": return takeWindow(monday,today);
         case "last week": return takeWindow(addDays(monday,-7),addDays(monday,-1));
+        // A weekend is Saturday to Sunday. "This weekend" on a Monday is the
+        // one just gone; on a Sunday it ends today.
+        case "this weekend": { const saturday = addDays(today,-((weekdayOf(today)+1)%7)); return takeWindow(saturday,addDays(saturday,1)); }
+        case "last weekend": { const saturday = addDays(today,-((weekdayOf(today)+1)%7)-7); return takeWindow(saturday,addDays(saturday,1)); }
+        case "next weekend": { const saturday = addDays(today,-((weekdayOf(today)+1)%7)+7); return takeWindow(saturday,addDays(saturday,1)); }
+        // A fortnight is the last 14 days including today, not a calendar
+        // block — the spending window a person means by "this fortnight".
+        case "this fortnight": return takeWindow(addDays(today,-13),today);
+        case "last fortnight": return takeWindow(addDays(today,-27),addDays(today,-14));
         case "this quarter": return takeWindow(quarterStart(today),today);
         case "last quarter": {
           const start = quarterStart(today);
@@ -208,7 +238,7 @@ function questionPeriod(dates){
 
 // A model may select the intent, but the dates already extracted from the question win.
 export function groundPipInterpretation(original,interpreted,opts){
-  const read = question=>dateWords(question,opts.baseMonth,opts.today,opts.yearWindow);
+  const read = question=>dateWords(question,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
   const dates = read(original);
   if(dates.invalid || accountQualifier(dates.rest,opts.household).selector) return null;
   const period = questionPeriod(dates);
@@ -401,8 +431,8 @@ const diningLines = new Set(["eating out","dining out","dining","restaurants","t
 // scope from the person's own words, then use the same monthly totals as Budget.
 export function answerPipBudgetTrial(raw, { household,lines,today,monthlyOf }, previous){
   const question = raw.trim().replace(/[?.!]+$/,"").replace(/[’‘]/g,"'");
-  const first = question.match(/^can (?:i|we) spend \$([\d,.]+) on (.+?)(?: (this weekend|this month))?$/i);
-  const revised = question.match(/^what if (?:it(?:'s| is)|(?:i|we) spend) \$([\d,.]+)$/i);
+  const first = question.match(/^can (?:i|we) spend \$?([\d,.]+)(?: dollars?)? on (.+?)(?: (this weekend|this month))?$/i);
+  const revised = question.match(/^what if (?:it(?:'s| is)|(?:i|we) spend) \$?([\d,.]+)(?: dollars?)?$/i);
   const include = question.match(/^(?:does that include|did you count|was it including) friday(?:'s|s) (.{1,80})$/i);
   if(!first && !(previous && (revised || include))) return null;
   const month = first ? today.slice(0,7) : previous.month;
@@ -422,7 +452,10 @@ export function answerPipBudgetTrial(raw, { household,lines,today,monthlyOf }, p
     lines.filter(line=>line.id && diningLines.has(tidyText(line.what)));
   const labels = new Set(selected.map(line=>line.what));
   if(labels.size !== 1){
-    return reply("Which budget line should I use?", "Try ‘Can I spend $90 on Eating out this month?’ using the name from Money → Budget.",[],source);
+    // Resumable: the amount is kept in the clarification, so replying with a
+    // line name finishes the trial instead of starting over.
+    return {...reply("Which budget line should I use?", "Reply with a budget line name, such as Eating out — or ask again with the name from Money → Budget.",[],source),
+      clarification:{kind:"budgetline",amount:first?.[1] || null,month}};
   }
   const label = selected[0].what;
   if(!selected.some(line=>!line.irregular && isActiveOn(line,month+"-15")) ||
@@ -474,7 +507,7 @@ export function answerPipCommand(entry, args, opts, prior){
   if(entry.name==="bills" && words && !/^(?:today|tomorrow|this week|overdue|soon|before (?:my |the )?(?:pay ?day|next pay)|(?:in (?:the )?)?next \d{1,2} days?)$/i.test(words)){
     return reply("Which bills would you like to see?", "Try /bills tomorrow, /bills overdue or /bills before payday.");
   }
-  const {rest} = dateWords(words,opts.baseMonth,opts.today,opts.yearWindow);
+  const {rest} = dateWords(words,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
   const join = rest && !/^(at|on|for|in|with|from|using)\b/.test(rest) ? entry.join : "";
   return answerPipQuestion([entry.question,join,words].filter(Boolean).join(" ")+"?",opts,prior).answer;
 }
@@ -519,12 +552,14 @@ function answerBalances(text, household, today, accountOf){
   const detail = "Balances use recorded snapshots and any later transactions logged here." +
     (ledgerFallback.length ? " " + new Intl.ListFormat("en-AU").format(ledgerFallback) + (ledgerFallback.length===1 ? " has" : " have") +
       " no recorded balance — the figure shown is what has been spent on the card since then, not a balance." : "");
-  return reply(named ? named.name+" balance" : "Account balances", detail, rows, source);
+  return reply(named ? named.name+" balance" : "Account balances", detail, rows, source,
+    {intent:"balances",month:today.slice(0,7),account:named || null});
 }
 
-function answerIncome(household, win, incomeLabels, account){
+function answerIncome(household, win, incomeLabels, account, sourceKeys){
   const targets = new Map((incomeLabels?.() || []).map(item=>[item.key,item]));
   const rows = (household.incomeLog || []).filter(row=>row?.date>=win.start && row.date<=win.end &&
+    (!sourceKeys || sourceKeys.has(row.target)) &&
     (!account || (row.account || targets.get(row.target)?.account)===account.name));
   const groups = spendingByGroup(rows,win,row=>targets.get(row.target)?.label || row.what || "Money in");
   return reply(rows.length ? money(sum(rows))+" received" : "No income logged",periodText(win.start,win.end)+". Uses logged money received.",
@@ -532,7 +567,25 @@ function answerIncome(household, win, incomeLabels, account){
     {kind:"transactions",direction:"in",from:win.start,to:win.end,account:account?.name});
 }
 
-function largestPurchases(rows, splits, nameOf){
+// "from rent" / "from my job" name an income source, not an account: match the
+// words against the income targets and answer for that source alone. A job is
+// take-home pay; anything else matches a word in the target's label. Null
+// when no source is named — the whole income, as before.
+function incomeSourceKeys(text, incomeLabels){
+  const targets = incomeLabels?.() || [];
+  if(!targets.length) return null;
+  const words = tidyText(text).split(" ").filter(Boolean);
+  const job = words.some(word=>["job","salary","salaries","wages","wage","paycheck","paycheque"].includes(word));
+  const matched = new Set();
+  for(const target of targets){
+    const label = tidyText(target.label || "");
+    if(job && /salary|take home pay|wages/.test(label)){ matched.add(target.key); continue; }
+    if(label.split(" ").filter(word=>word.length>=4).some(word=>words.includes(word))) matched.add(target.key);
+  }
+  return matched.size ? matched : null;
+}
+
+function rankedPurchases(rows, splits, nameOf, smallest){
   const entries = new Map();
   for(const row of rows){
     if(!(Number(row.amount)>0)) continue;
@@ -542,7 +595,22 @@ function largestPurchases(rows, splits, nameOf){
     entries.get(key).rows.push(row);
   }
   return [...entries.values()].map(entry=>({label:entry.label,amount:sum(entry.rows)}))
-    .sort((a,b)=>b.amount-a.amount).slice(0,5).map(entry=>({label:entry.label,value:money(entry.amount)}));
+    .sort((a,b)=>smallest ? a.amount-b.amount : b.amount-a.amount).slice(0,5).map(entry=>({label:entry.label,value:money(entry.amount)}));
+}
+
+function largestPurchases(rows, splits, nameOf){
+  return rankedPurchases(rows,splits,nameOf,false);
+}
+
+function smallestPurchases(rows, splits, nameOf){
+  return rankedPurchases(rows,splits,nameOf,true);
+}
+
+// The household's scheduled pay lines — the ones a payday, or "since
+// payday", can mean. One place, so the bills, payday and date parsers agree.
+function scheduledPayLines(household, today){
+  return (household?.income || []).filter(line=>line && !line.oneOff && !line.irregular &&
+    ["Weekly","Fortnightly","Monthly"].includes(line.freq) && Number(line.amount)>0 && isActiveOn(line,today));
 }
 
 function answerBills(text, household, lines, today){
@@ -554,16 +622,21 @@ function answerBills(text, household, lines, today){
   // "This week" runs today through Sunday; on a Sunday the remainder is 0,
   // which would collapse the window to today alone, so it means the coming week.
   const weekEnd = /\bthis week\b/.test(text) ? (7-weekdayOf(today))%7 || 7 : null;
-  let through = overdue || /\btoday\b/.test(text) ? 0 : tomorrow ? 1 : days ? Number(days[1]) : weekEnd ?? 7;
+  // "This weekend" runs today through Sunday; "next weekend" the Sunday after.
+  // "Next week" is the coming 7 days — the same window the prompt already suggests.
+  const weekendEnd = /\bthis weekend\b/.test(text) ? (7-weekdayOf(today))%7 :
+    /\bnext weekend\b/.test(text) ? (7-weekdayOf(today))%7+7 : null;
+  let through = overdue || /\btoday\b/.test(text) ? 0 : tomorrow ? 1 : days ? Number(days[1]) : weekEnd ?? weekendEnd ?? 7;
   let payday;
   if(byPayday){
-    payday = (household.income || []).filter(line=>line && !line.oneOff && !line.irregular &&
-      ["Weekly","Fortnightly","Monthly"].includes(line.freq) && Number(line.amount)>0 && isActiveOn(line,today))
+    payday = scheduledPayLines(household,today)
       .map(line=>nextPayDate(line,household.transactions || [],today)).filter(Boolean).sort()[0];
-    if(!payday) return reply("There’s no scheduled payday to use", "Set a pay schedule in Money → Income, or ask what’s due in the next 7 days.",[],{ kind:"income" });
+    if(!payday) return reply("There’s no scheduled payday to use", "Set a pay schedule in Money → Income, or ask what’s due in the next 7 days.",[],{ kind:"income" },
+      {intent:"bills",month:today.slice(0,7)});
     through = daysUntil(payday,today)-1;
   }
-  if(through > 31 || through < -1) return reply("Choose a shorter bill window", "Ask about the next 1 to 31 days, or open the Bills calendar.",[],{ kind:"bills" });
+  if(through > 31 || through < -1) return reply("Choose a shorter bill window", "Ask about the next 1 to 31 days, or open the Bills calendar.",[],{ kind:"bills" },
+    {intent:"bills",month:today.slice(0,7)});
   const rows = through < 0 ? [] : upcomingBills(lines,household.transactions || [],today,through,household)
     .filter(bill=>overdue ? bill.overdue : !bill.overdue && bill.due>=start);
   if(through>=0){
@@ -579,7 +652,8 @@ function answerBills(text, household, lines, today){
     : (tomorrow ? "on " : "from ") + periodText(start,addDays(today,through));
   const shown = rows.slice(0,5).map(bill=>({label:bill.what + " · " + fullDate(bill.due), value:money(bill.amount) + (bill.estimated ? " est." : "")}));
   const total = rows.length ? money(sum(rows)) + (rows.length === 1 ? " across 1 bill" : " across " + rows.length + " bills") : "No bills found";
-  return reply(total, "In your Bills calendar " + window + "." + (rows.length > 5 ? " Showing the first five." : ""),shown,{ kind:"bills" });
+  return reply(total, "In your Bills calendar " + window + "." + (rows.length > 5 ? " Showing the first five." : ""),shown,{ kind:"bills" },
+    {intent:"bills",month:today.slice(0,7),window:{start,end:addDays(today,through)}});
 }
 
 function recordedMerchant(label,household,lines){
@@ -641,7 +715,7 @@ function casedPhrase(phrase,stem){
 
 function localPipQuestion(raw,opts){
   const { household,lines,categories,today,baseMonth,yearWindow } = opts;
-  const dates = dateWords(raw,baseMonth,today,yearWindow);
+  const dates = dateWords(raw,baseMonth,today,yearWindow,household);
   const { months,window,invalid } = dates;
   const {text,selector,marker} = accountQualifier(dates.rest,household);
   if(invalid || months.length>1 || raw.length>240 || comparisonWords.test(text) ||
@@ -671,7 +745,7 @@ function answerPipText(raw,opts,prior){
   if(!direct.canInterpret) return { answer:direct, interpreted:"" };
   const interpreted = localPipQuestion(raw,opts);
   if(!interpreted){
-    const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow);
+    const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
     // A model proposal only has room for one subject, so it could drop this account qualifier.
     if(accountQualifier(dates.rest,opts.household).selector) direct.canInterpret = false;
     return { answer:direct, interpreted:"" };
@@ -693,12 +767,27 @@ function weekdayDate(day,today,thisWeek){
 // range. A "last"/"this" before a day is consumed but does not change the
 // reading — a spending question is about the days just gone, not the coming
 // ones — so "last Monday and Tuesday" and "Monday and Tuesday" are the same
-// range. Only the spending path uses it; see answerMoneyQuestion.
-function weekdayPairWindow(text,today){
+// range. With an explicit window ("last week"), the pair shifts into it: the
+// most recent of each weekday inside the window, so "Monday and Tuesday last
+// week" is 23+24 Nov, not this week's. A weekday the window doesn't contain
+// can't be placed — null, so the caller refuses instead of guessing.
+// Only the spending path uses it; see answerMoneyQuestion.
+function weekdayPairWindow(text,today,within){
   const match = text.match(weekdayPair);
   if(!match) return null;
-  const first = weekdayDate(weekdayIndex(match[2]),today,false);
-  const second = weekdayDate(weekdayIndex(match[4]),today,false);
+  const firstDay = weekdayIndex(match[2]), secondDay = weekdayIndex(match[4]);
+  if(within){
+    const find = day=>{
+      let found = null;
+      for(let d = within.start; d <= within.end; d = addDays(d,1)) if(weekdayOf(d)===day) found = d;
+      return found;
+    };
+    const first = find(firstDay), second = find(secondDay);
+    if(!first || !second) return null;
+    return {start:first<second ? first : second, end:first<second ? second : first};
+  }
+  const first = weekdayDate(firstDay,today,false);
+  const second = weekdayDate(secondDay,today,false);
   return {start:first<second ? first : second, end:first<second ? second : first};
 }
 
@@ -741,7 +830,7 @@ function dateClarification(original,opts,prior){
   const hits = [...question.matchAll(ambiguousWeekday)];
   const bare = prior && question.match(bareWeekday);
   if(hits.length!==1 && !bare) return null;
-  const dates = dateWords(question,opts.baseMonth,opts.today,opts.yearWindow);
+  const dates = dateWords(question,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
   if(dates.months.length || dates.window) return null;
 
   const weekday = weekdayIndex((bare || hits[0])[1]);
@@ -773,7 +862,7 @@ function askForDate(clarification,today){
 function continueDate(raw,opts,pending){
   const text = raw.trim().replace(/[?!.]+$/,"").toLowerCase();
   const relative = text.match(weekdayReply);
-  const dates = dateWords(text,opts.baseMonth,opts.today,opts.yearWindow);
+  const dates = dateWords(text,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
   const period = !dates.rest && !dates.invalid ? questionPeriod(dates) : "";
   const day = period && dates.window?.start===dates.window?.end ? dates.window?.start : null;
   const date = day || (relative && weekdayDate(weekdayIndex(relative[2] || relative[3]),opts.today,(relative[1] || relative[4])==="this")) ||
@@ -807,7 +896,7 @@ function answerForPeriod(stem,period,opts,prior){
 }
 
 function revisitDates(raw,opts,prior){
-  const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow);
+  const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
   const stem = dates.stem.replace(incompleteDay," ").replace(/[?!.]+$/,"").trim();
   // Keep exclusion and boundary language intact. A replacement date would change the question.
   if(dates.unsupportedModifier || !stem || unclearDate.test(stem) || /\b(?:before|after|except|excluding|without|until|as of|through|from|to|and|or)\s*$/i.test(stem)) return null;
@@ -881,6 +970,23 @@ function continueChoice(raw,opts,pending){
     pending.stem.replace(/[?!.]+$/,"")+" on "+label+"?";
   if(question===pending.stem) return null;
   return answerPipText(question,opts,pending.prior || null);
+}
+
+// A budget trial that asked "Which budget line should I use?" keeps its
+// amount in the clarification: replying with a line name re-asks the trial
+// with that line, instead of the amount being lost.
+function continueBudgetLine(raw, opts, pending){
+  if(pending.month && pending.month!==opts.today.slice(0,7)) return null;
+  const name = tidyText(raw).replace(/ please$/,"");
+  if(!name) return null;
+  const candidates = (opts.lines || []).filter(line=>line?.what &&
+    (tidyText(line.what)===name || tidyText(line.what).includes(name) || name.includes(tidyText(line.what))));
+  if(candidates.length!==1) return null;
+  const amount = Number(String(pending.amount || "").replaceAll(",",""));
+  if(!(amount>0)) return null;
+  const answer = answerPipBudgetTrial("Can I spend $"+amount+" on "+candidates[0].what+" this month?",
+    {household:opts.household, lines:opts.lines, today:opts.today, monthlyOf:opts.monthlyOf}, null);
+  return answer ? {answer, interpreted:""} : null;
 }
 
 // Spending on one card since its most recent repayment (or, with no repayment
@@ -970,7 +1076,7 @@ function answerMonthSummary(household,lines,today,monthlyOf){
 function filterForAccount(raw,opts,prior,pending){
   if(!prior || !["spending","largest","breakdown","compare","income"].includes(prior.intent)) return null;
   if(!pending && !followWords.test(raw.trimStart().toLowerCase())) return null;
-  const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow);
+  const dates = dateWords(raw,opts.baseMonth,opts.today,opts.yearWindow,opts.household);
   if(dates.invalid) return null;
   const follow = dates.rest.match(/^(only|just|what about|how about|and) (?:(on|in|with|using|from) )?(.+)$/);
   const name = (follow?.[3] || dates.rest).replace(/ please$/,"");
@@ -993,6 +1099,7 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
   const clarificationReply = correction?.[1] || raw;
   const continued = pending?.kind==="date" ? continueDate(clarificationReply,opts,pending) :
     pending?.kind==="account" ? filterForAccount(clarificationReply,opts,pending.prior,pending) :
+    pending?.kind==="budgetline" ? continueBudgetLine(clarificationReply,opts,pending) :
     pending?.kind==="scope" || pending?.kind==="merchant" || pending?.kind==="card" ? continueChoice(clarificationReply,opts,pending) : null;
   if(continued) return continued;
   const question = prior && correction ? "What about "+correction[1] : raw;
@@ -1007,6 +1114,58 @@ export function answerPipQuestion(raw,opts,prior = null,pending = null){
       "Try asking the question again with the name, shop or date — for example, “How much did I spend at Fern Grocer this month?”.")};
   }
   return answered;
+}
+
+// "When is my next payday?" / "When is rent due?" — the ledger knows: the
+// pay schedule and the bills calendar. "payday" matches unclearDate's
+// [a-z]*day, so this runs before the invalid-date reply, or the question
+// would ask for a date range that can never answer it.
+function answerPayday(text, household, lines, today){
+  if(/\bwhen\b/.test(text) && /\b(?:next )?pay ?day\b/.test(text)){
+    const paydays = scheduledPayLines(household,today)
+      .map(line=>({line,date:nextPayDate(line,household.transactions || [],today)}))
+      .filter(item=>item.date).sort((a,b)=>a.date<b.date ? -1 : a.date>b.date ? 1 : 0);
+    if(!paydays.length) return reply("There’s no scheduled payday to use", "Set a pay schedule in Money → Income, or ask what bills are due in the next 7 days.",[],{kind:"income"},
+      {intent:"income",month:today.slice(0,7),scope:null,account:null,previous:null,window:null});
+    const first = paydays[0];
+    return reply("Next payday · " + fullDate(first.date),
+      first.line.what + " is next, paid " + first.line.freq.toLowerCase() + ".",
+      paydays.slice(0,3).map(item=>({label:item.line.what,value:fullDate(item.date)})),
+      {kind:"income"}, {intent:"income",month:today.slice(0,7),scope:null,account:null,previous:null,window:null});
+  }
+  // "When is <bill> due?" — the next due date for a bill by that name, or a
+  // plain refusal when no such bill is scheduled.
+  const due = text.match(/^when (?:is|will) (?:(?:my|the|our) )?(.+?) due$/);
+  if(due){
+    const name = due[1];
+    const bills = upcomingBills(lines,household.transactions || [],today,31,household)
+      .filter(bill=>!bill.overdue && tidyText(bill.what).includes(tidyText(name)));
+    if(!bills.length) return reply("I couldn’t find a bill for " + name,
+      "Check the name in the Bills calendar, or ask what bills are due in the next 7 days.",[],{kind:"bills"},
+      {intent:"bills",month:today.slice(0,7)});
+    const bill = bills[0];
+    return reply(bill.what + " due · " + fullDate(bill.due),
+      bill.what + ", " + money(bill.amount) + ", is due " + fullDate(bill.due) + ".",
+      [{label:bill.what,value:money(bill.amount)}],
+      {kind:"bills"}, {intent:"bills",month:today.slice(0,7),window:{start:today,end:bill.due}});
+  }
+  return null;
+}
+
+// "How much is my rent?" — the line's planned amount, as set, not what's left.
+// A category or group has no single planned amount, so it falls through.
+function answerPlannedAmount(text, month, lines, categories){
+  const match = text.match(/^(?:how much is|what is|what'?s|how much was|what was) (?:my|the|our) (.+?)$/);
+  if(!match) return null;
+  const scope = findScope(match[1], lines, categories, month);
+  if(!scope?.lineId) return null;
+  const line = lines.find(item=>item.id === scope.lineId);
+  if(!line) return null;
+  const freqWord = {Weekly:"a week", Fortnightly:"a fortnight", Monthly:"a month", Quarterly:"a quarter", Yearly:"a year"}[line.freq] || "a month";
+  const context = {intent:"budget", month, scope, account:null, previous:null, window:null};
+  return reply(money(Number(line.amount) || 0) + " " + freqWord + " · " + line.what,
+    "Planned amount for " + line.what + " in " + monthLabel(month) + ".",
+    [], {kind:"budget", month}, context);
 }
 
 // "When did I last visit Fern Grocer?" / "When was the first time I visited
@@ -1077,19 +1236,38 @@ function answerFirstVisit(text,dates,household,lines,categories,today){
 // The question chooses from a small set of read-only calculations. The answer describes
 // the date range and the perspective (cash purchases or the household's budget share).
 export function answerMoneyQuestion(raw, { household, lines, categories, today, baseMonth, monthlyOf, yearWindow = null, incomeLabels = null }, prior = null){
-  const dates = dateWords(raw,baseMonth,today,yearWindow);
+  const dates = dateWords(raw,baseMonth,today,yearWindow,household);
   const full = tidyText(raw);
   let text = dates.rest;
+  // A slash date both readings allow ("12/6/2026") is read day-first, as the
+  // app does everywhere — say so in the answer, with the reading, instead of
+  // letting a month-first typist silently get June's figure.
+  const slash = raw.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+  const slashNote = slash && Number(slash[1])<=12 && Number(slash[2])<=12 ?
+    " Dates are read day-first, so " + slash[1] + "/" + slash[2] + (slash[3] ? "/"+slash[3] : "") +
+    " is " + Number(slash[1]) + " " + MONTH_NAMES[Number(slash[2])-1] + (slash[3] && slash[3].length===4 ? " " + slash[3] : "") + "." : "";
   const fallback = (canInterpret = true)=>({ ...reply("Try a question about your money", "Ask about spending, bills, a budget line, money received or account balances."), canInterpret });
   if(!raw.trim() || /\b(set(?! (?:me|us) back)|move|delete|transfer|change my|update|create|add|should i|can i afford)\b/.test(text) ||
     /^(?:(?:can|could|would) you |please )?(?:pay|buy|sell|cancel|send|share|export|book|hide)\s/.test(text) ||
     /\b(advice|forecast|projected|recommend)\b/.test(text)) return fallback(false);
   const billQuestion = /\bbills?\b/.test(text) ||
     (/\b(pay ?day|next pay)\b/.test(text) && /\b(?:due|to pay|scheduled to come out|coming out)\b/.test(text));
+  // "When is my next payday?" / "When is rent due?" — the ledger knows, and
+  // "payday" matches unclearDate's [a-z]*day, so this runs before the
+  // invalid-date reply or the question would ask for a date range that can
+  // never answer it.
+  const paydayAnswer = answerPayday(text, household, lines, today);
+  if(paydayAnswer) return paydayAnswer;
+  // A bills answer carries context, so "And next week?" continues it instead
+  // of asking for a date range it can't use.
+  if(prior?.intent === "bills" && followWords.test(text) &&
+    /\b(next week|this weekend|next weekend|tomorrow|today|overdue|before payday|pay ?day|next \d{1,3} days?)\b/.test(full)){
+    return answerBills(full,household,lines.filter(line=>!line.computed),today);
+  }
   if(billQuestion && !/\b(spent|spend|spending|bought|purchases?|transactions?)\b/.test(text)){
-    if(dates.months.length || (dates.window && dates.window.start!==today && !/\bthis week\b/.test(full))) return reply("Bills answers start from today", "Open the Bills calendar to review a specific month.",[],{kind:"bills"});
-    if(/\b(on|every|weekend|next week|next year|since|after|last payday)\b/.test(full) || (/\bthis week\b/.test(full) && dates.invalid)){
-      return reply("Choose a number of days for bills", "Try asking what bills are due in the next 7 days or before payday.",[],{kind:"bills"});
+    if(dates.months.length || (dates.window && dates.window.start!==today && !/\b(this week|this weekend|next week|next weekend)\b/.test(full))) return reply("Bills answers start from today", "Open the Bills calendar to review a specific month.",[],{kind:"bills"},{intent:"bills",month:today.slice(0,7)});
+    if(/\b(on|every|next year|since|after|last payday)\b/.test(full) || (/\bthis week\b/.test(full) && dates.invalid)){
+      return reply("Choose a number of days for bills", "Try asking what bills are due in the next 7 days or before payday.",[],{kind:"bills"},{intent:"bills",month:today.slice(0,7)});
     }
     return answerBills(full,household,lines.filter(line=>!line.computed),today);
   }
@@ -1115,19 +1293,42 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   // "on Monday and Tuesday" names two days: the most recent of each, as one
   // range. Parsed here, on the spending path only — a bills question with the
   // same words means the coming days, not the last ones, so the bills branch
-  // above never sees a pair.
-  const pairWindow = weekdayPairWindow(text,today);
+  // above never sees a pair. With an explicit window the pair shifts into it
+  // ("Monday and Tuesday last week" is 23+24 Nov); a pair the window can't
+  // hold is refused instead of guessed.
+  const pairWindow = weekdayPairWindow(text,today,dates.window);
+  const pairAsked = !!text.match(weekdayPair);
   if(pairWindow) text = text.replace(weekdayPair," ").replace(/\s+/g," ").trim();
+  if(pairAsked && !pairWindow && dates.window){
+    return reply("I can't combine those two yet", "Try asking with a start and end date, such as 'from 23 Nov to 24 Nov'.",[],{kind:"transactions"});
+  }
+  // "each day" / "per week" ask for a rate over the period, not the period
+  // total — strip the qualifier and remember the unit for the answer below.
+  const averageMatch = text.match(/\b(?:each|per|a|an) (day|week|month)\b|\b(daily|weekly|on average|average)\b/i);
+  let averageUnit = null;
+  if(averageMatch){
+    averageUnit = averageMatch[1] || (/\bweekly\b/.test(averageMatch[0]) ? "week" : "day");
+    text = text.replace(/\b(?:each|per|a|an) (?:day|week|month)\b|\b(?:daily|weekly|on average|average)\b/gi," ").replace(/\s+/g," ").trim();
+  }
   if(dates.invalid && !pairWindow) return {...reply("Can you restate the date range?", "Ask again with a full date or with a start and end date."),needsDate:true};
   if(/^(?:when|who|where did i (?:shop|buy))\b/.test(text)) return fallback(false);
   const lineMap = Object.fromEntries(lines.filter(line=>line.id).map(line=>[line.id,line]));
   const accountOf = row=>String(row.account || "").trim() || lineMap[row.linkedExpenseId]?.account || "";
+  // A balance answer carries context, so "And my savings?" continues it.
+  if(prior?.intent === "balances" && followWords.test(text) &&
+    /\b(savings|credit|everyday|offset|loan|accounts?|balances?)\b/.test(text)){
+    return answerBalances(text,household,today,accountOf);
+  }
   const asksBalance = /\bbalances?\b|\b(?:how much|what) (?:do i have|do i owe|is in)\b/.test(text);
   if(asksBalance && !spendingWords.test(text) && !/\b(net worth|forecast|investment|loan repayments?|minimum|statement balance)\b/.test(text)){
     if(dates.months.length || (dates.window && dates.window.start!==today) || comparisonWords.test(text)) return reply("I can show the current account balances", "Open Accounts for recorded balances and account history.",[],{kind:"accounts"});
     return answerBalances(text,household,today,accountOf);
   }
-  if(/\b(tomorrow|fortnight|payday|net worth|investments?|taxable)\b/.test(text)) return fallback();
+  // "fortnight" stays refused when it is bare — "this/last fortnight" was
+  // already read as a window above, so only an unparsed "fortnight" reaches
+  // here. "payday" is gone from this list: the payday intent above and the
+  // "since payday" window already took the questions it can answer.
+  if(/\b(tomorrow|fortnight|net worth|investments?|taxable)\b/.test(text)) return fallback();
   if(/\b(excluding|except|without)\b/.test(text)){
     return reply("Which purchases should I count?", "Try asking for a budget line, shop or account and a date range.");
   }
@@ -1137,15 +1338,17 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const compare = !wantsBudget && (comparisonWords.test(text) || /\bcompared\b/.test(text));
   const follow = !!prior && (!text || followWords.test(text));
   const biggest = /\b(biggest|largest|heaviest|most expensive|highest value|top (?:\d+ )?(?:purchases|transactions|expenses))\b/.test(text);
+  const smallest = /\b(smallest|cheapest|lowest value|least expensive|lowest)\b/.test(text);
+  const count = /\bhow many times\b/.test(text);
   const breakdown = /\b(where did (?:my|our) money go|spending breakdown|spending by category|mix of (?:expenses|spending)|top categories|what did i spend most on)\b/.test(text);
-  const incomeWords = /\b(money (?:in|hit|landed|came(?: in)?)|incoming (?:money|cash|dollars)|pay (?:made it(?: in)?|came(?: in)?|hit|landed)|received|earn(?:ed)?|(?:get|got) paid|income|take home pay|salary)\b/;
+  const incomeWords = /\b(money (?:in|hit|landed|came(?: in)?)|incoming (?:money|cash|dollars)|pay (?:made it(?: in)?|came(?: in)?|hit|landed)|receiv(?:e|ed)?|earn(?:ed)?|(?:get|got) paid|income|take home pay|salary)\b/;
   const outgoingWords = /\b(spend|spent|spending|purchases?|expenses|bought|outgoings)\b/;
   const income = incomeWords.test(text.replace(/\bincome tax(?:es)?\b/g,""));
   if(income && outgoingWords.test(text)){
     return reply("Income or spending?", "Ask about money received or purchases in a separate question.");
   }
-  const intent = wantsBudget ? "budget" : income ? "income" : biggest ? "largest" : breakdown ? "breakdown" : compare ? "compare" :
-    spendingWords.test(text) ? "spending" : follow ? prior.intent : "";
+  const intent = wantsBudget ? "budget" : income ? "income" : biggest ? "largest" : smallest ? "smallest" : breakdown ? "breakdown" : compare ? "compare" :
+    count ? "count" : averageUnit ? "average" : spendingWords.test(text) ? "spending" : follow ? prior.intent : "";
   const explicitDates = dates.months.length || dates.window || pairWindow;
   let month = dates.months[0] || dates.window?.end.slice(0,7) || pairWindow?.end.slice(0,7) || (follow ? prior.month : baseMonth);
   let previous = dates.months[1] || shiftMonth(month,-1);
@@ -1158,6 +1361,9 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   if(previous > month) [month,previous] = [previous,month];
   if(dates.months.length > (intent === "compare" ? 2 : 1)) return fallback();
   if(month > today.slice(0,7)) return reply("That month hasn’t started", "Choose the selected month or an earlier month for spending and budget answers.");
+  // "How much is my rent?" — the line's planned amount, as set, not what's left.
+  const planned = answerPlannedAmount(text, month, lines, categories);
+  if(planned) return planned;
   const bounds = monthBounds(month);
   const window = pairWindow || dates.window || (follow && !explicitDates && prior.window) || bounds;
   const end = today<window.end ? today : window.end;
@@ -1169,11 +1375,15 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
   const inheritedWindow = pairWindow || dates.window || (follow && !explicitDates ? prior.window : null);
   const availableAccounts = ()=> (household.accounts || []).filter(account=>account?.name);
   if(intent === "income"){
-    if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected|will)\b/.test(text) ||
-      (!account && /\b(?:from|on|for|in|money hit) \S/.test(text.replace(/\bmoney in\b/,"")))) return fallback(false);
+    // The old guard rejected any "from|on|for|in + word" as a supposed
+    // account qualifier; accountQualifier above already took the real account
+    // names, so what is left in the text is a source ("from rent", "from my
+    // job"), not an account — answer it, filtered to that source.
+    if(compare || /\b(expect|forecast|plan|expected|should|gross|before tax|projected|will)\b/.test(text)) return fallback(false);
     const context = {intent,month,window:inheritedWindow,scope:null,account};
     if(missingAccount) return askForAccount(selection,availableAccounts(),context);
-    const answer = answerIncome(household,win,incomeLabels,account);
+    const answer = answerIncome(household,win,incomeLabels,account,incomeSourceKeys(text,incomeLabels));
+    answer.detail += slashNote;
     answer.context = context;
     return answer;
   }
@@ -1209,7 +1419,7 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     }
   }
   const wentTo = !named ? text.match(/\bwent to (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim() : null;
-  const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim() ||
+  const merchant = text.match(/\b(?:spent|spend|spending(?: by category)?|pay|paid|bought|how much|purchases?|shop(?:ped|ping)?) at (.+?)(?:\b(?:please|across)\b|$)/)?.[1]?.trim() ||
     // "How much went to Paper Boat Café?" names a shop the same way "spend
     // at" does — but only when the ledger has no recorded name for it: a
     // recorded shop already answers through the classifier rewrite, and a
@@ -1275,7 +1485,12 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     if(!planned && !spent) return reply("No monthly budget found", "There’s no planned amount or spending on this selection for " + monthLabel(month) + ".",[],source,context);
     const difference = Math.round((planned-spent)*100)/100;
     const title = money(Math.abs(difference)) + (difference<0 ? " over budget" : " left") + (scope ? " · " + scope.label : "");
-    return reply(title, monthLabel(month) + " monthly plan. Includes spending entered for the month, using your household’s share. Set-aside pots are tracked separately.",
+    // The app keeps no line-amount history, so a past month's plan is today's
+    // plan — say so plainly instead of letting the figure pass as November's.
+    const pastMonth = month < today.slice(0,7);
+    return reply(title, monthLabel(month) + " monthly plan. " +
+      (pastMonth ? "Planned amounts are today's — past months don't keep their own plan. " : "") +
+      "Includes spending entered for the month, using your household’s share. Set-aside pots are tracked separately." + slashNote,
       [{label:"Planned",value:money(planned)},{label:"Counted on the budget",value:money(spent)}],source,context);
   }
 
@@ -1286,7 +1501,7 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
       start:priorBounds.start,end:month!==today.slice(0,7) && end===bounds.end ? priorBounds.end : previousMonth+"-"+String(Math.min(Number(end.slice(8)),Number(priorBounds.end.slice(8)))).padStart(2,"0") };
     const past = fromRows(priorWin.start,priorWin.end);
     const detail = periodText(win.start,end) + " compared with " + periodText(priorWin.start,priorWin.end) + "." +
-      (householdCosts ? " Uses your household’s share and excludes set-aside pots." : "");
+      (householdCosts ? " Uses your household’s share and excludes set-aside pots." : "") + slashNote;
     if(!current.length || !past.length) return reply("There isn’t enough logged spending to compare", detail,[],source,context);
     const filteredPast = past.filter(inScope);
     const byLine = row=>lineMap[row.linkedExpenseId]?.what || categoryOf(row);
@@ -1298,10 +1513,30 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
       detail,changes.map(row=>({label:row.label,value:(row.delta>0 ? "+" : "−")+money(Math.abs(row.delta))})),source,context);
   }
 
-  const detail = periodText(win.start,end) + "." + (householdCosts ? " Uses your household’s share and excludes set-aside pots." : "");
+  const detail = periodText(win.start,end) + "." + (householdCosts ? " Uses your household’s share and excludes set-aside pots." : "") + slashNote;
   if(kind === "largest"){
     const purchases = largestPurchases(rows,splits,nameOf);
-    return reply((purchases.length ? "Largest purchases" : "No purchases logged")+suffix,periodText(win.start,end)+". Shows up to five purchases, with split charges grouped.",purchases,source,context);
+    return reply((purchases.length ? "Largest purchases" : "No purchases logged")+suffix,periodText(win.start,end)+". Shows up to five purchases, with split charges grouped."+slashNote,purchases,source,context);
+  }
+  if(kind === "smallest"){
+    const purchases = smallestPurchases(rows,splits,nameOf);
+    return reply((purchases.length ? "Smallest purchases" : "No purchases logged")+suffix,periodText(win.start,end)+". Shows up to five purchases, with split charges grouped."+slashNote,purchases,source,context);
+  }
+  if(kind === "count"){
+    const n = rows.length;
+    return reply(n ? n + (n===1 ? " time" : " times") + suffix : "No spending logged" + suffix,
+      periodText(win.start,end) + ". Counts logged purchases" + (scope ? " for " + scope.label : "") + "." + slashNote,
+      rows.slice(0,5).map(row=>({label:nameOf(row) + " · " + fullDate(row.date),value:money(Number(row.amount))})),source,context);
+  }
+  if(kind === "average"){
+    // A rate over the window actually asked, not the window total dressed up
+    // as one: the days in the window over the unit's days.
+    const days = daysUntil(end,win.start)+1;
+    const unitDays = averageUnit === "day" ? 1 : averageUnit === "week" ? 7 : Number(monthBounds(win.start.slice(0,7)).end.slice(8));
+    const rate = Math.round(sum(rows) / (days / unitDays) * 100) / 100;
+    return reply(money(rate) + " a " + averageUnit + suffix,
+      periodText(win.start,end) + " · " + days + (days===1 ? " day" : " days") + ". Average over the period shown." + slashNote,
+      [{label:"Total spent",value:money(sum(rows))}],source,context);
   }
   if(kind === "breakdown"){
     const groups = spendingByGroup(rows,win,categoryOf);

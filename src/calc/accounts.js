@@ -200,10 +200,15 @@ export function rolledBalances(accounts, opts){
     (byName[account.name] = byName[account.name] || []).push({ out: out, since: b.date, owed: b.owed, balance: b.balance, net: 0 });
   });
   var any = Object.keys(byName).length > 0;
+  // A movement on the snapshot's own date counts only when the snapshot is
+  // from today: a balance recorded today was taken before today's spending,
+  // so the day's movements belong after it. An older snapshot's same-day
+  // movements may predate the snapshot itself, so they stay excluded — and
+  // the "later transactions" sentence in the balance answer is true on the day.
   function each(name, date, amount){
     var list = byName[name];
     if(!list || !date || date > today) return;
-    for(var i = 0; i < list.length; i++) if(date > list[i].since){ list[i].net += amount; list[i].out.count++; }
+    for(var i = 0; i < list.length; i++) if(date > list[i].since || (date === list[i].since && list[i].since === today)){ list[i].net += amount; list[i].out.count++; }
   }
   if(any) forEachAccountMovement(household, accountOf, each);
   Object.keys(byName).forEach(function(name){

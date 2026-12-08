@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { calcLandTax, landTaxByState, landTaxForProperty, landTaxDetailForProperty, totalLandTax, landTaxableProperties } from "../src/calc/property.js";
+import { calcLandTax, landTaxByState, landTaxForProperty, landTaxDetailForProperty, totalLandTax, landTaxableProperties, projectedLandTaxByProperty } from "../src/calc/property.js";
 
 // Rates checked for the 2026 NSW and VIC assessments and 2026–27 QLD assessment — see LAND_TAX_BRACKETS. These assertions are worked from the
 // published scales by hand, so they double as the record of what the table is supposed to say: if
@@ -183,5 +183,42 @@ test("landTaxDetailForProperty is null for a property that isn't assessed", () =
   withProperties([{ id: "h1", what: "Home", kind: "PPOR", state: "NSW", landValue: 2000000 }], () => {
     assert.equal(landTaxDetailForProperty("h1"), null);
     assert.equal(landTaxForProperty("h1"), 0);
+  });
+});
+
+// Item 288 (M12): the projection used to charge today's land tax every year — land values
+// grow and thresholds don't move, so a growing portfolio's tax was understated. The projection
+// now grows the land value at the property rate (NSW on its three-year average) against
+// today's table, in today's dollars. The table itself is not indexed: NSW's thresholds are
+// frozen in the legislation and VIC/QLD move them irregularly by budget, so no defensible
+// growth rate exists for them — the row's note says the projection uses today's table.
+test("projected land tax grows the land value, NSW on its three-year average", () => {
+  withProperties([
+    { id: "p1", what: "A", kind: "IP", state: "NSW", landValue: 1575000 }
+  ], () => {
+    // Year 0 is today's tax: $100 + 1.6% of the $500,000 over the $1,075,000 threshold.
+    assert.equal(projectedLandTaxByProperty(0, 5, 3).p1, 8100);
+    // Year 1: the three-year average is $1,575,000 × (1.05⁻¹ + 1 + 1.05) ÷ 3 = $1,576,250,
+    // taxed at $8,120 and deflated by 1.03 into today's dollars.
+    assert.ok(Math.abs(projectedLandTaxByProperty(1, 5, 3).p1 - 7883.50) < 0.01);
+    // The average lags the value by a year, so the tax still climbs as the value grows.
+    assert.ok(Math.abs(projectedLandTaxByProperty(5, 5, 3).p1 - 11692.72) < 0.01);
+    assert.ok(Math.abs(projectedLandTaxByProperty(10, 5, 3).p1 - 16388.29) < 0.01);
+    // No growth and no inflation: the tax never moves.
+    assert.equal(projectedLandTaxByProperty(10, 0, 0).p1, 8100);
+  });
+});
+
+test("projected land tax aggregates a state's properties before applying the threshold", () => {
+  withProperties([
+    { id: "p1", what: "A", kind: "IP", state: "NSW", landValue: 700000 },
+    { id: "p2", what: "B", kind: "IP", state: "NSW", landValue: 700000 }
+  ], () => {
+    // Each $700,000 block owes nothing alone; together the $1,400,000 combined value owes
+    // $100 + 1.6% of $325,000 = $5,300, split evenly — and the split follows the values as
+    // they grow, so in year 5 each owes half the tax on the grown combined value.
+    var y5 = projectedLandTaxByProperty(5, 5, 3);
+    assert.ok(Math.abs(y5.p1 - y5.p2) < 1e-9, "equal values, equal shares");
+    assert.ok(Math.abs((y5.p1 + y5.p2) - (100 + 0.016 * (1400000 * (Math.pow(1.05, 3) + Math.pow(1.05, 4) + Math.pow(1.05, 5)) / 3 - 1075000)) / Math.pow(1.03, 5)) < 0.01);
   });
 });

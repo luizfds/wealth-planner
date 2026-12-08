@@ -7,7 +7,8 @@ import {
   shockedLoanRepaymentMonthly, scenarioInflatableHomeItems,
   calcRepaymentMonthly, purchaseActiveRate, loanBalanceAfterMonths,
   propertiesTotalEquityToday, propertiesOffsetTotal, landTaxDetailForProperty,
-  loanPaidOut, propertyCostBase, loanRepaymentMonthly
+  loanPaidOut, loanRateOn, propertyCostBase, loanRepaymentMonthly,
+  projectedLandTaxByProperty
 } from "./property.js";
 import { getTaxPeople, computePersonTax, annualSuperContributions, scenarioIncomeMonthly, scenarioIncomeRows, scenarioOneOffYearly, takeHomeAdjust, personTakeHomeParts } from "./tax.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
@@ -315,6 +316,27 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   var incomeGrowthRate = (Number(proj.incomeGrowthRate) || 0) / 100;
   var todayStr = localDateStr();
 
+  // Item 282 (M6): the rate the cash-survival path's debts grow at. Debts (credit cards,
+  // personal loans) carry no rate of their own, so the rate is the balance-weighted average of
+  // the household's actual loans — the purchase leg's mortgage and every property loan, each at
+  // its rate plus the projection's rate shock. With no loans there is no borrowing rate to apply
+  // and the debts stay flat: growing them at the investment return (the old behaviour)
+  // understated a card balance compounding at 20% and overstated a cheap one, and the two
+  // errors partly cancelled the missing super contributions (also item 282).
+  var loanRateSum = 0, loanRateWeight = 0;
+  if(purchaseEnabled && loanBalance0 > 0){ loanRateSum += loanBalance0 * rate; loanRateWeight += loanBalance0; }
+  state.properties.forEach(function(p){
+    (p.loans || []).forEach(function(l){
+      if(loanPaidOut(l, todayStr)) return;
+      var bal = Math.max(0, (Number(l.balance) || 0) - (Number(l.offsetBalance) || 0));
+      if(bal <= 0) return;
+      loanRateSum += bal * ((Number(loanRateOn(l, todayStr)) || Number(l.rate) || 0) + rateShockPts);
+      loanRateWeight += bal;
+    });
+  });
+  var householdLoanRate = loanRateWeight > 0 ? loanRateSum / loanRateWeight : null;
+  var monthlyLoanRate = householdLoanRate != null ? Math.pow(1 + householdLoanRate / 100, 1 / 12) - 1 : 0;
+
   // Income and inflatable expenses are now summed per year rather than once, because a row can
   // stop (item.endDate). Both are computed from the same year index so a row that ends drops out
   // of both the series and the surplus on the same boundary.
@@ -344,12 +366,22 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // lines that have been logged (calc/actuals.js); everything else stays as planned.
   var ratios = (opts && opts.ratios) || projectionRatios();
   function activeInflatableMonthlyAt(year){
-    return (sumFieldActiveInYear(scenarioSharedItems(scenario, state), "monthly", year, todayStr, function(item){
+    var base = (sumFieldActiveInYear(scenarioSharedItems(scenario, state), "monthly", year, todayStr, function(item){
         return resolveSharedAmount(item, scenario);
       }) + (ratios.spendDelta || 0)) +
       ipProperties().reduce(function(sum, p){
         return sum + sumFieldActiveInYear(p.expenses, "monthly", year, todayStr);
       }, 0);
+    // Item 288 (M12): the land-tax row in each IP's expenses is today's figure. The projection
+    // replaces it with the year-specific one — land values grown at the property rate, NSW on
+    // its three-year average, today's table (the table is not indexed; the row's note says so).
+    var projectedLandTax = projectedLandTaxByProperty(year, proj.propertyAppreciationRate, proj.inflationRate);
+    ipProperties().forEach(function(p){
+      var row = (p.expenses || []).find(function(i){ return i.id === "landTaxAuto"; });
+      if(!row || !isActiveInYear(row, year, todayStr)) return;
+      base += (projectedLandTax[p.id] || 0) / 12 - periodsOf(Number(row.amount) || 0, row.freq || "Monthly").monthly;
+    });
+    return base;
   }
   // The scenario's own home costs, apart: a home bought later doesn't cost anything before it's bought.
   function activeHomeMonthlyAt(year){ return sumFieldActiveInYear(scenarioInflatableHomeItems(scenario), "monthly", year, todayStr); }
@@ -456,16 +488,24 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
         cashTrack = cashTrack * (1 + monthlyInvestRate) + (savingsThisYear - investContribThisYear);
         if(investEnabled) investBalance = investBalance * (1 + investGrowthMonthly) + investContribThisYear;
         if(spendable){
-          debts *= 1 + monthlyInvestRate;
+          // Item 282 (M6): debts compound at the household's loan rate, not the investment
+          // return — a liability grows at a borrowing cost. Super compounds at the return, as
+          // before; its contributions land below, with the portfolio's.
+          debts *= 1 + monthlyLoanRate;
           superBalance *= 1 + monthlyInvestRate;
           lowestSpendable = Math.min(lowestSpendable, cashTrack + investBalance - debts + (superOpen ? superBalance : 0));
         }
       }
       // Item 277 (M1): contributions land at the end of the working year, after that year's
       // growth — the same timing as simulateRetirementAt (fire.js). They stop when pay stops
-      // (the retirement year); the "cash lasts" odds path's separate superBalance is untouched
-      // here — that split is item 282 (M6), not this one.
-      if(!(retireYear && year >= retireYear)) portfolio += superContribYearly;
+      // (the retirement year). Item 282 (M6): the cash-survival path's own super balance gets
+      // them too — it used to compound today's balance only, so the odds were computed on a
+      // super balance that never grew. The balance only counts toward spendable cash once
+      // preservation age is reached (superOpen above), but the contributions accrue before that.
+      if(!(retireYear && year >= retireYear)){
+        portfolio += superContribYearly;
+        if(spendable) superBalance += superContribYearly;
+      }
     }
     var propGrowth = propPath ? propFactor : Math.pow(1 + propRate, year);
     var homeValue = price * (propPath ? propFactor * Math.pow((1 + homePropRate) / (1 + propRate), year) : Math.pow(1 + homePropRate, year));
@@ -558,8 +598,8 @@ export function recalcComputedItems(){
     // this property's own land value there would caption the figure with a value that, by itself,
     // owes nothing at all.
     landTaxItem.computedNote = landTaxDetail && landTaxDetail.groupCount > 1
-      ? "auto: share of " + p.state + " land tax on $" + Math.round(landTaxDetail.groupLandValue).toLocaleString("en-AU") + " combined land value across " + landTaxDetail.groupCount + " properties"
-      : "auto: " + p.state + " land tax on $" + Math.round(Number(p.landValue) || 0).toLocaleString("en-AU") + " land value";
+      ? "auto: share of " + p.state + " land tax on $" + Math.round(landTaxDetail.groupLandValue).toLocaleString("en-AU") + " combined land value across " + landTaxDetail.groupCount + " properties — the projection uses today's table"
+      : "auto: " + p.state + " land tax on $" + Math.round(Number(p.landValue) || 0).toLocaleString("en-AU") + " land value — the projection uses today's table";
   });
   // v3.181.0: and any scenario being edited (its draft, calc/scenariodraft.js), so its loan row follows its calculator.
   state.scenarios.concat(Object.keys(state.purchase || {}).filter(isDraftKey)).forEach(function(scenario){

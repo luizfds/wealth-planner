@@ -66,6 +66,23 @@ test("calcStampDuty applies the NSW first-home-buyer concession (Duties Act 1997
   assert.ok(Math.abs(calcStampDuty("NSW", 950000, true) - 29390.25) < 1e-9);
 });
 
+// Item 281 (M5): Victoria's principal-place-of-residence concession (SRO Victoria, Duties Act
+// 2000 s57JA) — a home to live in valued up to $550,000 pays the lower PPR scale, not the
+// general one: 5% instead of 6% on the $130,000–$440,000 slice, then a flat $3,100 off to
+// $550,000. It is open to any owner-occupier, not only first home buyers, and it never beats
+// the first-home exemption — a first home buyer under $600,000 already pays $0.
+test("calcStampDuty applies the VIC PPR concession to a home to live in, up to $550,000", function(){
+  // SRO's worked figures: $500,000 pays $21,970 (saving $3,100 on the general $25,070);
+  // $550,000 pays $24,970 (saving $3,100 on the general $28,070 — the SRO's Amara example).
+  assert.equal(calcStampDuty("VIC", 500000, false, true), 21970);
+  assert.equal(calcStampDuty("VIC", 550000, false, true), 24970);
+  assert.equal(calcStampDuty("VIC", 400000, false, true), 16370);
+  assert.equal(calcStampDuty("VIC", 500000, false, false), 25070, "not a home to live in: the general scale");
+  assert.equal(calcStampDuty("VIC", 600000, false, true), 31070, "above $550,000 the general scale applies to the whole value");
+  assert.equal(calcStampDuty("VIC", 500000, true, true), 0, "the first-home exemption still beats the PPR scale");
+  assert.equal(calcStampDuty("NSW", 500000, false, true), calcStampDuty("NSW", 500000, false, false), "no PPR concession outside Victoria");
+});
+
 test("calcStampDuty keeps the VIC first-home-buyer taper (duty × (value − 600,000) ÷ 150,000)", function(){
   // Duties Act 2000 (Vic) s57JA(3) tapers the duty itself, unlike NSW — $700,000 is
   // $37,070 × 100/150 = $24,713.33 (the SRO's $24,713 is the same figure rounded to the dollar).

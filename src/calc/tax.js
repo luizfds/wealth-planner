@@ -83,10 +83,13 @@ export function marginalRateAU(taxable, fy){
   return brackets[brackets.length - 1].rate;
 }
 // Medicare levy with the singles low-income shade-in: nil to the lower threshold, 10c per dollar
-// above it until that equals 2%, then 2% of the whole income.
-export function medicareLevyAU(taxable, fy){
+// above it until that equals 2%, then 2% of the whole income. `sapto` is whether the person is
+// entitled to the seniors and pensioners tax offset (item 284): the thresholds are the year's
+// SAPTO ones (single $44,268 nil / $55,335 full in 2025–26, against $28,011 / $35,013).
+export function medicareLevyAU(taxable, fy, sapto){
   taxable = Math.max(0, Number(taxable) || 0);
   var m = taxTablesFor(fy).medicare;
+  if(sapto && m.sapto) m = m.sapto;
   if(taxable <= m.lower) return 0;
   if(taxable <= m.upper) return (taxable - m.lower) * 0.10;
   return taxable * 0.02;
@@ -95,17 +98,22 @@ export function medicareLevyAU(taxable, fy){
 // A spouse who owes no individual levy leaves the whole reduction available to the other.
 // When both owe some levy, they share it by taxable income and can use an unused share.
 function personMedicareLevy(person, taxable, fy, people, opts){
-  var levy = medicareLevyAU(taxable, fy);
+  var sapto = !!personTaxSettings(person).sapto;
+  var levy = medicareLevyAU(taxable, fy, sapto);
   if(!levy || !state.tax.familyThresholds || opts?._inner || people.length > 2) return levy;
   var rates = taxTablesFor(fy).medicare;
-  var threshold = rates.familyLower + rates.perChild * (Number(state.tax.medicareDependentChildren) || 0);
-  if(taxable >= threshold * 1.25) return levy;
   var spouse = people.find(function(name){ return name !== person; });
+  // Item 284: the family threshold is the SAPTO one ($61,623 in 2025–26) when the person — or
+  // their spouse, whose levy is worked out in the same step — is entitled to the offset.
+  var saptoFamily = sapto || !!(spouse && personTaxSettings(spouse).sapto);
+  var familyLower = saptoFamily && rates.sapto ? rates.sapto.familyLower : rates.familyLower;
+  var threshold = familyLower + rates.perChild * (Number(state.tax.medicareDependentChildren) || 0);
+  if(taxable >= threshold * 1.25) return levy;
   var spouseTaxable = spouse ? computePersonTax(spouse, { ...opts, _inner: true, extraIpResult: 0 }).taxable : 0;
   var familyTaxable = taxable + spouseTaxable;
   if(familyTaxable <= threshold) return 0;
   var reduction = Math.max(0, threshold * 0.02 - (familyTaxable - threshold) * 0.08);
-  var spouseLevy = medicareLevyAU(spouseTaxable, fy);
+  var spouseLevy = medicareLevyAU(spouseTaxable, fy, !!(spouse && personTaxSettings(spouse).sapto));
   var spouseShare = spouseLevy ? Math.min(spouseLevy, reduction * spouseTaxable / familyTaxable) : 0;
   return round2(Math.max(0, levy - (reduction - spouseShare)));
 }
@@ -1346,11 +1354,13 @@ export function computePersonTax(person, opts){
   var contributionsTax = round2(totalConcessional * 0.15);
   var superNet = totalConcessional - contributionsTax;
   // Division 293: an extra 15% on low-tax (concessional, within-cap) super contributions once
-  // "income for surcharge purposes" exceeds $250k. Simplified to taxable income + those
-  // contributions, which covers the common case without modelling reportable fringe benefits
-  // or net investment losses — consistent with the rest of this tax engine's stated scope.
+  // "income for surcharge purposes" exceeds $250k. That income is taxable income plus the
+  // contributions, with net investment losses added back — a rental loss lowers taxable income
+  // but not this test (ATO: income for surcharge purposes). The add-back applies in both paths:
+  // the model used to omit it, so a negatively-geared scenario near the line understated the tax
+  // the lodged return would charge (item 286). Reportable fringe benefits are still unmodelled.
   var lowTaxContributions = Math.min(totalConcessional, capAvailable);
-  var div293Income = taxable + lowTaxContributions + (statements ? statements.rfba + Math.max(0, -ipShare) : 0);
+  var div293Income = taxable + lowTaxContributions + (statements ? statements.rfba : 0) + Math.max(0, -ipShare);
   var div293Threshold = 250000;
   var div293ExcessIncome = Math.max(0, div293Income - div293Threshold);
   var div293Tax = Math.min(lowTaxContributions, div293ExcessIncome) * 0.15;

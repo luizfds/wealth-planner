@@ -86,7 +86,7 @@ export var LENDER_SOURCES = [
 // Stamp duty for the purchase's state, price and first-home status, or null for a state not modelled.
 export function purchaseStampDuty(p){
   if(!p || !p.stateCode || !(num(p.price) > 0)) return null;
-  var d = calcStampDuty(p.stateCode, num(p.price), !!p.firstHome);
+  var d = calcStampDuty(p.stateCode, num(p.price), !!p.firstHome, true);
   return d == null ? null : Math.round(d);
 }
 

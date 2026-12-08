@@ -33,6 +33,34 @@ test("a principal-and-interest loan pays some off, so less of the repayment is i
   assert.ok(f.interestYearly < 28800 && f.interestYearly > 28000);
 });
 
+// Item 287 (M11): the IP leg can capitalise LMI into the loan, like the purchase leg — the
+// LMI leaves the upfront cash and joins the loan, so repayments are worked out on the bigger
+// loan. A $500,000 place at 10% down: $450,000 loan, 90% LVR, LMI $5,850 (1.3% of the loan).
+test("capitalising LMI moves it from the upfront cash into the loan", function(){
+  var thin = Object.assign({}, IP, { price: 500000, depositPct: 10, rentWeekly: 580 });
+  var plain = ipFigures(thin, { marginalRate: 0.30 });
+  assert.equal(plain.loan, 450000);
+  assert.equal(plain.lmi, 5850);
+  assert.equal(plain.upfront, 75037);
+  assert.equal(plain.repaymentMonthly, 2250); // 450,000 × 6% ÷ 12, interest only
+  assert.equal(plain.loanBalance, 450000, "no capitalising: the loan is the loan");
+  assert.equal(plain.lmiCapitalized, false);
+
+  var cap = ipFigures(Object.assign({}, thin, { lmiCapitalized: true }), { marginalRate: 0.30 });
+  assert.equal(cap.loan, 450000, "the LVR is still priced on the pre-capitalisation loan");
+  assert.equal(cap.loanBalance, 455850, "loan + LMI");
+  assert.equal(cap.upfront, plain.upfront - plain.lmi, "the LMI leaves the cash needed at settlement");
+  assert.equal(cap.upfront, 69187);
+  assert.equal(cap.repaymentMonthly, 2279.25); // 455,850 × 6% ÷ 12
+  assert.equal(cap.lmiCapitalized, true);
+
+  // The projection's debt is the capitalised loan, and a new IP leg starts uncapitalised.
+  var ctx = { inflationRate: 0, propRate: 0, marginalRateFor: function(){ return 0.30; } };
+  assert.equal(legsInYear([Object.assign({}, thin, { lmiCapitalized: true })], 1, ctx).debt, 455850);
+  assert.equal(legsInYear([thin], 1, ctx).debt, 450000);
+  assert.equal(newChange("ip", "x").lmiCapitalized, false);
+});
+
 test("in the projection: bought in its year, value and loan from then, cash each year", function(){
   var ctx = { inflationRate: 0, propRate: 0.05, marginalRateFor: function(){ return 0.30; } };
   var later = Object.assign({}, IP, { fromYear: 2 });

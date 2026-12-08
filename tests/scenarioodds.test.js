@@ -2,7 +2,8 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state, setState, migrateState } from "../src/state.js";
-import { computeNetWorthSeries, recalcComputedItems } from "../src/calc/engine.js";
+import { computeNetWorthSeries, recalcComputedItems, scenarioTotals } from "../src/calc/engine.js";
+import { annualSuperContributions } from "../src/calc/tax.js";
 import { cashLastsOdds, badStartSeries } from "../src/calc/outcomes.js";
 import { compareScenario } from "../src/calc/compare.js";
 
@@ -66,5 +67,54 @@ test("cash survival excludes property equity and super until funds can be access
 
     state.scenarioChanges.Stretched = [{ id: "sale", kind: "sell", propertyId: "ip", fromYear: 0 }];
     assert.equal(cashLastsOdds("Stretched", 2, { runs: 4 }).lasted, 4, "explicit sale funds spending");
+  });
+});
+
+// Item 282 (M6): the "cash lasts" odds path used to grow debts at the investment return and
+// never add super contributions — the two errors partly cancelled, so no single figure looked
+// absurd. A $10,000 card balance against a household whose only loan runs at 20% (an invented
+// rate, chosen so the loan rate and the 7% investment return are far apart): cash compounds at
+// 7%, the debt at 20%, so year 2 opens at $50,000×1.07 − $10,000×1.20 = $41,500. The old code
+// grew the debt at 7% too and opened year 2 at $42,800.
+test("cash survival grows debts at the loan rate, not the investment return", function(){
+  run(function(){
+    state.income = [];
+    state.shared = [];
+    state.projection = { investReturnRate: 7, propertyAppreciationRate: 0, inflationRate: 0,
+      incomeGrowthRate: 0, investVolatility: 0, propertyVolatility: 0 };
+    state.assets = [{ id: "cash", what: "Savings", category: "Cash", amount: 50000 }];
+    state.debts = [{ id: "card", what: "Card", balance: 10000 }];
+    state.properties = [{ id: "home", kind: "PPOR", what: "Home", state: "NSW", value: 800000, purchasePrice: 700000, acquisitionCosts: [], landValue: 0, income: [], expenses: [],
+      loans: [{ id: "m", balance: 100000, rate: 20, termYears: 30, repaymentType: "PI", repaymentMode: "auto" }] }];
+    var spendable = { debts: 10000, superValue: 0, currentAge: 40, preservationAge: 60 };
+    var pts = computeNetWorthSeries("Today", 2, { realTerms: false, spendable: spendable });
+    assert.ok(Math.abs(pts[1].lowestSpendable - 40000) < 1, "year 1 opens at cash less the debt: " + pts[1].lowestSpendable);
+    assert.ok(Math.abs(pts[2].lowestSpendable - 41500) < 1, "year 2: cash at 7%, debt at 20%: " + pts[2].lowestSpendable);
+  });
+});
+
+// Item 282 (M6): the super balance in the cash-survival path never grew — the contributions
+// M1 added to the portfolio never reached it. A $100,000 salary (SG $12,000, $10,200 after the
+// 15% contributions tax) and $50,000 of super, spending exactly the take-home so cash is flat:
+// super is still locked in year 1, and opens in year 2 with the first year's contribution in
+// it — $60,200, not the $50,000 the old path showed.
+test("cash survival counts super contributions once preservation age is reached", function(){
+  run(function(){
+    state.income = [{ id: "pay", what: "Salary", person: "Alex", incomeType: "Gross", amount: 100000, freq: "Yearly" }];
+    state.shared = [];
+    state.assets = [{ id: "super", what: "Super", category: "Super", amount: 50000 }];
+    state.properties = [];
+    state.debts = [];
+    state.projection = { investReturnRate: 0, propertyAppreciationRate: 0, inflationRate: 0,
+      incomeGrowthRate: 0, investVolatility: 0, propertyVolatility: 0 };
+    state.fire = { currentAge: 59, preservationAge: 60 };
+    // Spend exactly the take-home, so cash is flat and only super moves.
+    var netMonthly = scenarioTotals("Today").netMonthly;
+    state.shared = [{ id: "c", what: "Living costs", amount: netMonthly, freq: "Monthly" }];
+    assert.ok(Math.abs(annualSuperContributions() - 10200) < 1e-6, "one year's net contribution");
+    var spendable = { debts: 0, superValue: 50000, currentAge: 59, preservationAge: 60 };
+    var pts = computeNetWorthSeries("Today", 2, { realTerms: false, spendable: spendable });
+    assert.ok(Math.abs(pts[1].lowestSpendable - 0) < 1, "super locked in year 1: " + pts[1].lowestSpendable);
+    assert.ok(Math.abs(pts[2].lowestSpendable - 60200) < 1, "super opens in year 2 with the contribution in it: " + pts[2].lowestSpendable);
   });
 });

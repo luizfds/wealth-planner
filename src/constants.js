@@ -199,6 +199,19 @@ export var FHB_RULES = {
   VIC: {exemptUpTo:600000, concessionUpTo:750000}
 };
 
+// Item 281: Victoria's principal-place-of-residence concession (SRO Victoria, Duties Act 2000
+// s57JA) — a home to live in valued up to $550,000 pays this lower scale instead of the general
+// one: 5% instead of 6% on the $130,000–$440,000 slice, then a flat $3,100 off to $550,000
+// ($18,370 + 6% over $440,000). Above $550,000 the general scale applies to the whole value.
+// Not limited to first home buyers — anyone buying a home to live in. Checked against the SRO's
+// own table and worked examples: $500,000 pays $21,970 (saves $3,100); $550,000 pays $24,970.
+export var VIC_PPR_BRACKETS = [
+  {from:0, to:25000, base:0, rate:0.014},
+  {from:25000, to:130000, base:350, rate:0.024},
+  {from:130000, to:440000, base:2870, rate:0.05},
+  {from:440000, to:550000, base:18370, rate:0.06}
+];
+
 // Flat statutory land-registry fees for lodging the Transfer and Mortgage — not value-based,
 // unlike stamp duty above, but still indexed annually by each state's land registry. Same
 // NSW/VIC-precise, "Other" is a generic estimate scope as STAMP_DUTY_BRACKETS — confirm current
@@ -359,7 +372,10 @@ export var LITO_SCHEDULE = { max: 700, first: 37500, firstRate: 0.05, second: 45
 export var TAX_YEARS = {
   2024: {
     brackets: AU_TAX_BRACKETS,
-    medicare: { lower: 27222, upper: 34027, familyLower: 45907, perChild: 4216 },
+    // Item 284: the Medicare levy thresholds for a person entitled to the seniors and
+    // pensioners tax offset (SAPTO) — ATO, 2024–25: no levy to $43,020, full 2% above $53,775;
+    // family $59,886. The standard thresholds sit beside them so the levy picks per person.
+    medicare: { lower: 27222, upper: 34027, familyLower: 45907, perChild: 4216, sapto: { lower: 43020, upper: 53775, familyLower: 59886 } },
     lito: LITO_SCHEDULE,
     help: { kind: "flat", rates: HELP_REPAYMENT_RATES },
     mls: { single: [97000, 113000, 151000] },
@@ -367,7 +383,9 @@ export var TAX_YEARS = {
   },
   2025: {
     brackets: AU_TAX_BRACKETS,
-    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338 },
+    // Item 284: ATO, 2025–26 SAPTO thresholds — single $44,268 nil / $55,335 full; family $61,623.
+    // (The review's "$43,500" is the 2024–25 figure; the ATO raised it to $44,268 for 2025–26.)
+    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338, sapto: { lower: 44268, upper: 55335, familyLower: 61623 } },
     lito: LITO_SCHEDULE,
     help: { kind: "marginal", bands: [{ over: 67000, base: 0, rate: 0.15 }, { over: 125000, base: 8700, rate: 0.17 }], wholeAbove: 179285, wholeRate: 0.10 },
     mls: { single: [101000, 118000, 158000] },
@@ -383,11 +401,33 @@ export var TAX_YEARS = {
       { from: 190000, to: Infinity, base: 51370, rate: 0.45 }
     ],
     // FY26/27 low-income thresholds weren't on the ATO's M1 page yet; FY25/26's are carried.
-    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338, assumed: true },
+    // Item 284: the SAPTO thresholds are carried the same way.
+    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338, assumed: true, sapto: { lower: 44268, upper: 55335, familyLower: 61623 } },
     lito: LITO_SCHEDULE,
     help: { kind: "marginal", bands: [{ over: 69528, base: 0, rate: 0.15 }, { over: 129717, base: 9028, rate: 0.17 }], wholeAbove: 186050, wholeRate: 0.10 },
     mls: { single: [105000, 123000, 164000] },
     // Rates from 1 April 2027 aren't published until March 2027; the July rates are carried.
+    phi: { periods: [{ share: 0.75, rates: { u65: [24.118, 16.079, 8.038, 0], a65: [28.139, 20.098, 12.058, 0], a70: [32.158, 24.118, 16.079, 0] } }, { share: 0.25, rates: { u65: [24.118, 16.079, 8.038, 0], a65: [28.139, 20.098, 12.058, 0], a70: [32.158, 24.118, 16.079, 0] }, assumed: true }] }
+  },
+  2027: {
+    // Item 285: the 15% rate becomes 14% from 1 July 2027 (Treasury Laws Amendment (More Cost of
+    // Living Relief) Act 2025, Sch 1 — legislated). Tax on $45,000 is $3,752, $268 less than
+    // 2026–27's $4,020; the higher bands' bases move with it. Other rates and thresholds unchanged.
+    // (The $250 Working Australians Tax Offset, also legislated from 2027–28, is not modelled —
+    // it is an offset, not a rate, and needs its own item.)
+    brackets: [
+      { from: 0, to: 18200, base: 0, rate: 0 },
+      { from: 18200, to: 45000, base: 0, rate: 0.14 },
+      { from: 45000, to: 135000, base: 3752, rate: 0.30 },
+      { from: 135000, to: 190000, base: 30752, rate: 0.37 },
+      { from: 190000, to: Infinity, base: 51102, rate: 0.45 }
+    ],
+    // FY27/28 low-income thresholds, HELP bands, MLS tiers and PHI rebate rates aren't published
+    // yet; FY26/27's are carried and marked assumed, as the 2026 entry does for its own.
+    medicare: { lower: 28011, upper: 35013, familyLower: 47238, perChild: 4338, assumed: true, sapto: { lower: 44268, upper: 55335, familyLower: 61623 } },
+    lito: LITO_SCHEDULE,
+    help: { kind: "marginal", bands: [{ over: 69528, base: 0, rate: 0.15 }, { over: 129717, base: 9028, rate: 0.17 }], wholeAbove: 186050, wholeRate: 0.10 },
+    mls: { single: [105000, 123000, 164000] },
     phi: { periods: [{ share: 0.75, rates: { u65: [24.118, 16.079, 8.038, 0], a65: [28.139, 20.098, 12.058, 0], a70: [32.158, 24.118, 16.079, 0] } }, { share: 0.25, rates: { u65: [24.118, 16.079, 8.038, 0], a65: [28.139, 20.098, 12.058, 0], a70: [32.158, 24.118, 16.079, 0] }, assumed: true }] }
   }
 };

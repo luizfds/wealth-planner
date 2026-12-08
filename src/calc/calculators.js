@@ -12,8 +12,10 @@ function r2(n){ return Math.round(n * 100) / 100; }
 function num(v){ var n = Number(v); return isFinite(n) ? n : 0; }
 
 export function stampDutyFigures(stateCode, price, firstHome){
-  var duty = calcStampDuty(stateCode, num(price), !!firstHome);
-  var full = calcStampDuty(stateCode, num(price), false);
+  // A home to live in: the VIC PPR concession applies to the "full" figure too, so the saving
+  // shown is the first-home saving over the PPR duty, not over the general scale (item 281).
+  var duty = calcStampDuty(stateCode, num(price), !!firstHome, true);
+  var full = calcStampDuty(stateCode, num(price), false, true);
   return { duty: duty == null ? null : r2(duty), saving: duty == null || full == null ? 0 : r2(full - duty) };
 }
 export function lmiFigures(price, depositPct){

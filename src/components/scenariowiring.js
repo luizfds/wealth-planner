@@ -95,8 +95,9 @@ export function wireScenarioEditor(){
     var sc = e.target.getAttribute("data-scf-scenario"), id = e.target.getAttribute("data-scf-id"), key = e.target.getAttribute("data-scf");
     var c = changesFor(sc, state).find(function(x){ return x.id === id; });
     if(!c) return;
-    var v = e.target.value;
-    c[key] = SC_NUMBERS[key] ? (v === "" ? 0 : Number(v)) : (key === "growthPct" ? (v === "" ? "" : Number(v)) : v);
+    var v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    // Item 287 (M11): the LMI toggle is a boolean, not a number or a string.
+    c[key] = key === "lmiCapitalized" ? !!v : (SC_NUMBERS[key] ? (v === "" ? 0 : Number(v)) : (key === "growthPct" ? (v === "" ? "" : Number(v)) : v));
     // Item 249: following the cash rate starts from where it is now (calc/cashrate.js applyCashRate).
     if(key === "rateFollowsCash") c.rateCashAt = v && state.cashRate && state.cashRate.rate >= 0 ? state.cashRate.rate : null;
     afterScenarioChange();

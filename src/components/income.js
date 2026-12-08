@@ -878,13 +878,13 @@ function takeHomeYearText(person, r){
   return fmtCurrency0.format(r.netTakeHome) + " over the year" + (adds.length ? ", with " + adds.join(" and ") : "") + ".";
 }
 var TAX_NOTE_HELP = {
-  "div293": "Simplified: income for surcharge purposes is approximated as taxable income + your within-cap concessional contributions, ignoring reportable fringe benefits and net investment losses. Check with your accountant.",
+  "div293": "Simplified: income for surcharge purposes is approximated as taxable income + your within-cap concessional contributions, adding back net investment losses, and ignoring reportable fringe benefits. Check with your accountant.",
   "mscb": "Employer super guarantee isn't compulsory on ordinary-time earnings above this threshold — indexed each financial year.",
   "cgt": "Recorded under 'Record a sale' on a Shares holding. Held more than 12 months, an individual's gain is halved before tax.",
   "fund": "From annual tax statements entered on Shares holdings (Investments). The income labels go into taxable income as they are; capital gains go through the capital gains figure above.",
   "div": "Taken from Shares holdings with a dividend per unit set on Investments. Australian franking credits are refundable, so a low-income holder can receive more than the company distributed.",
   "deduct": "Flag a budget line as deductible under More options on Money. Work-related deductions reduce taxable income and can lower income tax, the Medicare levy and compulsory HELP repayments.",
-  "mls": "Income for surcharge purposes is approximated as taxable income + your reportable super contributions, ignoring reportable fringe benefits and net investment losses — the same simplification Division 293 uses here.",
+  "mls": "Income for surcharge purposes is approximated as taxable income + your reportable super contributions, ignoring reportable fringe benefits and net investment losses.",
   "help": "HELP repayment income starts with taxable income, including investment income and capital gains. The estimate adds back net rental losses and reportable super contributions. Returns also uses reportable fringe benefits from recorded income statements."
 };
 

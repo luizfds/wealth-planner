@@ -85,13 +85,14 @@ function run(st, name, today, idFactory, apply){
     }
     if(c.kind === "ip"){
       var f = ipFigures(c, {});
-      actions.push("Add " + (c.what || "the investment property") + " to Accounts → Property: " + money(f.price) + ", a " + money(f.loan) + " loan, rent " + money(Number(c.rentWeekly) || 0) + " a week");
+      // Item 287: the loan made real is the capitalised one when LMI is capitalised.
+      actions.push("Add " + (c.what || "the investment property") + " to Accounts → Property: " + money(f.price) + ", a " + money(f.loanBalance) + " loan, rent " + money(Number(c.rentWeekly) || 0) + " a week");
       if(apply){
         var weeksLet = Math.max(0, 52 - (Number(c.vacancyWeeks) || 0)) / 52;
         st.properties.push({ id: id("p"), what: c.what || "Investment property", kind: "IP", state: c.state || "", value: f.price, purchasePrice: f.price, purchaseDate: today,
           acquisitionCosts: [{ what: "Stamp duty", amount: Math.round(f.stampDuty) }], history: [], ownership: c.owner ? (function(o){ var m = {}; m[o] = 100; return m; })(c.owner) : {},
           pmFee: { percent: Number(c.mgmtPct) || 0, flat: 0 }, incomePaidFreq: "Monthly",
-          loans: [{ id: id("loan"), what: "Investment loan", balance: Math.round(f.loan), rate: Number(c.rate) || 0, termYears: Number(c.termYears) || 30, repaymentType: c.repaymentType === "PI" ? "PI" : "IO" }],
+          loans: [{ id: id("loan"), what: "Investment loan", balance: Math.round(f.loanBalance), rate: Number(c.rate) || 0, termYears: Number(c.termYears) || 30, repaymentType: c.repaymentType === "PI" ? "PI" : "IO" }],
           income: [{ id: id("inc"), what: "Rent", amount: Math.round((Number(c.rentWeekly) || 0) * weeksLet * 100) / 100, freq: "Weekly", classification: "", account: "" }],
           expenses: [{ id: id("exp"), what: "Rates, insurance and repairs", amount: Number(c.costsYearly) || 0, freq: "Yearly", classification: "Needs", category: IP_CATEGORY, account: "" }],
           depreciationSchedule: (Number(c.depreciationYearly) || 0) > 0 ? [{ fy: fyOf(today), capitalWorks: Number(c.depreciationYearly) || 0, plant: 0 }] : [] });

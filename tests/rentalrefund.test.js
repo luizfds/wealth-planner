@@ -142,6 +142,26 @@ test("Tax → People offers the withholding-variation tick only to someone a ren
   withHousehold(function(){ state.properties = []; }, function(){ assert.doesNotMatch(peopleHtml("2026-10-29"), /pp-var/); });
 });
 
+// Item 284 (M8): the SAPTO tick is offered to everyone — unlike the variation tick it is a fact
+// about the person, not about a rental — and it names the current year's higher thresholds.
+test("Tax → People offers the SAPTO tick to everyone, and it sticks", async function(){
+  const { peopleHtml, setPersonField } = await import("../src/components/people.js");
+  withHousehold(null, function(){
+    assert.match(peopleHtml("2026-10-29"), /class="pp-in pp-sapto" data-pp-person="Alex">/);
+    assert.match(peopleHtml("2026-10-29"), /seniors and pensioners tax offset \(SAPTO\)/);
+    assert.match(peopleHtml("2026-10-29"), /No levy to \$44,268 as a single/);
+  });
+  withHousehold(function(){ state.tax.settings.Alex.sapto = true; }, function(){
+    assert.match(peopleHtml("2026-10-29"), /pp-sapto" data-pp-person="Alex" checked>/);
+  });
+  withHousehold(null, function(){
+    setPersonField("Alex", "pp-sapto", true);
+    assert.equal(state.tax.settings.Alex.sapto, true);
+    setPersonField("Alex", "pp-sapto", false);
+    assert.equal(state.tax.settings.Alex.sapto, undefined, "unticking deletes the flag, like the variation tick");
+  });
+});
+
 test("the refund expected for last year is the return as lodged, when it's recorded", async function(){
   const { incomeTargets } = await import("../src/calc/received.js");
   const { todayTaxFy } = await import("../src/calc/tax.js");

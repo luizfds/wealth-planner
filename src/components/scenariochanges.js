@@ -43,6 +43,8 @@ var HINTS = {
   costsYearly: function(){ return "rates, insurance, strata, water, repairs"; },
   depreciationYearly: function(){ return "from a quantity surveyor's report — often $3,000–8,000 for a newer place, little for an older one"; },
   growthPct: function(){ return "blank uses the projection's rate"; },
+  // Item 287 (M11): the trade-off in one line — the purchase leg's toggle says the same thing.
+  lmiCapitalized: function(){ return "higher repayments, less cash needed at settlement"; },
   whenCash: function(){ return "cash, shares and offsets — never super"; },
   sellingCostsPct: function(){ return "agent's fees and marketing, usually 2–3%"; }
 };
@@ -61,6 +63,13 @@ function field(c, scenario, key, label, type, extra){
   var attrs = ' class="field-control" data-scf="' + key + '" data-scf-id="' + escapeAttr(c.id) + '" data-scf-scenario="' + escapeAttr(scenario) + '"';
   var input;
   if(type === "select") input = '<select' + attrs + '>' + extra.map(function(o){ var val = Array.isArray(o) ? o[0] : o, lab = Array.isArray(o) ? o[1] : o; return '<option value="' + escapeAttr(val) + '"' + (String(val) === String(v) ? " selected" : "") + '>' + escapeAttr(lab) + '</option>'; }).join("") + '</select>';
+  else if(type === "checkbox"){
+    // Item 287 (M11): the same switch the purchase leg uses for capitalising LMI (scenarios.js) —
+    // a checkbox in the shared .scf skin would stretch to full width, so it gets the switch markup.
+    // The change handler reads e.target.checked for it (scenariowiring.js).
+    var checkboxHint = HINTS[key] ? HINTS[key](c) : "";
+    return '<label class="calc-check-inline' + (marked ? ' is-changed' : '') + '"><span class="switch" style="width:26px;height:15px"><input type="checkbox"' + attrs + (v ? ' checked' : '') + '><span class="switch-track"><span class="switch-thumb" style="width:11px;height:11px"></span></span></span> ' + label + (marked ? ' <i class="scf-dot" title="Changed since you opened it" aria-label="changed"></i>' : '') + (checkboxHint ? ' <small class="scf-hint">' + escapeAttr(checkboxHint) + '</small>' : '') + '</label>';
+  }
   else input = '<input type="' + type + '"' + (type === "number" ? ' step="any"' : '') + attrs + ' value="' + escapeAttr(v) + '"' + (extra || "") + '>';
   var hint = HINTS[key] ? HINTS[key](c) : "", odd = ODD[key] ? ODD[key](c) : false;
   return '<label class="scf' + (marked ? ' is-changed' : '') + (odd ? ' is-odd' : '') + '"><span>' + label + (marked ? ' <i class="scf-dot" title="Changed since you opened it" aria-label="changed"></i>' : '') + '</span>' + input +
@@ -99,7 +108,7 @@ function changeFormHtml(c, scenario, ctx){
     var fig = ipFigures(c, { marginalRate: ctx.marginalRateFor(c.owner), taxEffect: ctx.taxEffectFor ? function(tx){ return ctx.taxEffectFor(c.owner, tx); } : null });
     // v3.193.0 (item 224): its figures first, then the fields in groups, the rarer ones folded.
     f.push('<p class="scf-figs"><span>Rent less costs and loan: <b>' + signed(fig.cashBeforeTaxMonthly) + '/mo</b></span><span>Tax effect: <b>' + signed(fig.taxEffectYearly / 12) + '/mo</b> (on a ' + (fig.taxableYearly < 0 ? 'loss' : 'profit') + ' of ' + fmtCurrency0.format(Math.abs(fig.taxableYearly)) + ' a year)</span>' +
-      '<span>After tax: <b>' + signed(fig.cashAfterTaxMonthly) + '/mo</b></span><span>Cash at settlement: <b>' + fmtCurrency0.format(fig.upfront) + '</b> (deposit ' + fmtCurrency0.format(fig.deposit) + ', stamp duty ' + fmtCurrency0.format(fig.stampDuty) + (fig.lmi ? ', LMI ' + fmtCurrency0.format(fig.lmi) : '') + ', other costs)</span></p>');
+      '<span>After tax: <b>' + signed(fig.cashAfterTaxMonthly) + '/mo</b></span><span>Cash at settlement: <b>' + fmtCurrency0.format(fig.upfront) + '</b> (deposit ' + fmtCurrency0.format(fig.deposit) + ', stamp duty ' + fmtCurrency0.format(fig.stampDuty) + (fig.lmi ? (fig.lmiCapitalized ? ', LMI ' + fmtCurrency0.format(fig.lmi) + ' added to the loan' : ', LMI ' + fmtCurrency0.format(fig.lmi)) : '') + ', other costs)</span></p>');
     var when = whenFields(c, scenario, "Bought");
     return f.join("") +
       group("Price and loan", [field(c, scenario, "what", "Name", "text"), field(c, scenario, "price", "Price", "number"), field(c, scenario, "state", "State", "select", PURCHASE_STATE_CODES),
@@ -107,7 +116,10 @@ function changeFormHtml(c, scenario, ctx){
         // Item 249: or moved by as much as the RBA moves the cash rate.
         field(c, scenario, "rateFollowsCash", "Its rate", "select", [["", "Stays as typed"], ["1", "Moves with the RBA cash rate"]]),
         field(c, scenario, "repaymentType", "Loan", "select", [["IO", "Interest only"], ["PI", "Principal & interest"]]),
-        field(c, scenario, "termYears", "Term (years)", "number")]) +
+        field(c, scenario, "termYears", "Term (years)", "number"),
+        // Item 287 (M11): the same capitalise-LMI toggle the purchase leg has (scenarios.js) —
+        // LMI on the loan instead of cash at settlement. Only shown while LMI applies.
+        fig.lmi ? field(c, scenario, "lmiCapitalized", "Capitalize LMI into the loan", "checkbox") : ""]) +
       group("Rent", [field(c, scenario, "rentWeekly", "Rent a week", "number"), field(c, scenario, "vacancyWeeks", "Weeks vacant a year", "number"), field(c, scenario, "mgmtPct", "Management %", "number")]) +
       group("Costs and tax", [field(c, scenario, "costsYearly", "Costs a year", "number"), field(c, scenario, "depreciationYearly", "Depreciation a year", "number")]) +
       group("More — growth, owner, when it's bought", [field(c, scenario, "growthPct", "Growth % a year", "number", ' placeholder="Projection\'s rate"'),

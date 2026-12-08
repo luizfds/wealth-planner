@@ -117,7 +117,7 @@ export function lenderCheck(scenario, base){
     if(out && out.loanBalance > 0) loans.push({ balance: out.loanBalance, rate: purchaseActiveRate(cfg), termYears: cfg.termYears });
   }
   scenarioLegChanges(scenario).forEach(function(c){
-    if(c.kind === "ip"){ var f = ipFigures(c, {}); loans.push({ balance: f.loan, rate: Number(c.rate) || 0, termYears: Number(c.termYears) || 30 }); rent += f.rentYearly / 12; propCosts += f.costsYearly / 12; }
+    if(c.kind === "ip"){ var f = ipFigures(c, {}); loans.push({ balance: f.loanBalance, rate: Number(c.rate) || 0, termYears: Number(c.termYears) || 30 }); rent += f.rentYearly / 12; propCosts += f.costsYearly / 12; }
     else if(c.kind === "rent" || c.kind === "cost") living += periodsOf(Number(c.amount) || 0, c.freq || "Monthly").monthly;
   });
   if(!loans.length) return null;

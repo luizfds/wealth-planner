@@ -477,6 +477,8 @@
 .sc-leg-head:focus-visible{ box-shadow: var(--focus-ring); border-radius:6px; }
 .sc-leg-head small{ font-size:var(--fs-xs); color: var(--ink-soft); }
 .scf-grid{ flex:1 0 100%; display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:10px 12px; padding:10px 0 4px; }
+/* Item 287 (M11): the LMI toggle spans the row — in a half-width cell its label and hint crush. */
+.scf-grid > .calc-check-inline{ grid-column: 1 / -1; }
 .scf{ display:flex; flex-direction:column; gap:4px; min-width:0; }
 .scf span{ font-size:var(--fs-xs); font-weight:600; color: var(--ink-soft); }
 /* #254: a change's fields are on the shared skin (.field-control); changed and unusual still tint the border below. */

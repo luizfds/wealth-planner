@@ -4910,35 +4910,35 @@ Done when: the NSW first-home-buyer duty matches Revenue NSW's worked examples a
 Do: High — residential property over $3,870,000 attracts $194,137 + 7% on the excess, but the code has no premium band. At $5m the duty is understated by $16,950. Add the premium band to the NSW table with a test at $5m.
 Done when: a $5m NSW purchase quotes the premium duty correctly.
 
-## 281. `[ ]` M5 — VIC principal-place-of-residence duty concession not modelled
+## 281. `[~]` M5 — VIC principal-place-of-residence duty concession not modelled
 Do: Victoria gives a concession on PPR purchases ≤$550,000 (up to $3,100 off), but the code applies the standard VIC scale only, so a Victorian first-home/PPR buyer overstates duty by up to $3,100. Add the VIC PPR concession band with a test at $500k and $550k.
 Done when: a VIC PPR purchase at $500k and $550k quotes the concession.
 
-## 282. `[ ]` M6 — cashLastsOdds super handling and debt compounding
+## 282. `[~]` M6 — cashLastsOdds super handling and debt compounding
 Do: `src/calc/engine.js:449` — the "cash lasts" odds path still treats super the old way (review 1's T3) and compounds debts at the investment return rate rather than the loan rate. The odds that money lasts are computed on a super balance that never grows from contributions (see M1) while debts grow at the wrong rate — the two errors partly cancel, which is why no single figure looks absurd. Fold this path into the same corrected projection as M1, with debts at the loan rate.
 Done when: the cash-lasts odds use the corrected projection with debts at the loan rate.
 
-## 283. `[ ]` M7 — Retirement rent frozen with today's full loan repayment to age 95
+## 283. `[~]` M7 — Retirement rent frozen with today's full loan repayment to age 95
 Do: `src/calc/fire.js:85–104` — after retirement the rent figure stays at today's level and the full loan repayment keeps being deducted until age 95, even after the loan term ends. The retirement forecast is too pessimistic for anyone whose mortgage ends before 95 — the "you run out at age X" date comes too early. Stop repayments at the loan's end date and index rent with the rent-growth assumption.
 Done when: the retirement forecast stops loan repayments at the loan's end date and indexes rent.
 
-## 284. `[ ]` M8 — SAPTO Medicare levy thresholds not modelled
+## 284. `[~]` M8 — SAPTO Medicare levy thresholds not modelled
 Do: seniors and pensioners get higher Medicare levy thresholds (single $43,500 for 2025–26), but the code applies the standard $26,000 threshold to everyone. At $40,000 taxable income the code charges $800 levy vs $0 correct — a retiree/pensioner is told they owe $800 Medicare levy they don't owe. Add the SAPTO threshold when the household flags a senior/pensioner, with a test at $40k.
 Done when: a senior/pensioner at $40,000 taxable income owes $0 Medicare levy.
 
-## 285. `[ ]` M9 — FY2027/28 legislated 14% rate not in the tables
+## 285. `[~]` M9 — FY2027/28 legislated 14% rate not in the tables
 Do: the 15% → 14% cut to the $18,201–$45,000 bracket (legislated, from 1 Jul 2027) is absent, so FY2027/28 tax is overstated by $268/yr for anyone earning ≥$45k. Add the FY2027/28 bracket; test the $45k boundary.
 Done when: FY2027/28 tax at $45k reflects the 14% rate.
 
-## 286. `[ ]` M10 — Division 293 ignores net investment losses in model mode
+## 286. `[~]` M10 — Division 293 ignores net investment losses in model mode
 Do: the Div 293 calculation uses income plus concessional contributions but does not subtract net investment losses in the modelled (what-if) path, so a negatively-geared investor can be flagged for Div 293 tax they wouldn't pay — a spurious $2,500-ish extra-tax warning on a modelled scenario. Apply the same net-investment-loss adjustment the live path uses.
 Done when: a modelled negatively-geared scenario no longer flags Div 293 tax the live path wouldn't charge.
 
-## 287. `[ ]` M11 — LMI capitalisation: investment-property leg has no option
+## 287. `[~]` M11 — LMI capitalisation: investment-property leg has no option
 Do: `src/calc/scenariolegs.js:92–93` — the purchase leg can capitalise LMI into the loan; the IP leg cannot, so an investor modelling LMI-on-loan for a rental gets the LMI as an upfront cash cost instead, and the IP scenario's upfront cash is overstated by the LMI amount. Offer the same capitalise toggle on the IP leg.
 Done when: the IP leg offers the LMI capitalise toggle and uses it in the upfront cash.
 
-## 288. `[ ]` M12 — Land-tax projection uses today's table forever
+## 288. `[~]` M12 — Land-tax projection uses today's table forever
 Do: the display staleness flag exists, but the projection applies the current land-tax table to every future year, and NSW's 3-year average land value is not modelled at all. Long-horizon land-tax figures drift from reality as thresholds move and as NSW averages in new valuations. Index thresholds (or flag the projection as today's-table) and model the NSW 3-year average from the valuation history.
 Done when: the land-tax projection no longer silently applies today's table to every future year, and NSW averages land values over 3 years.
 
@@ -5010,15 +5010,15 @@ Done when: "How much is my rent?", "How many times did I shop at Fern Grocer thi
 Do: a note, not a defect. "How much did I spend on 12/6/2026?" → $58.57, 12 Jun 2026 — correct under the app's AU day-first convention, but a month-first typist silently gets June's figure. "12/25/2026" is caught (invalid month → restate). The import parser (item 268) asks when a date is ambiguous; Pip doesn't. Decide whether Pip should flag `dd/mm` vs `mm/dd` ambiguity, or state the day-first convention in the answer.
 Done when: an ambiguous slash date is either flagged to the user or the day-first convention is stated in the answer.
 
-## 306. `[~]` A1 — Review-panel sheets don't trap Tab
+## 306. `[x]` A1 — Review-panel sheets don't trap Tab
 Do: High — `src/components/expenses-quicklog.js:442-464` (`.qlog-panel`, `role="dialog"`, no `aria-modal`), `src/components/nav.js:482-484` (`.qfab-panel`), `src/components/notifpanel.js:65` (`.notif-panel`). None is a native `<dialog>`; the background is not made `inert` and there is no Tab handler anywhere in the panel files. Measured: with Log spend open, Tab from its last control went OUT:BODY → skip link → Search → Ask Pip → bell → avatar → Budget tab (34 Tabs, 7 OUT stops); the + sheet leaked the same way (25 Tabs, 12 OUT stops); the notifications panel leaked on 12/12 Tabs. A keyboard user can Tab out of the sheet and activate controls behind the overlay, and a screen-reader user is told "dialog" but can browse straight past it. Convert these sheets to native `<dialog>` + `showModal()` (the row-modal/search pattern), or add the repo's existing containment pattern — inert siblings on open, restore on close (`src/components/spendingwiring.js:333-334`, `src/components/tourwiring.js:123-124`) plus a Tab wrap. Same treatment needed for the unmeasured siblings in the same family: Bills panels (`expenses-bills.js:217,226,233`), Log income (`received.js:119-120`), asset-person picker (`assets.js:532-533`), scenario-override panel (`expenses-budget.js:216`).
 Done when: Tab stays inside an open Log spend sheet, + sheet and notifications panel, and the same holds for the Bills, Log income, asset-person and scenario-override panels.
 
-## 307. `[~]` A2 — Keyboard shortcuts fire while a sheet is open
+## 307. `[x]` A2 — Keyboard shortcuts fire while a sheet is open
 Do: High — `src/components/chromewiring.js:610-626` (`wireShortcuts`): the guard only returns early when `document.querySelector("dialog[open]")` or `.row-dialog[open]` exists. Review-panel sheets are not `<dialog>`s, so they don't match. Measured: Log spend open on Money → Spending, pressed `g` then `p` → page changed to Plan, sheet closed, focus left on `BODY`. Same hole lets `/` open Search over a sheet and `n` re-trigger logging. In the same guard, also return early when `overlayOpen()` (`src/lib/overlaystack.js`) or when any `[data-qlog-backdrop]`, `[data-qfab-backdrop]`, `.notif-panel`, `[data-review-backdrop]` panel is present.
 Done when: no keyboard shortcut navigates or opens anything while a sheet is open.
 
-## 308. `[~]` A3 — Seven aria-modal="true" panels promise modality they don't enforce
+## 308. `[x]` A3 — Seven aria-modal="true" panels promise modality they don't enforce
 Do: High — `src/components/cashrate.js:75`, `src/components/makereal.js:30`, `src/components/scenariotemplates.js:40`, `src/components/scenariochanges.js:236`, `src/components/reviewqueue.js:35,67`, `src/components/propertymoney.js:333`, `src/lib/homelayout.js:135` — all `<div role="dialog" aria-modal="true">` with no inert background and no Tab trap. This is worse than A1: the semantics tell a screen reader the background is unavailable while keyboard focus can leave freely. Only `firstrun.js:64` and the tour do containment correctly. Same fix as A1; audit each of the seven rather than assuming the Escape handlers elsewhere cover them.
 Done when: each of the seven `aria-modal` panels traps Tab and makes the background inert.
 

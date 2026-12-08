@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { STAMP_DUTY_BRACKETS, FHB_RULES, LMI_BANDS, LMI_SIZE_FACTORS, LAND_TAX_BRACKETS, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, VIC_TRANSFER_FEE } from "../constants.js";
+import { STAMP_DUTY_BRACKETS, FHB_RULES, VIC_PPR_BRACKETS, LMI_BANDS, LMI_SIZE_FACTORS, LAND_TAX_BRACKETS, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, VIC_TRANSFER_FEE } from "../constants.js";
 import { periodsOf, sumField, sumFieldForScenario, isoDayNumber, overlapDaysInclusive, householdYearWindow } from "./ledger.js";
 import { localDateStr } from "../lib/format.js";
 import { propertyClaimsAnnual } from "./claims.js";
@@ -30,11 +30,17 @@ export function standardStampDuty(stateCode, price){
   return null; // unmodelled state — caller should let the user enter it manually
 }
 
-export function calcStampDuty(stateCode, price, isFHB){
+// Item 281: `isPPR` is whether the purchase is a home to live in. Victoria's PPR concession
+// (VIC_PPR_BRACKETS, SRO Victoria) applies to any such purchase valued up to $550,000 — not just
+// first home buyers — so the purchase leg and the buying-home calculators pass true, and the
+// investment-property leg passes false. The concession taken is always the lower of the ones that
+// apply: a VIC first home buyer under $600,000 already pays $0, so the PPR scale never beats it.
+export function calcStampDuty(stateCode, price, isFHB, isPPR){
   price = Math.max(0, Number(price) || 0);
   var standard = standardStampDuty(stateCode, price);
   if(standard === null) return null;
-  if(!isFHB) return standard;
+  var ppr = stateCode === "VIC" && isPPR && price <= 550000 ? bracketDuty(VIC_PPR_BRACKETS, price) : null;
+  if(!isFHB) return ppr != null ? Math.min(standard, ppr) : standard;
   var rule = FHB_RULES[stateCode];
   if(!rule) return standard;
   if(price <= rule.exemptUpTo) return 0;
@@ -50,7 +56,8 @@ export function calcStampDuty(stateCode, price, isFHB){
   // Victoria's concession (Duties Act 2000 s57JA(3)) tapers the duty itself: duty ×
   // (value − $600,000) ÷ $150,000 — the formula below, unchanged.
   var frac = (price - rule.exemptUpTo) / (rule.concessionUpTo - rule.exemptUpTo);
-  return standard * frac;
+  var fhb = standard * frac;
+  return ppr != null ? Math.min(fhb, ppr) : fhb;
 }
 
 export function calcLMI(loanAmount, lvr){
@@ -110,7 +117,7 @@ export function recalcPurchase(scenario){
   // matching how lenders actually price it: the premium is set by the LVR you're borrowing at,
   // then optionally added on top of that same loan, not the other way around.
   var lvr = price > 0 ? loanAmount / price : 0;
-  var stampDuty = calcStampDuty(cfg.state, price, cfg.firstHomeBuyer);
+  var stampDuty = calcStampDuty(cfg.state, price, cfg.firstHomeBuyer, true);
   var lmi = purchaseLMI(cfg, loanAmount, lvr);
   var lmiEstimated = !(cfg.lmiQuote != null && cfg.lmiQuote !== "");
   var lmiCapitalized = !!cfg.lmiCapitalized;
@@ -210,6 +217,17 @@ export function propertyYieldOnCost(property){
 // kept charging interest and taking repayments until its balance was set to 0 by hand.
 export function loanPaidOut(loan, onDate){
   return !!(loan && loan.endedOn && loan.endedOn <= (onDate || localDateStr()));
+}
+// When a loan stops being repaid: an explicit "Paid out on" date, else settlement + term, else
+// today + term (a loan with no settlement date is assumed to have started today — the longest
+// it could still run). A loan with no term at all never ends here. Item 283: the retirement
+// forecast uses it so repayments stop at the loan's end date instead of being deducted to 95.
+export function loanEndDate(loan, today){
+  if(!loan) return null;
+  if(loan.endedOn) return loan.endedOn;
+  if(loan.settlementDate && loan.termYears) return addYearsIso(loan.settlementDate, Number(loan.termYears));
+  if(loan.termYears) return addYearsIso(today || localDateStr(), Number(loan.termYears));
+  return null;
 }
 export function loanBalance(loan, onDate){
   return loanPaidOut(loan, onDate) ? 0 : (Number(loan && loan.balance) || 0);
@@ -460,7 +478,7 @@ export function propertyDepreciationAnnual(property, todayStr){
 export var BORROWING_COSTS_YEARS = 5;
 export var BORROWING_COSTS_IMMEDIATE_LIMIT = 100;
 
-function addYearsIso(iso, years){
+export function addYearsIso(iso, years){
   var p = iso.split("-").map(Number);
   // Date.UTC rolls 29 Feb onto 1 Mar in a non-leap target year, which is what DATE() does in the
   // ATO's spreadsheet too.
@@ -835,6 +853,47 @@ export function landTaxByState(){
       })
     };
   });
+}
+
+// Item 288 (M12): one property's land tax in projection year `year` (1 = the coming twelve
+// months), in today's dollars — the figure the projection's inflatable sum should use instead
+// of the row's amount, which is today's tax. Two honest choices, and this takes the first:
+//   - Land values grow at the property rate, and the tax is worked out on the grown values,
+//     aggregated per state exactly as landTaxByState does (thresholds apply to the combined
+//     land value, not per property).
+//   - NSW assesses the three-year average land value: the average of the grown values for
+//     years Y, Y−1 and Y−2, growing today's value back at the property rate for the years
+//     before the projection starts — the one assumption this makes, stated here. (The value
+//     typed for NSW is already the current three-year average, per the field's own help, so
+//     year 0 is the typed value itself and the average then lags the value by a year, as a
+//     three-year average should.)
+//   - The *table* is not indexed: NSW's thresholds are frozen in the legislation, and VIC/QLD
+//     move them irregularly by budget, so no defensible growth rate exists for them. The
+//     projection says so on the row's note (engine.js) rather than inventing one. The result is
+//     deflated by inflation^year because the projection re-inflates the inflatable sum.
+export function projectedLandTaxByProperty(year, propRate, inflationRate){
+  var out = {};
+  var g = 1 + (Number(propRate) || 0) / 100;
+  var infl = Math.pow(1 + (Number(inflationRate) || 0) / 100, year);
+  var byState = {};
+  landTaxableProperties().forEach(function(p){
+    var lv = Number(p.landValue) || 0;
+    var value = p.state === "NSW"
+      ? (year <= 0 ? lv : lv * (Math.pow(g, year - 2) + Math.pow(g, year - 1) + Math.pow(g, year)) / 3)
+      : lv * Math.pow(g, year);
+    if(!byState[p.state]) byState[p.state] = { landValue: 0, properties: [] };
+    byState[p.state].landValue += value;
+    byState[p.state].properties.push({ id: p.id, value: value });
+  });
+  Object.keys(byState).forEach(function(s){
+    var group = byState[s];
+    var tax = calcLandTax(s, group.landValue) || 0;
+    group.properties.forEach(function(p){
+      var share = group.landValue > 0 ? p.value / group.landValue : 0;
+      out[p.id] = tax * share / infl;
+    });
+  });
+  return out;
 }
 
 // One property's apportioned annual land tax, with the context needed to describe it honestly.

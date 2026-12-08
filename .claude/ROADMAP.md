@@ -4894,19 +4894,19 @@ expected amount in the received form and flag it when the actual differs.
 Done when: logging a pay offers the expected take-home; a short rent month names the reason from the
 statement.
 
-## 277. `[~]` M1 — Projections never add future super contributions
+## 277. `[x]` M1 — Projections never add future super contributions
 Do: High — the projection in `src/calc/engine.js` only compounds today's super balance (`superBalance`, lines 305/449) and has no `superNet` reference, while `src/calc/fire.js:163` adds `superContrib` yearly, so the two calculators disagree. A $120k salary over 10 years leaves $122,400 missing from the projection, ~$300k+ over 20 years, and the Plan/retirement projection understates super at retirement by six figures while the FIRE page shows a larger number for the same household. Thread the yearly concessional contribution (SG on salary, capped) into the projection loop the way `fire.js` already does, and add a test asserting the two paths agree.
 Done when: the projection and the FIRE page agree on super at retirement, and a test pins it.
 
-## 278. `[~]` M2 — Maximum Super Contribution Base is year-blind
+## 278. `[x]` M2 — Maximum Super Contribution Base is year-blind
 Do: High — `MAX_SUPER_BASE = 270830` (`src/constants.js:71`) is used unconditionally in `src/calc/tax.js:1144–1145`, but that value is correct only from 1 Jul 2026. For FY2025 at a $300k salary the code scales SG to $32,499.60 instead of the correct $30,000, fabricating a $2,499.60 concessional-cap excess the user never incurred — a phantom excess-contributions warning/tax figure for any high earner in an earlier financial year. Make the base year-dependent (a per-year table like `SUPER_GUARANTEE_RATES`) and test FY2025 vs FY2027.
 Done when: FY2025 and FY2027 each use their own base, with tests at both.
 
-## 279. `[~]` M3 — NSW first-home-buyer concession uses the wrong formula
+## 279. `[x]` M3 — NSW first-home-buyer concession uses the wrong formula
 Do: High — `src/calc/property.js:44–56` tapers the duty itself: `standard × (price − 800,000) / 200,000`. Duties Act 1997 (NSW) s78A(2) is `Duty = N − [(1,000,000 − V) / 200,000 × D]` — the concession tapers, not the duty. Verified against published Revenue NSW examples: at $900k the code gives $17,343.50 vs the correct $19,593.50 (understates by $2,250); $850k and $950k each understate by $1,687.50. The test pins the wrong formula, so the suite is green while the figure is wrong. Implement the s78A(2) formula and correct the test to the Revenue NSW worked examples.
 Done when: the NSW first-home-buyer duty matches Revenue NSW's worked examples at $850k, $900k and $950k.
 
-## 280. `[~]` M4 — NSW premium transfer duty missing entirely
+## 280. `[x]` M4 — NSW premium transfer duty missing entirely
 Do: High — residential property over $3,870,000 attracts $194,137 + 7% on the excess, but the code has no premium band. At $5m the duty is understated by $16,950. Add the premium band to the NSW table with a test at $5m.
 Done when: a $5m NSW purchase quotes the premium duty correctly.
 
@@ -4966,11 +4966,11 @@ Done when: two different same-price purchases 3 days apart are not flagged as po
 Do: three leftovers from the first review. (a) Dropbox tokens sit in plaintext localStorage (`src/lib/dropbox.js:19–20, 69`) — the same accepted-trade-off class as the plaintext household store, but tokens are the more sensitive half; move them to the same encrypted store as the passcode-protected backups, or document the trade-off. (b) 168 bare `persist()` allowances in `eslint-rules/ratchet.json` across 39 files; 179 state writes — the ratchet is holding the line, not shrinking it. (c) 45 direct `state.*` writes outside `state.js` (was 52) — still the main coupling risk for the store.
 Done when: Dropbox tokens are no longer in plaintext (or the trade-off is documented), and the `persist()` allowance and direct state-write counts are falling, not just held.
 
-## 295. `[ ]` P1 — A date written as "the 10th" / "December 2nd" is swallowed into the shop name
+## 295. `[~]` P1 — A date written as "the 10th" / "December 2nd" is swallowed into the shop name
 Do: High — `src/calc/moneyquestions.js:18,21,25,57`: `explicitDay` only matches a day with a year (12 December 2026, 02/11/2026); `writtenDay` (:631) and `bareDay` (:642) know the most-recent-date convention but are only called from `continueDate`, never from the direct path. `unclearDate` (:25) flags "on 12" but not "on the 12th" ("the" intervenes), so the date falls through to the merchant regex (:1134) and becomes part of the shop name. "How much did I spend at Fern Grocer on the 10th?" → "No spending logged · Fern Grocer on the 10th" for 1–6 Dec 2026, while the ledger has Fern Grocer, 10 Nov 2026 = $277.33. The line version is wrong the other way: "How much did I spend on Groceries on the 12th?" → "$311.01 spent · Groceries" (1–6 Dec) when Groceries on 12 Nov 2026 = $0.00. Extend `dateWords`/`singleDay` to parse "the 12th", "December 2nd", "2nd December", "2nd of December" with the existing most-recent-date rule, and make `unclearDate` flag `on the \d+` so at worst it prompts instead of inventing a shop.
 Done when: "at Fern Grocer on the 10th?" answers with the 10 Nov figure ($277.33 in the demo), and "on Groceries on the 12th?" answers $0.00 for 12 Nov — never a shop named after a date.
 
-## 296. `[ ]` P2 — Unrecognised period words are silently ignored
+## 296. `[~]` P2 — Unrecognised period words are silently ignored
 Do: High — `src/calc/moneyquestions.js:57,995,1078`: after `dateWords`, leftover words in `rest` are never validated, and with no month/window the window defaults to the current month's bounds, so the whole-month total is presented as the answer. "How much did I spend on groceries in 2025?" → $311.01 (1–6 Dec 2026) against ledger Groceries 2025 = $6,951.95. "This financial year?" → $1,638.32 (1–6 Dec) against Pip's own FYTD $32,732.79. "This quarter?" → $1,638.32 against Oct–Dec $13,142.76. "In November and December?" → $5,418.65 (Nov only) against Nov+Dec $7,056.97. "On groceries on December 6, 2026?" → $311.01 (1–6 Dec) against $0.00 on 6 Dec. After date extraction, reject/prompt when `rest` still contains a bare year (`\b\d{4}\b`), "quarter", "financial year", a second month name, or a comma date — the same "restate, don't guess" stance as :1037.
 Done when: each of those five questions either answers with the right period's figure or asks for a restatement — never December's total for a different period.
 

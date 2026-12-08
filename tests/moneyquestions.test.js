@@ -460,6 +460,112 @@ test("Pip resolves written and bare days when answering the general date prompt"
   }
 });
 
+test("Pip reads a date written without a year instead of inventing a shop from it",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12",
+    yearWindow:{start:"2026-07-01",end:"2027-06-30"} };
+  const ask = question=>answerPipQuestion(question,opts).answer;
+  // "The 10th" is the most recent 10th; a date never becomes part of the shop name.
+  const tenth = ask("How much did I spend at Fern Grocer on the 10th?");
+  assert.equal(tenth.title,"$277.33 spent · Fern Grocer");
+  assert.equal(tenth.source.from,"2026-11-10");
+  assert.equal(tenth.source.to,"2026-11-10");
+  assert.equal(tenth.source.merchant,"Fern Grocer");
+  assert.equal(ask("How much did I spend at Fern Grocer on the 10th of November?").title,"$277.33 spent · Fern Grocer");
+  // A month-first date rolls back a year when it hasn't happened yet.
+  const december = ask("How much did I spend at Fern Grocer on December 12?");
+  assert.equal(december.title,"No spending logged · Fern Grocer");
+  assert.equal(december.source.from,"2025-12-12");
+  assert.equal(december.source.to,"2025-12-12");
+  // The same date on a budget line answers for that day, not the whole month.
+  const line = ask("How much did I spend on Groceries on the 12th?");
+  assert.equal(line.title,"No spending logged · Groceries");
+  assert.equal(line.source.from,"2026-11-12");
+  assert.equal(line.source.to,"2026-11-12");
+  // Every written form of the 2nd of December reads as 2 Dec 2026.
+  for(const question of [
+    "How much did I spend on groceries on December 2nd?",
+    "How much did I spend on groceries on 2nd December?",
+    "How much did I spend on groceries on 2nd of December?"
+  ]){
+    const answer = ask(question);
+    assert.equal(answer.title,"No spending logged · Groceries",question);
+    assert.equal(answer.source.from,"2026-12-02",question);
+    assert.equal(answer.source.to,"2026-12-02",question);
+  }
+  // An impossible day prompts instead of inventing a shop.
+  const impossible = ask("How much did I spend at Fern Grocer on the 32nd?");
+  assert.equal(impossible.title,"Which dates should I use?");
+  assert.equal(impossible.source,null);
+  // A bare number with only "on" still prompts, as before — it is not read as a day.
+  for(const question of [
+    "How much did I spend at Fern Grocer on 12?",
+    "How much did I spend at Fern Grocer on 10 November?"
+  ]){
+    const answer = ask(question);
+    assert.equal(answer.title,"Which dates should I use?",question);
+    assert.equal(answer.source,null,question);
+  }
+});
+
+test("Pip answers a named period instead of returning the current month's total for it",()=>{
+  const today = "2026-12-06";
+  const household = demoHousehold(today,{pipTrial:true});
+  const categories = [...new Set(household.shared.map(line=>line.category))];
+  const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12",
+    yearWindow:{start:"2026-07-01",end:"2027-06-30"} };
+  const ask = question=>answerPipQuestion(question,opts).answer;
+  // A bare year is the whole calendar year.
+  const year = ask("How much did I spend on groceries in 2025?");
+  assert.equal(year.title,"$6,951.95 spent · Groceries");
+  assert.equal(year.source.from,"2025-01-01");
+  assert.equal(year.source.to,"2025-12-31");
+  assert.equal(ask("How much did I spend in 2025?").title,"$39,018.90 spent");
+  // "Financial year" is the household year Pip already uses for "this year".
+  const financial = ask("How much did I spend this financial year?");
+  assert.equal(financial.title,"$32,732.79 spent");
+  assert.equal(financial.source.from,"2026-07-01");
+  assert.equal(financial.source.to,"2026-12-06");
+  assert.equal(ask("How much did I spend this year?").title,"$32,732.79 spent");
+  const lastFinancial = ask("How much did I spend last financial year?");
+  assert.equal(lastFinancial.title,"$75,094.10 spent");
+  assert.equal(lastFinancial.source.from,"2025-07-01");
+  assert.equal(lastFinancial.source.to,"2026-06-30");
+  // A quarter is the calendar quarter, cut at today.
+  const quarter = ask("How much did I spend this quarter?");
+  assert.equal(quarter.title,"$13,142.76 spent");
+  assert.equal(quarter.source.from,"2026-10-01");
+  assert.equal(quarter.source.to,"2026-12-06");
+  const lastQuarter = ask("How much did I spend last quarter?");
+  assert.equal(lastQuarter.title,"$19,590.03 spent");
+  assert.equal(lastQuarter.source.from,"2026-07-01");
+  assert.equal(lastQuarter.source.to,"2026-09-30");
+  // Two months name one range, not the first month alone.
+  const twoMonths = ask("How much did I spend in November and December?");
+  assert.equal(twoMonths.title,"$7,056.97 spent");
+  assert.equal(twoMonths.source.from,"2026-11-01");
+  assert.equal(twoMonths.source.to,"2026-12-06");
+  const twoMonthsLine = ask("How much did I spend on groceries in November and December?");
+  assert.equal(twoMonthsLine.title,"$1,355.86 spent · Groceries");
+  assert.equal(twoMonthsLine.source.from,"2026-11-01");
+  assert.equal(twoMonthsLine.source.to,"2026-12-06");
+  const twoMonthsYear = ask("How much did I spend on groceries in November and December 2025?");
+  assert.equal(twoMonthsYear.title,"$2,293.86 spent · Groceries");
+  assert.equal(twoMonthsYear.source.from,"2025-11-01");
+  assert.equal(twoMonthsYear.source.to,"2025-12-31");
+  // A comma date is read as written, not as the whole month.
+  const comma = ask("How much did I spend on groceries on December 6, 2026?");
+  assert.equal(comma.title,"No spending logged · Groceries");
+  assert.equal(comma.source.from,"2026-12-06");
+  assert.equal(comma.source.to,"2026-12-06");
+  // What the parser still can't read is refused instead of answered with December's total.
+  const since = ask("How much did I spend on groceries since 2025?");
+  assert.equal(since.title,"Can you restate the date range?");
+  assert.equal(since.source,null);
+});
+
 test("Pip answers a 'went to' shop and two budget lines at once",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today);

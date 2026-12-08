@@ -22,7 +22,7 @@ const singleDay = new RegExp("\\b(?:(?:on|in) )?("+explicitDay+")\\b","gi");
 const incompleteDay = new RegExp("\\b(?:on|in) (?:the )?\\d{1,2}(?:[/.]\\d{1,2}(?:[/.]\\d{2})?|(?:st|nd|rd|th)?(?: (?:"+namedMonths+"))?)(?= +(?:on|at|in|using|with|for|via)\\b|[?!.]|$)","i");
 const dayModifier = /\b(?:since|as of|through|up to|from)\s*$/i;
 const comparisonWords = /\b(compare|changed?|different|more|less|increase|decrease|higher|lower|why|vs|versus|up|down|month (?:to|over) month)\b/;
-const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d+)\b|\b(?:all time|since|week before|month before|on (?:\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
+const unclearDate = /\b(?:after|before|since|until|as of|last|next|this|past|previous|every|early|late) (?:last |next |this |a )?(?:weekend|week|months?|years?|days?|summer|winter|spring|autumn|fall|christmas|easter|[a-z]*day|\d+)\b|\b(?:all time|since|week before|month before|on (?:the )?(?:\d+|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|\d{1,4}[/.]\d{1,4}/i;
 const weekdays = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const weekdayNames = weekdays.join("|");
 const ambiguousWeekday = new RegExp("\\bon ("+weekdayNames+")\\b","gi");
@@ -54,6 +54,16 @@ function calendarDay(text){
   return year+"-"+String(number).padStart(2,"0")+"-"+String(Number.parseInt(day,10)).padStart(2,"0");
 }
 
+function monthNumber(name){
+  return MONTH_NAMES.findIndex(label=>label.slice(0,3).toLowerCase()===name.slice(0,3).toLowerCase())+1;
+}
+
+// The first day of the calendar quarter today falls in.
+function quarterStart(today){
+  const month = Math.floor((Number(today.slice(5,7))-1)/3)*3+1;
+  return today.slice(0,4)+"-"+String(month).padStart(2,"0")+"-01";
+}
+
 function dateWords(raw, base, today, yearWindow){
   const months = [];
   const windows = [];
@@ -79,6 +89,35 @@ function dateWords(raw, base, today, yearWindow){
       const date = calendarDay(day);
       return takeWindow(date,date);
     })
+    // Dates without a year ("the 10th", "December 2nd", "2nd December",
+    // "2nd of December", "December 6, 2026") used to fall through to the
+    // merchant name, so Pip invented a shop named after a date. Read them
+    // with the same most-recent-date rule the date prompt already uses.
+    // A bare number with only "on" ("on 12") is deliberately not read here:
+    // it still prompts, as before.
+    .replace(new RegExp("\\b(?:(?:on|in) )?("+namedMonths+") (\\d{1,2})(?:st|nd|rd|th)?, (\\d{4})\\b","gi"),(_text,month,day,year,offset,input)=>{
+      checkModifier(input,offset);
+      const date = year+"-"+String(monthNumber(month)).padStart(2,"0")+"-"+String(Number(day)).padStart(2,"0");
+      return takeWindow(date,date);
+    })
+    .replace(new RegExp("\\b(?:(?:on|in) )?("+namedMonths+") (\\d{1,2})(?:st|nd|rd|th)?\\b","gi"),(_text,month,day,offset,input)=>{
+      checkModifier(input,offset);
+      const date = mostRecentMonthDay(monthNumber(month),Number(day),today);
+      if(!date){ invalid = true; return " "; }
+      return takeWindow(date,date);
+    })
+    .replace(new RegExp("\\b(?:(?:on|in) )?(?:the )?(\\d{1,2})(?:st|nd|rd|th) (?:of )?("+namedMonths+")\\b","gi"),(_text,day,month,offset,input)=>{
+      checkModifier(input,offset);
+      const date = mostRecentMonthDay(monthNumber(month),Number(day),today);
+      if(!date){ invalid = true; return " "; }
+      return takeWindow(date,date);
+    })
+    .replace(/\b(?:(?:on|in) the (\d{1,2})(?:st|nd|rd|th)?|(?:on|in|the) (\d{1,2})(?:st|nd|rd|th))\b/gi,(_text,first,second,offset,input)=>{
+      checkModifier(input,offset);
+      const date = mostRecentBareDay(Number(first || second),today);
+      if(!date){ invalid = true; return " "; }
+      return takeWindow(date,date);
+    })
     .replace(relativeWeekday,(text,when,day,offset,input)=>{
       checkModifier(input,offset);
       if(anotherWeekday.test(input.slice(offset+text.length))) invalid = true;
@@ -91,14 +130,19 @@ function dateWords(raw, base, today, yearWindow){
       if(n<1 || n>(daily ? 366 : 12)){ invalid = true; return " "; }
       return takeWindow(daily ? addDays(today,1-n) : monthBounds(shiftMonth(today.slice(0,7),1-n)).start,today);
     })
-    .replace(/\b(?:(?:in|over|during) )?(today|yesterday|this week|last week|year to date|this year|last year)\b/gi,(_text,phrase,offset,input)=>{
+    .replace(/\b(?:(?:in|over|during) )?(today|yesterday|this week|last week|year to date|this year|last year|this quarter|last quarter|this financial year|last financial year|financial year)\b/gi,(_text,phrase,offset,input)=>{
       checkModifier(input,offset);
       switch(phrase.toLowerCase()){
         case "today": return takeWindow(today,today);
         case "yesterday": { const date=addDays(today,-1); return takeWindow(date,date); }
         case "this week": return takeWindow(monday,today);
         case "last week": return takeWindow(addDays(monday,-7),addDays(monday,-1));
-        case "last year": {
+        case "this quarter": return takeWindow(quarterStart(today),today);
+        case "last quarter": {
+          const start = quarterStart(today);
+          return takeWindow(shiftMonth(start.slice(0,7),-3)+"-01",addDays(start,-1));
+        }
+        case "last year": case "last financial year": {
           const end = addDays(yearWindow?.start || today.slice(0,4)+"-01-01",-1);
           return takeWindow(shiftMonth(end.slice(0,7),-11)+"-01",end);
         }
@@ -113,6 +157,23 @@ function dateWords(raw, base, today, yearWindow){
         else months.push(year+"-"+month);
       }else months.push(shiftMonth(base,relative.toLowerCase()==="next" ? 1 : relative.toLowerCase()==="this" ? 0 : -1));
       return " ";
+    // Two months name one range ("in November and December"), not two
+    // separate months — the second one used to be dropped, so the answer
+    // covered November alone. Both months resolve with the same roll-back
+    // rule as a single month; an order that doesn't resolve (e.g. "December
+    // and January") is refused instead of guessed.
+    }).replace(new RegExp("\\b(?:in )?("+namedMonths+") (?:and|,) ("+namedMonths+")(?: (\\d{4}))?\\b","gi"),
+    (_text,first,second,year,offset,input)=>{
+      checkModifier(input,offset);
+      const key = month=>{
+        const number = monthNumber(month);
+        let k = (year || today.slice(0,4))+"-"+String(number).padStart(2,"0");
+        if(!year && k > today.slice(0,7)) k = shiftMonth(k,-12);
+        return k;
+      };
+      const start = key(first), end = key(second);
+      if(start >= end){ invalid = true; return " "; }
+      return takeWindow(start+"-01",monthBounds(end).end);
     }).replace(/\bin (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?: (\d{4}))?\b|\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?) (\d{4})\b/gi,
     (_text,month,year,fullMonth,fullYear,offset,input)=>{
       checkModifier(input,offset);
@@ -121,8 +182,23 @@ function dateWords(raw, base, today, yearWindow){
       if(!year && !fullYear && key > today.slice(0,7)) key = shiftMonth(key,-12);
       months.push(key);
       return " ";
+    })
+    // A bare year ("in 2025") is the whole calendar year. It runs after the
+    // month replaces so "in December 2025" still reads as that month.
+    .replace(/\b(?:in|for|during) (\d{4})\b/gi,(_text,year,offset,input)=>{
+      checkModifier(input,offset);
+      if(Number(year)<1900){ invalid = true; return " "; }
+      return takeWindow(year+"-01-01",year+"-12-31");
     });
-  if(unclearDate.test(rest) || /\b(between |tomorrow)\b/i.test(rest) || windows.length>1 || (windows.length && months.length)) invalid = true;
+  // Words the date parser doesn't understand are refused, not silently
+  // dropped: a leftover year, "quarter", "financial year" or a second month
+  // name used to leave the current month's total standing as the answer.
+  // "May" is exempt from the month check — in a question it is the modal
+  // verb far more often than the month.
+  const leftoverMonth = rest.match(new RegExp("\\b("+namedMonths+")\\b","i"));
+  if(unclearDate.test(rest) || /\b(between |tomorrow)\b/i.test(rest) || windows.length>1 || (windows.length && months.length) ||
+    /\b\d{4}\b/.test(rest) || /\bquarter\b/i.test(rest) || /\bfinancial year\b/i.test(rest) ||
+    ((months.length || windows.length) && leftoverMonth && leftoverMonth[1].toLowerCase()!=="may")) invalid = true;
   return { months:[...new Set(months)], window:windows[0], rest:tidyText(rest), stem:rest.trim(), invalid, unsupportedModifier };
 }
 
@@ -626,23 +702,25 @@ function weekdayPairWindow(text,today){
   return {start:first<second ? first : second, end:first<second ? second : first};
 }
 
+// The most recent date with this month and day: this year, or last year
+// when it hasn't happened yet ("December 2nd", "2nd December").
+function mostRecentMonthDay(month, day, today){
+  const year = Number(today.slice(0,4));
+  let date = year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+  if(!validDate(date) || date>today) date = (year-1)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+  return validDate(date) ? date : null;
+}
+
 // "12 December" means the most recent 12 December, like a bare month name,
 // which rolls back a year when the month is still ahead.
 function writtenDay(text,today){
   const match = text.match(new RegExp("^(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)? ("+namedMonths+")$"));
   if(!match) return null;
-  const month = MONTH_NAMES.findIndex(name=>name.slice(0,3).toLowerCase()===match[2].slice(0,3).toLowerCase())+1;
-  const day = Number(match[1]);
-  let date = today.slice(0,4)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
-  if(!validDate(date) || date>today) date = (Number(today.slice(0,4))-1)+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
-  return validDate(date) ? date : null;
+  return mostRecentMonthDay(monthNumber(match[2]),Number(match[1]),today);
 }
 
 // "the 12th" means the most recent 12th.
-function bareDay(text,today){
-  const match = text.match(/^(?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)?$/);
-  if(!match) return null;
-  const day = Number(match[1]);
+function mostRecentBareDay(day, today){
   for(let back=0; back<24; back++){
     const key = shiftMonth(today.slice(0,7),-back);
     if(day>Number(monthBounds(key).end.slice(8))) continue;
@@ -650,6 +728,12 @@ function bareDay(text,today){
     if(date<=today) return date;
   }
   return null;
+}
+
+function bareDay(text,today){
+  const match = text.match(/^(?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)?$/);
+  if(!match) return null;
+  return mostRecentBareDay(Number(match[1]),today);
 }
 
 function dateClarification(original,opts,prior){

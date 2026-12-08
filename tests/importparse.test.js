@@ -23,6 +23,9 @@ test("a comma followed by exactly three digits is a thousands separator", functi
   assert.equal(parseAmount("1,234,567").value, 1234567);
   assert.equal(parseAmount("1,234.56").value, 1234.56);
   assert.equal(parseAmount("1.234,56").value, 1234.56);
+  assert.equal(parseAmount("1,234.567").value, 1234.567);
+  assert.equal(parseAmount("1.234,567").value, 1234.567);
+  assert.ok(parseAmount("1,234.567.890").error);
 });
 
 // Item 290: "0,123" is ambiguous — 0.123 as a decimal comma, 123 as a thousands

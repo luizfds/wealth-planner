@@ -1,3 +1,5 @@
+import { parseAmount } from "../calc/importparse.js";
+
 export var fmtCurrency0 = new Intl.NumberFormat("en-AU", {style:"currency", currency:"AUD", maximumFractionDigits:0});
 // v3.160.0 (item 190): a figure read at a glance — $9,457 · $45.2k · $673.8k · $1.89M · $12.5M. Whole dollars
 // under $10,000; trailing zeros dropped ($2M, not $2.00M); a minus sign, not a hyphen. One rule for every card,
@@ -98,18 +100,6 @@ export function fmtDate(iso, opts){
 // number in there at all — the caller needs to tell "they pasted rubbish, leave it alone" apart
 // from "they pasted a legitimate zero".
 export function parseAmountInput(raw){
-  var s = String(raw == null ? "" : raw).trim();
-  if(!s) return null;
-  // Accounting notation: (24.99) is how a spreadsheet and many statements write a credit.
-  var bracketed = /^\((.*)\)$/.exec(s);
-  if(bracketed){ s = "-" + bracketed[1]; }
-  s = s
-    .replace(/[−‒–—―]/g, "-")   // every dash that isn't ASCII "-"
-    .replace(/[\s\u00A0]/g, "")                          // spaces, including the non-breaking kind
-    .replace(/[$€£¥]/g, "")               // the currency symbols a copy tends to bring along
-    .replace(/,/g, "")                                   // thousands separators
-    .replace(/^\+/, "");
-  if(!/^-?\d*\.?\d+$/.test(s)) return null;
-  var n = parseFloat(s);
-  return isFinite(n) ? n : null;
+  var amount = parseAmount(String(raw ?? "").replace(/[−‒–—―]/g, "-"));
+  return amount && "value" in amount && Number.isFinite(amount.value) ? amount.value : null;
 }

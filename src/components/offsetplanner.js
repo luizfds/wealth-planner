@@ -1,0 +1,291 @@
+import { state, updateOffsetPlanning } from "../state.js";
+import { compareOffsets, billIncreases } from "../calc/offsetplanner.js";
+import { computePersonTax, getTaxPeople, taxTablesFor } from "../calc/tax.js";
+import { loanBalance, loanRateOn, propertyOwnershipTotal } from "../calc/property.js";
+import { purchaseFigures } from "../calc/purchase.js";
+import { liquidityForecast } from "../calc/liquidity.js";
+import { monthlyCashFlowForecast } from "../calc/cashflow.js";
+import { addDays } from "../calc/weekrecap.js";
+import { rolledBalance } from "../calc/accounts.js";
+import { liquidityInputs } from "./dashboard.js";
+import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
+import { escapeAttr } from "../lib/html.js";
+import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
+import { showToast } from "../lib/toast.js";
+
+const ui = { source: "", amount: "", start: "", days: 365, review: "" };
+const esc = escapeAttr;
+const money = n => fmtCurrency0.format(n);
+const settings = () => state.offsetPlanning || { accounts: {}, loans: {}, decisions: {} };
+
+function model(today){
+  const config = settings();
+  const purchases = state.purchases || [];
+  const loans = state.properties.flatMap(property => (property.loans || []).map(loan => ({ property, loan, start: loan.settlementDate })));
+  for(const property of purchases.filter(p => p.settlementDate >= today)){
+    loans.push({ property, start: property.settlementDate, planned: true, loan: {
+      id: "planned:" + property.id, balance: purchaseFigures(property, today).borrowed, rate: property.rate
+    } });
+  }
+  const targets = loans.filter(({ loan, start }) => loan.id && loanBalance(loan, start > today ? start : today) > 0)
+    .map(({ property, loan, start, planned }) => {
+      const terms = config.loans[loan.id];
+      const linked = state.accounts.find(a => a.type === "offset" && a.link === "offset:" + loan.id);
+      const offsetRecorded = linked || Number(loan.offsetBalance) > 0 || loan.offsetHistory?.length;
+      const fraction = (terms?.offset ?? (offsetRecorded ? 100 : 0)) / 100;
+      return { id: loan.id, name: property.what + " · " + (linked?.name || loan.what || "offset"),
+        property, loan, fraction, start, planned, deductible: property.kind === "IP" ? (terms ? terms.deductible : loan.investPct === "" ? null : loan.investPct) : 0 };
+    });
+  const sources = state.assets.filter(a => a.category === "Cash" && a.id && (!a.currency || a.currency === "AUD"))
+    .filter(a => !purchases.some(p => p.depositAssetId === a.id))
+    .map(asset => {
+      const linked = state.accounts.find(a => a.link === "asset:" + asset.id);
+      const balance = linked ? rolledBalance(linked, { today, accountOf: transactionAccount }).balance : Number(asset.amount);
+      const rateKnown = asset.interestRate != null && asset.interestRate !== "";
+      return { id: asset.id, name: linked?.name || asset.what || "Cash", balance, holder: asset.person,
+        rateKnown, cost: amount => amount * Number(asset.interestRate || 0) / 100, eligible: config.accounts[asset.id] === true };
+    });
+  for(const target of targets.filter(t => !t.planned)){
+    const offsetAccount = state.accounts.find(a => a.link === "offset:" + target.id && a.type === "offset");
+    const offset = offsetAccount ? rolledBalance(offsetAccount, { today, accountOf: transactionAccount }).balance : Number(target.loan.offsetBalance);
+    if(!(offset > 0)) continue;
+    const borrowed = target.property.kind === "IP" && target.property.purchaseDate && target.loan.settlementDate > target.property.purchaseDate;
+    sources.push({ ...target, balance: offset, rateKnown: target.fraction > 0, eligible: !borrowed && config.accounts[target.id] === true,
+      cost: (amount, day) => {
+        const balance = loanBalance(target.loan, day);
+        return (Math.min(balance, offset * target.fraction) - Math.min(balance, Math.max(0, offset - amount) * target.fraction))
+          * loanRateOn(target.loan, day) / 100;
+      } });
+  }
+  const lines = budgetLineItems();
+  const inputs = liquidityInputs(monthlyCashFlowForecast(12).months, 0);
+  const liquidity = liquidityForecast(inputs);
+  const people = getTaxPeople();
+  const baseline = new Map();
+  function taxDelta(fy, deltas){
+    const planningRental = Object.create(null), planningInterest = Object.create(null);
+    for(const [row, delta] of deltas){
+      if(!delta || row.deductible === 0) continue;
+      if(!people.length || taxTablesFor(fy).assumed) return null;
+      if(row.property){
+        const ownership = row.property.ownership;
+        if(row.deductible == null || Math.abs((propertyOwnershipTotal(row.property) ?? 0) - 100) > 0.01 ||
+          Object.entries(ownership || {}).some(([p, share]) => Number(share) < 0 || (!people.includes(p) && Number(share) !== 0))) return null;
+        for(const p of people) planningRental[p] = (planningRental[p] || 0) + delta * Number(ownership[p] || 0) * row.deductible / 10000;
+      } else {
+        const owners = row.holder ? people.filter(p => p === row.holder) : people.length === 1 ? people : [];
+        if(!owners.length) return null;
+        for(const p of owners) planningInterest[p] = (planningInterest[p] || 0) + delta / owners.length;
+      }
+    }
+    if(!Object.keys(planningInterest).length && !Object.keys(planningRental).length) return 0;
+    if(!baseline.has(fy)) baseline.set(fy, people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines }).totalTax, 0));
+    return people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines, planningRental, planningInterest }).totalTax, 0) - baseline.get(fy);
+  }
+  return { targets, sources, liquidity, lines, taxDelta, today };
+}
+
+function comparison(data, source, amount, start, days){
+  if(!source?.rateKnown || start < data.today || days < 1 || days > 365 || !Number.isInteger(days)) return [];
+  return compareOffsets({ source, targets: data.targets.filter(t => t.fraction > 0), amount, start,
+    end: addDays(start, days), taxDelta: data.taxDelta });
+}
+
+function minimumCash(data){
+  const f = data.liquidity;
+  if(f.startCash == null || !f.lowest) return null;
+  return Math.min(f.lowest.balance, f.available);
+}
+
+function proposals(today){
+  const data = model(today);
+  const f = data.liquidity;
+  const suggestions = billIncreases(data.lines, state.transactions, today).map(({ id, title, detail }) => ({
+    id, title, detail: money(detail.previous.amount) + " on " + fmtDate(detail.previous.date) + " → " +
+      money(detail.latest.amount) + " on " + fmtDate(detail.latest.date) + ". About " + money(detail.annual) + " more a year.",
+    go: "expenses/bills"
+  }));
+  const threshold = f.reserveTarget || 0;
+  const breach = f.startCash != null && f.startCash < threshold ?
+    { balance: f.startCash, items: [], current: true, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) } :
+    f.months?.find(m => m.balance < threshold);
+  if(f.startCash != null && breach){
+    const month = String(breach.year) + "-" + String(breach.month).padStart(2, "0");
+    const causes = breach.items.filter(i => i.side === "expense" || i.amount < 0).map(i => i.what);
+    suggestions.unshift({ id: "cash:" + month, title: breach.balance < 0 ? "Cash shortfall ahead" : "Cash reserve could run low",
+      detail: (breach.balance < 0 ? money(-breach.balance) + " short of covering expenses" : money(threshold - breach.balance) + " below your reserve") +
+        (breach.current ? " today" : " by the end of " + fmtDate(month + "-01", { year: true }).replace(/^1 /, "")) +
+        (causes.length ? ". Includes " + causes.slice(0, 3).join(", ") : ". Based on forecast income and expenses."),
+      go: "plan/scenarios" });
+  }
+  const minimum = minimumCash(data);
+  if(minimum != null && threshold > 0 && !f.missing.length && !f.events.some(e => e.toConfirm || e.unclassified) &&
+    state.income.length && data.lines.length){
+    const spare = Math.floor(minimum - threshold);
+    const candidates = spare > 0 ? data.sources.filter(s => s.eligible && s.rateKnown && s.balance >= 1).flatMap(source => {
+      const amount = Math.min(spare, Math.floor(source.balance));
+      const best = comparison(data, source, amount, today, 365).best;
+      return best ? [{ source, best, amount }] : [];
+    }) : [];
+    const pick = candidates.sort((a, b) => b.best.net - a.best.net)[0];
+    if(pick){
+      const { source, best, amount } = pick;
+      suggestions.unshift({ id: "offset:" + source.id + ":" + best.allocations.map(a => a.target.id).join(","),
+        title: "Put spare cash to work in an offset", detail: allocationText(best) + " could save " + money(best.net) +
+          " after tax over 12 months versus keeping it in " + source.name + ".",
+        go: "assets/Offsets", plan: { source: source.id, amount, start: today, days: 365,
+          allocations: best.allocations.map(({ target, amount: value }) => ({ id: target.id, amount: value })), net: best.net } });
+    }
+  }
+  return suggestions;
+}
+
+function allocationText(row){
+  return row.allocations.map(({ target, amount }) => money(amount) + " to " + target.name +
+    (target.planned ? " from settlement" : "")).join(" + ");
+}
+
+function options(rows, picked){
+  return rows.map(row => '<option value="' + esc(row.id) + '"' + (row.id === picked ? ' selected' : '') + '>' + esc(row.name) + '</option>').join("");
+}
+
+export function renderOffsetPlanner(){
+  const root = document.getElementById("offsetPlanner");
+  if(!root) return;
+  const today = localDateStr(), data = model(today);
+  const saved = Object.values(settings().decisions).slice().reverse().find(decision => decision.status === "confirmed" && decision.plan)?.plan;
+  const source = data.sources.find(s => s.id === (ui.source || saved?.source)) || data.sources.find(s => s.balance > 0);
+  const start = ui.start || (saved?.start >= today ? saved.start : today);
+  const days = ui.source ? ui.days : (saved?.days || ui.days);
+  const amount = Number(ui.amount || saved?.amount || Math.min(10000, Math.max(0, source?.balance || 0)));
+  const termsOpen = root.querySelector("details")?.open;
+  const rows = comparison(data, source, amount, start, days);
+  const minimum = minimumCash(data);
+  root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
+    '<h2 class="section-title" id="offsetPlannerTitle">Where should spare cash go?</h2>' +
+    '<p class="planning-note">Compare your offsets against keeping the cash where it is.</p>' +
+    '<form class="planning-fields" data-offset-form>' +
+    '<label class="field">Cash from<select name="source" class="field-control"><option value="">Choose cash</option>' + options(data.sources, source?.id) + '</select></label>' +
+    '<label class="field">Amount ($)<input class="field-control" name="amount" type="number" min="0.01" step="0.01" value="' + esc(amount) + '" required></label>' +
+    '<label class="field">Start date<input class="field-control" name="start" type="date" min="' + today + '" value="' + esc(start) + '" required></label>' +
+    '<label class="field">Days<input class="field-control" name="days" type="number" min="1" max="365" step="1" value="' + esc(days) + '" required></label>' +
+    '<button class="btn" type="submit">Compare</button></form>' +
+    (source && !source.rateKnown ? '<p class="planning-note">Enter the source account’s interest rate or offset terms to compare it. Use 0% for an account that earns no interest.</p>' : '') +
+    (source && amount > source.balance ? '<p class="planning-note">Choose an amount within the source account’s ' + money(source.balance) + ' balance.</p>' : '') +
+    (rows.best ? '<div class="planning-result"><strong>' + esc(allocationText(rows.best)) + '</strong><p>' + money(rows.best.net) +
+      ' estimated after-tax savings over ' + days + ' days.</p>' +
+      '<button type="button" class="btn btn-sm" data-save-offset>Save scenario</button></div>' : '') +
+    (rows.length > 1 && rows.complete && !rows.best ? '<p class="planning-note">Keeping the cash where it is has the highest estimated after-tax value.</p>' : '') +
+    (rows.length > 1 && !rows.complete ? '<p class="planning-note">To rank after-tax savings, check deductible shares, property ownership, the savings account holder and supported tax years.</p>' : '') +
+    (rows.length > 1 ? '<div class="planning-table" role="region" aria-label="Offset comparison" tabindex="0"><table><thead><tr><th scope="col">Allocation</th><th scope="col">Interest avoided</th><th scope="col">Interest forgone</th><th scope="col">Tax change</th><th scope="col">Net savings</th></tr></thead><tbody>' +
+      rows.map(row => '<tr><th scope="row">' + esc(allocationText(row) || "Keep cash where it is") + '</th><td data-label="Interest avoided">' + money(row.avoided) +
+        '</td><td data-label="Interest forgone">' + money(row.forgone) + '</td><td data-label="Tax change">' + (row.tax == null ? "—" : money(row.tax)) + '</td><td data-label="Net savings">' +
+        (row.net == null ? "—" : money(row.net)) + '</td></tr>').join("") + '</tbody></table></div>' : '') +
+    (minimum != null ? '<p class="planning-note">Lowest cash available after settlement commitments across the current 12-month forecast ' + money(minimum) + '. Offset cash stays accessible in this estimate.</p>' : '') +
+    '<details' + (termsOpen ? ' open' : '') + '><summary>Offset terms and eligible cash</summary>' +
+    '<p class="planning-note">Estimates hold today’s balances constant and use recorded rate changes. Enter the offset percentage agreed with your lender and the deductible share of each investment loan. Confirm cash is yours and free of other commitments before including it in suggestions.</p>' +
+    data.targets.map(target => '<form class="planning-fields" data-offset-terms="' + esc(target.id) + '"><strong>' + esc(target.name + (target.planned ? " (planned)" : "")) + '</strong>' +
+      '<label class="field">Offset benefit (%)<input class="field-control" name="offset" type="number" min="0" max="100" step="0.01" value="' + esc(target.fraction * 100) + '" required></label>' +
+      (target.property.kind === "IP" ? '<label class="field">Deductible share (%)<input class="field-control" name="deductible" type="number" min="0" max="100" step="0.01" value="' + esc(target.deductible ?? "") + '"></label>' : '') +
+      '<button class="btn btn-sm" type="submit">Save terms</button></form>').join("") +
+    data.sources.map(s => '<label class="planning-eligible"><input type="checkbox" data-offset-eligible="' + esc(s.id) + '"' +
+      (settings().accounts[s.id] ? ' checked' : '') + '> Include ' + esc(s.name) + ' in automatic suggestions</label>').join("") +
+    '</details></section>';
+}
+
+export function renderPlanningSuggestions(){
+  const home = document.getElementById("planningToday"), insights = document.getElementById("planningInsights");
+  if(!home || !insights) return;
+  const today = localDateStr();
+  const decisions = settings().decisions;
+  const suggestions = proposals(today).filter(s => !decisions[s.id]);
+  const render = (items, detailed) => items.map(s => '<article class="planning-suggestion"><h3>' + esc(s.title) + '</h3><p>' +
+    esc(s.detail) + '</p><div class="planning-actions"><button class="btn btn-sm btn-ghost" data-go="' + esc(s.go) + '"' +
+    (s.plan ? ' data-offset-review="' + esc(s.id) + '"' : '') + '>' + (s.plan ? "Review or adjust" : "Review details") + '</button>' +
+    (detailed ? '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>' +
+      '<button class="btn btn-sm btn-ghost" data-planning-dismiss="' + esc(s.id) + '">Dismiss</button>' : '') + '</div></article>').join("");
+  const followups = Object.values(decisions).filter(d => d.status === "confirmed");
+  home.innerHTML = suggestions.length ? '<section class="planning-panel" data-home-card="planning"><h2 class="section-title">Planning suggestions</h2>' +
+    render(suggestions.slice(0, 3), false) + '<button class="btn btn-sm btn-ghost" data-dashboard-sub="insights">Manage suggestions</button></section>' : "";
+  insights.innerHTML = '<section class="planning-panel"><h2 class="section-title">Planning suggestions</h2><p class="planning-note">Checked ' +
+    esc(fmtDate(today, { year: true })) + ' using your recorded balances, bills and plans.</p>' +
+    (suggestions.length ? render(suggestions, true) : '<p>No new suggestions right now.</p>') +
+    (followups.length ? '<h3>Saved follow-ups</h3><ul>' + followups.map(d => '<li><strong>' + esc(d.title) + '</strong> ' + esc(d.detail) + '</li>').join("") + '</ul>' : '') +
+    '</section>';
+}
+
+export function wireOffsetPlanner(){
+  document.getElementById("offsetPlanner")?.addEventListener("submit", event => {
+    const form = event.target;
+    if(!form.matches("[data-offset-form], [data-offset-terms]")) return;
+    event.preventDefault();
+    const data = new FormData(form);
+    if(form.matches("[data-offset-form]")){
+      Object.assign(ui, { source: String(data.get("source")), amount: String(data.get("amount")),
+        start: String(data.get("start")), days: Number(data.get("days")) });
+      renderOffsetPlanner();
+    } else {
+      const deductible = data.get("deductible");
+      updateOffsetPlanning({ loans: { ...settings().loans, [form.dataset.offsetTerms]: {
+        offset: Number(data.get("offset")), deductible: deductible == null || deductible === "" ? null : Number(deductible)
+      } } });
+    }
+  });
+  document.getElementById("offsetPlanner")?.addEventListener("click", event => {
+    if(!event.target.closest("[data-save-offset]")) return;
+    const today = localDateStr(), data = model(today);
+    const prior = Object.values(settings().decisions).slice().reverse().find(decision => decision.status === "confirmed" && decision.plan)?.plan;
+    const source = data.sources.find(s => s.id === (ui.source || prior?.source)) || data.sources.find(s => s.balance > 0);
+    const amount = Number(ui.amount || prior?.amount || Math.min(10000, Math.max(0, source?.balance || 0)));
+    const start = ui.start || (prior?.start >= today ? prior.start : today);
+    const days = ui.source ? ui.days : (prior?.days || ui.days);
+    const best = comparison(data, source, amount, start, days).best;
+    if(!best){ renderOffsetPlanner(); return; }
+    const detail = allocationText(best) + " could save " + money(best.net) + " after tax over " + days + " days.";
+    if(!event.target.closest(".planning-result")?.textContent.includes(money(best.net))){
+      renderOffsetPlanner();
+      showToast("The figures changed. Review the updated comparison.");
+      return;
+    }
+    const plan = { source: source.id, amount, start, days, net: best.net,
+      allocations: best.allocations.map(({ target, amount: value }) => ({ id: target.id, amount: value })) };
+    const id = ui.review || "scenario:" + source.id + ":" + start;
+    updateOffsetPlanning({ decisions: { ...settings().decisions, [id]: { status: "confirmed", title: "Offset scenario", detail, plan } } });
+    ui.review = "";
+    showToast("Offset scenario saved");
+  });
+  document.getElementById("offsetPlanner")?.addEventListener("change", event => {
+    const input = event.target.closest("[data-offset-eligible]");
+    if(input) updateOffsetPlanning({ accounts: { ...settings().accounts, [input.dataset.offsetEligible]: input.checked } });
+  });
+}
+
+export function wirePlanningSuggestions(){
+  function handle(event){
+    const button = event.target.closest("[data-planning-confirm], [data-planning-dismiss], [data-offset-review]");
+    if(!button) return;
+    const id = button.dataset.planningConfirm || button.dataset.planningDismiss || button.dataset.offsetReview;
+    const suggestion = proposals(localDateStr()).find(s => s.id === id);
+    if(!suggestion || settings().decisions[id]){
+      renderPlanningSuggestions();
+      showToast("This suggestion has changed. Review the latest figures.");
+      return;
+    }
+    if(button.dataset.offsetReview){
+      if(suggestion.plan) Object.assign(ui, suggestion.plan, { review: id });
+      return;
+    }
+    const displayed = button.closest("article")?.querySelector("p")?.textContent;
+    if(button.dataset.planningConfirm && displayed !== suggestion.detail){
+      renderPlanningSuggestions();
+      showToast("The figures changed. Review the updated suggestion.");
+      return;
+    }
+    const decision = button.dataset.planningDismiss ? { status: "dismissed" } : {
+      status: "confirmed", title: suggestion.title, detail: suggestion.detail, ...(suggestion.plan ? { plan: suggestion.plan } : {})
+    };
+    updateOffsetPlanning({ decisions: { ...settings().decisions, [id]: decision } });
+  }
+  document.getElementById("planningToday")?.addEventListener("click", handle);
+  document.getElementById("planningInsights")?.addEventListener("click", handle);
+}

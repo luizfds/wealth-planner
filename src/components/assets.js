@@ -1742,7 +1742,7 @@ function offsetRowHtml(property, loan, li, colorIdx){
 }
 export function renderOffsetsSubpage(){ return keepUi(drawOffsetsSubpage); }
 function drawOffsetsSubpage(){
-  var container = document.getElementById("assetsSub-Offsets");
+  var container = document.getElementById("offsetBalances");
   if(!container) return;
   var rows = [];
   state.properties.forEach(function(p){

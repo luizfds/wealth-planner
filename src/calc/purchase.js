@@ -360,6 +360,12 @@ export function settlePurchase(st, p, today, genId, bills = []){
   if(p.settlementStatementCash != null && p.settlementStatementCash !== ""){
     Object.assign(prop, { settlementStatementCash:p.settlementStatementCash });
   }
+  const plannedId = "planned:" + p.id;
+  const offsetTerms = st.offsetPlanning?.loans?.[plannedId];
+  if(offsetTerms && prop.loans.length){
+    delete st.offsetPlanning.loans[plannedId];
+    st.offsetPlanning.loans[prop.loans[0].id] = offsetTerms;
+  }
   removePurchase(st, p);
   st.properties = st.properties || [];
   st.properties.push(prop);

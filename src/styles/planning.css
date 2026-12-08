@@ -1,0 +1,120 @@
+
+.planning-panel {
+  padding: 1rem;
+  margin-block: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  background: var(--paper-raised);
+}
+
+.planning-panel .section-title {
+  margin-top: 0;
+}
+
+.planning-fields, .planning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  align-items: end;
+  margin-block: .8rem;
+}
+
+.planning-fields .field {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.planning-fields strong {
+  flex-basis: 100%;
+}
+
+.planning-result, .planning-suggestion {
+  padding: .8rem;
+  margin-block: .7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--inner-radius);
+}
+
+.planning-result strong {
+  color: var(--good-ink);
+}
+
+.planning-suggestion h3, .planning-suggestion p, .planning-result p {
+  margin: 0 0 .35rem;
+}
+
+.planning-table {
+  overflow-x: auto;
+}
+
+.planning-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.planning-table th, .planning-table td {
+  padding: .5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.planning-table th:first-child {
+  text-align: left;
+}
+
+.planning-eligible {
+  display: block;
+  margin-block: .5rem;
+}
+
+@media (max-width: 640px) {
+  .planning-panel {
+    padding: .8rem;
+  }
+
+  .planning-fields .field {
+    flex-basis: calc(50% - .6rem);
+  }
+
+  .planning-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .planning-table tbody {
+    display: grid;
+    gap: .55rem;
+  }
+
+  .planning-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--paper);
+    border-radius: var(--inner-radius);
+    padding: .55rem;
+  }
+
+  .planning-table th, .planning-table td {
+    border: 0;
+    text-align: left;
+    padding: .2rem .4rem;
+  }
+
+  .planning-table th {
+    grid-column: 1 / -1;
+  }
+
+  .planning-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--fs-xs);
+    color: var(--ink-soft);
+  }
+
+  .planning-actions {
+    gap: .35rem;
+  }
+}

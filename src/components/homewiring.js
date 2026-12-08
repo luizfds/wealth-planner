@@ -1,3 +1,4 @@
+import { wirePlanningSuggestions } from "./offsetplanner.js";
 // ---------------- Home, wired (v3.206.1, item 237) ----------------
 //
 // Home: the scenario cards' and figures' links, Review, Benchmarks, arranging Home and the summary's to-dos.
@@ -327,6 +328,7 @@ export function wireHomeArrange(){
 }
 
 export function wireHomeSummary(){
+  wirePlanningSuggestions();
   // ---------------- Home (v3.58.0): the summary's links and to-dos ----------------
   document.getElementById("homeSummary").addEventListener("click", function(e){
     if(e.target.closest("[data-goal-go]")){ showPage("accounts"); return; }

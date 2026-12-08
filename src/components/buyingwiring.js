@@ -69,7 +69,7 @@ function settleNow(p){
   var name = p.what || "The home";
   settleUi.open = null;
   requestCloseActiveOverlay();
-  undoable(name + " is settled — it's on Property now", ["purchases", "properties", "assets", "transactions", "shared", "home", "projects", "trips"], function(){
+  undoable(name + " is settled — it's on Property now", ["purchases", "properties", "assets", "transactions", "shared", "home", "projects", "trips", "offsetPlanning"], function(){
     var prop = settlePurchase(state, fed, localDateStr(), genId, bills);
     moveToProperty(state, p.id, prop.id, fed);
     (state.projects || []).concat(state.trips || []).forEach(function(event){

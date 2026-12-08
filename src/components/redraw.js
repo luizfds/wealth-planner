@@ -19,6 +19,7 @@ import { renderSavingsGoals } from "./savegoals.js";
 import { renderActivity } from "./activity.js";
 import { renderAdvice } from "./advice.js";
 import { renderAttentionLine } from "./attentionline.js";
+import { renderOffsetPlanner, renderPlanningSuggestions } from "./offsetplanner.js";
 import { renderAssets, renderAssetsSummary, renderNetWorthPanel, renderPortfolioHistoryChart, renderAllocationChart, renderDebts } from "./assets.js";
 import { renderBankImportHelp } from "./bank-import.js";
 import { renderBenchmarks } from "./benchmarks.js";
@@ -176,6 +177,8 @@ function defineViews(){
   defineView("cashforecast", ["plan"], renderCashFlowForecastPanel, ["*"], { tabs: { plan: ["planSub-scenarios"] } });
   defineView("benchmarks", ["dashboard"], renderBenchmarks, ["*"]);
   defineView("totals", null, renderTotals, ["*"]);
+  defineView("offsetPlanner", ["assets"], renderOffsetPlanner, ["*"], { tabs: { assets: ["assetsSub-Offsets"] } });
+  defineView("planningSuggestions", ["dashboard"], renderPlanningSuggestions, ["*"]);
   defineView("assets", ["assets", "plan"], renderAssets, ["*"]);
   // #413: Investments → Summary's parts — the mix, what buying would do, net worth and its shape over time — under Net
   // worth's list, and its debts on Accounts.

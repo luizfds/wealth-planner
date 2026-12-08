@@ -1,3 +1,4 @@
+import { renderCashDecision } from "./cashdecision.js";
 import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { goalsOverview } from "../calc/savegoals.js";
 import { emptyStateHtml } from "../lib/empty.js";
@@ -81,7 +82,7 @@ export function goalsSectionHtml(today, surplusMonthly){
 
 // v3.129.0: Plan → Goals — the emergency fund and savings goals (from Accounts), Can we buy? and
 // where financial independence stands.
-export function renderGoalsTab(){ renderSavingsGoals(); renderCanBuy(); var f = document.getElementById("goalsFireBody"); if(f) f.innerHTML = goalsFireHtml(); }
+export function renderGoalsTab(){ renderCashDecision(); renderSavingsGoals(); renderCanBuy(); var f = document.getElementById("goalsFireBody"); if(f) f.innerHTML = goalsFireHtml(); }
 // ---------------- Accounts → Savings goals (v3.65.0) ----------------
 var savingFrom = null; // the goal card whose field change is being saved (renderSavingsGoals keeps its editor)
 export function renderSavingsGoals(){

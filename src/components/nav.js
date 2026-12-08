@@ -756,6 +756,7 @@ export function showPlanSubpage(id, opts){
   });
   scrollActiveSubnavIntoView("planSubnav");
   if(id === "projections") renderProjectionsIfStale();
+  if(currentPage === "plan") drawStale("plan");
   updateQuickFab("plan");
   if(!opts.skipUrl) syncUrl("plan", !!opts.replace, true);
   renderShowMore();

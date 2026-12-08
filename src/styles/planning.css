@@ -39,6 +39,10 @@
   color: var(--good-ink);
 }
 
+.planning-result.is-bad strong {
+  color: var(--bad-ink);
+}
+
 .planning-suggestion h3, .planning-suggestion p, .planning-result p {
   margin: 0 0 .35rem;
 }

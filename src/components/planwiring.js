@@ -1,3 +1,4 @@
+import { wireCashStress } from "./cashstress.js";
 // ---------------- Plan, wired (v3.206.1, item 237) ----------------
 //
 // Projections' assumptions and sliders, life events, the projection as CSV, what-ifs you can drag and Plan →
@@ -203,6 +204,7 @@ export function wireProjectionCsv(){  // v3.34.0: the projection, every year, as
 }
 
 export function wireWhatIfs(){
+  wireCashStress();
   // ---------------- What-ifs you can drag (v3.177.0, item 204) ----------------
   whatIfStrip = document.getElementById("whatIfStrip");
   wiFrame = 0;

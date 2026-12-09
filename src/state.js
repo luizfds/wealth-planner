@@ -1,3 +1,4 @@
+import { validUsageBasis } from "./calc/expectedspend.js";
 import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
 import { genId, randomIdSuffix } from "./lib/ids.js";
 import { hasSharedActivity, normaliseEventSharing, sharingFor } from "./calc/eventsplits.js";
@@ -1171,6 +1172,16 @@ export var MIGRATION_STEPS = [
       const plan = goal?.contributionFollowup;
       if(plan && (!(Number.isFinite(plan.amount) && plan.amount > 0) || typeof plan.source !== "string" ||
         typeof plan.savedOn !== "string")) delete goal.contributionFollowup;
+    }
+  } },
+  { n: 61, name: "saved usage estimates on budget lines", run: function(s){
+    const lists = [s.shared, ...Object.values(s.home || {}), ...(s.properties || []).map(p => p.expenses)];
+    for(const list of lists.filter(Array.isArray)) for(const line of list){
+      if(!line) continue;
+      if(line.usageBasis && !validUsageBasis(line.usageBasis, line.freq)) delete line.usageBasis;
+      const once = line.usageOnce;
+      if(once && (!validUsageBasis(once, line.freq) || !["Weekly", "Fortnightly", "Monthly"].includes(line.freq) ||
+        !/^\d{4}-(0[1-9]|1[0-2])$/.test(once.month))) delete line.usageOnce;
     }
   } }
 ];

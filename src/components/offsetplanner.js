@@ -1,8 +1,10 @@
+import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
+import { daysBetween } from "../lib/calendar.js";
 import { matchOffsetTransfers } from "../calc/offsetfollowthrough.js";
 import { savedCashStressRisks } from "../calc/cashstress.js";
 import { openSavedCashWhatIf } from "./cashstress.js";
 import { state, updateOffsetPlanning } from "../state.js";
-import { compareOffsets, billIncreases, priceOffsetAllocations } from "../calc/offsetplanner.js";
+import { compareOffsets, billIncreases, priceOffsetAllocations, transferTiming } from "../calc/offsetplanner.js";
 import { computePersonTax, getTaxPeople, taxTablesFor } from "../calc/tax.js";
 import { loanBalance, loanRateOn, propertyOwnershipTotal } from "../calc/property.js";
 import { purchaseFigures } from "../calc/purchase.js";
@@ -13,7 +15,7 @@ import { rolledBalance } from "../calc/accounts.js";
 import { liquidityInputs } from "./dashboard.js";
 import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { escapeAttr } from "../lib/html.js";
-import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
 
 const ui = { source: "", amount: "", start: "", days: 365, review: "" };
@@ -45,7 +47,7 @@ export function offsetPlanningModel(today){
       const linked = state.accounts.find(a => a.link === "asset:" + asset.id);
       const balance = linked ? rolledBalance(linked, { today, accountOf: transactionAccount }).balance : Number(asset.amount);
       const rateKnown = asset.interestRate != null && asset.interestRate !== "";
-      return { id: asset.id, name: linked?.name || asset.what || "Cash", balance, holder: asset.person,
+      return { id: asset.id, linked, name: linked?.name || asset.what || "Cash", balance, holder: asset.person,
         rateKnown, cost: amount => amount * Number(asset.interestRate || 0) / 100, eligible: config.accounts[asset.id] === true };
     });
   const offsetSources = [];
@@ -105,6 +107,53 @@ export function minimumCash(data, fullBudget = false){
   return Math.min(f.lowest.balance, f.available);
 }
 
+function sourceTiming(data, source, amount, start = data.today){
+  const account = source?.linked;
+  if(!supportsDailyForecast(account) || data.liquidity.missing.length || data.liquidity.events.some(e => e.unclassified || e.toConfirm)) return null;
+  const f = accountForecast(state, account, data.today, 90, { items:data.lines, accountOf:transactionAccount });
+  const minimum = minimumCash(data, true);
+  const room = minimum == null ? null : Math.max(0, minimum - (data.liquidity.reserveTarget || 0));
+  if(start === data.today) return transferTiming(f, amount, room, source.balance);
+  if(!f || start < data.today || start > f.points.at(-1).date) return null;
+  return transferTiming({ ...f, points:f.points.filter(point => point.date >= start) }, amount, room);
+}
+
+export function earmarked(source){
+  return (state.savingsGoals || []).some(goal => (goal.accounts || []).includes(source.linked?.name || source.name));
+}
+
+const preciseMoney = value => Number.isInteger(value) ? money(value) : fmtCurrency2.format(value);
+
+function waitingDetail(data, source, timing, amount, days){
+  if(amount <= timing.room) return "";
+  if(!timing.first) return " The full amount does not fit within the forecast.";
+  const wait = Math.min(days, daysBetween(timing.first, data.today));
+  let detail = " The full " + preciseMoney(amount) + " first fits on " + fmtDate(timing.first) + ".";
+  if(wait <= 0 || timing.room <= 0) return detail;
+  const best = offsetComparison(data, source, timing.room, data.today, wait).best;
+  if(best) detail += " Waiting " + wait + " days to move the available " + preciseMoney(timing.room) +
+    " would forgo about " + fmtCurrency2.format(best.net) + " in after-tax savings.";
+  return detail;
+}
+
+function timingHtml(data, source, amount, days, timing){
+  if(!source) return "";
+  if(earmarked(source)) return '<p class="planning-note">This account is earmarked for a savings goal.</p>';
+  if(!timing) return '<p class="planning-note">A linked account and a complete cash forecast are needed to estimate how much you can move today.</p>';
+  const move = Math.min(amount, timing.room);
+  const detail = "Moving " + preciseMoney(move) + " leaves a projected low of " + preciseMoney(timing.low.balance - move) +
+    " on " + fmtDate(timing.low.date) + (timing.debit ? " after payments including " + timing.debit : "") +
+    ". The account buffer is " + preciseMoney(timing.buffer) + ".";
+  return '<div class="planning-result" aria-label="Transfer timing"><strong>Room to move today: ' + preciseMoney(timing.room) +
+    '</strong><p>' + esc(detail) + '</p><p>' + esc(waitingDetail(data, source, timing, amount, days).trim()) +
+    '</p><small>Based on 90 days of account balances and your full-budget household reserve.</small>' +
+    (amount > timing.room ? '<div class="planning-actions">' +
+      (timing.room > 0 ? '<button type="button" class="btn btn-sm" data-offset-amount="' + timing.room +
+        '">Compare ' + preciseMoney(timing.room) + ' today</button>' : '') +
+      (timing.first ? '<button type="button" class="btn btn-sm btn-ghost" data-offset-date="' + esc(timing.first) +
+        '">Compare from ' + esc(fmtDate(timing.first)) + '</button>' : '') + '</div>' : '') + '</div>';
+}
+
 function proposals(today){
   const data = offsetPlanningModel(today);
   return proposalsFrom(data, today);
@@ -145,18 +194,23 @@ function proposalsFrom(data, today){
   if(minimum != null && threshold > 0 && !f.missing.length && !f.events.some(e => e.toConfirm || e.unclassified) &&
     state.income.length && data.lines.length){
     const spare = Math.floor(minimum - threshold);
-    const candidates = spare > 0 ? data.sources.filter(s => s.eligible && s.rateKnown && s.balance >= 1).flatMap(source => {
-      const amount = Math.min(spare, Math.floor(source.balance));
-      const best = offsetComparison(data, source, amount, today, 365).best;
-      return best ? [{ source, best, amount }] : [];
+    const candidates = spare > 0 ? data.sources.filter(s => s.eligible && !earmarked(s) && s.rateKnown && s.balance >= 1).flatMap(source => {
+      const request = Math.min(spare, Math.floor(source.balance));
+      const timing = sourceTiming(data, source, request);
+      if(!timing || (!timing.first && timing.room < 1)) return [];
+      const now = Math.min(request, Math.floor(timing.room));
+      const start = now >= 1 ? today : timing.first;
+      const amount = now >= 1 ? now : request;
+      const best = offsetComparison(data, source, amount, start, 365).best;
+      return best ? [{ source, best, amount, request, timing, start }] : [];
     }) : [];
     const pick = candidates.sort((a, b) => b.best.net - a.best.net)[0];
     if(pick){
-      const { source, best, amount } = pick;
+      const { source, best, amount, request, timing, start } = pick;
       suggestions.unshift({ id: "offset:" + source.id + ":" + best.allocations.map(a => a.target.id).join(","),
-        title: "Put spare cash to work in an offset", detail: allocationText(best) + " could save " + money(best.net) +
-          " after tax over 12 months versus keeping it in " + source.name + ".",
-        go: "assets/Offsets", plan: { source: source.id, sourceName: source.name, amount, start: today, days: 365,
+        title: start === today ? "Put spare cash to work in an offset" : "An offset transfer could fit on " + fmtDate(start), detail: allocationText(best) + " could save " + money(best.net) +
+          " after tax over 12 months versus keeping it in " + source.name + ". " + (timing.debit && request > timing.room ? timing.debit + " affects the balance on " + fmtDate(timing.low.date) + "." : "") + waitingDetail(data, source, timing, request, 365),
+        go: "assets/Offsets", plan: { source: source.id, sourceName: source.name, amount, start, days: 365,
           allocations: best.allocations.map(({ target, amount: value }) => ({ id: target.id, name: target.name, start: target.start || "", amount: value })), net: best.net } });
     }
   }
@@ -183,6 +237,7 @@ export function renderOffsetPlanner(){
   const amount = Number(ui.amount || saved?.amount || Math.min(10000, Math.max(0, source?.balance || 0)));
   const termsOpen = root.querySelector("details")?.open;
   const rows = offsetComparison(data, source, amount, start, days);
+  const timing = amount > 0 ? sourceTiming(data, source, amount, start) : null;
   const minimum = minimumCash(data);
   const fullBudgetMinimum = data.fullBudgetLiquidity ? minimumCash(data, true) : null;
   root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
@@ -194,11 +249,13 @@ export function renderOffsetPlanner(){
     '<label class="field">Start date<input class="field-control" name="start" type="date" min="' + today + '" value="' + esc(start) + '" required></label>' +
     '<label class="field">Days<input class="field-control" name="days" type="number" min="1" max="365" step="1" value="' + esc(days) + '" required></label>' +
     '<button class="btn" type="submit">Compare</button></form>' +
+    (start === today && amount > 0 ? timingHtml(data, source, amount, days, timing) : "") +
     (source && !source.rateKnown ? '<p class="planning-note">Enter the source account’s interest rate or offset terms to compare it. Use 0% for an account that earns no interest.</p>' : '') +
     (source && amount > source.balance ? '<p class="planning-note">Choose an amount within the source account’s ' + money(source.balance) + ' balance.</p>' : '') +
     (rows.best ? '<div class="planning-result"><strong>' + esc(allocationText(rows.best)) + '</strong><p>' + money(rows.best.net) +
       ' estimated after-tax savings over ' + days + ' days.</p>' +
-      '<button type="button" class="btn btn-sm" data-save-offset>Save scenario</button></div>' : '') +
+      (timing && amount > timing.room ? '<small>The transfer exceeds the projected room on this date. Compare a smaller amount or a later date.</small>' :
+        '<button type="button" class="btn btn-sm" data-save-offset>Save scenario</button>') + '</div>' : '') +
     (rows.length > 1 && rows.complete && !rows.best ? '<p class="planning-note">Keeping the cash where it is has the highest estimated after-tax value.</p>' : '') +
     (rows.length > 1 && !rows.complete ? '<p class="planning-note">To rank after-tax savings, check deductible shares, property ownership, the savings account holder and supported tax years.</p>' : '') +
     (rows.length > 1 ? '<div class="planning-table" role="region" aria-label="Offset comparison" tabindex="0"><table><thead><tr><th scope="col">Allocation</th><th scope="col">Interest avoided</th><th scope="col">Interest forgone</th><th scope="col">Tax change</th><th scope="col">Net savings</th></tr></thead><tbody>' +
@@ -312,6 +369,14 @@ export function wireOffsetPlanner(){
     }
   });
   document.getElementById("offsetPlanner")?.addEventListener("click", event => {
+    const adjust = event.target.closest("[data-offset-amount], [data-offset-date]");
+    if(adjust){
+      const form = document.querySelector("[data-offset-form]");
+      if(adjust.dataset.offsetAmount) form.elements.amount.value = adjust.dataset.offsetAmount;
+      if(adjust.dataset.offsetDate) form.elements.start.value = adjust.dataset.offsetDate;
+      form.requestSubmit();
+      return;
+    }
     if(!event.target.closest("[data-save-offset]")) return;
     const today = localDateStr(), data = offsetPlanningModel(today);
     const prior = Object.values(settings().decisions).slice().reverse().find(decision => decision.status === "confirmed" && decision.plan)?.plan;
@@ -320,7 +385,8 @@ export function wireOffsetPlanner(){
     const start = ui.start || (prior?.start >= today ? prior.start : today);
     const days = ui.source ? ui.days : (prior?.days || ui.days);
     const best = offsetComparison(data, source, amount, start, days).best;
-    if(!best){ renderOffsetPlanner(); return; }
+    const timing = sourceTiming(data, source, amount, start);
+    if(!best || (timing && amount > timing.room)){ renderOffsetPlanner(); return; }
     const detail = allocationText(best) + " could save " + money(best.net) + " after tax over " + days + " days.";
     if(!event.target.closest(".planning-result")?.textContent.includes(money(best.net))){
       renderOffsetPlanner();

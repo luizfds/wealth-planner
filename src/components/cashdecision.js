@@ -7,7 +7,7 @@ import { state, storeGoalContribution } from "../state.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { loanRateOn } from "../calc/property.js";
 import { cashDecision, projectedGoalMonth } from "../calc/cashdecision.js";
-import { offsetPlanningModel, offsetComparison, minimumCash } from "./offsetplanner.js";
+import { offsetPlanningModel, offsetComparison, minimumCash, earmarked } from "./offsetplanner.js";
 import { escapeAttr as esc } from "../lib/html.js";
 import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
 
@@ -48,8 +48,7 @@ export function renderCashDecision(){
   const today = localDateStr();
   const model = offsetPlanningModel(today);
   // A linked goal's cash is already earmarked. Leave it out of the household comparison.
-  const earmarked = new Set(state.savingsGoals.flatMap(goal => goal.accounts || []));
-  const sources = model.sources.filter(source => !source.loan && source.balance > 0 && !earmarked.has(source.name));
+  const sources = model.sources.filter(source => !source.loan && source.balance > 0 && !earmarked(source));
   const source = sources.find(row => row.id === draft.source) || sources[0];
   const goal = state.savingsGoals.find(row => row.id === draft.goal) || state.savingsGoals[0];
   const goals = state.savingsGoals.map(row => ({ id: row.id, name: row.name || "Savings goal" }));

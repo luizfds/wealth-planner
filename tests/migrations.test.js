@@ -648,3 +648,10 @@ test("step 60: preserves valid contributions and leaves older goals usable", () 
   step(60).run(household);
   assert.deepEqual(household.savingsGoals, [{ id: "older" }, { contributionFollowup: contribution }, {}]);
 });
+
+test("step 61: saved usage preserves legacy amounts and discards invalid assumptions", () => {
+  const valid = { kind:"visit", quantity:2, price:15, freq:"Weekly" };
+  const shared = [{ expectedSpend:30 }, { freq:"Weekly", usageBasis:valid, usageOnce:{ ...valid, month:"2026-13" } }];
+  step(61).run({ shared });
+  assert.deepEqual(shared, [{ expectedSpend:30 }, { freq:"Weekly", usageBasis:valid }]);
+});

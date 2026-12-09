@@ -188,3 +188,19 @@ test("a lower scenario budget caps the expected amount without editing the origi
   assert.equal(lean.fullBudgetMonths, null);
   assert.equal(state.shared[0].expectedSpend, 40);
 });
+
+test("a one-period estimate adjusts only its month and keeps the full budget intact", () => {
+  resetState();
+  const today = new Date();
+  const month = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0");
+  for(const freq of ["Weekly", "Fortnightly", "Monthly"]){
+    const line = { what:"Classes", amount:60, expectedSpend:30, freq };
+    state.shared = [line];
+    const before = monthlyCashFlowForecast(2);
+    line.usageOnce = { month, freq, price:10, quantity:0, kind:"visit" };
+    const after = monthlyCashFlowForecast(2);
+    assert.equal(after.months[0].net, before.months[0].net + 30);
+    assert.deepEqual(after.months[1], before.months[1]);
+    assert.deepEqual(after.fullBudgetMonths, before.fullBudgetMonths);
+  }
+});

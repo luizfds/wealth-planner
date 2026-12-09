@@ -1,4 +1,4 @@
-import { payPerUsePrice, supportsExpectedSpend } from "../calc/expectedspend.js";
+import { payPerUsePrice, supportsExpectedSpend, usageBasisText } from "../calc/expectedspend.js";
 import { FREQS, CLASSES, MONTH_NAMES, DEDUCTION_LABELS, classWord } from "../constants.js";
 import { periodsOf, RESERVE_YEAR_BASES, resolveSharedAmount } from "../calc/ledger.js";
 import { fmtCurrency0, fmtCurrency2, fmtPercent1, localDateStr, fmtDate } from "./format.js";
@@ -373,11 +373,13 @@ export function modernPlainRowHtml(item, idx, section, openState, opts){
     (supportsExpectedSpend(item) ? '' : ' hidden') + '><summary>Estimate from ' + unit + 's</summary>' +
     '<p class="field-help">Pip remembers ' + fmtCurrency2.format(price) + ' per ' + unit +
     '. Enter how many you expect in one budget period. You can use a fraction for an average.</p>' +
-    field("f-usagequantity", "Expected " + unit + "s per budget period", { type:"number", value:"", attrs:{ min:"0", step:"any" } }) +
-    '<button class="btn btn-sm" type="button" data-apply-usage>Use as expected spend</button></details>';
+    field("f-usagequantity", "Expected " + unit + "s per budget period", { type:"number", value:item.usageBasis?.quantity ?? (item.usageOnce?.month === localDateStr().slice(0, 7) ? item.usageOnce.quantity : ""), attrs:{ min:"0", step:"any" } }) +
+    '<button class="btn btn-sm" type="button" data-apply-usage="ongoing">Use as expected spend</button>' +
+    (["Weekly","Fortnightly","Monthly"].includes(item.freq) ? '<button class="btn btn-sm" type="button" data-apply-usage="once">Apply to one period this month</button>' : '') +
+    '</details>';
   var fieldsHtml = (opts.leadFieldsHtml || "") +
     field("f-what", "Item name", {value:item.what || ""}, {className:"span3"}) +
-    (spendField ? spendField + planningFields + usage + classField + categoryField : classField + categoryField + planningFields) +
+    (spendField ? spendField + planningFields + usage + '<p class="field-help span3" data-usage-basis' + (usageBasisText(item) ? '' : ' hidden') + '>' + escapeAttr(usageBasisText(item)) + '</p>' + classField + categoryField : classField + categoryField + planningFields) +
     accountField + rentLineField + logField + (opts.extraFieldsHtml || "");
   var flexField = opts.showClass ? field("f-flexkind", "Counts as", {type:"select",value:item.flexKind || "",options:[["","Worked out"],["fixed","Fixed bill"],["flex","Flexible"],["nonmonthly","Non-monthly"]].map(function(o){return {value:o[0],label:o[1]};}),help:"Where this line sits when Budget is grouped Flexible."}) : "";
   var moreOptionsHtml = '<details class="row-more-options"><summary>More options</summary><div class="m-edit-grid" style="margin-top:8px">' + flexField + timingFieldsHtml(item, section, idx, opts.fieldScope, { noIrregular: !!spendField }) + '</div></details>';

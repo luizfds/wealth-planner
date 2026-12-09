@@ -1,4 +1,4 @@
-import { expectedSpendFor } from "./expectedspend.js";
+import { expectedSpendFor, supportsExpectedSpend } from "./expectedspend.js";
 import { state } from "../state.js";
 import { localDateStr } from "../lib/format.js";
 import { periodsOf, resolveSharedAmount, resolvedDueMonth, freqStepMonths } from "./ledger.js";
@@ -37,6 +37,7 @@ function toEntries(list, side, transactions){
   return list.map(function(item){
     return {
       what: item.what, side: side, amount: Number(item.amount) || 0, freq: item.freq,
+      onePeriod: side === "expense" && supportsExpectedSpend(item) && item.usageOnce?.freq === item.freq ? item.usageOnce : null,
       expected: side === "expense" ? expectedSpendFor(item) : Number(item.amount) || 0,
       endDate: item.endDate || "", startDate: item.startDate || "",
       dueMonth: resolvedDueMonth(item, transactions), bucket: classifyItem(item, transactions)
@@ -103,7 +104,12 @@ export function monthlyCashFlowForecast(monthsAhead, scenario){
     smoothEntries.forEach(function(e){
       if(!entryActiveInMonth(e, d)) return;
       var m = monthlyEquivalent(e.expected, e.freq);
-      t.unspentBudget += monthlyEquivalent(e.amount - e.expected, e.freq);
+      const once = e.onePeriod;
+      if(once?.month === localDateStr(d).slice(0, 7) && Number.isFinite(once.price) && Number.isFinite(once.quantity)){
+        const cost = Math.max(0, Math.min(e.amount, Math.round(once.price * once.quantity * 100) / 100));
+        m += cost - e.expected;
+      }
+      t.unspentBudget += monthlyEquivalent(e.amount, e.freq) - m;
       if(e.bucket === "reserve"){
         if(e.side === "income") t.reserveIncome += m; else t.reserveExpense += m;
       } else if(e.side === "income") t.baselineIncome += m; else t.baselineExpense += m;

@@ -6,6 +6,7 @@ import { requestCloseActiveOverlay } from "../lib/overlaystack.js";
 // What the app notices and Ask Claude, Cash flow → Budget → Trim, a budget from history and recurring payments.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
+import { saveCostAnswer } from "../calc/costcheckin.js";
 import { adviceFor } from "../calc/advice.js";
 import { householdSummary } from "../calc/aisummary.js";
 import { applyBudgetProposals } from "../calc/budgetfromhistory.js";
@@ -596,9 +597,44 @@ function openBudgetReviewTarget(button){
 }
 export function wireBudgetSplit(){
   var body = document.getElementById("budgetSplitBody");
+  function saveAnswer(form, answer){
+    const line = state.shared.find(item => item.id === form.dataset.pipCost);
+    const undo = saveCostAnswer(line, answer, localDateStr());
+    if(!undo) return;
+    if(line.pipCost?.kind) budgetSplitUi.reviewRows.add("pip-cost-check-in");
+    commit(["shared"]);
+    const saved = body.querySelector(".bh-cost-saved");
+    if(saved && line.pipCost?.kind) saved.open = true;
+    const target = saved?.querySelector("summary") || body.querySelector("#pip-cost-title, [data-inbox-toggle]");
+    target?.focus({ preventScroll: true });
+    const message = { later: "Pip will wait a week before asking again about this cost", reset: "Pip forgot this answer" };
+    showUndoToast(message[answer.kind] || "Pip saved your answer", function(){ undo(); commit(["shared"]); });
+  }
+  body.addEventListener("change", function(e){
+    const form = e.target.closest("form[data-pip-cost]");
+    if(!form || e.target.name !== "kind") return;
+    const price = form.querySelector("[data-pip-price]");
+    const amount = form.elements.namedItem("amount");
+    price.hidden = e.target.value !== "visit" && e.target.value !== "pack";
+    price.querySelector("span").textContent = e.target.value === "pack" ? "Cost of one pack (optional)" : "Total you pay per visit (optional)";
+    amount.disabled = price.hidden;
+    amount.value = "";
+  });
+  body.addEventListener("submit", function(e){
+    const form = e.target.closest("form[data-pip-cost]");
+    if(!form) return;
+    e.preventDefault();
+    const values = new FormData(form);
+    saveAnswer(form, { kind: values.get("kind"), amount: values.get("amount") });
+  });
   body.addEventListener("click", function(e){
     var b = e.target.closest("button");
     if(!b) return;
+    if(b.dataset.pipCostReview){ openTidyAt(b.dataset.pipCostReview, null); return; }
+    if(b.hasAttribute("data-pip-cost-later") || b.hasAttribute("data-pip-cost-reset")){
+      saveAnswer(b.closest("form[data-pip-cost]"), { kind: b.hasAttribute("data-pip-cost-later") ? "later" : "reset" });
+      return;
+    }
     if(b.hasAttribute("data-inbox-toggle")){ budgetSplitUi.inboxOpen = !budgetSplitUi.inboxOpen; renderBudgetSplit(); focusBudgetReview(); return; }
     if(b.getAttribute("data-bs-more") === "pots"){ budgetSplitUi.allPots = !budgetSplitUi.allPots; renderBudgetSplit(); return; }
     if(b.dataset.reviewJump){ openBudgetReviewTarget(b); return; }

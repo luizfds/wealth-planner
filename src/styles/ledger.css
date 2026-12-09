@@ -1849,6 +1849,15 @@
   .bh-inbox-facts dt{ font-size:var(--fs-xs); color:var(--ink-soft); }
   .bh-inbox-facts dd{ margin:0; font-weight:600; }
   .bh-inbox-act, .bh-review-notice > div{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .bh-cost, .bh-cost-saved{ padding:12px; border:1px solid var(--border); border-radius:12px; }
+  .bh-cost h3{ display:flex; align-items:center; gap:8px; margin:0 0 8px; font-size:var(--fs-sm); }
+  .bh-cost p{ margin:0 0 8px; }
+  .bh-cost-form, .bh-cost-form label{ display:grid; gap:8px; }
+  .bh-cost-form label[hidden]{ display:none; }
+  .bh-cost-form :is(select, input){ width:100%; }
+  .bh-cost-saved .bh-cost{ margin-top:10px; }
+  .bh-cost-saved summary{ cursor:pointer; }
+  .bh-cost > .link-btn{ margin-top:8px; }
   .bh-inbox-act .btn-primary{ flex:1 1 100%; }
   .bh-review-hide, .bh-review-more[open] > summary > .bh-review-show{ display:none; }
   .bh-review-more[open] > summary > .bh-review-hide{ display:inline; }

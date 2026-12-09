@@ -56,6 +56,11 @@ export function lineKindFeatures(payments, freq){
   return { count: pays.length, perPeriod: pays.length / (span / per + 1), regular: regular, spread: mean ? sd / mean : 0 };
 }
 export function lineKind(line, payments){
+  // A later change in Bills takes precedence over a saved check-in.
+  if(line?.pipCost && line.pipCost.billKindAtAnswer === (line.billKind || "")){
+    if(line.pipCost.kind === "regular") return "bill";
+    if(["visit", "pack", "paused"].includes(line.pipCost.kind)) return "spending";
+  }
   if(line && (line.billKind === "bill" || line.billKind === "spending")) return line.billKind;
   return inferredLineKind(line, payments);
 }

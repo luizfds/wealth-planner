@@ -1,4 +1,5 @@
 import { genId } from "../lib/ids.js";
+import { daysBetween } from "../lib/calendar.js";
 import { state } from "../state.js";
 import { periodsOf, isActiveOn, resolveSharedAmount } from "./ledger.js";
 import { scenarioTotals } from "./engine.js";
@@ -74,7 +75,7 @@ function paymentDetails(rows){
 function comparableSpending(line, transactions, today, planMonthly){
   var active = transactions.filter(t => isActiveOn(line, t.date));
   var t = typicalMonthly(line, active, today, planMonthly);
-  var review = repeatedPayments(active, t);
+  var review = !line.pipCost?.kind && repeatedPayments(active, t);
   if(review) return { review: { ...review, ...paymentDetails(active) } };
   var bill = !line.irregular && lineKind(line, active) === "bill";
   var namedSubscription = /subscription/i.test(line.category || "") || /\bsubscription\b/i.test(line.what || "");
@@ -123,14 +124,27 @@ export function trimReport(opts){
   var today = opts.today;
   var byLine = spendingByLine(st, today);
   var lines = budgetLines(st).filter(function(l){ return isActiveOn(l, today); });
-  var over = [], under = [], reviews = [], assessed = 0;
+  var over = [], under = [], reviews = [], checkIns = [], assessed = 0;
   lines.forEach(function(l){
     var tx = byLine.get(l.id);
-    if(!tx || st.tidyOk?.[payPerUseKey(l.id)]) return;
+    if(!tx || (l.pipCost?.kind && l.pipCost.kind !== "regular")) return;
+    var priorPayPerUse = !l.pipCost?.kind && st.tidyOk?.[payPerUseKey(l.id)];
     var planned = periodsOf(Number(l.amount) || 0, l.freq).yearly;
     var estimate = comparableSpending(l, tx, today, planned / 12);
-    if(estimate?.review){ reviews.push({ id: l.id, what: l.what || "Line", ...estimate.review }); return; }
-    if(!estimate || !Number.isFinite(estimate.suggested) || estimate.suggested <= 0) return;
+    if(estimate?.review){
+      (priorPayPerUse ? checkIns : reviews).push({ id: l.id, what: l.what || "Line", ...estimate.review });
+      return;
+    }
+    if(!estimate && !l.pipCost?.kind && !l.irregular && l.billKind !== "bill"){
+      const payments = tx.filter(row => isActiveOn(l, row.date) && Number(row.amount) > 0 && !row.transferId);
+      const dates = new Set(payments.map(row => row.date));
+      if(dates.size >= 3 && new Set([...dates].map(date => date.slice(0, 7))).size >= 2){
+        const details = paymentDetails(payments);
+        const gap = daysBetween(today, details.last);
+        if(gap >= 35 && gap <= 120) checkIns.push({ id: l.id, what: l.what || "this cost", ...details });
+      }
+    }
+    if(priorPayPerUse || !estimate || !Number.isFinite(estimate.suggested) || estimate.suggested <= 0) return;
     assessed++;
     if(st.tidyOk?.[spendingDriftKey(l.id)]) return;
     var actual = periodsOf(estimate.suggested, l.freq).yearly;
@@ -159,7 +173,7 @@ export function trimReport(opts){
     if(hit.length >= 2) dupes.push({ family: f.name, lines: hit.map(function(l){ return { id: l.id, what: l.what, yearly: r0(periodsOf(Number(l.amount) || 0, l.freq).yearly) }; }) });
   });
   return {
-    reviews, assessed: assessed, over: over, overYearly: over.reduce(function(s, x){ return s + x.gap; }, 0),
+    reviews, checkIns, assessed: assessed, over: over, overYearly: over.reduce(function(s, x){ return s + x.gap; }, 0),
     under: under, underYearly: under.reduce(function(s, x){ return s + x.gap; }, 0),
     flexible: flex, flexibleYearly: flex.reduce(function(s, x){ return s + x.yearly; }, 0),
     wants: wants, duplicates: dupes

@@ -8,6 +8,7 @@ import { repaymentSummaryText } from "./eventsplits.js";
 // no line are shown separately from the month's figures.
 import { state } from "../state.js";
 import { monthSplit, pots, budgetHints, lifestylePace, classWord, ESSENTIAL_MEANS } from "../calc/budgetsplit.js";
+import { COST_ANSWERS, costCheckIn } from "../calc/costcheckin.js";
 import { inboxCards } from "../calc/tidyinbox.js";
 import { propertySuggestions, lineSuggestions, isPropertyMoney, propertyCache } from "../calc/propertymoney.js";
 import { trimReport, spendingDrift } from "../calc/trim.js";
@@ -18,7 +19,7 @@ import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../c
 import { currentScenario } from "../calc/engine.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { currentStrays } from "./tidy.js";
-import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { viewItems, attentionIconHtml, canDismiss } from "../lib/attention.js";
@@ -59,8 +60,10 @@ export function budgetSplitModel(today){
   var split = monthSplit(planLines, spending, ym, { monthlyOf: monthlyOf });
   var trim = {};
   try { trim = trimReport({ today: today }); } catch(e){ trim = {}; }
+  const shared = state.shared.filter(line => line && line.id && !line.computed);
+  const question = costCheckIn(shared, (trim.reviews || []).concat(trim.checkIns || []), today);
   var cards = inboxCards({ strays: currentStrays(today), hints: budgetHints(lines, spending, { today: today, ok: state.tidyOk || {} }),
-    drift: spendingDrift(trim), spendingReviews: trim.reviews, recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
+    drift: spendingDrift(trim), recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
     property: propertySuggestions(state, today, state.tidyOk || {}), propLines: lineSuggestions(state, state.tidyOk || {}), lines: lines, ok: state.tidyOk || {} })
     .filter(function(c){ return !budgetSplitUi.later[c.id]; });
   var income = incomeActuals(ym).filter(function(t){ return !t.irregular; });
@@ -77,6 +80,8 @@ export function budgetSplitModel(today){
     pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
     sharedCosts: sharedCostsByLine(state, today),
     inbox: cards,
+    question,
+    savedCosts: shared.filter(line => line.pipCost?.kind),
     upcoming: upcomingBills(lines, state.transactions, today, 7, state).filter(function(b){ return b.days >= 0; }),
     moneyIn: { planned: income.reduce(function(s, t){ return s + (Number(t.planned) || 0); }, 0), received: income.reduce(function(s, t){ return s + (Number(t.received) || 0); }, 0) } };
 }
@@ -142,7 +147,7 @@ function reviewCardBody(c){
     (c.why ? '<p class="bh-inbox-why">Why it’s asking: ' + escapeAttr(c.why) + '</p>' : '') + '</div>';
 }
 
-var TIDY_KINDS = new Set(["misfiled", "property", "propline", "repeated-payments"]);
+var TIDY_KINDS = new Set(["misfiled", "property", "propline"]);
 var REVIEW_GROUPS = [
   { key: "receipts", title: "Needs filing", icon: "receipt", rowName: "receipt" },
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },
@@ -228,6 +233,44 @@ function budgetReviewHtml(cards, notices, imports, receipts){
     sections + (open ? '<div class="bh-review-footer"><button type="button" class="link-btn" data-review-jump="allSuggestions">Open budget tools →</button></div>' : "") + '</div></div>';
 }
 
+function costAnswerForm(id, saved){
+  const kind = saved?.kind || "";
+  const priced = kind === "visit" || kind === "pack";
+  const options = Object.entries(COST_ANSWERS).map(([value, text]) => '<option value="' + value + '"' +
+    (kind === value ? ' selected' : '') + '>' + escapeAttr(text) + '</option>').join("");
+  return '<form class="bh-cost-form" data-pip-cost="' + escapeAttr(id) + '">' +
+    '<label>How do you pay?<select name="kind" required><option value="">Choose an answer</option>' + options + '</select></label>' +
+    '<label data-pip-price' + (priced ? '' : ' hidden') + '><span>' +
+    (kind === "pack" ? 'Cost of one pack (optional)' : 'Total you pay per visit (optional)') + '</span>' +
+    '<input name="amount" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" value="' +
+    escapeAttr(saved?.amount || "") + '"' + (priced ? '' : ' disabled') + '></label>' +
+    '<div class="bh-inbox-act"><button class="btn btn-primary" type="submit">Save answer</button>' +
+    (saved ? '<button class="btn btn-ghost" type="button" data-pip-cost-reset>Forget answer</button>' :
+      '<button class="btn btn-ghost" type="button" data-pip-cost-later>Ask me later</button>') + '</div></form>';
+}
+
+function costCheckInHtml(question, saved){
+  if(!question && !saved?.length) return "";
+  const open = budgetSplitUi.reviewRows.has("pip-cost-check-in");
+  const prompt = question ? '<section class="bh-cost" aria-labelledby="pip-cost-title">' +
+    '<h3 id="pip-cost-title" tabindex="-1"><span class="pip-avatar" aria-hidden="true"></span>Pip asks</h3>' +
+    '<p><b>How do you pay for ' + escapeAttr(question.what) + ' these days?</b></p>' +
+    '<p class="ledger-note">The last payment I can see was ' +
+    escapeAttr(fmtDate(question.last, { year: true })) + '. A typical logged payment was ' +
+    fmtCurrency2.format(question.typicalPayment) + '.</p>' + costAnswerForm(question.id) +
+    '<button type="button" class="link-btn" data-pip-cost-review="' + escapeAttr(question.id) + '">Review transactions →</button></section>' : '';
+  return prompt + (saved?.length ? '<details class="bh-cost-saved" data-review-row="pip-cost-check-in"' + (open ? ' open' : '') +
+    '><summary>What Pip remembers about your costs</summary>' + saved.map(line => {
+      const answer = line.pipCost;
+      const cost = answer.amount ? fmtCurrency2.format(answer.amount) : "";
+      const detail = answer.kind === "visit" ? (cost ? cost + ' per visit. Two visits would cost ' + fmtCurrency2.format(2 * answer.amount) + '.' : 'You pay when you go.') :
+        answer.kind === "pack" ? (cost ? cost + ' per pack.' : 'You buy packs as needed.') :
+        answer.kind === "regular" ? 'Pip treats this as a regular bill.' : 'Pip treats this as paused.';
+      return '<div class="bh-cost"><p><b>' + escapeAttr(line.what || "Budget line") + '</b></p><p class="ledger-note">' +
+        escapeAttr(detail) + ' Your budget target is still in place.</p>' + costAnswerForm(line.id, answer) + '</div>';
+    }).join("") + '</details>' : '');
+}
+
 export function budgetSplitHtml(m){
   var notices = m.notices || [];
   var imports = m.importReviews || [];
@@ -255,7 +298,7 @@ export function budgetSplitHtml(m){
     '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' +
   '</section>';
   // 2. What needs you.
-  var inbox = budgetReviewHtml(m.inbox, notices, imports, receipts);
+  var inbox = costCheckInHtml(m.question, m.savedCosts) + budgetReviewHtml(m.inbox, notices, imports, receipts);
   // 3. What's coming.
   var dueTotal = m.upcoming.reduce(function(t, b){ return t + (Number(b.amount) || 0); }, 0);
   var coming = '<section class="bh-sec"><h3>Coming up <small>' + (m.upcoming.length ? 'next 7 days · ' + money(dueTotal) : 'next 7 days') + '</small></h3>' +

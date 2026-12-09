@@ -269,5 +269,11 @@ test("a card uses the verified printed cycle despite an earlier purchase date", 
   assert.equal(result.rows[0].date, "2025-03-14");
   const changed = lines.map(line => ({ ...line, cells:line.cells.map(cell =>
     cell.s === "280.00" ? { ...cell, s:"290.00" } : cell) }));
-  assert.equal(statementFromLines(changed).cardCycle, null, "unbalanced extraction needs manual review");
+  const partial = statementFromLines(changed);
+  assert.equal(partial.cardCycle, null, "unbalanced extraction needs manual review");
+  assert.deepEqual(partial.cardPeriod, result.cardCycle, "the printed dates remain valid");
+  const inline = [L(1, 780, [[60, 400, "Billing period: 28 Apr 2025 to 29 May 2025"]])];
+  assert.deepEqual(statementFromLines(inline).cardPeriod, { start:"2025-04-28", end:"2025-05-29" });
+  inline.push(L(1, 760, [[60,400,"Billing period: 29 Apr 2025 to 30 May 2025"]]));
+  assert.equal(statementFromLines(inline).cardPeriod, null, "ambiguous printed periods require confirmation");
 });

@@ -14,26 +14,48 @@ export function cardStatementSnapshot(cycle, rows){
   return { ...cycle, entries };
 }
 
-export function validCardStatement(statement, ym){
+export function validCardPeriod(statement){
   return statement && typeof statement.start === "string" && typeof statement.end === "string" &&
     parseImportDate(statement.start, "DMY") === statement.start && parseImportDate(statement.end, "DMY") === statement.end &&
-    statement.start <= statement.end && statement.end.slice(0, 7) === ym && Array.isArray(statement.entries) &&
-    statement.entries.every(row => row && typeof row.date === "string" && parseImportDate(row.date, "DMY") === row.date &&
-      Number.isSafeInteger(row.cents) && typeof row.key === "string");
+    statement.start <= statement.end;
+}
+
+export function validCardStatement(statement, ym){
+  return validCardPeriod(statement) && statement.end.slice(0, 7) === ym &&
+    (statement.entries == null || Array.isArray(statement.entries) && statement.entries.every(row => row && typeof row.date === "string" && parseImportDate(row.date, "DMY") === row.date &&
+      Number.isSafeInteger(row.cents) && typeof row.key === "string"));
 }
 
 export function cardStatementTotal(statement){
   return statement.entries.reduce((total, row) => total + row.cents, 0) / 100;
 }
 
-export function setCardStatement(st, ym, accountId, statement){
+export function cardStatementsInMonth(st, ym, accountId){
+  const cards = st.monthReviews?.[ym]?.cardStatements;
+  const saved = cards && Object.hasOwn(cards, accountId) ? cards[accountId] : null;
+  return Array.isArray(saved) ? saved : saved ? [saved] : [];
+}
+
+export function latestCardStatement(st, accountId){
+  for(const ym of Object.keys(st.monthReviews || {}).sort().reverse()){
+    const latest = cardStatementsInMonth(st, ym, accountId).at(-1);
+    if(latest) return latest;
+  }
+  return null;
+}
+
+export function setCardStatement(st, ym, accountId, statement, end = statement?.end){
+  const existing = cardStatementsInMonth(st, ym, accountId);
+  const before = existing.find(row => row.end === end);
   const reviews = st.monthReviews || (st.monthReviews = {});
   const review = reviews[ym] || (reviews[ym] = {});
   const cards = review.cardStatements || (review.cardStatements = {});
-  const before = Object.hasOwn(cards, accountId) ? cards[accountId] : undefined;
-  if(statement) Object.defineProperty(cards, accountId, { value:statement, enumerable:true, configurable:true, writable:true });
+  const next = existing.filter(row => row.end !== end);
+  if(statement) next.push(statement);
+  next.sort((a, b) => a.end.localeCompare(b.end));
+  if(next.length) Object.defineProperty(cards, accountId, { value:next, enumerable:true, configurable:true, writable:true });
   else delete cards[accountId];
-  return { ym, accountId, before, statement };
+  return { ym, accountId, before, statement, end };
 }
 
 export function cardStatementActivity(st, account, statement, accountOf){
@@ -52,10 +74,10 @@ export function cardStatementActivity(st, account, statement, accountOf){
   const missing = statement.entries.filter(row => !take(row));
   // Activity already represented on another uploaded cycle is valid even when its
   // purchase date falls in this one.
-  for(const review of Object.values(st.monthReviews || {})){
-    const cards = review?.cardStatements;
-    const other = cards && Object.hasOwn(cards, account.id) ? cards[account.id] : null;
-    if(other && other !== statement) other.entries.forEach(take);
+  for(const ym of Object.keys(st.monthReviews || {})){
+    for(const other of cardStatementsInMonth(st, ym, account.id)){
+      if(other !== statement) other.entries?.forEach(take);
+    }
   }
   const extras = [...byKey.values()].flat()
     .filter(tx => tx.date >= statement.start && tx.date <= statement.end && Number(tx.amount) !== 0)

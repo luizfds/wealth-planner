@@ -662,5 +662,5 @@ test("step 62: keeps valid card statement evidence and the older manual total", 
     good:evidence, bad:{ ...evidence, start:"2025-04-31" }, wrongMonth:{ ...evidence, end:"2025-05-01" }
   } };
   step(62).run({ monthReviews:{ "2025-04":row } });
-  assert.deepEqual(row, { statements:{ Card:70 }, cardStatements:{ good:evidence } });
+  assert.deepEqual(row, { statements:{ Card:70 }, cardStatements:{ good:[evidence] } });
 });

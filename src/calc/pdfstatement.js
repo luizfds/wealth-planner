@@ -87,34 +87,51 @@ function headerOf(line){
 var SKIP_DESC = /\b(opening balance|closing balance|brought forward|carried forward|balance (b\/f|c\/f|brought|carried)|total (debits|credits))\b/i;
 var NOISE = /^(page \d+( of \d+)?\)?|copyright|abn \d|continued|statement \d+|\(?page \d)/i;
 
-// Follow the labels across the summary table. Require its printed charges and
-// balance equation to agree with the extracted transaction rows before using it.
-function cardCycleFromLines(lines, rows){
-  const labels = (line, label) => line.cells.find(c => label.test(c.s));
-  const near = (line, label, maxDistance, read) => {
-    const first = (label.x + label.x2) / 2;
-    return lines.filter(l => l.page === line.page && l.y < line.y && line.y - l.y <= maxDistance)
-      .map(l => l.cells.find(c => c.x <= first + 12 && c.x2 >= first - 12 && read(c.s) != null))
-      .find(Boolean);
-  };
+// Read the printed dates independently from the amount check. A missing page
+// can prevent reconciliation even when the dates on the cover are clear.
+function statementPeriodFromLines(lines){
   const date = text => parseImportDate(text, "DMY");
+  const found = [];
+  for(const line of lines){
+    const from = line.cells.find(c => /^statement from$/i.test(c.s));
+    const to = line.cells.find(c => /^statement to$/i.test(c.s));
+    let dates;
+    if(from && to){
+      dates = [date(underLabel(lines, line, from, 20, date)?.s), date(underLabel(lines, line, to, 20, date)?.s)];
+    }else{
+      const text = line.cells.map(c => c.s).join(" ");
+      const period = /^(?:statement|billing) period\s*:?\s*(.+?)\s+(?:to|through|[-–—])\s+(.+)$/i.exec(text);
+      if(period) dates = [date(period[1]), date(period[2])];
+    }
+    if(dates?.[0] && dates[1] && dates[0] <= dates[1]) found.push({ start:dates[0], end:dates[1] });
+  }
+  return found.length && found.every(p => p.start === found[0].start && p.end === found[0].end) ? found[0] : null;
+}
+
+function underLabel(lines, line, label, maxDistance, read){
+  const centre = (label.x + label.x2) / 2;
+  return lines.filter(l => l.page === line.page && l.y < line.y && line.y - l.y <= maxDistance)
+    .map(l => l.cells.find(c => c.x <= centre + 12 && c.x2 >= centre - 12 && read(c.s) != null))
+    .find(Boolean);
+}
+
+function verifiedCardCycle(lines, rows, period){
+  const labels = (line, label) => line.cells.find(c => label.test(c.s));
   const cash = text => {
     const m = moneyOf(text);
     return m ? Math.round(m.value * 100) * (m.neg || m.cr ? -1 : 1) : null;
   };
   for(const line of lines){
-    const from = labels(line, /^statement from$/i), to = labels(line, /^statement to$/i);
     const opening = labels(line, /^opening balance$/i);
-    if(!from || !to || !opening) continue;
-    const start = date(near(line, from, 20, date)?.s), end = date(near(line, to, 20, date)?.s);
-    const initial = cash(near(line, opening, 20, cash)?.s);
-    if(!start || !end || start > end || Date.parse(end) - Date.parse(start) > 62 * 86400000 || initial == null) continue;
+    if(!opening || !labels(line, /^statement from$/i) || !labels(line, /^statement to$/i)) continue;
+    const initial = cash(underLabel(lines, line, opening, 20, cash)?.s);
+    if(initial == null) continue;
     const summary = lines.find(l => l.page === line.page && l.y < line.y && line.y - l.y < 120 &&
       labels(l, /^new purchases$/i) && labels(l, /^fees\b/i));
     const closingLine = lines.find(l => l.page === line.page && l.cells.length === 1 && labels(l, /^closing balance$/i));
     if(!summary || !closingLine) continue;
-    const purchases = cash(near(summary, labels(summary, /^new purchases$/i), 40, cash)?.s);
-    const fees = cash(near(summary, labels(summary, /^fees\b/i), 40, cash)?.s);
+    const purchases = cash(underLabel(lines, summary, labels(summary, /^new purchases$/i), 40, cash)?.s);
+    const fees = cash(underLabel(lines, summary, labels(summary, /^fees\b/i), 40, cash)?.s);
     // Some covers right-align the large balance further right than the title.
     const closing = lines.find(l => l.page === line.page && l.y < closingLine.y && closingLine.y - l.y <= 24 &&
       l.cells.some(c => c.x >= closingLine.cells[0].x && cash(c.s) != null));
@@ -122,8 +139,8 @@ function cardCycleFromLines(lines, rows){
     const debits = rows.reduce((sum, r) => sum + Math.round(r.debit * 100), 0);
     const credits = rows.reduce((sum, r) => sum + Math.round(r.credit * 100), 0);
     if(purchases == null || fees == null || final == null || debits !== purchases + fees || initial + debits - credits !== final) continue;
-    if(!rows.length || rows.some(r => !date(r.date) || r.date > end || r.date < shift(start, -31))) continue;
-    return { start, end };
+    if(rows.some(r => !parseImportDate(r.date, "DMY") || r.date > period.end || r.date < shift(period.start, -31))) continue;
+    return period;
   }
   return null;
 }
@@ -139,6 +156,8 @@ function cardCycleFromLines(lines, rows){
 // to is the current calendar year, not one the statement gave. The preview then shows
 // the year as unknown instead of presenting that fallback as fact.
 export function statementFromLines(lines){
+  lines = lines || [];
+  const period = statementPeriodFromLines(lines);
   var cols = null, monthCtx = null, blocks = [], cur = null, sawMonthHeading = false;
   // Every full date in the document, to place dates printed without a year.
   var fullDates = [];
@@ -152,7 +171,7 @@ export function statementFromLines(lines){
     });
   });
   fullDates.sort();
-  var minD = fullDates[0] || null, maxD = fullDates[fullDates.length - 1] || null;
+  var minD = period?.start || fullDates[0] || null, maxD = period?.end || fullDates[fullDates.length - 1] || null;
   // v3.149.1: a credit card's statement — a limit, a minimum payment. On a card an amount with no
   // sign is a purchase (money out) and a minus or CR is a payment or refund: the opposite of a bank
   // account's signed Amount column. Read the other way round, every purchase became income.
@@ -247,10 +266,11 @@ export function statementFromLines(lines){
   rows.forEach(function(r){ if(r.assumedYear != null) assumedYears[String(r.assumedYear)] = (assumedYears[String(r.assumedYear)] || 0) + 1; });
   var assumedKeys = Object.keys(assumedYears);
   return { rows: rows, columns: cols, skipped: skipped, card: isCard,
-    cardCycle: isCard ? cardCycleFromLines(lines, rows) : null,
+    cardPeriod: period,
+    cardCycle: isCard && period ? verifiedCardCycle(lines, rows, period) : null,
     assumedYears: assumedKeys.length ? assumedYears : null,
     assumedYear: assumedKeys.length === 1 ? Number(assumedKeys[0]) : null,
-    yearUnknown: !fullDates.length && !sawMonthHeading };
+    yearUnknown: !period && !fullDates.length && !sawMonthHeading };
 }
 
 // The year for a date printed without one: the one in the statement's range, nearest the date

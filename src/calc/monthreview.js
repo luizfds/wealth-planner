@@ -1,4 +1,4 @@
-import { cardStatementActivity, cardStatementTotal, setCardStatement } from "./cardstatement.js";
+import { cardStatementActivity, cardStatementTotal, cardStatementsInMonth, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
 import { periodsOf, currentStatementCycle, isActiveOn } from "./ledger.js";
 import { incomeActuals } from "./received.js";
@@ -135,21 +135,24 @@ export function monthReview(ym, opts){
   var incReceived = income.reduce(function(s, r){ return s + r.received; }, 0);
   var incPlanned = income.reduce(function(s, r){ return s + r.planned; }, 0);
 
-  var statements = (state.accounts || []).filter(function(a){ return a.type === "credit"; }).map(function(a){
-    const imported = rec.cardStatements && Object.hasOwn(rec.cardStatements, a.id) ? rec.cardStatements[a.id] : null;
-    if(imported){
-      const activity = cardStatementActivity(state, a, imported, accountOf);
-      const said = imported.override ?? cardStatementTotal(imported);
-      return { ...activity, account:a.name, start:imported.start, end:imported.end, imported:true, statement:said,
-        gap:Math.round((said - activity.logged) * 100) / 100 };
-    }
-    var c = statementInMonth(a.statementStartDay, ym);
-    var logged = (state.transactions || []).filter(function(t){ return t.date >= c.start && t.date <= c.end && accountOf(t) === a.name; })
-      .reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0);
-    var savedTotal = rec.statementsById?.[a.id] ?? rec.statements?.[a.name];
-    var said = savedTotal == null ? null : Number(savedTotal);
-    return { account: a.name, start: c.start, end: c.end, logged: Math.round(logged * 100) / 100, statement: said,
-      gap: said == null ? null : Math.round((said - logged) * 100) / 100 };
+  const statements = (state.accounts || []).filter(a => a.type === "credit").flatMap(account => {
+    const imported = cardStatementsInMonth(state, ym, account.id);
+    const cycle = statementInMonth(account.statementStartDay, ym);
+    const savedTotal = rec.statementsById?.[account.id] ?? rec.statements?.[account.name];
+    const periods = imported.length ? imported : [cycle];
+    return periods.map(period => {
+      const verified = Array.isArray(period.entries);
+      const activity = verified ? cardStatementActivity(state, account, period, accountOf) : {
+        logged:roundMoney((state.transactions || []).reduce((sum, tx) => {
+          return tx.date >= period.start && tx.date <= period.end && accountOf(tx) === account.name
+            ? sum + (Number(tx.amount) || 0) : sum;
+        }, 0))
+      };
+      const total = imported.length ? period.override ?? (verified ? cardStatementTotal(period) : null) : savedTotal ?? null;
+      return { ...activity, account:account.name, start:period.start, end:period.end, statement:total,
+        imported:imported.length > 0, verified, manualDates:period.manualDates,
+        gap:total == null ? null : roundMoney(total - activity.logged) };
+    });
   });
 
   var checks = dataHealthChecks({ items: items, today: opts.today }).filter(function(c){ return c.severity !== "info"; });
@@ -200,12 +203,14 @@ export function monthReviewSpending(st, ym, items = claimItems(), categoryOf = t
   };
 }
 
-export function setStatementAmount(ym, account, amount){
+export function setStatementAmount(ym, account, amount, closing){
   if(!state.monthReviews || typeof state.monthReviews !== "object") state.monthReviews = {};
   var rec = state.monthReviews[ym] || (state.monthReviews[ym] = {});
   if(!rec.statements) rec.statements = {};
   const id = (state.accounts || []).find(row => row.name === account)?.id;
-  const imported = rec.cardStatements && Object.hasOwn(rec.cardStatements, id) ? rec.cardStatements[id] : null;
+  const statements = cardStatementsInMonth(state, ym, id);
+  const imported = closing ? statements.find(row => row.end === closing) : statements.at(-1);
+  if(closing && !imported) return;
   if(imported){
     const next = { ...imported };
     if(amount === "" || amount == null || !Number.isFinite(Number(amount))) delete next.override;

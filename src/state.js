@@ -1185,15 +1185,24 @@ export var MIGRATION_STEPS = [
         !/^\d{4}-(0[1-9]|1[0-2])$/.test(once.month))) delete line.usageOnce;
     }
   } },
-  { n: 62, name: "verified credit card statement cycles", run: function(s){
+  { n: 62, name: "imported credit card statements by closing date", run: function(s){
     for(const [ym, review] of Object.entries(s.monthReviews || {})){
       if(!review?.cardStatements) continue;
-      review.cardStatements = Object.fromEntries(Object.entries(review.cardStatements).filter(([id, statement]) =>
-        id.trim() && validCardStatement(statement, ym)).map(([id, statement]) => {
-        const record = { start:statement.start, end:statement.end, entries:statement.entries };
-        if(Number.isFinite(statement.override)) record.override = statement.override;
-        return [id, record];
-      }));
+      const accounts = [];
+      for(const [id, saved] of Object.entries(review.cardStatements)){
+        if(!id.trim()) continue;
+        const byEnd = new Map();
+        for(const statement of Array.isArray(saved) ? saved : [saved]){
+          if(!validCardStatement(statement, ym)) continue;
+          const record = { start:statement.start, end:statement.end, entries:statement.entries ?? null };
+          if(statement.manualDates === true) record.manualDates = true;
+          if(Number.isFinite(statement.override)) record.override = statement.override;
+          if(byEnd.get(record.end)?.entries && !record.entries) continue;
+          byEnd.set(record.end, record);
+        }
+        if(byEnd.size) accounts.push([id, [...byEnd.values()].sort((a,b) => a.end.localeCompare(b.end))]);
+      }
+      review.cardStatements = Object.fromEntries(accounts);
     }
   } }
 ];

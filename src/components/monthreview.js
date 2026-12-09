@@ -153,18 +153,20 @@ export function monthReviewHtml(ym, today){
       var gap = st.gap == null ? '<small>Waiting for the total</small>'
         : !needsReview ? '<span class="mr-tick" aria-label="Matches">✓</span>'
         : st.gap ? '<small class="warn">' + fmtCurrency2.format(Math.abs(st.gap)) +
-          (st.imported ? ' difference in matched charges' : st.gap > 0 ? ' not logged yet' : ' more logged than billed') + '</small>' : '';
+          (st.verified ? ' difference in matched charges' : st.gap > 0 ? ' not logged yet' : ' more logged than billed') + '</small>' : '';
       const extraText = extras.length ? '<small>' + extras.length + (extras.length === 1 ? ' logged item needs checking' : ' logged items need checking') +
         '. These may appear on another statement.</small><ul>' + extras.slice(0, 3).map(tx =>
           '<li>' + escapeAttr(fmtDate(tx.date)) + ' · ' + escapeAttr(tx.what || tx.bankWhat || "Transaction") + ' · ' +
           fmtCurrency2.format(tx.amount) + '</li>').join("") + '</ul>' : "";
       return '<div class="mr-row mr-statement"><span>' + escapeAttr(st.account) + '<small>' + escapeAttr(fmtDate(st.start)) + ' – ' +
-        escapeAttr(fmtDate(st.end)) + ' · ' + fmtCurrency2.format(st.logged) + (st.imported ? ' matched to statement' : ' logged') +
+        escapeAttr(fmtDate(st.end)) + (st.imported ? ' · ' : ' estimated · ') + fmtCurrency2.format(st.logged) + (st.verified ? ' matched to statement' : ' logged') +
         '</small></span><label class="mr-stmt-in">Statement $<input class="field-control" type="number" step="0.01"' + (st.imported ? '' : ' min="0"') +
-        ' data-mr-statement="' + escapeAttr(st.account) + '" value="' + (st.statement != null ? st.statement : "") + '" aria-label="' +
-        escapeAttr(st.account) + ' statement total"></label>' + gap +
-        (st.imported ? '<div class="mr-card-evidence"><small>Dates from the imported PDF' +
-          (!needsReview ? ' · Matches statement' : '') + '</small>' +
+        ' data-mr-statement="' + escapeAttr(st.account) + '"' + (st.imported ? ' data-mr-card-end="' + escapeAttr(st.end) + '"' : '') +
+        ' value="' + (st.statement != null ? st.statement : "") + '" aria-label="' +
+        escapeAttr(st.account) + ' statement total' + (st.imported ? ', closing ' + escapeAttr(fmtDate(st.end)) : '') + '"></label>' + gap +
+        (st.imported ? '<div class="mr-card-evidence"><small>' + (st.manualDates ? 'Dates confirmed during import' : 'Dates from the imported PDF') +
+          (st.gap === 0 && !needsReview ? (st.verified ? ' · Matches statement' : ' · Totals agree') : '') + '</small>' +
+          (!st.verified ? '<small>Logged total uses transaction dates.' + (st.statement == null ? ' Enter the statement total to compare.' : '') + '</small>' : '') +
           (st.missing ? '<small>' + st.missing + (st.missing === 1 ? ' statement item still unmatched' : ' statement items still unmatched') + '</small>' : '') +
           extraText + '</div>' : '') + (needsReview ? statementTransactions(st.account, st.from || st.start, st.end) : '') + '</div>';
     }).join("") + '</div><button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import a card statement</button>'

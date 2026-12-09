@@ -211,7 +211,7 @@ export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every con
   monthReviewBody.addEventListener("change", function(e){
     var acct = e.target.getAttribute("data-mr-statement");
     if(acct == null) return;
-    setStatementAmount(reviewMonthShown(), acct, e.target.value);
+    setStatementAmount(reviewMonthShown(), acct, e.target.value, e.target.dataset.mrCardEnd);
     commit(["monthReviews"]);
   });
   monthReviewBody.addEventListener("submit", function(e){

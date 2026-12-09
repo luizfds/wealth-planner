@@ -174,7 +174,32 @@ test("imported card reviews use statement rows, exclude repayments and flag unma
     assert.equal(review().statement, 195);
     setStatementAmount("2025-04", card.name, "");
     assert.equal(review().statement, 190);
-    setCardStatement(state, saved.ym, saved.accountId, saved.before);
+    setCardStatement(state, saved.ym, saved.accountId, saved.before, saved.end);
     assert.equal(review().statement, 900);
+  });
+});
+
+test("two statements for the same card can close in one month and keep their own totals", () => {
+  withState(items => {
+    const card = state.accounts[0];
+    card.id = "card";
+    const ym = "2025-04", first = { start:"2025-03-02", end:"2025-04-01", entries:null };
+    const second = { start:"2025-04-02", end:"2025-04-30", entries:null, manualDates:true };
+    state.transactions = [
+      { date:"2025-03-20", amount:150, account:card.name },
+      { date:"2025-04-02", amount:90, account:card.name }
+    ];
+    setCardStatement(state, ym, card.id, second);
+    const saved = setCardStatement(state, ym, card.id, first);
+    card.statementStartDay = 22;
+    const rows = () => monthReview(ym, { items }).statements;
+    assert.deepEqual(rows().map(r => [r.start, r.end, r.logged, r.statement]), [
+      [first.start, first.end, 150, null], [second.start, second.end, 90, null]
+    ]);
+    setStatementAmount(ym, card.name, 150, first.end);
+    setStatementAmount(ym, card.name, 95, second.end);
+    assert.deepEqual(rows().map(r => [r.statement, r.gap]), [[150,0],[95,5]]);
+    setCardStatement(state, ym, card.id, saved.before, first.end);
+    assert.deepEqual(rows().map(r => [r.end, r.statement]), [[second.end,95]]);
   });
 });

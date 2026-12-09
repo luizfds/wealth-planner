@@ -77,8 +77,15 @@ test("the deposit is held as an asset while it's being bought, and goes when it 
   p.deposit = ""; syncDepositAsset(st, p, genId);
   assert.equal(st.assets.length, 1, "no deposit, nothing held");
   p.deposit = 60000; syncDepositAsset(st, p, genId);
+  const plannedId = "planned:" + p.id;
+  const allocation = { id: plannedId, amount: 1000 };
+  st.offsetPlanning = { loans: { [plannedId]: { offset: 100 } },
+    decisions: { example: { plan: { allocations: [allocation], net: 50 } } } };
   const prop = settlePurchase(st, p, "2026-12-20", genId);
   assert.deepEqual([st.purchases.length, st.properties.length, st.assets.length], [0, 1, 1], "settled: a property, and the deposit's part of it now");
+  assert.equal(allocation.id, prop.loans[0].id);
+  assert.equal(allocation.start, "2026-12-20");
+  assert.equal(st.offsetPlanning.loans[allocation.id].offset, 100);
   assert.equal(prop.value, 600000);
   const q = addPurchase(st, { deposit: 1000 }, genId);
   removePurchase(st, q);

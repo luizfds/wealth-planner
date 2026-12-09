@@ -366,6 +366,16 @@ export function settlePurchase(st, p, today, genId, bills = []){
     delete st.offsetPlanning.loans[plannedId];
     st.offsetPlanning.loans[prop.loans[0].id] = offsetTerms;
   }
+  if(prop.loans.length){
+    for(const decision of Object.values(st.offsetPlanning?.decisions || {})){
+      for(const allocation of decision?.plan?.allocations || []){
+        if(allocation.id === plannedId){
+          allocation.id = prop.loans[0].id;
+          allocation.start = prop.purchaseDate;
+        }
+      }
+    }
+  }
   removePurchase(st, p);
   st.properties = st.properties || [];
   st.properties.push(prop);

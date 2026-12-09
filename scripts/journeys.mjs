@@ -7883,7 +7883,7 @@ const JOURNEYS = {
     const more = suggestion.locator('xpath=ancestor::details[@data-review-more]/summary');
     if(await more.count()) await more.click();
     await suggestion.click();
-    await list.getByRole('button', {name: 'Review suggested budget lines →'}).click();
+    await list.getByRole('button', {name: 'Review spending suggestions →'}).click();
     check(await page.locator('#historyBudgetBody').isVisible(), 'the suggestion did not open the history tool');
     const notice = list.locator('[data-review-row="wants"]');
     await notice.locator(':scope > summary').click();

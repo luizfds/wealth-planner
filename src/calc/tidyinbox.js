@@ -15,7 +15,7 @@
 import { moveTransactions, undoChanges, markTidyOk } from "./tidy.js";
 import { linkTransaction, setLineProperty, purchaseCostChoices, shortDate } from "./propertymoney.js";
 import { periodsOf } from "./ledger.js";
-import { spendingDriftKey, spendingEvidenceText } from "./trim.js";
+import { payPerUseKey, spendingDriftKey, spendingEvidenceText } from "./trim.js";
 import { fmtCurrency0, fmtCurrency2 } from "../lib/format.js";
 
 function money(n){ var v = Math.round(Number(n) || 0); return (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-AU"); }
@@ -75,15 +75,17 @@ export function inboxCards(input){
       no: { label: "It's right", act: { type: "ok", key: h.id } } });
   });
   (input.spendingReviews || []).forEach(function(review){
-    const key = "inbox:repeated-payments|" + review.id + "|" + review.count + "|" + review.amount;
-    if(ok[key] || !byId[review.id]) return;
-    out.push({ id:key, kind:"repeated-payments", label:"Check repeated payments",
-      title: review.what + " may have duplicate entries",
-      body: "Payments on the same day have the same description, amount and account. Check the statement before changing the plan.",
-      facts: [["Matching entries", plural(review.count, "extra entry", "extra entries") + " across " + plural(review.dates, "date")],
-        ["Amount to verify", rateMoney(review.amount)]],
+    const key = "inbox:payment-pattern|" + review.id;
+    if(ok[payPerUseKey(review.id)] || !byId[review.id]) return;
+    const facts = [["Typical payment", rateMoney(review.typicalPayment)], ["Last logged", shortDate(review.last)]];
+    if(review.count) facts.push(["Same-day matches", plural(review.dates, "date")]);
+    out.push({ id:key, kind:"repeated-payments", label:"Review spending pattern",
+      title: review.what + " · does spending vary?",
+      body: (review.count ? "Matching payments on the same day can be separate purchases. " : "There’s a gap since the last logged payment. ") +
+        "If you only pay when you use it, keep your budget as a spending target.",
+      facts,
       yes: { label:"Review transactions", act:{ type:"reviewSpending", lineId:review.id } },
-      no: { label:"Dismiss", act:{ type:"ok", key } } });
+      no: { label:"Treat as pay-per-use", act:{ type:"ok", key:payPerUseKey(review.id) } } });
   });
   (input.drift || []).forEach(function(x){
     var key = spendingDriftKey(x.id);

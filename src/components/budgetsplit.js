@@ -151,7 +151,7 @@ var REVIEW_GROUPS = [
   { key: "checks", title: "Checks", icon: "data", rowName: "check" }
 ];
 var NOTICE_DESTINATIONS = new Map([
-  ["budgetsuggest", ["historyBudgetCard", "Review suggested budget lines"]],
+  ["budgetsuggest", ["historyBudgetCard", "Review spending suggestions"]],
   ["plan-padding", ["trimCard", "Open Trim"]],
   ["budget", ["budgetSplitCard", "See this month’s budget"]]
 ]);

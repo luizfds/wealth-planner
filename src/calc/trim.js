@@ -64,11 +64,18 @@ function repeatedPayments(transactions, evidence){
   return dates.size >= 3 && repeated >= Math.max(30, total * 0.15) ? { count, dates: dates.size, amount: r2(repeated) } : null;
 }
 
+function paymentDetails(rows){
+  const payments = rows.filter(row => Number(row.amount) > 0).sort((a, b) => a.date.localeCompare(b.date));
+  const amounts = payments.map(row => Number(row.amount)).sort((a, b) => a - b);
+  const mid = Math.floor(amounts.length / 2);
+  return { last: payments.at(-1).date, typicalPayment: r2((amounts[mid] + amounts[Math.floor((amounts.length - 1) / 2)]) / 2) };
+}
+
 function comparableSpending(line, transactions, today, planMonthly){
   var active = transactions.filter(t => isActiveOn(line, t.date));
   var t = typicalMonthly(line, active, today, planMonthly);
   var review = repeatedPayments(active, t);
-  if(review) return { review };
+  if(review) return { review: { ...review, ...paymentDetails(active) } };
   var bill = !line.irregular && lineKind(line, active) === "bill";
   var namedSubscription = /subscription/i.test(line.category || "") || /\bsubscription\b/i.test(line.what || "");
   var recent = bill && (line.billKind === "bill" || namedSubscription) ? recentBillAmount(line, active, today) : null;
@@ -77,6 +84,11 @@ function comparableSpending(line, transactions, today, planMonthly){
   // Missing months can hide spending. A cut needs a record in each month, and a raise needs
   // spending above the plan more than once.
   var raising = t.monthly > planMonthly;
+  if(raising && !bill && !line.irregular && ["Weekly", "Fortnightly", "Monthly"].includes(line.freq) &&
+    t.monthsSpent >= 3 && t.monthsOver >= 2 && (t.monthly - planMonthly) * 12 >= Math.max(300, planMonthly * 3)){
+    const details = paymentDetails(active);
+    if(details.last.slice(0, 7) < t.end) return { review: details };
+  }
   var minimum = bill || !raising ? t.months : Math.ceil(t.months * 2 / 3);
   if(t.monthsSpent < Math.max(3, minimum) || !t.recent || !(t.monthly > 0) || (raising && t.monthsOver < 2)) return null;
   const recentSpending = raising && !bill && !line.irregular && ["Weekly", "Fortnightly", "Monthly"].includes(line.freq) &&
@@ -86,6 +98,8 @@ function comparableSpending(line, transactions, today, planMonthly){
     months: 3, monthsSpent: t.recentMonthsSpent };
   return { actualMonthly: t.monthly, suggested: r2(t.monthly / periodsOf(1, line.freq).monthly), months: t.months, monthsSpent: t.monthsSpent };
 }
+
+export function payPerUseKey(id){ return "inbox:pay-per-use|" + id; }
 
 export function spendingDriftKey(id){ return "inbox:drift|" + id; }
 
@@ -112,7 +126,7 @@ export function trimReport(opts){
   var over = [], under = [], reviews = [], assessed = 0;
   lines.forEach(function(l){
     var tx = byLine.get(l.id);
-    if(!tx) return;
+    if(!tx || st.tidyOk?.[payPerUseKey(l.id)]) return;
     var planned = periodsOf(Number(l.amount) || 0, l.freq).yearly;
     var estimate = comparableSpending(l, tx, today, planned / 12);
     if(estimate?.review){ reviews.push({ id: l.id, what: l.what || "Line", ...estimate.review }); return; }

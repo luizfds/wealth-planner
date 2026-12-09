@@ -1,16 +1,9 @@
 // ---------------- A budget from history (v3.115.0) ----------------
 //
-// After a few months of imports the app knows what the household actually spends, but the budget
-// still had to be typed in line by line. This reads the spending that isn't on any budget line and
-// proposes the lines that would cover it:
-//   steady payees (a subscription, a direct debit) — their own line, at their usual amount and rhythm
-//   everyday spending in a category (cafés, fuel) — one line per category, at its monthly average
-//   anything else that adds up ($300+ a year) — its own line, at its monthly average
-// Categories the budget already has a line for are left alone. Nothing is written here; applying
-// creates the lines and links the transactions they came from.
-//
-// Pure: transactions and lines come in as arguments.
+// Suggest budget lines from recent recurring or repeatedly observed spending.
+// Sparse purchases are shown for review without projecting a budget amount.
 import { merchantKey } from "./import-rules.js";
+import { daysBetween } from "../lib/calendar.js";
 import { cadenceOf } from "./recurring.js";
 import { knownMerchant, cleanMerchantName } from "./merchantbook.js";
 import { spendingTransactions } from "./propertymoney.js";
@@ -25,24 +18,23 @@ function addMonths(iso, n){ var d = new Date(Number(iso.slice(0, 4)), Number(iso
 function mostCommon(list){ var c = {}, best = "", n = 0; list.forEach(function(x){ if(!x) return; c[x] = (c[x] || 0) + 1; if(c[x] > n){ n = c[x]; best = x; } }); return best; }
 function classOf(category){ return NEEDS.indexOf(String(category || "").toLowerCase()) !== -1 ? "Needs" : "Wants"; }
 
-// { ready, months, proposals: [{ key, what, amount, freq, category, classification, account, kind, count,
-//   yearly, txIds }], leftover: { count, yearly } }. kind is "steady", "category" or "merchant".
+function observedMonths(items){ return new Set(items.map(t => t.date.slice(0, 7))).size; }
 export function proposeBudget(transactions, lines, today, opts){
   opts = opts || {};
   var live = {};
   (lines || []).forEach(function(l){ if(l.id) live[l.id] = true; });
   var budgeted = {};
   (lines || []).forEach(function(l){ var c = String(l.category || "").trim().toLowerCase(); if(c) budgeted[c] = true; });
-  var from = addMonths(today.slice(0, 7), -11) + "-01";
+  var end = today.slice(0, 7) + "-01";
+  var from = addMonths(end, -12) + "-01";
+  var recent = addMonths(end, -2) + "-01";
   var rows = (transactions || []).filter(function(t){
-    return t && t.date && t.date >= from && t.date <= today && Number(t.amount) > 0 && !(t.linkedExpenseId && live[t.linkedExpenseId]);
+    return t && t.date && t.date >= from && t.date < end && Number(t.amount) > 0 && !(t.linkedExpenseId && live[t.linkedExpenseId]);
   });
   var monthsSeen = {};
-  (transactions || []).forEach(function(t){ if(t && t.date && t.date >= from && t.date <= today) monthsSeen[t.date.slice(0, 7)] = true; });
+  (transactions || []).forEach(function(t){ if(t && t.date && t.date >= from && t.date < end) monthsSeen[t.date.slice(0, 7)] = true; });
   var months = Object.keys(monthsSeen).length;
-  var out = { ready: months >= MIN_MONTHS, months: months, proposals: [], leftover: { count: 0, yearly: 0 } };
-  if(!out.ready) return out;
-  var perYear = 12 / months;
+  var out = { ready: months >= MIN_MONTHS, months: months, proposals: [], reviews: [], leftover: { count: 0 } };
 
   var groups = {};
   rows.forEach(function(t){
@@ -64,32 +56,46 @@ export function proposeBudget(transactions, lines, today, opts){
     var steady = freq && amounts.filter(function(a){ return Math.abs(a - med) <= Math.max(2, med * 0.05); }).length >= Math.ceil(amounts.length * 0.8);
     var base = { category: category, classification: classOf(category), account: mostCommon(g.items.map(function(t){ return t.account; })),
       count: g.items.length, txIds: g.items.map(function(t){ return t.id; }).filter(Boolean) };
-    if(steady){
-      var per = { Weekly: 52, Fortnightly: 26, Monthly: 12, Quarterly: 4, "Half-yearly": 2, Yearly: 1 }[freq] || 12;
+    var last = g.items.reduce((latest, t) => t.date > latest ? t.date : latest, "");
+    var seen = observedMonths(g.items);
+    var per = { Weekly: 52, Fortnightly: 26, Monthly: 12, Quarterly: 4, "Half-yearly": 2, Yearly: 1 }[freq] || 12;
+    if(out.ready && seen >= MIN_MONTHS && steady && daysBetween(end, last) <= 1.6 * 365 / per){
+      base.months = seen;
       out.proposals.push(Object.assign({ key: key, what: g.name, amount: r2(med), freq: freq, kind: "steady", yearly: r2(med * per) }, base));
       return;
     }
-    if(category && !budgeted[category.toLowerCase()]){
+    if(category && budgeted[category.toLowerCase()]) return;
+    if(!out.ready || seen < MIN_MONTHS || last < recent || steady){
+      if(total >= 25){
+        out.reviews.push({ key, what: g.name, count: g.items.length, total: r2(total), last,
+          reason: seen < MIN_MONTHS ? "Spending in " + seen + (seen === 1 ? " month" : " months") : "Check whether this spending will continue" });
+      }else{
+        out.leftover.count += g.items.length;
+      }
+      return;
+    }
+    if(category){
       var c = byCategory[category] = byCategory[category] || { category: category, items: [], total: 0 };
       c.items = c.items.concat(g.items); c.total += total;
       return;
     }
-    var yearly = total * perYear;
+    var yearly = total * 12 / seen;
     if(!category && yearly >= MIN_OWN_YEARLY){
-      out.proposals.push(Object.assign({ key: key, what: g.name, amount: r2(total / months), freq: "Monthly", kind: "merchant", yearly: r2(yearly) }, base));
+      out.proposals.push(Object.assign({ key: key, what: g.name, amount: r2(total / seen), freq: "Monthly", kind: "merchant", yearly: r2(yearly), months: seen }, base));
       return;
     }
-    out.leftover.count += g.items.length; out.leftover.yearly += yearly;
+    out.leftover.count += g.items.length;
   });
   Object.keys(byCategory).forEach(function(cat){
     var c = byCategory[cat];
-    var yearly = c.total * perYear;
-    if(yearly < 100){ out.leftover.count += c.items.length; out.leftover.yearly += yearly; return; }
-    out.proposals.push({ key: "c:" + cat, what: cat, amount: r2(c.total / months), freq: "Monthly", kind: "category", yearly: r2(yearly),
-      category: cat, classification: classOf(cat), account: mostCommon(c.items.map(function(t){ return t.account; })),
+    var seen = observedMonths(c.items);
+    var yearly = c.total * 12 / seen;
+    if(yearly < 100){ out.leftover.count += c.items.length; return; }
+    out.proposals.push({ key: "c:" + cat, what: cat, amount: r2(c.total / seen), freq: "Monthly", kind: "category", yearly: r2(yearly),
+      months: seen, category: cat, classification: classOf(cat), account: mostCommon(c.items.map(function(t){ return t.account; })),
       count: c.items.length, txIds: c.items.map(function(t){ return t.id; }).filter(Boolean) });
   });
-  out.leftover.yearly = r2(out.leftover.yearly);
+  out.reviews.sort((a, b) => b.last.localeCompare(a.last) || b.total - a.total);
   out.proposals.sort(function(a, b){ return b.yearly - a.yearly; });
   return out;
 }

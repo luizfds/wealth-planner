@@ -641,3 +641,10 @@ test("step 59: keeps valid saved cash what-ifs and drops invalid or duplicate ro
   step(59).run(household);
   assert.deepEqual(household.cashWhatIfs, [record]);
 });
+
+test("step 60: preserves valid contributions and leaves older goals usable", () => {
+  const contribution = { amount: 200, source: "example-cash", savedOn: "2026-12-09" };
+  const household = { savingsGoals: [{ id: "older" }, { contributionFollowup: contribution }, { contributionFollowup: { amount: -1 } }] };
+  step(60).run(household);
+  assert.deepEqual(household.savingsGoals, [{ id: "older" }, { contributionFollowup: contribution }, {}]);
+});

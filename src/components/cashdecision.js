@@ -1,10 +1,15 @@
-import { state } from "../state.js";
+import { goalAccounts } from "../calc/accountlinks.js";
+import { accountBalance, rolledBalances } from "../calc/accounts.js";
+import { transactionAccount } from "./expenses-lines.js";
+import { matchGoalContribution } from "../calc/goalcontribution.js";
+import { showToast } from "../lib/toast.js";
+import { state, storeGoalContribution } from "../state.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { loanRateOn } from "../calc/property.js";
-import { cashDecision } from "../calc/cashdecision.js";
+import { cashDecision, projectedGoalMonth } from "../calc/cashdecision.js";
 import { offsetPlanningModel, offsetComparison, minimumCash } from "./offsetplanner.js";
 import { escapeAttr as esc } from "../lib/html.js";
-import { fmtCurrency0, localDateStr } from "../lib/format.js";
+import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
 
 const money = n => fmtCurrency0.format(n);
 const month = value => value ? new Intl.DateTimeFormat("en-AU", { month: "short", year: "numeric", timeZone: "UTC" })
@@ -15,6 +20,26 @@ function choice(label, field, items, selected){
   return '<label class="field">' + label + '<select class="field-control" name="' + field + '"><option value="">Choose ' + label.toLowerCase() +
     '</option>' + items.map(item => '<option value="' + esc(item.id) + '"' + (item.id === selected ? ' selected' : '') +
       '>' + esc(item.name) + '</option>').join("") + '</select></label>';
+}
+
+function contributionCard(goal, today){
+  const plan = goal.contributionFollowup;
+  const status = goalStatus(goal, today);
+  const accounts = [...new Set(goalAccounts(goal, state))];
+  const rolled = rolledBalances(accounts, { today, accountOf: transactionAccount });
+  const current = rolled.reduce((sum, entry, i) => sum + (accountBalance(accounts[i]).owed ? -entry.balance : entry.balance), 0);
+  const currentDate = status.tracked && !status.missing.length
+    ? projectedGoalMonth(status.target - current, goal.plannedMonthly ?? status.pace, today) : null;
+  const match = matchGoalContribution(state, goal, today);
+  const statusText = plan.doneOn ? "Marked done on " + fmtDate(plan.doneOn, { year: true }) :
+    match ? "Possible transfer match" : "Awaiting contribution";
+  return '<article class="planning-suggestion"><h3>' + esc(goal.name || "Savings goal") + '</h3><p><strong>' + esc(statusText) +
+    '</strong> · ' + money(plan.amount) + ' from ' + esc(plan.sourceName || "saved cash account") + '</p>' +
+    '<p>Date estimated when saved <strong>' + esc(month(plan.goalDate)) + '</strong>.</p>' +
+    '<p>Updated estimate from balances and logged activity <strong>' + esc(month(currentDate)) + '</strong>.</p>' +
+    '<button type="button" class="btn btn-sm" data-goal-contribution-status="' + esc(goal.id) + '"' +
+    (match ? ' data-goal-contribution-match' : '') + '>' +
+    (plan.doneOn ? "Mark as pending" : match ? "Confirm transfer" : "Mark as done") + '</button></article>';
 }
 
 export function renderCashDecision(){
@@ -57,9 +82,15 @@ export function renderCashDecision(){
         (a.target.planned ? " from settlement" : "")).join(" + ") + ". " + money(row.offset.net) +
         " estimated after-tax savings over a year versus keeping the cash." : ""
     };
+    const save = row.kind === "goal" ?
+      '<button class="btn btn-sm" type="button" data-save-goal-contribution="' + esc(goal.id) +
+      '" data-source="' + esc(source.id) + '" data-amount="' + esc(row.amount) +
+      '" data-goal-month="' + esc(row.goalDate || "") + '">' +
+      (goal.contributionFollowup ? "Replace saved contribution" : "Save contribution follow-up") + '</button>' : "";
     return '<article class="planning-suggestion"><h3>' + esc(titles[row.kind]) + '</h3><p>' + esc(details[row.kind]) +
-      '</p><p><strong>' + esc(reserveText) + '</strong></p></article>';
+      '</p><p><strong>' + esc(reserveText) + '</strong></p>' + save + '</article>';
   }
+  const followups = state.savingsGoals.filter(row => row.contributionFollowup);
   root.innerHTML = '<section class="planning-panel" aria-labelledby="cashDecisionTitle"><h2 class="section-title" id="cashDecisionTitle">What should I do with spare cash?</h2>' +
     '<p>Compare a one-off amount against your goals, mortgage and cash reserve.</p>' +
     (reserve > 0 ? '<p>Cash reserve target <strong>' + money(reserve) + '</strong></p>' : '') +
@@ -70,13 +101,53 @@ export function renderCashDecision(){
     '<button class="btn" type="submit">Compare</button></form>' +
     (!sources.length ? '<p>Add an AUD cash balance outside your linked savings goals to compare options.</p>' : !valid ? '<p>Enter an amount within the available balance.</p>' : '') +
     rows.map(result).join("") +
+    (followups.length ? '<section id="goalContributions" tabindex="-1"><h3>Goal contribution follow-ups</h3>' +
+      followups.map(row => contributionCard(row, today)).join("") + '</section>' : '') +
     (valid && !offset ? '<p><button type="button" class="btn btn-sm btn-ghost" data-go="assets/Offsets">Review offset terms and savings estimates</button></p>' : '') +
     (valid && goal && (!status.tracked || status.missing.length) ? '<p>Record balances for the goal’s linked accounts to estimate its progress.</p>' : '') +
     '<p class="planning-note">Goal estimates use your planned monthly contribution or recorded pace. Check lender limits and fees before making an extra repayment.</p></section>';
 }
 
 export function wireCashDecision(){
-  document.getElementById("cashDecision")?.addEventListener("submit", event => {
+  const root = document.getElementById("cashDecision");
+  root?.addEventListener("click", event => {
+    const save = event.target.closest("[data-save-goal-contribution]");
+    const toggle = event.target.closest("[data-goal-contribution-status]");
+    if(!save && !toggle) return;
+    const today = localDateStr();
+    const goal = state.savingsGoals.find(row => row.id === (save?.dataset.saveGoalContribution || toggle?.dataset.goalContributionStatus));
+    if(!goal) return;
+    if(save){
+      const source = offsetPlanningModel(today).sources.find(row => row.id === save.dataset.source);
+      const amount = Number(save.dataset.amount);
+      const status = goalStatus(goal, today);
+      if(!source || source.balance < amount || !(amount > 0) || !status.tracked || status.missing.length || amount > status.left){
+        renderCashDecision();
+        showToast("The figures changed. Review the updated comparison.");
+        return;
+      }
+      const goalDate = projectedGoalMonth(status.left - amount, goal.plannedMonthly ?? status.pace, today);
+      if((goalDate || "") !== save.dataset.goalMonth){
+        renderCashDecision();
+        showToast("The estimated goal date changed. Review the updated comparison.");
+        return;
+      }
+      if(storeGoalContribution(goal.id, { amount, source: source.id, sourceName: source.name, savedOn: today, goalDate })){
+        showToast("Goal contribution saved");
+      }
+      return;
+    }
+    const plan = goal.contributionFollowup;
+    if(!plan) return;
+    const match = matchGoalContribution(state, goal, today);
+    if(toggle.hasAttribute("data-goal-contribution-match") && !match){
+      renderCashDecision();
+      showToast("The matching transfer changed. Review the updated follow-up.");
+      return;
+    }
+    storeGoalContribution(goal.id, { ...plan, doneOn: plan.doneOn ? null : match?.date || today });
+  });
+  root?.addEventListener("submit", event => {
     if(!event.target.matches("[data-cash-decision]")) return;
     event.preventDefault();
     Object.assign(draft, Object.fromEntries(new FormData(event.target)));

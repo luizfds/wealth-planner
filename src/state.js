@@ -1165,6 +1165,13 @@ export var MIGRATION_STEPS = [
       seen.add(row.id);
       return true;
     });
+  } },
+  { n: 60, name: "saved goal contributions", run: function(s){
+    for(const goal of s.savingsGoals || []){
+      const plan = goal?.contributionFollowup;
+      if(plan && (!(Number.isFinite(plan.amount) && plan.amount > 0) || typeof plan.source !== "string" ||
+        typeof plan.savedOn !== "string")) delete goal.contributionFollowup;
+    }
   } }
 ];
 
@@ -1482,6 +1489,18 @@ export function commit(touched, opts){
   notifyCommit(t, opts?.views);
   return t;
 }
+export function storeGoalContribution(id, followup){
+  const goal = state.savingsGoals.find(row => row.id === id);
+  if(!goal) return false;
+  const previous = goal.contributionFollowup;
+  goal.contributionFollowup = followup;
+  commit(["savingsGoals"], { rollback: () => {
+    if(previous === undefined) delete goal.contributionFollowup;
+    else goal.contributionFollowup = previous;
+  } });
+  return goal.contributionFollowup === followup;
+}
+
 export function storeCashWhatIfs(rows){
   const previous = state.cashWhatIfs;
   state.cashWhatIfs = rows;

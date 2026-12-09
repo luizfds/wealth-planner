@@ -272,8 +272,13 @@ export function renderPlanningSuggestions(){
     (detailed ? '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>' +
       '<button class="btn btn-sm btn-ghost" data-planning-dismiss="' + esc(s.id) + '">Dismiss</button>' : '') + '</div></article>').join("");
   const followups = Object.values(decisions).filter(d => d?.status === "confirmed" && !d.plan);
-  home.innerHTML = suggestions.length || offsetCards.length ? '<section class="planning-panel" data-home-card="planning"><h2 class="section-title">Planning suggestions</h2>' +
-    render(suggestions.slice(0, 3), false) + offsetCards.slice(-1).join("") + '<button class="btn btn-sm btn-ghost" data-dashboard-sub="insights">Manage suggestions</button></section>' : "";
+  const goals = (state.savingsGoals || []).filter(goal => goal.contributionFollowup);
+  const pendingGoals = goals.filter(goal => !goal.contributionFollowup.doneOn).length;
+  const goalLink = goals.length ? '<article class="planning-suggestion"><h3>Goal contribution follow-ups</h3><p>' +
+    (pendingGoals ? pendingGoals + (pendingGoals === 1 ? ' contribution to review.' : ' contributions to review.') : 'All saved contributions marked done.') +
+    '</p><button type="button" class="btn btn-sm btn-ghost" data-go="plan/goals" data-go-record="goalContributions">Review goal contributions</button></article>' : "";
+  home.innerHTML = suggestions.length || offsetCards.length || goalLink ? '<section class="planning-panel" data-home-card="planning"><h2 class="section-title">Planning suggestions</h2>' +
+    render(suggestions.slice(0, 3), false) + offsetCards.slice(-1).join("") + goalLink + '<button class="btn btn-sm btn-ghost" data-dashboard-sub="insights">Manage suggestions</button></section>' : "";
   insights.innerHTML = '<section class="planning-panel"><h2 class="section-title">Planning suggestions</h2><p class="planning-note">Checked ' +
     esc(fmtDate(today, { year: true })) + ' using your recorded balances, bills and plans.</p>' +
     (suggestions.length ? render(suggestions, true) : '<p>No new suggestions right now.</p>') +

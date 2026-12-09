@@ -90,13 +90,13 @@ export function recordBankStatement(st, account, closing, rows){
 }
 
 export function bankBalanceReview(ym, opts = {}){
-  const st = state;
+  const st = opts.household || state;
   const dates = st.monthReviews?.[ym]?.bankStatements || {};
   const accounts = (st.accounts || []).filter(canReviewBankBalance);
   const accountOf = opts.accountOf || (t => t.account || "");
   const toReview = new Map();
   const rows = accounts.map(account => {
-    const recorded = accountBalance(account);
+    const recorded = accountBalance(account, st);
     const statement = Object.hasOwn(dates, account.id) ? dates[account.id] : null;
     const row = { account, recorded, statement, from:"", opening:null, movements:{ spending:0, income:0, transfers:0 }, calculated:null, gap:null };
     if(!statement) return row;

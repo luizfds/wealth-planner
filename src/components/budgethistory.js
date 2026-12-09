@@ -24,10 +24,10 @@ export function budgetFromHistoryHtml(r){
   if(!r || !r.proposals.length) return reviewHtml || '<p class="ledger-note section-empty" style="margin:0">Nothing to propose yet.</p>';
   var on = r.proposals.filter(function(p){ return !historyBudgetUi.off[p.key]; });
   var yearly = on.reduce(function(s, p){ return s + p.yearly; }, 0);
-  return '<p class="ledger-note" style="margin:0 0 10px">' + r.proposals.length + ' line' + (r.proposals.length === 1 ? '' : 's') + ' suggested from logged spending. Estimates for variable spending use the completed months with purchases. Adding a line links the transactions shown.</p>' +
+  return '<p class="ledger-note" style="margin:0 0 10px">' + r.proposals.length + ' line' + (r.proposals.length === 1 ? '' : 's') + ' suggested from logged spending. Variable estimates include months with purchases and full months covered by matching bank statements. Adding a line links the transactions shown.</p>' +
     '<div class="bh-list">' + r.proposals.map(function(p){
       return '<label class="bh-row"><input type="checkbox" data-bh-key="' + escapeAttr(p.key) + '"' + (historyBudgetUi.off[p.key] ? '' : ' checked') + '>' +
-        '<span class="bh-name">' + escapeAttr(p.what) + '<small>' + KIND[p.kind] + ' · ' + p.count + ' transaction' + (p.count === 1 ? '' : 's') + (p.category && p.kind !== "category" ? ' · ' + escapeAttr(p.category) : '') + ' · ' + p.classification + (p.kind === 'steady' ? '' : ' · ' + p.months + ' months with spending') + '</small></span>' +
+        '<span class="bh-name">' + escapeAttr(p.what) + '<small>' + KIND[p.kind] + ' · ' + p.count + ' transaction' + (p.count === 1 ? '' : 's') + (p.category && p.kind !== "category" ? ' · ' + escapeAttr(p.category) : '') + ' · ' + p.classification + (p.kind === 'steady' ? '' : ' · ' + (p.activeMonths < p.months ? p.activeMonths + ' months with purchases across ' + p.months + ' months' : p.months + ' months with spending')) + '</small></span>' +
         '<span class="bh-amt">' + fmtCurrency2.format(p.amount) + '<small>' + escapeAttr(p.freq.toLowerCase()) + '</small></span></label>';
     }).join('') + '</div>' +
     '<div class="bh-actions"><button type="button" class="btn btn-primary btn-sm" data-bh-apply' + (on.length ? '' : ' disabled') + '>Add ' + on.length + ' line' + (on.length === 1 ? '' : 's') + '</button>' +

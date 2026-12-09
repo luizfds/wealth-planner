@@ -1,4 +1,4 @@
-import { estimateFromUsage, supportsExpectedSpend } from "../calc/expectedspend.js";
+import { estimateFromUsage, supportsExpectedSpend, usageBasisText } from "../calc/expectedspend.js";
 import { rowModal } from "../lib/rowmodal.js";
 // ---------------- A row's editor and the ledgers' edits, wired (v3.206.1, item 237) ----------------
 //
@@ -175,6 +175,7 @@ function onLedgerInput(e){
   // v3.164.0 (item 194): which part of the flexible view a line counts in — blank is the app's guess.
   else if(e.target.classList.contains("f-flexkind")){ if(e.target.value) item.flexKind = e.target.value; else delete item.flexKind; if(state.budgetGroupBy === "flex") structural = true; }
   else if(e.target.classList.contains("f-freq")){
+    if(item.freq !== e.target.value){ delete item.usageBasis; delete item.usageOnce; if(tr.querySelector(".f-usage-estimate")) structural = true; }
     item.freq = e.target.value;
     // Income only (freqRebuilds): which pay-schedule field the row offers is chosen by the frequency
     // (a weekday for Weekly, an anchor date for Fortnightly, a day of the month otherwise), so changing
@@ -189,6 +190,9 @@ function onLedgerInput(e){
     if(!supportsExpectedSpend(item)) return;
     const result = readField(e.target, { min: 0, max: Number(item.amount), range: "Enter an amount from zero up to the budget amount." });
     if(!result || (item.expectedSpend ?? null) === result.value) return;
+    delete item.usageBasis; delete item.usageOnce;
+    const basis = tr.querySelector("[data-usage-basis]");
+    if(basis) basis.hidden = true;
     if(result.value == null) delete item.expectedSpend; else item.expectedSpend = result.value;
   }
   else if(e.target.classList.contains("f-person")){ item.person = e.target.value; structural = true; }
@@ -347,8 +351,19 @@ function onLedgerClick(e){
       return;
     }
     const expected = row.querySelector(".f-expectedspend");
-    expected.value = estimate.toFixed(2);
-    expected.dispatchEvent(new Event("input", { bubbles:true }));
+    const once = usageButton.dataset.applyUsage === "once";
+    if(once && !["Weekly","Fortnightly","Monthly"].includes(item.freq)) return;
+    if(!once){
+      item.expectedSpend = estimate;
+      expected.value = estimate.toFixed(2);
+      markField(expected, { ok:true });
+    }
+    item[once ? "usageOnce" : "usageBasis"] = { kind:item.pipCost.kind, price:item.pipCost.amount, quantity:read.value, freq:item.freq,
+      ...(once ? { month:localDateStr().slice(0, 7) } : {}) };
+    const basis = row.querySelector("[data-usage-basis]");
+    basis.hidden = false;
+    basis.textContent = usageBasisText(item);
+    finishLedgerEdit({ e, sec:sectionOf(row.dataset.section), section:row.dataset.section, item }, true);
     expected.focus();
     return;
   }

@@ -2,6 +2,7 @@
 //
 // Suggest budget lines from recent recurring or repeatedly observed spending.
 // Sparse purchases are shown for review without projecting a budget amount.
+import { bankBalanceReview, monthBounds } from "./monthreview.js";
 import { merchantKey } from "./import-rules.js";
 import { daysBetween } from "../lib/calendar.js";
 import { cadenceOf } from "./recurring.js";
@@ -19,6 +20,35 @@ function mostCommon(list){ var c = {}, best = "", n = 0; list.forEach(function(x
 function classOf(category){ return NEEDS.indexOf(String(category || "").toLowerCase()) !== -1 ? "Needs" : "Wants"; }
 
 function observedMonths(items){ return new Set(items.map(t => t.date.slice(0, 7))).size; }
+// A quiet month counts only if every account used by this group has a reconciled
+// statement covering that entire calendar month. Activity elsewhere is not evidence.
+function estimateMonths(items, coverage){
+  const months = new Set(items.map(t => t.date.slice(0, 7)));
+  const accounts = [...new Set(items.map(t => t.accountId || t.account))];
+  for(const [month, covered] of coverage || []){
+    if(accounts.every(account => covered.has(account))) months.add(month);
+  }
+  return months.size;
+}
+
+function statementCoverage(st, today){
+  const coverage = new Map(), end = today.slice(0, 7);
+  for(const [ym, review] of Object.entries(st.monthReviews || {})){
+    if(!review?.bankStatements || ym < addMonths(end, -12)) continue;
+    for(const row of bankBalanceReview(ym, { household:st })){
+      if(row.gap !== 0 || !row.statement?.opening || row.statement.date > today) continue;
+      for(let i = 1; i <= 12; i++){
+        const month = addMonths(end, -i), bounds = monthBounds(month);
+        if(row.from > bounds.start || row.statement.opening.date > bounds.start || row.statement.date < bounds.end) continue;
+        if(!coverage.has(month)) coverage.set(month, new Set());
+        coverage.get(month).add(row.account.id);
+        coverage.get(month).add(row.account.name);
+      }
+    }
+  }
+  return coverage;
+}
+
 export function proposeBudget(transactions, lines, today, opts){
   opts = opts || {};
   var live = {};
@@ -65,10 +95,15 @@ export function proposeBudget(transactions, lines, today, opts){
       return;
     }
     if(category && budgeted[category.toLowerCase()]) return;
-    if(!out.ready || seen < MIN_MONTHS || last < recent || steady){
+    const first = g.items.reduce((earliest, t) => t.date < earliest ? t.date : earliest, last);
+    const monthIndex = date => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+    const span = monthIndex(last) - monthIndex(first) + 1;
+    const basisMonths = estimateMonths(g.items, opts.coverage);
+    const scattered = seen * 2 < Math.max(span, basisMonths);
+    if(!out.ready || seen < MIN_MONTHS || last < recent || steady || scattered){
       if(total >= 25){
         out.reviews.push({ key, what: g.name, count: g.items.length, total: r2(total), last,
-          reason: seen < MIN_MONTHS ? "Spending in " + seen + (seen === 1 ? " month" : " months") : "Check whether this spending will continue" });
+          reason: scattered ? "Purchases in " + seen + " of " + Math.max(span, basisMonths) + " months. Planning another?" : seen < MIN_MONTHS ? "Spending in " + seen + (seen === 1 ? " month" : " months") : "Check whether this spending will continue" });
       }else{
         out.leftover.count += g.items.length;
       }
@@ -79,9 +114,9 @@ export function proposeBudget(transactions, lines, today, opts){
       c.items = c.items.concat(g.items); c.total += total;
       return;
     }
-    var yearly = total * 12 / seen;
+    var yearly = total * 12 / basisMonths;
     if(!category && yearly >= MIN_OWN_YEARLY){
-      out.proposals.push(Object.assign({ key: key, what: g.name, amount: r2(total / seen), freq: "Monthly", kind: "merchant", yearly: r2(yearly), months: seen }, base));
+      out.proposals.push(Object.assign({ key: key, what: g.name, amount: r2(total / basisMonths), freq: "Monthly", kind: "merchant", yearly: r2(yearly), months: basisMonths, activeMonths:seen }, base));
       return;
     }
     out.leftover.count += g.items.length;
@@ -89,10 +124,11 @@ export function proposeBudget(transactions, lines, today, opts){
   Object.keys(byCategory).forEach(function(cat){
     var c = byCategory[cat];
     var seen = observedMonths(c.items);
-    var yearly = c.total * 12 / seen;
+    const basisMonths = estimateMonths(c.items, opts.coverage);
+    var yearly = c.total * 12 / basisMonths;
     if(yearly < 100){ out.leftover.count += c.items.length; return; }
-    out.proposals.push({ key: "c:" + cat, what: cat, amount: r2(c.total / seen), freq: "Monthly", kind: "category", yearly: r2(yearly),
-      months: seen, category: cat, classification: classOf(cat), account: mostCommon(c.items.map(function(t){ return t.account; })),
+    out.proposals.push({ key: "c:" + cat, what: cat, amount: r2(c.total / basisMonths), freq: "Monthly", kind: "category", yearly: r2(yearly),
+      months: basisMonths, activeMonths:seen, category: cat, classification: classOf(cat), account: mostCommon(c.items.map(function(t){ return t.account; })),
       count: c.items.length, txIds: c.items.map(function(t){ return t.id; }).filter(Boolean) });
   });
   out.reviews.sort((a, b) => b.last.localeCompare(a.last) || b.total - a.total);
@@ -102,7 +138,7 @@ export function proposeBudget(transactions, lines, today, opts){
 
 export function proposeHouseholdBudget(st, scenario, today){
   var lines = budgetLineSources(st, scenario).flatMap(function(source){ return source.items; });
-  return proposeBudget(spendingTransactions(st), lines, today);
+  return proposeBudget(spendingTransactions(st), lines, today, { coverage:statementCoverage(st, today) });
 }
 
 // Adds the chosen proposals as budget lines and links the transactions each came from.

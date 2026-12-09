@@ -72,3 +72,27 @@ test("variable estimates use their own observed months and leave out the current
   const p = r.proposals.find(p => p.txIds.includes("p0"));
   assert.deepEqual([p.amount, p.months, p.txIds], [90, 3, ["p0", "p1", "p2"]]);
 });
+
+test("widely separated purchases stay review-only", () => {
+  const txs = [["02",40],["06",60],["11",80]].map(([month, amount]) =>
+    ({date:"2026-" + month + "-12", what:"Example studio", amount}));
+  const result = proposeBudget(txs, [], "2026-12-09");
+  assert.deepEqual(result.proposals, []);
+  assert.equal(result.reviews[0].total, 180);
+  assert.match(result.reviews[0].reason, /3 of 10 months/);
+});
+
+test("only a full reconciled month on the purchasing account can add a quiet month", async () => {
+  const { proposeHouseholdBudget } = await import("../src/calc/budgetfromhistory.js");
+  const statement = { opening:{date:"2026-08-01",balance:500}, date:"2026-08-31",balance:500 };
+  const st = { shared:[], accounts:[{id:"a",name:"Saver",type:"savings"}], transactions:
+    ["06","07","09"].map((month,i) => ({date:"2026-" + month + "-10",what:"Example lessons",account:"Saver",amount:60+i*20})),
+    monthReviews:{"2026-08":{bankStatements:{a:statement}}} };
+  const estimate = () => proposeHouseholdBudget(st, "", "2026-10-15").proposals[0];
+  assert.equal(estimate().amount, 60);
+  statement.balance = 600;
+  assert.equal(estimate().amount, 80);
+  statement.balance = 500;
+  statement.opening.date = "2026-08-02";
+  assert.equal(estimate().amount, 80);
+});

@@ -91,3 +91,18 @@ export function billIncreases(items, transactions, today){
       detail: { latest, previous, annual: cents((latest.amount - previous.amount) * cadence) } }];
   });
 }
+
+// The transfer stays out of the source account from the chosen date onwards.
+export function transferTiming(forecast, requested, householdRoom, currentBalance = Infinity){
+  if(!forecast?.points?.length || forecast.unpricedPurchaseBills?.length || householdRoom == null) return null;
+  const buffer = Math.max(0, Number(forecast.buffer) || 0);
+  let low = forecast.points.at(-1), first = null;
+  for(let i = forecast.points.length - 1; i >= 0; i--){
+    const point = forecast.points[i];
+    if(point.balance <= low.balance) low = point;
+    if(requested > 0 && requested <= householdRoom && low.balance - buffer >= requested && (i > 0 || currentBalance - buffer >= requested)) first = point.date;
+  }
+  const room = Math.max(0, Math.min(householdRoom, low.balance - buffer, currentBalance - buffer));
+  const debit = low.events.filter(e => e.amount < 0).sort((a,b) => a.amount - b.amount)[0];
+  return { room: cents(room), low, buffer, first, debit: debit?.what };
+}

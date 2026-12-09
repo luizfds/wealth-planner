@@ -490,11 +490,7 @@ function renderCashFlowForecastPanel(){
   var caption = document.getElementById("cashFlowLowestBalance");
   if(!state.income.length && !state.shared.length){
     if(caption) caption.textContent = "";
-    var fullBudget = forecast.fullBudgetMonths ? liquidityForecast(liquidityInputs(forecast.fullBudgetMonths)) : null;
-  var spendingNote = fullBudget ? '<p class="fire-note help">Uses your expected spending where you’ve entered an amount.' +
-    (fullBudget.lowest ? ' If you use the full budget, the lowest projected balance is ' + liquidityMoney(fullBudget.lowest.balance) +
-      ' ' + liquidityLowWhen(fullBudget.lowest) + '.' : '') + '</p>' : '';
-  panel.innerHTML = '<h2 class="section-title">12-month cash flow forecast</h2><p class="fire-note">Add some income and expenses to see a month-by-month forecast here.</p>';
+    panel.innerHTML = '<h2 class="section-title">12-month cash flow forecast</h2><p class="fire-note">Add some income and expenses to see a month-by-month forecast here.</p>';
     return;
   }
   var forecast = monthlyCashFlowForecast(12);
@@ -529,6 +525,10 @@ function renderCashFlowForecastPanel(){
   var reserveNote = (forecast.reserveIncome || forecast.reserveExpense)
     ? '<p class="fire-note help">Includes ' + fmtCurrency0.format(Math.max(0, forecast.reserveExpense - forecast.reserveIncome)) + '/mo set aside for items marked "no fixed timing" (e.g. Extras, property maintenance) — spread evenly rather than expected on a specific date.</p>'
     : '';
+  var fullBudget = forecast.fullBudgetMonths ? liquidityForecast(liquidityInputs(forecast.fullBudgetMonths)) : null;
+  var spendingNote = fullBudget ? '<p class="fire-note help">Uses your expected spending where you’ve entered an amount.' +
+    (fullBudget.lowest ? ' If you use the full budget, the lowest projected balance is ' + liquidityMoney(fullBudget.lowest.balance) +
+      ' ' + liquidityLowWhen(fullBudget.lowest) + '.' : '') + '</p>' : '';
   panel.innerHTML = '<h2 class="section-title">12-month cash flow forecast</h2>' + spendingNote + liquidityHtml(liquidity) +
     '<h3 class="liq-sub">What each month adds or takes</h3>' +
     '<p class="fire-note help" style="margin-bottom:10px">Steady baseline ' + fmtCurrency0.format(forecast.baselineNet) + '/mo, adjusted below for annual/quarterly items landing in their actual month.</p>' +

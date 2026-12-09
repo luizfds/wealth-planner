@@ -198,7 +198,7 @@ for(const width of widths)for(const scheme of schemes){
    const owner=row.locator('.f-deductperson');
    await owner.selectOption(await owner.locator('option[value^="property:"]').first().getAttribute('value'));
    await scan('ledger-editor/property-claim');
-   await row.getByLabel('Amount',{exact:true}).fill('');
+   await row.getByLabel('Budget amount',{exact:true}).fill('');
    await scan('ledger-editor/invalid-amount');
    await row.locator('.m-row-edit [data-row-toggle]').click();
    await page.waitForFunction(()=>!document.querySelector('[data-line-id="demo-groceries"]').classList.contains('open'));

@@ -4626,7 +4626,7 @@ const JOURNEYS = {
       return r;
     };
     let r=await open('shared','example-cost-offset');
-    await r.getByLabel('Amount',{exact:true}).fill('-100');
+    await r.getByLabel('Budget amount',{exact:true}).fill('-100');
     let after=await snapshot();
     check(close(after.totals.expensesMonthly,initial.totals.expensesMonthly-100),'negative Budget did not reduce planned spending');
     check(close(after.forecast,initial.forecast+1200),'negative Budget did not increase annual projected savings');
@@ -4648,7 +4648,7 @@ const JOURNEYS = {
     await r.getByLabel('Amount',{exact:true}).fill('-12000');
     for(const [section,id,meaning] of [['shared','example-cost-offset','reduces planned spending'],['income','example-net-offset','reduces planned take-home'],['income','example-gross-offset','combined gross pay']]){
       r=await open(section,id);
-      const amount=r.getByLabel('Amount',{exact:true}), savedAmount=await amount.inputValue();
+      const amount=r.getByLabel(section==='shared' ? 'Budget amount' : 'Amount',{exact:true}), savedAmount=await amount.inputValue();
       await amount.fill('');
       check(await stored(page,"state["+JSON.stringify(section)+"].find(x=>x.id==="+JSON.stringify(id)+").amount")===Number(savedAmount.replace(/[\s,$]/g,'')) && await amount.getAttribute('aria-invalid')==='true','blank draft overwrote signed amount');
       await amount.fill(savedAmount);
@@ -6825,13 +6825,13 @@ const JOURNEYS = {
       const layout=await row.evaluate(root=>({doc:document.documentElement.scrollWidth,viewport:innerWidth,fullWidth:root.querySelector('.f-what').getBoundingClientRect().width,fields:[...root.querySelectorAll('.field-control')].filter(el=>el.getClientRects().length).map(el=>{const s=getComputedStyle(el),r=el.getBoundingClientRect();return {box:el.classList.contains('fbox-control'),type:el.type,width:r.width,height:r.height,radius:s.borderRadius,padding:s.padding};})}));
       check(layout.doc<=width && layout.fields.every(f=>f.width>0 && f.height>=(width<880?44:36) && (f.box?(f.radius==='14px'&&f.height+0.01>=(width<=880?58:52)):(f.radius==='6px' && f.padding==='6px 8px')) && (width>640 || f.type!=='date' || f.width>=layout.fullWidth-1)), 'Shared field sizing/reflow failed at '+width+': '+JSON.stringify(layout));
     }
-    await row.getByLabel('Amount',{exact:true}).fill('-40');
-    await row.getByLabel('Amount',{exact:true}).press('Tab');
+    await row.getByLabel('Budget amount',{exact:true}).fill('-40');
+    await row.getByLabel('Budget amount',{exact:true}).press('Tab');
     check(await stored(page, "state.shared.find(x=>x.id==='demo-groceries').amount")===-40 && await row.locator('.f-amount').evaluate(el=>el.validity.valid), 'A supported negative amount was rejected by the shared control');
-    await row.getByLabel('Amount',{exact:true}).fill('');
+    await row.getByLabel('Budget amount',{exact:true}).fill('');
     const invalid=await row.locator('.f-amount').evaluate(el=>({invalid:el.getAttribute('aria-invalid'),messages:document.querySelectorAll('[id="'+el.id+'-error"]').length,help:document.getElementById(el.id+'-error')?.textContent}));
     check(invalid.invalid==='true' && invalid.messages===1 && /Enter an amount/.test(invalid.help), 'Shared field validation did not reuse its error: '+JSON.stringify(invalid));
-    await row.getByLabel('Amount',{exact:true}).fill('275');
+    await row.getByLabel('Budget amount',{exact:true}).fill('275');
     const owner=row.locator('.f-deductperson');
     const property=await owner.locator('option[value^="property:"]').first().getAttribute('value');
     await owner.selectOption(property);

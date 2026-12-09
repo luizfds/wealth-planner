@@ -6718,3 +6718,9 @@ Keep the rest of the form scrollable and restore the sheet’s usual position wh
 `[x]` Compare each budget line with its own recorded history. Require enough evidence to suggest an amount,
 show the period or payments used, and apply repeating-charge suggestions to the original transactions.
 Pip, Trim and Checks use the same estimates and honour Keep the plan.
+
+## Recheck saved offset transfers before they happen
+
+`[x]` Recheck the source buffer, household reserve, destination capacity and after-tax estimate for
+pending transfers. Explain when a saved date or amount needs review and let the user reopen the
+comparison from Today or Insights.

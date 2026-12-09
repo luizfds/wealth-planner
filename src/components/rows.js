@@ -1,4 +1,4 @@
-import { supportsExpectedSpend } from "../calc/expectedspend.js";
+import { estimateFromUsage, supportsExpectedSpend } from "../calc/expectedspend.js";
 import { rowModal } from "../lib/rowmodal.js";
 // ---------------- A row's editor and the ledgers' edits, wired (v3.206.1, item 237) ----------------
 //
@@ -254,6 +254,8 @@ function onLedgerInput(e){
 
   const expectedField = tr.querySelector(".f-expectedspend-field");
   if(expectedField) expectedField.hidden = !supportsExpectedSpend(item);
+  const usage = tr.querySelector(".f-usage-estimate");
+  if(usage) usage.hidden = !supportsExpectedSpend(item);
 
   if(e.target.classList.contains("f-amount") || e.target.classList.contains("f-freq")){
     // Scenario-resolved, matching what the renderer puts there — otherwise editing the default
@@ -331,6 +333,25 @@ function onLedgerClick(e){
   // A page's own buttons inside its rows (Income's breakdown and "Record a pay change", a line's scenario
   // override) — registered by the page (lib/sections.js, defineRowAction), tried in the order registered.
   if(runRowAction(e)) return;
+  const usageButton = e.target.closest("[data-apply-usage]");
+  if(usageButton){
+    const row = usageButton.closest(".m-row");
+    const item = getArrayForSection(row.dataset.section)?.[Number(row.dataset.index)];
+    const quantity = row.querySelector(".f-usagequantity");
+    if(!item || !quantity) return;
+    const read = readField(quantity, { empty:"Enter the number you expect, or 0 if none.", min:0, range:"Enter zero or more." });
+    if(!read) return;
+    const estimate = estimateFromUsage(item, read.value);
+    if(estimate == null || estimate > Number(item.amount)){
+      markField(quantity, { ok:false, message:"This estimate is above the budget. Lower the quantity or raise the budget first." });
+      return;
+    }
+    const expected = row.querySelector(".f-expectedspend");
+    expected.value = estimate.toFixed(2);
+    expected.dispatchEvent(new Event("input", { bubbles:true }));
+    expected.focus();
+    return;
+  }
   var logBtn2 = e.target.closest("[data-log]");
   if(logBtn2){
     var lparts = logBtn2.getAttribute("data-log").split(":");

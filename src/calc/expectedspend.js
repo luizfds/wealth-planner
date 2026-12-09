@@ -11,3 +11,16 @@ export function expectedSpendFor(line){
     ? Math.min(Number(line.amount), line.expectedSpend)
     : Number(line.amount) || 0;
 }
+
+export function payPerUsePrice(line){
+  const cost = line.pipCost;
+  return (cost?.kind === "visit" || cost?.kind === "pack") &&
+    typeof cost.amount === "number" && Number.isFinite(cost.amount) && cost.amount > 0 ? cost.amount : null;
+}
+
+export function estimateFromUsage(line, quantity){
+  const price = payPerUsePrice(line);
+  if(!supportsExpectedSpend(line) || price == null || !Number.isFinite(quantity) || quantity < 0) return null;
+  const estimate = Math.round(price * quantity * 100) / 100;
+  return Number.isFinite(estimate) ? estimate : null;
+}

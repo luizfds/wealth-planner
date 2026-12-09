@@ -618,6 +618,7 @@ export function wireBudgetSplit(){
     var card = budgetSplitModel().inbox.find(function(c){ return c.id === (yes || no); });
     if(!card) return;
     var answer = yes ? card.yes : card.no;
+    if(answer.act.type === "reviewSpending"){ openTidyAt(answer.act.lineId, null); return; }
     // A purchase's card: the cost picked on it, not only the guess.
     if(yes && card.picks && answer.act.type === "linkProp") answer = { label: answer.label, act: { type: "linkProp", index: answer.act.index, target: Object.assign({}, answer.act.target, { cost: budgetSplitUi.pick[card.id] || card.pick }) } };
     var lines = loggableBudgetLineItems();

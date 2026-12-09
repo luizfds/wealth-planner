@@ -57,10 +57,10 @@ export function budgetSplitModel(today){
   // legend say the same Lifestyle; the lines you can log against stay the ones the inbox looks at.
   var planLines = budgetLineItems(scen);
   var split = monthSplit(planLines, spending, ym, { monthlyOf: monthlyOf });
-  var drift = [];
-  try { drift = spendingDrift(trimReport({ today: today })); } catch(e){ drift = []; }
+  var trim = {};
+  try { trim = trimReport({ today: today }); } catch(e){ trim = {}; }
   var cards = inboxCards({ strays: currentStrays(today), hints: budgetHints(lines, spending, { today: today, ok: state.tidyOk || {} }),
-    drift: drift, recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
+    drift: spendingDrift(trim), spendingReviews: trim.reviews, recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
     property: propertySuggestions(state, today, state.tidyOk || {}), propLines: lineSuggestions(state, state.tidyOk || {}), lines: lines, ok: state.tidyOk || {} })
     .filter(function(c){ return !budgetSplitUi.later[c.id]; });
   var income = incomeActuals(ym).filter(function(t){ return !t.irregular; });
@@ -142,7 +142,7 @@ function reviewCardBody(c){
     (c.why ? '<p class="bh-inbox-why">Why it’s asking: ' + escapeAttr(c.why) + '</p>' : '') + '</div>';
 }
 
-var TIDY_KINDS = new Set(["misfiled", "property", "propline"]);
+var TIDY_KINDS = new Set(["misfiled", "property", "propline", "repeated-payments"]);
 var REVIEW_GROUPS = [
   { key: "receipts", title: "Needs filing", icon: "receipt", rowName: "receipt" },
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },

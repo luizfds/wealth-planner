@@ -386,6 +386,8 @@ test("a rates line with a home and an investment is asked about once", function(
   var st = household();
   var s = lineSuggestions(st, {});
   assert.deepEqual(s.map(x => [x.line.id, x.home.id, x.investment.id]), [["hr", "buy1", "ip1"]]);
+  st.shared.find(line => line.id === "hr").what = "Council rates (owner-occupied)";
+  assert.equal(lineSuggestions(st, {})[0].investment, null, "an explicitly owner-occupied expense cannot be suggested for a rental");
   assert.deepEqual(lineSuggestions(st, { "inbox:propline|hr": true }), []);
   assert.deepEqual(lineSuggestions({ shared: st.shared, purchases: st.purchases }, {}), [], "one property: nothing to choose between");
 });

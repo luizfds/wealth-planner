@@ -57,12 +57,12 @@ export function inboxCards(input){
   (input.propLines || []).forEach(function(x){
     var l = x.line;
     out.push({ id: x.id, kind: "propline", label: "A line for a property?",
-      title: (l.what || "A line") + " — which property is this line for?",
+      title: (l.what || "A line") + (x.investment ? " — which property is this line for?" : " — link to your home?"),
       body: "A line for a property wears its chip and shows on its page" + (x.investment ? "; for an investment, it counts on its tax schedule" : "") + ".",
       facts: [["Line", (l.what || "A line") + " · " + money(l.amount) + " " + (FREQ_WORD[l.freq] || "")], ["Paid from", l.account || "—"]],
       why: "“" + (l.what || "") + "” is a property's cost and you have more than one.",
       yes: { label: x.home.name + (x.home.kind === "investment" ? "" : " (our home)"), act: { type: "lineProp", lineId: l.id, propertyId: x.home.id } },
-      no: x.investment ? { label: x.investment.name, act: { type: "lineProp", lineId: l.id, propertyId: x.investment.id } } : { label: "Not a property's", act: { type: "ok", key: x.id } } });
+      no: x.investment ? { label: x.investment.name, act: { type: "lineProp", lineId: l.id, propertyId: x.investment.id } } : { label: "Keep it unlinked", act: { type: "ok", key: x.id } } });
   });
   (input.hints || []).forEach(function(h){
     var kind = { "essential-lifestyle": "Essential or lifestyle?", "lifestyle-essential": "Essential or lifestyle?", "setaside-monthly": "Spent every month" }[h.kind] || "Worth a look";
@@ -73,6 +73,17 @@ export function inboxCards(input){
         : [["Now", h.kind === "essential-lifestyle" ? "Essential" : "Lifestyle"], ["Suggested", h.kind === "essential-lifestyle" ? "Lifestyle" : "Essential"]],
       yes: { label: h.fix.label, act: { type: "set", lineId: h.lineId, set: h.fix.set } },
       no: { label: "It's right", act: { type: "ok", key: h.id } } });
+  });
+  (input.spendingReviews || []).forEach(function(review){
+    const key = "inbox:repeated-payments|" + review.id + "|" + review.count + "|" + review.amount;
+    if(ok[key] || !byId[review.id]) return;
+    out.push({ id:key, kind:"repeated-payments", label:"Check repeated payments",
+      title: review.what + " may have duplicate entries",
+      body: "Payments on the same day have the same description, amount and account. Check the statement before changing the plan.",
+      facts: [["Matching entries", plural(review.count, "extra entry", "extra entries") + " across " + plural(review.dates, "date")],
+        ["Amount to verify", rateMoney(review.amount)]],
+      yes: { label:"Review transactions", act:{ type:"reviewSpending", lineId:review.id } },
+      no: { label:"Dismiss", act:{ type:"ok", key } } });
   });
   (input.drift || []).forEach(function(x){
     var key = spendingDriftKey(x.id);

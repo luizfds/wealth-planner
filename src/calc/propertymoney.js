@@ -406,7 +406,10 @@ export function lineSuggestions(st, ok){
   var home = t.find(function(x){ return x.home; }), inv = t.find(function(x){ return x.kind === "investment"; });
   if(!home || t.length < 2) return [];
   return ((st.shared) || []).filter(function(l){ return l && l.id && !l.propertyId && !l.claimProperty && !l.endDate && PROPERTY_LINE.test(l.what || "") && !ok["inbox:propline|" + l.id]; })
-    .map(function(l){ return { id: "inbox:propline|" + l.id, line: l, home: home, investment: inv || null }; });
+    .map(function(l){
+      const ownerOccupied = /\b(?:PPOR|owner[- ]occupied)\b/i.test(l.what || "");
+      return { id: "inbox:propline|" + l.id, line: l, home: home, investment: ownerOccupied ? null : inv || null };
+    });
 }
 
 // A budget line for a property. A home's stays the household's; an investment's is the property's — claimable

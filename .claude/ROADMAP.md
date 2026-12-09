@@ -6733,5 +6733,5 @@ allow manual confirmation when a file lacks a readable period.
 
 ## Payday Plan on Today
 
-`[~]` Start from confirmed pay and forecast the receiving account through its next payday. Protect
+`[x]` Start from confirmed pay and forecast the receiving account through its next payday. Protect
 bills and cash buffers, suggest a use for any surplus, and let the user adjust and save a plan.

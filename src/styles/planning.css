@@ -140,3 +140,31 @@
   font-weight:600;
   font-variant-numeric:tabular-nums;
 }
+
+.payday-amounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  margin-block: .8rem;
+}
+
+.payday-amounts > div {
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--inner-radius);
+}
+
+.payday-amounts dd {
+  margin: .2rem 0 0;
+  font-family: var(--font-num);
+  font-weight: 600;
+}
+
+.payday-warning {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.payday-bills ul {
+  padding-inline-start: 1.2rem;
+}

@@ -112,19 +112,27 @@ export function forecastInputs(st, account, today, days, opts){
   }
   // Bills from the calendar, month by month across the window.
   var billCount = 0;
+  const unassignedCards = [], unassignedBills = [];
   for(var ym = today.slice(0, 7); ym <= end.slice(0, 7); ym = addMonthsYm(ym, 1)){
     var m = billsForMonth(items, st.transactions, ym, today, { accounts: st.accounts, transfers: st.transfers });
     Object.keys(m.days).forEach(function(d){
-      if(d <= today || d > end) return;
+      if(d < today || (d === today && !opts.commitmentsDueToday) || d > end) return;
       m.days[d].forEach(function(b){
-        if(b.paid || b.card || b.agent || b.account !== name) return;
-        events.push({ date: d, amount: -b.amount, what: b.what, kind: "bill", id: b.id }); billCount++;
+        if(b.paid || b.card || b.agent) return;
+        if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === b.account)) unassignedBills.push(b.what);
+        if(b.account !== name) return;
+        events.push({ date: d, amount: -b.amount, what: b.what, kind: "bill", id: b.id, includeToday:!!opts.commitmentsDueToday }); billCount++;
       });
     });
     m.cardPayments.forEach(function(p){
-      if(p.paid || !(p.amount > 0) || p.date <= today || p.date > end) return;
+      if((p.paid && !(opts.commitmentsDueToday && p.assumed)) || !(p.amount > 0) || p.date < today || (p.date === today && !opts.commitmentsDueToday) || p.date > end) return;
       var card = (st.accounts || []).find(function(a){ return a.name === p.card; });
-      if(card && usualCardSource(card, st.accounts, st.transfers) === name){ events.push({ date: p.date, amount: -p.amount, what: p.card + " payment", kind: "card" }); billCount++; }
+      const payer = card && usualCardSource(card, st.accounts, st.transfers);
+      if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === payer)) unassignedCards.push(p.card);
+      if(payer === name){
+        events.push({ date:p.date, amount:-p.amount, what:p.card + " payment", kind:"card", includeToday:!!opts.commitmentsDueToday });
+        billCount++;
+      }
     });
   }
   // Day-to-day spending: the last 90 days on this account, less what went to bills.
@@ -139,7 +147,7 @@ export function forecastInputs(st, account, today, days, opts){
     spent += Number(t.amount) || 0;
   });
   return { start: start, events: events, spendDaily: r2(Math.max(0, spent) / 90), buffer: account.buffer, payFound: payFound,
-    billCount: billCount + autoPays.length, unpricedPurchaseBills };
+    billCount: billCount + autoPays.length, unpricedPurchaseBills, unassignedCards, unassignedBills };
 }
 
 export function accountForecast(st, account, today, days, opts){

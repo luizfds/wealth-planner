@@ -14,6 +14,7 @@ import { escapeAttr } from "../lib/html.js";
 const defaults = { rateRise: 0, incomeChange: 0, incomeStart: "", expense: 0, expenseMonth: "", monthlyImprovement: 0 };
 const draft = { ...defaults };
 let openedId = "";
+let comparedIds = [];
 const money = n => fmtCurrency0.format(n);
 const formatter = new Intl.DateTimeFormat("en-AU", { month: "short", year: "numeric", timeZone: "UTC" });
 const label = month => formatter.format(new Date(Date.UTC(month.year, month.month - 1, 1)));
@@ -105,7 +106,58 @@ function savedWhatIfs(active){
       '<input class="field-control" name="name" maxlength="60" required value="' + escapeAttr(opened?.name || "") + '"></label>' +
       '<button type="submit" class="btn">' + (opened ? "Save a copy" : "Save what-if") + '</button>' +
       (opened ? '<button type="submit" class="btn btn-ghost" value="update">Update saved what-if</button>' : '') + '</form>' : '') +
-    '</section>';
+    compareSavedWhatIfs(rows) + '</section>';
+}
+
+function compareSavedWhatIfs(rows){
+  if(rows.length < 2) return "";
+  const selected = comparedIds.map(id => rows.find(row => row.id === id));
+  const choice = (title, field, id) => '<label class="field">' + title + '<select class="field-control" name="' + field + '">' +
+    rows.map(row => '<option value="' + escapeAttr(row.id) + '"' + (row.id === id ? ' selected' : '') +
+      '>' + escapeAttr(row.name) + '</option>').join("") + '</select></label>';
+  const results = selected.length === 2 && selected.every(Boolean) ?
+    (selected[0] === selected[1] ? '<p role="status">Choose two different saved what-ifs.</p>' : savedComparisonResults(selected)) : "";
+  return '<details id="savedWhatIfComparison"' + (results ? ' open' : '') + '><summary>Compare saved what-ifs</summary>' +
+    '<form class="planning-fields" data-compare-saved-what-ifs>' +
+    choice("First what-if", "first", selected[0]?.id || rows[0].id) +
+    choice("Second what-if", "second", selected[1]?.id || rows[1].id) +
+    '<button type="submit" class="btn">Compare saved plans</button></form>' + results + '</details>';
+}
+
+function savedComparisonResults(rows){
+  const { months } = monthlyCashFlowForecast(12);
+  const inputs = liquidityInputs(months, 0);
+  const scenario = currentScenario();
+  const hasAge = fireSettings().currentAge != null;
+  const comparisons = rows.map(row => compareCashStress(inputs, row));
+  const notes = [...new Set(comparisons.flatMap(comparison => comparison.trial.missing))];
+  const metrics = comparisons.map(({ trial, monthlyCashAdjustments }, i) => {
+    const row = rows[i];
+    const lowest = trial.lowest;
+    const known = trial.startCash != null && lowest;
+    const firstYearCashAdjustment = monthlyCashAdjustments.reduce((sum, amount) => sum + amount, 0);
+    const netWorth = computeNetWorthSeries(scenario, 10, { realTerms: true, monthlyCashAdjustments })[10].y;
+    const age = hasAge ? earliestWorkableRetirementAge({ scenario, firstYearCashAdjustment }) : null;
+    return [
+      known ? money(lowest.balance) + " · " + (lowest.now ? "Today" : label(lowest)) : "Balance needed",
+      known ? money(trial.months.at(-1).balance) : "Balance needed",
+      known && trial.reserveTarget > 0 ? String(trial.monthsUnderReserve) : "—",
+      money(netWorth),
+      !hasAge ? "Current age needed" : age == null ? "Beyond age-75 test" : String(age),
+      row.rateRise + " pp",
+      row.incomeChange ? money(row.incomeChange) + "/mo from " + label(months[row.incomeStart]) : "No change",
+      row.expense ? money(row.expense) + " in " + label(months[row.expenseMonth]) : "None",
+      money(row.monthlyImprovement)
+    ];
+  });
+  const names = rows.map(row => escapeAttr(row.name));
+  const labels = ["Lowest cash balance", "Cash at 12 months", "Months below cash reserve", "Net worth in 10 years (today’s dollars)",
+    "Earliest workable retirement age", "Mortgage rate rise", "Take-home income change", "One-off expense", "Extra saved per month"];
+  return '<div class="planning-table" role="region" aria-label="Saved what-if comparison" tabindex="0"><table><thead><tr>' +
+    '<th scope="col">Assumption or outcome</th>' + names.map(name => '<th scope="col">' + name + '</th>').join("") +
+    '</tr></thead><tbody>' + labels.map((title, i) => '<tr><th scope="row">' + title + '</th>' +
+    metrics.map((values, k) => '<td data-label="' + names[k] + '">' + escapeAttr(values[i]) + '</td>').join("") + '</tr>').join("") +
+    '</tbody></table></div>' + (notes.length ? '<ul>' + notes.map(note => '<li>' + escapeAttr(note) + '</li>').join("") + '</ul>' : '');
 }
 
 function responsesHtml(responses, months){
@@ -185,6 +237,15 @@ export function wireCashStress(){
   onStateReplaced(() => {
     Object.assign(draft, defaults);
     openedId = "";
+    comparedIds = [];
+  });
+  root?.addEventListener("submit", event => {
+    if(!event.target.matches("[data-compare-saved-what-ifs]")) return;
+    event.preventDefault();
+    const fields = new FormData(event.target);
+    comparedIds = [String(fields.get("first")), String(fields.get("second"))];
+    redrawStress();
+    root.querySelector("#savedWhatIfComparison [role=region]")?.focus({ preventScroll: true });
   });
   root?.addEventListener("submit", event => {
     if(!event.target.matches("[data-save-cash-what-if]")) return;

@@ -6724,3 +6724,8 @@ Pip, Trim and Checks use the same estimates and honour Keep the plan.
 `[x]` Recheck the source buffer, household reserve, destination capacity and after-tax estimate for
 pending transfers. Explain when a saved date or amount needs review and let the user reopen the
 comparison from Today or Insights.
+
+## Reconcile credit-card PDFs using their printed cycles
+
+`[~]` Save verified card statement dates and net charges during import, and use them in Monthly
+review. Keep manual reconciliation available when a file lacks enough statement information.

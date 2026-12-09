@@ -135,9 +135,9 @@ export function linkPurchaseBillCost(property, bill, key, includedAmount, genId)
 export function propertyPaymentChoices(st, purchasesOnly){
   return propertyTargets(st).filter(x => x.kind === "purchase" || propertyPurchaseBills(x.property).length || (!purchasesOnly && x.kind === "investment"));
 }
-export function propertyPaymentTarget(st, id, cost, purchasesOnly){
+export function propertyPaymentTarget(st, id, cost, purchasesOnly, allowNew = false){
   var x = targetById(st, id);
-  if(x?.kind === "purchase" && cashPurchaseCosts(x.purchase).some(c => c.id === cost)) return { type:"purchase", id, cost };
+  if(x?.kind === "purchase" && ((allowNew && cost === "new") || cashPurchaseCosts(x.purchase).some(c => c.id === cost))) return { type:"purchase", id, cost };
   if(propertyPurchaseBills(x?.property).some(c => c.id === cost)) return { type:"property", id, cost };
   if(!purchasesOnly && x?.kind === "investment" && cost === "other") return { type:"property", id };
   if(!purchasesOnly && x?.kind === "investment" && (x.property.expenses || []).some(l => l.id === cost)) return { type:"property", id, lineId:cost };

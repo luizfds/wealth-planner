@@ -6,7 +6,7 @@ import { projectSpent } from "../calc/projects.js";
 // A transaction's "What it's for" (Budget line · A property · One-off), the property chip a row wears, a purchase's
 // costs fed by the transactions that paid them, the settlement checklist, a property's money. Listeners:
 // spendingwiring.js (a transaction), buyingwiring.js (a purchase), propertieswiring.js (a property).
-import { state } from "../state.js";
+import { genId, state } from "../state.js";
 import { propertyTargets, propertyOf, propertyCache, purchaseCostChoices, cashPurchaseCosts, propertyPurchaseBills, purchaseBillBalance, propertyPaymentChoices, linkEffect, linkTransaction, costTransactions, shortDate, settlementCheck, settlementPaymentCandidates, propertySuggestions, propertyYear, purchaseFromTransactions } from "../calc/propertymoney.js";
 import { purchaseBillCostChoices, purchaseBillCostRecord } from "../calc/propertymoney.js";
 import { propertyYearActual, actualFyFor } from "../calc/propertyactuals.js";
@@ -67,12 +67,13 @@ export function editPurchaseInstalments(button, cost, total, genId){
   return true;
 }
 
-export function propertyPaymentFieldsHtml(prefix, propertyId, costId, purchasesOnly = false, fixed = false){
+export function propertyPaymentFieldsHtml(prefix, propertyId, costId, purchasesOnly = false, fixed = false, allowNew = false){
   var targets = propertyPaymentChoices(state, purchasesOnly);
   var selected = targets.find(x => x.id === propertyId);
   var options = (label, choices, value) => '<option value="">' + label + '</option>' + choices.map(x =>
     '<option value="' + escapeAttr(x.id) + '"' + (x.id === value ? ' selected' : '') + '>' + escapeAttr(x.what) + '</option>').join("");
   var costs = selected?.purchase ? cashPurchaseCosts(selected.purchase) : propertyPurchaseBills(selected?.property);
+  if(selected?.purchase && allowNew && !fixed) costs = [{ id:"new", what:"Create a new cost" }, ...costs];
   if(selected?.kind === "investment" && !purchasesOnly){
     costs = costs.concat((selected.property.expenses || []).filter(l => l.id), [{ id:"other", what:"Other cost" }]);
   }
@@ -87,7 +88,7 @@ export function propertyPaymentFieldsHtml(prefix, propertyId, costId, purchasesO
 // Replace the manual balance adjustment when a transaction takes over a paid cost.
 export function recordPropertyPayment(t, target){
   var balanceChange;
-  var undo = linkTransaction(state, t, target, { giveBack(p, c){
+  var undo = linkTransaction(state, t, target, { genId, giveBack(p, c){
     if(t.amount <= 0) return;
     var account = state.accounts.find(a => a.id === c.paidFrom);
     var before = account && accountBalance(account);

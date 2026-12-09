@@ -182,6 +182,7 @@ export function setQuickLogSign(sign){
   // "Which purchase does this undo" only means anything in Refund mode — dropping back to Spend
   // and leaving a selection behind would tag an ordinary spend as refunding something.
   if(quickLog.sign > 0) quickLog.refundOf = null;
+  if(quickLog.sign < 0 && quickLog.costId === "new") quickLog.costId = "";
   renderQuickLogSheet();
 }
 // typed survives the click.
@@ -223,6 +224,11 @@ export function quickLogContextText(item){
 // Records the sheet's contents as a transaction. Mirrors logExpenseTransaction()'s contract —
 // the planned budget line is never touched, and the description stays empty unless the user
 // actually typed one (see transactionDisplayName). Returns the transaction so the caller can
+export function quickLogPropertyTarget(){
+  return quickLog?.propertyMode ? propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId, false,
+    quickLog.sign > 0 && !quickLog.payment) : null;
+}
+
 export function submitQuickLog(amount, note, dateStr, category, draft){
   if(!quickLog) return null;
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
@@ -239,12 +245,12 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
     category: item ? "" : (category || "")
   };
   if(quickLog.propertyMode){
-    var target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
+    var target = quickLogPropertyTarget();
     if(quickLog.accountId) setRowAccount(t, "account", quickLog.accountId);
     if(target){
       if(quickLog.payment?.instalmentId) target.instalmentId = quickLog.payment.instalmentId;
-      if(draft) linkTransaction(state, t, target);
-      else recordPropertyPayment(t, target);
+      if(!draft) recordPropertyPayment(t, target);
+      else if(target.cost !== "new") linkTransaction(state, t, target);
     }
   }
   // Which purchase this undoes, if the user picked one from quickLogRefundChipsHtml's list —
@@ -451,7 +457,9 @@ export function renderQuickLogSheet(){
   var event = eventBudget(state, quickLog.projectId);
   var canShare = event?.splitWithFriends === true && quickLog.sign > 0;
   var title = quickLog.payment ? "Log payment" : quickLog.sign < 0 ? "Log refund" : "Log spend";
-  var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment) +
+  var creatingCost = quickLog.propertyMode && quickLog.costId === "new";
+  var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment, quickLog.sign > 0) +
+    (creatingCost ? '<p class="field-help">The new cost and its payment will be saved together under Buying.</p>' : '') +
     (quickLog.payment?.instalmentId ? '<p class="field-help">Instalment due ' + escapeAttr(fmtDate(quickLog.payment.dueDate)) + '</p>' : '') : "";
   var paymentAccount = quickLog.propertyMode || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
     '<option value="">' + (quickLog.propertyMode ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
@@ -475,7 +483,7 @@ export function renderQuickLogSheet(){
       (canShare ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
         (quickLog.share ? ' checked' : '') + '> Split with friends</label>' : '') +
       quickLogRefundChipsHtml(item) +
-      '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + escapeAttr(item ? "Note (optional)" : "What was it? (optional)") + '" aria-label="Note (optional)">' +
+      '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + escapeAttr(creatingCost ? "Cost name" : item ? "Note (optional)" : "What was it? (optional)") + '" aria-label="' + (creatingCost ? "Cost name" : "Note (optional)") + '">' +
       (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) + quickLogCategoryHtml(item)) +
       quickLogDateRowHtml() +
       paymentAccount +
@@ -484,7 +492,7 @@ export function renderQuickLogSheet(){
         (canShare && quickLog.share ? "Continue to split" : title) + '</button>' +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>' +
-        (quickLog.receipt ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field — account, link, description →') + '</button>' +
+        ((quickLog.receipt || creatingCost) ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field — account, link, description →') + '</button>' +
     '</div></div>';
   focusOnOpen(root.querySelector("#quickLogAmount"), root.querySelector("[data-qlog-close]"), { preventScroll:true });
 }

@@ -6730,3 +6730,8 @@ comparison from Today or Insights.
 `[x]` Use each card statement's printed dates in Monthly review. Save cycles by closing date, including
 two statements closing in the same month. Capture the dates independently from the verified total and
 allow manual confirmation when a file lacks a readable period.
+
+## Payday Plan on Today
+
+`[x]` Start from confirmed pay and forecast the receiving account through its next payday. Protect
+bills and cash buffers, suggest a use for any surplus, and let the user adjust and save a plan.

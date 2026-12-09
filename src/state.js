@@ -1,3 +1,4 @@
+import { validPaydayPlan } from "./calc/payday.js";
 import { validCardStatement } from "./calc/cardstatement.js";
 import { validUsageBasis } from "./calc/expectedspend.js";
 import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
@@ -118,6 +119,7 @@ export function defaultState(){
     noticesDismissed: {},
     dismissedBillOccurrences: {},
     cashWhatIfs: [],
+    paydayPlan: null,
     offsetPlanning: { accounts: {}, loans: {}, decisions: {} },
     // Budget → Tidy up (calc/tidy.js): {"<merchant>|<lineId>": true} — a merchant someone said belongs on that line.
     tidyOk: {},
@@ -1204,6 +1206,9 @@ export var MIGRATION_STEPS = [
       }
       review.cardStatements = Object.fromEntries(accounts);
     }
+  } },
+  { n: 63, name: "saved payday plan", run: function(s){
+    if(!validPaydayPlan(s.paydayPlan)) s.paydayPlan = null;
   } }
 ];
 
@@ -1538,6 +1543,14 @@ export function storeCashWhatIfs(rows){
   state.cashWhatIfs = rows;
   commit(["cashWhatIfs"], { rollback: () => { state.cashWhatIfs = previous; } });
   return state.cashWhatIfs === rows;
+}
+
+export function savePaydayPlan(plan){
+  if(plan && !validPaydayPlan(plan)) return false;
+  const previous = state.paydayPlan;
+  state.paydayPlan = plan;
+  commit(["paydayPlan"], { rollback: () => { state.paydayPlan = previous; } });
+  return state.paydayPlan === plan;
 }
 
 export function updateOffsetPlanning(patch){

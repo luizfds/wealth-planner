@@ -1,3 +1,4 @@
+import { renderPaydayPlan } from "./paydayplan.js";
 import { renderCashStress, renderCashStressProjection, renderCashStressRetirement } from "./cashstress.js";
 import { renderCashDecision } from "./cashdecision.js";
 // ---------------- Drawing the app (v3.206.1, item 237) ----------------
@@ -183,6 +184,7 @@ function defineViews(){
   defineView("benchmarks", ["dashboard"], renderBenchmarks, ["*"]);
   defineView("totals", null, renderTotals, ["*"]);
   defineView("offsetPlanner", ["assets"], renderOffsetPlanner, ["*"], { tabs: { assets: ["assetsSub-Offsets"] } });
+  defineView("paydayPlan", ["dashboard"], renderPaydayPlan, ["*"], { tabs:{ dashboard:["dashboardSub-overview"] } });
   defineView("planningSuggestions", ["dashboard"], renderPlanningSuggestions, ["*"]);
   defineView("assets", ["assets", "plan"], renderAssets, ["*"]);
   // #413: Investments → Summary's parts — the mix, what buying would do, net worth and its shape over time — under Net

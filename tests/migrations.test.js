@@ -664,3 +664,14 @@ test("step 62: keeps valid card statement evidence and the older manual total", 
   step(62).run({ monthReviews:{ "2025-04":row } });
   assert.deepEqual(row, { statements:{ Card:70 }, cardStatements:{ good:[evidence] } });
 });
+
+test("step 63: preserves a saved payday plan and defaults an older backup", () => {
+  const plan = { payId:"pay-1", status:"saved", savedOn:"2025-04-02", next:"2025-04-16",
+    kind:"cash", target:"", accountId:"bank", amount:0, bills:450 };
+  const st = { paydayPlan:plan };
+  step(63).run(st);
+  assert.deepEqual(st.paydayPlan,plan);
+  const older = {};
+  step(63).run(older);
+  assert.equal(older.paydayPlan,null);
+});

@@ -1,3 +1,4 @@
+import { activePaydayAllocation } from "../calc/payday.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
 import { daysBetween } from "../lib/calendar.js";
 import { matchOffsetTransfers, checkPendingOffset } from "../calc/offsetfollowthrough.js";
@@ -110,7 +111,7 @@ export function minimumCash(data, fullBudget = false){
   return Math.min(f.lowest.balance, f.available);
 }
 
-function sourceTiming(data, source, amount, start = data.today){
+export function sourceTiming(data, source, amount, start = data.today){
   const account = source?.linked;
   if(!supportsDailyForecast(account) || data.liquidity.missing.length || data.liquidity.events.some(e => e.unclassified || e.toConfirm)) return null;
   if(!data.accountForecasts) data.accountForecasts = new Map();
@@ -205,8 +206,9 @@ function proposalsFrom(data, today){
     const pendingSources = new Set(Object.values(settings().decisions)
       .filter(decision => decision?.status === "confirmed" && !decision.doneOn && decision.plan)
       .map(decision => decision.plan.source));
+    const paydayAccount = activePaydayAllocation(state.paydayPlan, today) ? state.paydayPlan.accountId : null;
     const candidates = spare > 0 ? data.sources.filter(s =>
-      s.eligible && !pendingSources.has(s.id) && !earmarked(s) && s.rateKnown && s.balance >= 1).flatMap(source => {
+      s.linked?.id !== paydayAccount && s.eligible && !pendingSources.has(s.id) && !earmarked(s) && s.rateKnown && s.balance >= 1).flatMap(source => {
       const request = Math.min(spare, Math.floor(source.balance));
       const timing = sourceTiming(data, source, request);
       if(!timing || (!timing.first && timing.room < 1)) return [];

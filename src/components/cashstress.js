@@ -232,6 +232,19 @@ function redrawStress(){
   redraw(["cashStress", "cashStressProjection", "cashStressRetirement"]);
 }
 
+export function openSavedCashWhatIf(id){
+  const row = state.cashWhatIfs?.find(item => item.id === id);
+  if(!row) return false;
+  const { months } = monthlyCashFlowForecast(12);
+  Object.assign(draft, {
+    rateRise: row.rateRise, incomeChange: row.incomeChange, expense: row.expense, monthlyImprovement: row.monthlyImprovement,
+    incomeStart: key(months[row.incomeStart]), expenseMonth: key(months[row.expenseMonth])
+  });
+  openedId = row.id;
+  redrawStress();
+  return true;
+}
+
 export function wireCashStress(){
   const root = document.getElementById("cashStress");
   onStateReplaced(() => {
@@ -273,13 +286,7 @@ export function wireCashStress(){
     const row = state.cashWhatIfs?.find(item => item.id === id);
     if(!row) return;
     if(open){
-      const { months } = stressComparison();
-      Object.assign(draft, {
-        rateRise: row.rateRise, incomeChange: row.incomeChange, expense: row.expense, monthlyImprovement: row.monthlyImprovement,
-        incomeStart: key(months[row.incomeStart]), expenseMonth: key(months[row.expenseMonth])
-      });
-      openedId = row.id;
-      redrawStress();
+      openSavedCashWhatIf(id);
       root.querySelector("#cashStressTitle")?.focus();
       return;
     }

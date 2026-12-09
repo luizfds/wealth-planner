@@ -43,3 +43,16 @@ export function cashStressResponses(inputs, changes, trial){
   return { target, monthlyExtra, monthlyImprovement, improvedLow: lowestMonthEnd(improvement), delay,
     openingGap: Math.max(0, target - trial.startCash) };
 }
+
+export function savedCashStressRisks(inputs, rows, baseline = liquidityForecast({ ...inputs, stressPct: 0 })){
+  if(baseline.startCash == null || baseline.missing.length || !baseline.months.length) return [];
+  const reserve = Math.max(0, baseline.reserveTarget || 0);
+  return rows.flatMap(row => {
+    const trial = stressForecast(inputs, row);
+    if(trial.missing.length) return [];
+    const index = trial.months.findIndex((month, i) => month.balance < reserve && month.balance < baseline.months[i].balance);
+    if(index < 0) return [];
+    const month = trial.months[index];
+    return [{ row, month, index, reserve, baselineBalance: baseline.months[index].balance }];
+  }).sort((a, b) => a.index - b.index || a.month.balance - b.month.balance);
+}

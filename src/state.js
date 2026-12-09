@@ -1,3 +1,4 @@
+import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
 import { genId, randomIdSuffix } from "./lib/ids.js";
 import { hasSharedActivity, normaliseEventSharing, sharingFor } from "./calc/eventsplits.js";
 import { STORAGE_KEY, HOME_CATEGORIES, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, OLD_DEFAULT_REG_FEES, INVEST_LEG_TYPES, DEFAULT_CATEGORIES, IP_CATEGORY } from "./constants.js";
@@ -114,6 +115,7 @@ export function defaultState(){
     // #305: observations put away — {adviceId: the title it had}. One comes back when its title (its figures) changes.
     noticesDismissed: {},
     dismissedBillOccurrences: {},
+    cashWhatIfs: [],
     offsetPlanning: { accounts: {}, loans: {}, decisions: {} },
     // Budget → Tidy up (calc/tidy.js): {"<merchant>|<lineId>": true} — a merchant someone said belongs on that line.
     tidyOk: {},
@@ -1155,6 +1157,14 @@ export var MIGRATION_STEPS = [
       const value = config?.[key];
       return [key, value && typeof value === "object" && !Array.isArray(value) ? value : {}];
     }));
+  } },
+  { n: 59, name: "saved cash-flow what-ifs", run: function(s){
+    const seen = new Set();
+    s.cashWhatIfs = (Array.isArray(s.cashWhatIfs) ? s.cashWhatIfs : []).filter(row => {
+      if(!validSavedCashWhatIf(row) || seen.has(row.id)) return false;
+      seen.add(row.id);
+      return true;
+    });
   } }
 ];
 
@@ -1472,6 +1482,13 @@ export function commit(touched, opts){
   notifyCommit(t, opts?.views);
   return t;
 }
+export function storeCashWhatIfs(rows){
+  const previous = state.cashWhatIfs;
+  state.cashWhatIfs = rows;
+  commit(["cashWhatIfs"], { rollback: () => { state.cashWhatIfs = previous; } });
+  return state.cashWhatIfs === rows;
+}
+
 export function updateOffsetPlanning(patch){
   const previous = state.offsetPlanning;
   state.offsetPlanning = { ...previous, ...patch };

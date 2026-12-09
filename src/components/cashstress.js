@@ -1,3 +1,7 @@
+import { genId, onStateReplaced, state, storeCashWhatIfs } from "../state.js";
+import { validCashWhatIf } from "../lib/cashwhatifs.js";
+import { confirmDialog } from "../lib/dialogs.js";
+import { showToast } from "../lib/toast.js";
 import { computeNetWorthSeries, currentScenario } from "../calc/engine.js";
 import { earliestWorkableRetirementAge, fireSettings, simulateRetirementAt } from "../calc/fire.js";
 import { redraw } from "../lib/views.js";
@@ -7,7 +11,9 @@ import { liquidityInputs } from "./dashboard.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 
-const draft = { rateRise: 0, incomeChange: 0, incomeStart: "", expense: 0, expenseMonth: "", monthlyImprovement: 0 };
+const defaults = { rateRise: 0, incomeChange: 0, incomeStart: "", expense: 0, expenseMonth: "", monthlyImprovement: 0 };
+const draft = { ...defaults };
+let openedId = "";
 const money = n => fmtCurrency0.format(n);
 const formatter = new Intl.DateTimeFormat("en-AU", { month: "short", year: "numeric", timeZone: "UTC" });
 const label = month => formatter.format(new Date(Date.UTC(month.year, month.month - 1, 1)));
@@ -78,9 +84,28 @@ export function renderCashStress(){
     (active ? '<details><summary>Month-by-month balances</summary>' + (difference == null ? '<p>Add a starting balance to compare monthly balances.</p>' :
       '<ul>' + trial.months.map((month, i) => '<li>' + escapeAttr(label(month)) + ' · ' + money(baseline.months[i].balance) +
         ' current, ' + money(month.balance) + ' with changes</li>').join("") + '</ul>') + '</details>' : '') +
+    savedWhatIfs(active) +
     '<p class="planning-note">Income changes apply from the selected month. Rates use the forecast’s interest-cost estimate from this month. This comparison is temporary.</p>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/projections">Compare long-term projections</button>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/retirement">Compare retirement and super</button></section>';
+}
+
+function savedWhatIfs(active){
+  const rows = state.cashWhatIfs || [];
+  const opened = rows.find(row => row.id === openedId);
+  if(!active && !rows.length) return "";
+  return '<section class="planning-saved" aria-label="Saved cash-flow what-ifs"><h3>Saved what-ifs</h3>' +
+    '<p>Reopened comparisons use your latest household figures. Timing stays relative to the month you reopen them.</p>' +
+    rows.map(row => '<article class="planning-suggestion"><h3>' + escapeAttr(row.name) +
+      (row === opened ? ' · Open' : '') + '</h3><div class="planning-actions">' +
+      '<button type="button" class="btn btn-sm" data-open-cash-what-if="' + escapeAttr(row.id) + '">Open</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" data-remove-cash-what-if="' + escapeAttr(row.id) +
+      '" aria-label="' + escapeAttr("Delete " + row.name) + '">Delete</button></div></article>').join("") +
+    (active ? '<form class="planning-fields" data-save-cash-what-if><label class="field">What-if name' +
+      '<input class="field-control" name="name" maxlength="60" required value="' + escapeAttr(opened?.name || "") + '"></label>' +
+      '<button type="submit" class="btn">' + (opened ? "Save a copy" : "Save what-if") + '</button>' +
+      (opened ? '<button type="submit" class="btn btn-ghost" value="update">Update saved what-if</button>' : '') + '</form>' : '') +
+    '</section>';
 }
 
 function responsesHtml(responses, months){
@@ -157,6 +182,54 @@ function redrawStress(){
 
 export function wireCashStress(){
   const root = document.getElementById("cashStress");
+  onStateReplaced(() => {
+    Object.assign(draft, defaults);
+    openedId = "";
+  });
+  root?.addEventListener("submit", event => {
+    if(!event.target.matches("[data-save-cash-what-if]")) return;
+    event.preventDefault();
+    if(!hasChanges()) return;
+    const name = String(new FormData(event.target).get("name") || "").trim();
+    const { controls } = stressComparison();
+    const { rateRise, incomeChange, incomeStart, expense, expenseMonth, monthlyImprovement } = controls;
+    if(!name || name.length > 60 || !validCashWhatIf(controls)) return;
+    const rows = state.cashWhatIfs || [];
+    const updating = event.submitter?.value === "update" && rows.some(row => row.id === openedId);
+    const id = updating ? openedId : genId("cashwhatif");
+    const record = { id, name, rateRise, incomeChange, incomeStart, expense, expenseMonth, monthlyImprovement };
+    if(storeCashWhatIfs(updating ? rows.map(row => row.id === id ? record : row) : [record, ...rows])){
+      openedId = id;
+      redrawStress();
+      showToast(updating ? "What-if updated" : "What-if saved");
+    }
+  });
+  root?.addEventListener("click", async event => {
+    const open = event.target.closest("[data-open-cash-what-if]");
+    const remove = event.target.closest("[data-remove-cash-what-if]");
+    if(!open && !remove) return;
+    const id = open?.dataset.openCashWhatIf || remove?.dataset.removeCashWhatIf;
+    const row = state.cashWhatIfs?.find(item => item.id === id);
+    if(!row) return;
+    if(open){
+      const { months } = stressComparison();
+      Object.assign(draft, {
+        rateRise: row.rateRise, incomeChange: row.incomeChange, expense: row.expense, monthlyImprovement: row.monthlyImprovement,
+        incomeStart: key(months[row.incomeStart]), expenseMonth: key(months[row.expenseMonth])
+      });
+      openedId = row.id;
+      redrawStress();
+      root.querySelector("#cashStressTitle")?.focus();
+      return;
+    }
+    if(await confirmDialog('Delete the saved what-if “' + row.name + '”?', { title: "Delete what-if", accept: "Delete", danger: true }) &&
+      storeCashWhatIfs(state.cashWhatIfs.filter(item => item.id !== id))){
+      if(openedId === id) openedId = "";
+      redrawStress();
+      root.querySelector("#cashStressTitle")?.focus();
+      showToast("What-if deleted");
+    }
+  });
   root?.addEventListener("submit", event => {
     if(!event.target.matches("[data-cash-stress]")) return;
     event.preventDefault();
@@ -182,7 +255,8 @@ export function wireCashStress(){
   root?.addEventListener("reset", event => {
     if(!event.target.matches("[data-cash-stress]")) return;
     event.preventDefault();
-    Object.assign(draft, { rateRise: 0, incomeChange: 0, expense: 0, incomeStart: "", expenseMonth: "", monthlyImprovement: 0 });
+    Object.assign(draft, defaults);
+    openedId = "";
     redrawStress();
   });
 }

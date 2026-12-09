@@ -155,3 +155,36 @@ test("monthlyCashFlowForecast smooths a Half-yearly item with no resolvable due 
   assert.equal(forecast.months.filter(function(m){ return m.items.length > 0; }).length, 0,
     "nothing to anchor on, so it falls back to the smoothed baseline like any other frequency");
 });
+
+test("expected spending and the full budget use the same dates and preserve legacy costs", () => {
+  resetState();
+  state.income = [{ what: "Salary", incomeType: "Net", amount: 3000, freq: "Monthly" }];
+  state.shared = [
+    { id: "regular", what: "Groceries", amount: 800, expectedSpend: 650, freq: "Monthly" },
+    { id: "zero", what: "Classes", amount: 60, expectedSpend: 0, freq: "Monthly" },
+    { id: "legacy", what: "Rent", amount: 1200, freq: "Monthly" },
+    { id: "pot", what: "Travel", amount: 150, expectedSpend: 0, freq: "Monthly", irregular: true },
+    { id: "annual", what: "Annual activities", amount: 400, expectedSpend: 100, freq: "Yearly", dueMonth: nextMonthNum() }
+  ];
+  const forecast = monthlyCashFlowForecast(12);
+  assert.equal(forecast.baselineNet, 1000);
+  assert.equal(forecast.reserveExpense, 150);
+  assert.equal(forecast.months[1].net, 900);
+  assert.equal(forecast.fullBudgetMonths[1].net, 390);
+  assert.deepEqual(forecast.months[1].items.map(item => item.amount), [100]);
+  assert.deepEqual(forecast.fullBudgetMonths[1].items.map(item => item.amount), [400]);
+  assert.equal(state.shared[0].amount, 800);
+  assert.equal(state.shared[1].expectedSpend, 0);
+});
+
+test("a lower scenario budget caps the expected amount without editing the original line", () => {
+  resetState();
+  state.scenarios.push("Lean");
+  state.home.Lean = [];
+  state.shared = [{ id: "classes", amount: 60, expectedSpend: 40, freq: "Monthly", scenarioOverrides: { Lean: 20 } }];
+  assert.equal(monthlyCashFlowForecast(1, "Test").baselineNet, -40);
+  const lean = monthlyCashFlowForecast(1, "Lean");
+  assert.equal(lean.baselineNet, -20);
+  assert.equal(lean.fullBudgetMonths, null);
+  assert.equal(state.shared[0].expectedSpend, 40);
+});

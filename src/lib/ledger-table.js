@@ -1,3 +1,4 @@
+import { supportsExpectedSpend } from "../calc/expectedspend.js";
 import { FREQS, CLASSES, MONTH_NAMES, DEDUCTION_LABELS, classWord } from "../constants.js";
 import { periodsOf, RESERVE_YEAR_BASES, resolveSharedAmount } from "../calc/ledger.js";
 import { fmtCurrency0, fmtCurrency2, fmtPercent1, localDateStr, fmtDate } from "./format.js";
@@ -13,7 +14,7 @@ export function ledgerFieldId(item, section, idx, surface, name){
 }
 // November 2026 (the owner's chosen form style): every row editor's field is a floating-label box, and an amount of
 // money is a money box ("1,250.50" — read with its separators by lib/validate.js).
-var MONEY_FIELDS = { "f-amount": 1, "a-amount": 1, "v-purchaseprice": 1, "f-potstart": 1 };
+var MONEY_FIELDS = { "f-amount": 1, "f-expectedspend": 1, "a-amount": 1, "v-purchaseprice": 1, "f-potstart": 1 };
 export function ledgerFields(item, section, idx, surface){
   var prefix = ledgerFieldId(item, section, idx, surface, "");
   return function(name, label, options, layout){
@@ -343,9 +344,9 @@ export function modernPlainRowHtml(item, idx, section, openState, opts){
         lead: "Essential means you'd still pay it if money got tight — a roof, food, power, getting to work, health, the pet's food and vet.",
         options: CLASSES.map(function(c){ return { value: c, label: classWord(c), sub: CLASS_SUBS[c] }; }) }) + '</div>'
     : field("f-class", "Essential or lifestyle", {type:"select",value:item.classification || "Needs",options:CLASSES.map(function(c){ return { value: c, label: classWord(c) }; })});
-  var spendField = opts.fieldScope === "budget" && opts.showClass ? '<div class="m-edit-field span3">' + pillsHtml({ id: cardsId + "f-irregular", name: cardsId + "f-irregular", label: "When does it get spent?", className: "f-irregular", cards: true,
+  var spendField = opts.fieldScope === "budget" && opts.showClass ? '<div class="m-edit-field span3">' + pillsHtml({ id: cardsId + "f-irregular", name: cardsId + "f-irregular", label: "What are you planning for?", className: "f-irregular", cards: true,
       value: item.irregular ? "setaside" : "monthly",
-      options: [{ value: "monthly", label: "Every month", sub: "Spent most months — counts against this month's budget" },
+      options: [{ value: "monthly", label: "Spending budget", sub: "For bills or day-to-day spending. You can set a separate amount you expect to use." },
         { value: "setaside", label: "Set aside", sub: "Lumpy — " + fmtCurrency0.format(monthly) + " a month goes into a pot, and spending comes out of it. Judged over the year, never against this month." }] }) + '</div>' +
     field("f-potstart", "In the pot today", {type:"number",value:item.potFrom ? item.potStart : "",placeholder:"0",
       help: item.potFrom ? "Said on " + fmtDate(item.potFrom, { year: true }) + "." : "What's already put by for it. Blank starts it empty at the start of its budget year."}, {hidden:!item.irregular, className:"f-potstart-field"}) : "";
@@ -360,11 +361,15 @@ export function modernPlainRowHtml(item, idx, section, openState, opts){
   var accountField = field("f-account", "Account", {value:item.account || "",attrs:{list:"acctSuggestions"}}, {className:opts.showClass ? "span3" : ""});
   var logField = opts.showLog ? '<div class="m-edit-field span2"><span class="field-label">Record a change</span>' + logControlsHtml(section, idx, item) + '</div>' : "";
   var rentLineField = String(section || "").indexOf("propexp:") === 0 && rentLinesProvider ? rentLineFieldHtml(item,field) : "";
+  var planningFields =
+    field("f-amount", spendField ? "Budget amount" : "Amount", {type:"number",value:item.amount,attrs:{step:"0.01"},help:opts.amountHelp || ""}) +
+    field("f-freq", "Frequency", {type:"select",value:item.freq,options:choices(FREQS)}) +
+    (spendField ? field("f-expectedspend", "Expected spend (optional)", {type:"number",value:item.expectedSpend ?? "",attrs:{step:"0.01"},
+      help:"Use the same frequency as the budget amount. Leave blank to forecast the full budget."},
+      {hidden:!supportsExpectedSpend(item), className:"f-expectedspend-field span3"}) : "");
   var fieldsHtml = (opts.leadFieldsHtml || "") +
     field("f-what", "Item name", {value:item.what || ""}, {className:"span3"}) +
-    classField + spendField + categoryField +
-    field("f-amount", "Amount", {type:"number",value:item.amount,attrs:{step:"0.01"},help:opts.amountHelp || ""}) +
-    field("f-freq", "Frequency", {type:"select",value:item.freq,options:choices(FREQS)}) +
+    (spendField ? spendField + planningFields + classField + categoryField : classField + categoryField + planningFields) +
     accountField + rentLineField + logField + (opts.extraFieldsHtml || "");
   var flexField = opts.showClass ? field("f-flexkind", "Counts as", {type:"select",value:item.flexKind || "",options:[["","Worked out"],["fixed","Fixed bill"],["flex","Flexible"],["nonmonthly","Non-monthly"]].map(function(o){return {value:o[0],label:o[1]};}),help:"Where this line sits when Budget is grouped Flexible."}) : "";
   var moreOptionsHtml = '<details class="row-more-options"><summary>More options</summary><div class="m-edit-grid" style="margin-top:8px">' + flexField + timingFieldsHtml(item, section, idx, opts.fieldScope, { noIrregular: !!spendField }) + '</div></details>';

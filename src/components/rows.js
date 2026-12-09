@@ -1,3 +1,4 @@
+import { supportsExpectedSpend } from "../calc/expectedspend.js";
 import { rowModal } from "../lib/rowmodal.js";
 // ---------------- A row's editor and the ledgers' edits, wired (v3.206.1, item 237) ----------------
 //
@@ -106,6 +107,7 @@ var SAVED_VALUE;
 function savedValues(){
   if(!SAVED_VALUE) SAVED_VALUE = {
     "f-amount": function(it){ return it.amount; },
+    "f-expectedspend": function(it){ return it.expectedSpend; },
     "f-sacrificevalue": function(it){ return it.sacrificeValue; },
     "f-deductpct": function(it){ return it.deductiblePct == null ? 100 : it.deductiblePct; }
   };
@@ -183,6 +185,12 @@ function onLedgerInput(e){
   // #263: an amount is saved only when it reads — cleared to retype, or not a number, it stays as it was and says
   // why, instead of becoming $0. A negative is allowed, as before (docs/design/validation.md).
   else if(e.target.classList.contains("f-amount")){ var amountRead = readField(e.target, RULES.amount); if(!amountRead || item.amount === amountRead.value) return; item.amount = amountRead.value; }
+  else if(e.target.classList.contains("f-expectedspend")){
+    if(!supportsExpectedSpend(item)) return;
+    const result = readField(e.target, { min: 0, max: Number(item.amount), range: "Enter an amount from zero up to the budget amount." });
+    if(!result || (item.expectedSpend ?? null) === result.value) return;
+    if(result.value == null) delete item.expectedSpend; else item.expectedSpend = result.value;
+  }
   else if(e.target.classList.contains("f-person")){ item.person = e.target.value; structural = true; }
   else if(e.target.classList.contains("f-incometype")){ item.incomeType = e.target.value; structural = true; }
   else if(e.target.classList.contains("f-superincluded")){ item.superMode = e.target.value; }
@@ -243,6 +251,9 @@ function onLedgerInput(e){
   else if(e.target.classList.contains("f-dueday")){ var dd = parseInt(e.target.value, 10); item.dueDay = dd >= 1 && dd <= 31 ? dd : null; }
   else if(e.target.classList.contains("f-reserveyear")) item.reserveYear = e.target.value;
   else return;
+
+  const expectedField = tr.querySelector(".f-expectedspend-field");
+  if(expectedField) expectedField.hidden = !supportsExpectedSpend(item);
 
   if(e.target.classList.contains("f-amount") || e.target.classList.contains("f-freq")){
     // Scenario-resolved, matching what the renderer puts there — otherwise editing the default

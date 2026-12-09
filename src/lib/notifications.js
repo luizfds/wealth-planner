@@ -403,14 +403,14 @@ function budgetSuggestionNotification(){
   var today = todayStr();
   var b = null;
   try { b = proposeHouseholdBudget(state, currentScenario(), today); } catch(e){ return []; }
-  if(!b || !b.ready || !(b.proposals || []).length) return [];
+  if(!b || (!b.proposals.length && !b.reviews.length)) return [];
   if(shouldShowSetup(state, { budget: b, today: today })) return [];
   var n = b.proposals.length;
-  var key = b.proposals.map(function(p){ return p.key; }).sort().join("|");
+  var key = b.proposals.concat(b.reviews).map(function(p){ return p.key; }).sort().join("|");
   var hash = 0; for(var i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
   return [{ id: "budgetsuggest:" + n + ":" + (hash >>> 0).toString(36), type: "budgetsuggest", severity: "info",
-    title: n + " budget line" + (n === 1 ? "" : "s") + " suggested from your spending",
-    detail: "Choose which lines to add in Money → Budget → Build from what you’ve spent.", date: today, page: "expenses", sub: "budget" }];
+    title: n ? n + " budget line" + (n === 1 ? "" : "s") + " suggested from your spending" : "Review purchases for your budget",
+    detail: "Open Money → Budget → Build from what you’ve spent to see the evidence.", date: today, page: "expenses", sub: "budget" }];
 }
 
 // ---------------- The year in review is ready (#396) ----------------

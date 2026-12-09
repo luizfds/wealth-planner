@@ -21,7 +21,7 @@ function tx(){
 const lines = [{ id: "power", what: "Power", category: "Utilities" }];
 
 test("steady payees get their own line; everyday spending one per category; the rest left out", () => {
-  const r = proposeBudget(tx(), lines, "2026-09-30");
+  const r = proposeBudget(tx(), lines, "2026-10-01");
   assert.equal(r.ready, true);
   const by = Object.fromEntries(r.proposals.map(p => [p.what, p]));
   assert.equal(by["Streambox"].kind, "steady");
@@ -36,18 +36,39 @@ test("steady payees get their own line; everyday spending one per category; the 
 });
 
 test("not before three months, and a category already budgeted is skipped", () => {
-  assert.equal(proposeBudget(tx().filter(t => t.date >= "2026-08"), lines, "2026-09-30").ready, false);
-  const r = proposeBudget(tx(), lines.concat([{ id: "eat", what: "Dining", category: "Eating out" }]), "2026-09-30");
+  assert.equal(proposeBudget(tx().filter(t => t.date >= "2026-08"), lines, "2026-10-01").ready, false);
+  const r = proposeBudget(tx(), lines.concat([{ id: "eat", what: "Dining", category: "Eating out" }]), "2026-10-01");
   assert.ok(!r.proposals.some(p => p.what === "Eating out"));
 });
 
 test("applying adds the lines and links their transactions", () => {
   const st = { shared: [], transactions: tx() };
-  const r = proposeBudget(st.transactions, [], "2026-09-30");
+  const r = proposeBudget(st.transactions, [], "2026-10-01");
   const made = applyBudgetProposals(st, r.proposals, (() => { let i = 0; return () => "L" + (++i); })());
   assert.equal(st.shared.length, made.length);
   const sb = made.find(l => l.what === "Streambox");
   assert.equal(st.transactions.filter(t => t.linkedExpenseId === sb.id).length, 5);
   assert.match(budgetFromHistoryHtml(r), /Add \d+ lines/);
   assert.match(budgetFromHistoryHtml({ ready: false, proposals: [] }), /section-empty/);
+});
+
+test("sparse purchases stay review-only even with unrelated banking history", () => {
+  const purchases = [{ id: "s1", date: "2026-08-12", what: "Example workshop", amount: 240 },
+    { id: "s2", date: "2026-09-12", what: "Example workshop", amount: 120 }];
+  const r = proposeBudget(tx().concat(purchases), lines, "2026-10-01");
+  assert.ok(!r.proposals.some(p => p.txIds.includes("s1")));
+  const review = r.reviews.find(p => p.key.includes("workshop"));
+  assert.deepEqual([review.total, review.count, review.last], [360, 2, "2026-09-12"]);
+  const html = budgetFromHistoryHtml(proposeBudget(purchases, [], "2026-10-01"));
+  assert.match(html, /Review purchases \(1\)/);
+  assert.doesNotMatch(html, /data-bh-apply|a year/);
+});
+
+test("variable estimates use their own observed months and leave out the current partial month", () => {
+  const purchases = [
+    ["2026-04-03", 60], ["2026-06-07", 90], ["2026-09-20", 120], ["2026-10-01", 1000]
+  ].map(([date, amount], i) => ({ id: "p" + i, date, amount, what: "Example pottery" }));
+  const r = proposeBudget(tx().concat(purchases), lines, "2026-10-03");
+  const p = r.proposals.find(p => p.txIds.includes("p0"));
+  assert.deepEqual([p.amount, p.months, p.txIds], [90, 3, ["p0", "p1", "p2"]]);
 });

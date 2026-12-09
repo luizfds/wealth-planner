@@ -1349,6 +1349,9 @@
   .bh-name small, .bh-amt small{ display:block; font-weight:400; font-size:var(--fs-xs); color: var(--ink-soft); }
   .bh-amt{ text-align:right; font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight:600; }
   .bh-actions{ display:flex; gap:12px; align-items:center; margin-top:10px; }
+  .bh-reviews{ margin-top:12px; }
+  .bh-reviews summary{ cursor:pointer; padding:8px 0; }
+  .bh-reviews .bh-row{ grid-template-columns:minmax(0,1fr) auto; cursor:default; }
   .slip-read{ margin-top:10px; display:flex; flex-direction:column; gap:8px; }
   .slip-pick{ align-self:flex-start; cursor:pointer; }
   .slip-paste textarea{ width:100%; margin:6px 0; font-family: var(--font-num); }

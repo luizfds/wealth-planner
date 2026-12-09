@@ -34,7 +34,11 @@ export function typicalMonthly(line, transactions, today, planMonthly){
   });
   var total = Object.keys(byMonth).reduce(function(s, m){ return s + byMonth[m]; }, 0);
   var monthsOver = planMonthly != null ? Object.keys(byMonth).filter(function(m){ return byMonth[m] > planMonthly + 0.5; }).length : 0;
-  return { monthly: months ? Math.round(total / months * 100) / 100 : 0, months: months, monthsSpent: paidMonths.size, monthsOver: monthsOver, recent: paidMonths.has(end) || paidMonths.has(addMonths(end, -1)) };
+  var recentStart = addMonths(end, -2);
+  var recentMonthly = months >= 3 ? Math.round(Object.keys(byMonth).filter(m => m >= recentStart)
+    .reduce((sum, m) => sum + byMonth[m], 0) / 3 * 100) / 100 : null;
+  var recentMonthsSpent = [...paidMonths].filter(m => m >= recentStart).length;
+  return { monthly: months ? Math.round(total / months * 100) / 100 : 0, months: months, monthsSpent: paidMonths.size, monthsOver: monthsOver, from, end, recentMonthly, recentMonthsSpent, recent: paidMonths.has(end) || paidMonths.has(addMonths(end, -1)) };
 }
 
 // [{ id, what, classification, irregular, freq, planMonthly, typical, months, far, diff, amount, note }], furthest first.

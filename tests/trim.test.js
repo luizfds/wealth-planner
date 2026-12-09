@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { spendingDrift, spendingDriftKey, trimReport, isFlexible, leanLevel, setLeanLevel, leanEffect } from "../src/calc/trim.js";
+import { payPerUseKey, spendingDrift, spendingDriftKey, trimReport, isFlexible, leanLevel, setLeanLevel, leanEffect } from "../src/calc/trim.js";
 import { trimHtml } from "../src/components/trim.js";
 
 // Trim (v3.100.0), invented household.
@@ -104,4 +104,41 @@ test("spending comparisons use completed months for the line and require recent,
   log("refunds", ["2026-08-05", "2026-09-05", "2026-10-05"], -50);
   const drift = spendingDrift(trimReport({ state, today: "2026-12-05" }));
   assert.deepEqual(drift.map(x => [x.id, x.suggested, x.months, x.monthsSpent]), [["started", 180, 3, 3]]);
+});
+
+test("repeated matching debits ask for review instead of increasing the budget", () => {
+  const line = { id: "classes", what: "Exercise classes", amount: 30, freq: "Monthly", billKind: "spending" };
+  const transactions = ["2026-07-07", "2026-08-07", "2026-09-07", "2026-10-07", "2026-11-07"].flatMap((date, i) =>
+    [0, 1].map(copy => ({ id: "x" + i + copy, date, amount: 45, account: "Example account", what: "Example activity", linkedExpenseId: line.id })));
+  const report = trimReport({ state: { shared: [line], transactions }, today: "2026-12-05" });
+  assert.deepEqual(report.under, []);
+  assert.deepEqual(report.reviews.map(row => [row.id, row.count, row.dates]), [["classes", 5, 5]]);
+  assert.deepEqual([report.reviews[0].typicalPayment, report.reviews[0].last], [45, "2026-11-07"]);
+  const accepted = trimReport({ state: { shared: [line], transactions, tidyOk: { [payPerUseKey(line.id)]: true } }, today: "2026-12-05" });
+  assert.deepEqual(spendingDrift(accepted), []);
+  assert.deepEqual(accepted.reviews, []);
+  assert.equal(line.amount, 30);
+  assert.equal(transactions.length, 10);
+  const occasional = trimReport({ state: { shared: [line], transactions: transactions.slice(1).filter((_, i) => i < 2 || i % 2 === 0) }, today: "2026-12-05" });
+  assert.deepEqual(occasional.reviews, []);
+});
+
+test("a proposed increase requires support from recent spending on regular budget lines", () => {
+  const shared = [{ id: "supplies", what: "Household supplies", amount: 100, freq: "Monthly", billKind: "spending" }];
+  const months = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"];
+  const transactions = months.map((m, i) => ({ linkedExpenseId: "supplies", date: "2026-" + m + "-15", amount: i < 8 ? 500 : 80 }));
+  assert.deepEqual(trimReport({ state: { shared, transactions }, today: "2026-12-05" }).under, []);
+  transactions.slice(-3).forEach(row => { row.amount = 175; });
+  const [suggestion] = trimReport({ state: { shared, transactions }, today: "2026-12-05" }).under;
+  assert.equal(suggestion.suggested, 175);
+  assert.equal(suggestion.months, 3);
+});
+
+test("costs with a recent gap can prompt a usage review even without matching debits", () => {
+  const line = { id: "drop-in", what: "Drop-in activity", amount: 20, freq: "Monthly", billKind: "spending" };
+  const transactions = ["2026-07-07", "2026-08-16", "2026-09-12", "2026-10-20"].map((date, i) =>
+    ({ id: "drop-in-" + i, date, amount: 100 + 10 * i, linkedExpenseId: line.id }));
+  const report = trimReport({ state: { shared: [line], transactions }, today: "2026-12-05" });
+  assert.deepEqual(spendingDrift(report), []);
+  assert.deepEqual(report.reviews, [{ id: line.id, what: line.what, last: "2026-10-20", typicalPayment: 115 }]);
 });

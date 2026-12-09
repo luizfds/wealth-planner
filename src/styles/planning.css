@@ -122,3 +122,8 @@
     gap: .35rem;
   }
 }
+
+#savedWhatIfComparison .planning-table th,
+#savedWhatIfComparison .planning-table td {
+  overflow-wrap: anywhere;
+}

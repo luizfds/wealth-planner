@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { setAccountBalance } from "../src/calc/accounts.js";
 import { state } from "../src/state.js";
 import { bankBalanceReview, recordBankStatement, setBankStatement, monthReview, reviewMonth, statementInMonth, setStatementAmount, markReviewed, shiftMonth } from "../src/calc/monthreview.js";
+import { cardStatementSnapshot, setCardStatement } from "../src/calc/cardstatement.js";
 import { budgetActualReport, reportCsvRows } from "../src/calc/reports.js";
 
 // Monthly review (v3.54.0), invented household.
@@ -139,5 +140,66 @@ test("a bank file can supply an independent opening balance before the first inc
     assert.deepEqual(bank.opening, { date:"2026-09-20", balance:1000 });
     assert.equal(bank.calculated, 700);
     assert.equal(bank.gap, 100);
+  });
+});
+
+test("imported card reviews use statement rows, exclude repayments and flag unmatched ledger entries", () => {
+  withState(items => {
+    const card = state.accounts[0];
+    card.id = "card";
+    const [dayBefore, priorCycleDay, day, refund, payment] = ["2025-03-14","2025-03-15","2025-03-16","2025-03-20","2025-03-24"];
+    const row = (date, amount, description, direction = "debit") => ({ date, amount, description, direction });
+    const statement = cardStatementSnapshot({ start:day, end:"2025-04-14" }, [
+      row(dayBefore, 70, "Workshop"), row(day, 130, "Grocer"),
+      row(refund, 10, "Workshop Refund", "credit"), row(payment, 10, "Payment received", "credit")
+    ]);
+    setStatementAmount("2025-04", card.name, 900);
+    const saved = setCardStatement(state, "2025-04", card.id, statement);
+    state.transactions = [
+      { date:dayBefore, amount:70, what:"Workshop", account:card.name },
+      { date:priorCycleDay, amount:100, what:"Prior cycle", account:card.name },
+      { date:day, amount:100, what:"One share", bankWhat:"Grocer", splitGroup:"a", account:card.name },
+      { date:day, amount:30, what:"Other share", bankWhat:"Grocer", splitGroup:"a", account:card.name },
+      { date:refund, amount:-10, what:"Workshop Refund", account:card.name },
+      { date:payment, amount:8, what:"Unmatched", account:card.name }
+    ];
+    const review = () => monthReview("2025-04", { items }).statements[0];
+    assert.deepEqual([review().start, review().from, review().statement, review().logged, review().gap],
+      [day,dayBefore,190,190,0]);
+    assert.deepEqual(review().extras.map(tx => tx.what), ["Unmatched"]);
+    state.transactions.splice(4, 1);
+    assert.equal(review().missing, 1);
+    assert.equal(review().gap, -10);
+    setStatementAmount("2025-04", card.name, 195);
+    assert.equal(review().statement, 195);
+    setStatementAmount("2025-04", card.name, "");
+    assert.equal(review().statement, 190);
+    setCardStatement(state, saved.ym, saved.accountId, saved.before, saved.end);
+    assert.equal(review().statement, 900);
+  });
+});
+
+test("two statements for the same card can close in one month and keep their own totals", () => {
+  withState(items => {
+    const card = state.accounts[0];
+    card.id = "card";
+    const ym = "2025-04", first = { start:"2025-03-02", end:"2025-04-01", entries:null };
+    const second = { start:"2025-04-02", end:"2025-04-30", entries:null, manualDates:true };
+    state.transactions = [
+      { date:"2025-03-20", amount:150, account:card.name },
+      { date:"2025-04-02", amount:90, account:card.name }
+    ];
+    setCardStatement(state, ym, card.id, second);
+    const saved = setCardStatement(state, ym, card.id, first);
+    card.statementStartDay = 22;
+    const rows = () => monthReview(ym, { items }).statements;
+    assert.deepEqual(rows().map(r => [r.start, r.end, r.logged, r.statement]), [
+      [first.start, first.end, 150, null], [second.start, second.end, 90, null]
+    ]);
+    setStatementAmount(ym, card.name, 150, first.end);
+    setStatementAmount(ym, card.name, 95, second.end);
+    assert.deepEqual(rows().map(r => [r.statement, r.gap]), [[150,0],[95,5]]);
+    setCardStatement(state, ym, card.id, saved.before, first.end);
+    assert.deepEqual(rows().map(r => [r.end, r.statement]), [[second.end,95]]);
   });
 });

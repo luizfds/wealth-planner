@@ -1,3 +1,4 @@
+import { validCardStatement } from "./calc/cardstatement.js";
 import { validUsageBasis } from "./calc/expectedspend.js";
 import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
 import { genId, randomIdSuffix } from "./lib/ids.js";
@@ -1182,6 +1183,26 @@ export var MIGRATION_STEPS = [
       const once = line.usageOnce;
       if(once && (!validUsageBasis(once, line.freq) || !["Weekly", "Fortnightly", "Monthly"].includes(line.freq) ||
         !/^\d{4}-(0[1-9]|1[0-2])$/.test(once.month))) delete line.usageOnce;
+    }
+  } },
+  { n: 62, name: "imported credit card statements by closing date", run: function(s){
+    for(const [ym, review] of Object.entries(s.monthReviews || {})){
+      if(!review?.cardStatements) continue;
+      const accounts = [];
+      for(const [id, saved] of Object.entries(review.cardStatements)){
+        if(!id.trim()) continue;
+        const byEnd = new Map();
+        for(const statement of Array.isArray(saved) ? saved : [saved]){
+          if(!validCardStatement(statement, ym)) continue;
+          const record = { start:statement.start, end:statement.end, entries:statement.entries ?? null };
+          if(statement.manualDates === true) record.manualDates = true;
+          if(Number.isFinite(statement.override)) record.override = statement.override;
+          if(byEnd.get(record.end)?.entries && !record.entries) continue;
+          byEnd.set(record.end, record);
+        }
+        if(byEnd.size) accounts.push([id, [...byEnd.values()].sort((a,b) => a.end.localeCompare(b.end))]);
+      }
+      review.cardStatements = Object.fromEntries(accounts);
     }
   } }
 ];

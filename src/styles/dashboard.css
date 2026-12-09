@@ -393,6 +393,9 @@
 .mr-statement{ grid-template-columns:minmax(0,1fr) auto auto; }
 .mr-stmt-in{ display:flex; align-items:center; gap:4px; font-size:var(--fs-xs); color:var(--ink-soft); }
 .mr-stmt-in input{ width:100px; }
+.mr-card-evidence{ grid-column:1 / -1; }
+.mr-card-evidence small{ display:block; }
+.mr-card-evidence ul{ margin:4px 0; padding-inline-start:18px; overflow-wrap:anywhere; }
 .mr-statement > [data-sv]{ grid-column:1 / -1; justify-self:start; }
 .mr-bank{ margin:12px 0; }
 .mr-bank h4{ margin:0 0 6px; }

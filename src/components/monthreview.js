@@ -51,7 +51,7 @@ function anyReviewDone(){ return Object.keys(state.monthReviews || {}).some(func
 function stepStatus(key, r, balances, bank, plan, waiting){
   if(key === "plan") return plan && plan.attention ? "todo" : "ok";
   if(key === "income") return !r.income.length ? "skip" : r.missingIncome ? "todo" : "ok";
-  if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(function(s){ return s.gap == null || s.gap !== 0; }) ? "todo" : "ok";
+  if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(function(s){ return s.gap == null || s.gap !== 0 || s.missing || s.extras?.length; }) ? "todo" : "ok";
   if(key === "balances"){
     if(bank.some(b => b.statement && b.gap !== 0) || balances.some(b => b.stale)) return "todo";
     return balances.length || bank.some(b => b.statement) ? "ok" : "skip";
@@ -147,13 +147,29 @@ export function monthReviewHtml(ym, today){
         (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
     }).join("") + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
   } else if(key === "cards"){
-    body = r.statements.length ? '<p class="mr-lede">Enter the total of purchases minus refunds for each card cycle. Check any difference against the statement.</p><div class="mr-rows">' + r.statements.map(function(st){
-      var gap = st.gap == null ? '<small>waiting for the total</small>'
-        : st.gap === 0 ? '<span class="mr-tick" aria-label="Matches">✓</span>'
-        : '<small class="' + (st.gap > 0 ? "warn" : "") + '">' + fmtCurrency2.format(Math.abs(st.gap)) + (st.gap > 0 ? ' not logged yet' : ' more logged than billed') + '</small>';
-      return '<div class="mr-row mr-statement"><span>' + escapeAttr(st.account) + '<small>' + escapeAttr(fmtDate(st.start)) + ' – ' + escapeAttr(fmtDate(st.end)) + ' · ' + fmtCurrency2.format(st.logged) + ' logged</small></span>' +
-        '<label class="mr-stmt-in">Statement $<input class="field-control" type="number" step="0.01" min="0" data-mr-statement="' + escapeAttr(st.account) + '" value="' + (st.statement != null ? st.statement : "") + '" aria-label="' + escapeAttr(st.account) + ' statement total"></label>' + gap + (st.gap ? statementTransactions(st.account, st.start, st.end) : '') + '</div>';
-    }).join("") + '</div>' + (r.statements.some(function(s){ return s.gap > 0; }) ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import the statement</button>' : '')
+    body = r.statements.length ? '<p class="mr-lede">Import a card statement to check it here. You can also enter the total of purchases minus refunds.</p><div class="mr-rows">' + r.statements.map(function(st){
+      const extras = st.extras || [];
+      const needsReview = st.gap || st.missing || extras.length;
+      var gap = st.gap == null ? '<small>Waiting for the total</small>'
+        : !needsReview ? '<span class="mr-tick" aria-label="Matches">✓</span>'
+        : st.gap ? '<small class="warn">' + fmtCurrency2.format(Math.abs(st.gap)) +
+          (st.verified ? ' difference in matched charges' : st.gap > 0 ? ' not logged yet' : ' more logged than billed') + '</small>' : '';
+      const extraText = extras.length ? '<small>' + extras.length + (extras.length === 1 ? ' logged item needs checking' : ' logged items need checking') +
+        '. These may appear on another statement.</small><ul>' + extras.slice(0, 3).map(tx =>
+          '<li>' + escapeAttr(fmtDate(tx.date)) + ' · ' + escapeAttr(tx.what || tx.bankWhat || "Transaction") + ' · ' +
+          fmtCurrency2.format(tx.amount) + '</li>').join("") + '</ul>' : "";
+      return '<div class="mr-row mr-statement"><span>' + escapeAttr(st.account) + '<small>' + escapeAttr(fmtDate(st.start)) + ' – ' +
+        escapeAttr(fmtDate(st.end)) + (st.imported ? ' · ' : ' estimated · ') + fmtCurrency2.format(st.logged) + (st.verified ? ' matched to statement' : ' logged') +
+        '</small></span><label class="mr-stmt-in">Statement $<input class="field-control" type="number" step="0.01"' + (st.imported ? '' : ' min="0"') +
+        ' data-mr-statement="' + escapeAttr(st.account) + '"' + (st.imported ? ' data-mr-card-end="' + escapeAttr(st.end) + '"' : '') +
+        ' value="' + (st.statement != null ? st.statement : "") + '" aria-label="' +
+        escapeAttr(st.account) + ' statement total' + (st.imported ? ', closing ' + escapeAttr(fmtDate(st.end)) : '') + '"></label>' + gap +
+        (st.imported ? '<div class="mr-card-evidence"><small>' + (st.manualDates ? 'Dates confirmed during import' : 'Dates from the imported PDF') +
+          (st.gap === 0 && !needsReview ? (st.verified ? ' · Matches statement' : ' · Totals agree') : '') + '</small>' +
+          (!st.verified ? '<small>Logged total uses transaction dates.' + (st.statement == null ? ' Enter the statement total to compare.' : '') + '</small>' : '') +
+          (st.missing ? '<small>' + st.missing + (st.missing === 1 ? ' statement item still unmatched' : ' statement items still unmatched') + '</small>' : '') +
+          extraText + '</div>' : '') + (needsReview ? statementTransactions(st.account, st.from || st.start, st.end) : '') + '</div>';
+    }).join("") + '</div><button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import a card statement</button>'
       : '<p class="mr-lede">No credit cards set up — add one on Accounts to reconcile its statement here.</p>';
   } else if(key === "balances"){
     var stale = balances.filter(function(b){ return b.stale; });

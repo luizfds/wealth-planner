@@ -91,3 +91,21 @@ export const LOAN_STATEMENT_CSV = "Date,Description,Amount,Balance\n" +
   "30/09/2026,Interest Charge,-2201.75,-450707.25\n" +
   "15/10/2026,Repayment,2950.00,-447757.25\n" +
   "31/10/2026,Interest Charge,-2260.30,-450017.55\n";
+
+// A printed card cycle with a delayed posting, a refund and a repayment.
+export function cardCyclePdf(){
+  return statementPdf([
+    ["Example Card", "Credit limit"],
+    ["", "", "", "", "Closing Balance"],
+    ["", "", "", "", "280.00"],
+    ["", "Statement From", "Statement To", "", "Opening Balance"],
+    ["30", "16 Mar 25", "14 Apr 25", "", "100.00"],
+    ["", "", "New Purchases", "Fees"],
+    ["", "", "200.00", "0.00"],
+    ["Date", "Description", "Debit", "Credit"],
+    ["14 Mar 25", "Example Workshop", "70.00"],
+    ["16 Mar 25", "Example Grocer", "130.00"],
+    ["20 Mar 25", "Example Workshop Refund", "", "10.00"],
+    ["24 Mar 25", "Payment received", "", "10.00"]
+  ]);
+}

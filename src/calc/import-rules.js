@@ -375,6 +375,7 @@ var TRANSFER_WORDS = /\b(transfer|tfr|xfer|internal|payment.{0,15}thank ?you|pay
 // account in the app, so these are matched by what they say, and the other account comes from the
 // account types (the household's one card) or from where earlier payments to this card came from.
 var CARD_PAID = /\b(payment.{0,15}thank ?you|payment received|autopay|direct debit payment|bpay payment|card payment)\b/;
+export function isCardRepayment(description){ return CARD_PAID.test(normaliseDescription(description)); }
 var PAYING_A_CARD = /\b(cards?|credit card|amex|mastercard)\b/;
 function usualPayer(card, transfers){
   var count = {};

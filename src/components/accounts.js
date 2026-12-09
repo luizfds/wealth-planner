@@ -1,3 +1,4 @@
+import { latestCardStatement } from "../calc/cardstatement.js";
 import { state } from "../state.js";
 import { ACCOUNT_TYPES, accountTypeLabel, accountSourceOptions, accountBalance, accountsOverview, cashBalanceRecords, isOwedType, isAgentType, rolledBalance } from "../calc/accounts.js";
 import { categorySeries, observationDates } from "../calc/history.js";
@@ -97,7 +98,9 @@ export function accountRowHtml(a, idx, today){
   if(bal.date) sub.push(rolled.count ? shortDate(bal.date) + " balance + " + rolled.count + " since" : "updated " + shortDate(bal.date));
   if(a.type === "credit"){
     var c = currentStatementCycle(a.statementStartDay || 1, today);
-    sub.push("cycle " + shortDate(c.start) + "–" + shortDate(c.end));
+    const imported = latestCardStatement(state, a.id);
+    sub.push(imported ? "Last statement " + shortDate(imported.start) + "–" + shortDate(imported.end) :
+      "Estimated cycle " + shortDate(c.start) + "–" + shortDate(c.end));
     if(Number(a.limit) > 0) sub.push(fmtCurrency0.format(Math.max(0, Number(a.limit) - (bal.balance || 0))) + " of " + fmtCurrency0.format(Number(a.limit)) + " available");
   }
   var stale = bal.balance != null && age != null && age > 35;
@@ -123,7 +126,7 @@ export function accountRowHtml(a, idx, today){
         '<label class="acct-field"><span>Type</span><select class="acct-mgmt-type field-control" data-acct-index="' + idx + '" aria-label="Account type">' +
           ACCOUNT_TYPES.map(function(t){ return '<option value="' + t.key + '"' + (a.type === t.key ? " selected" : "") + '>' + t.label + '</option>'; }).join("") + '</select></label>' +
         (a.type === "credit"
-          ? '<label class="acct-field"><span>Cycle starts on day</span><input type="number" min="1" max="28" step="1" class="acct-mgmt-day field-control" data-acct-index="' + idx + '" value="' + (a.statementStartDay || 1) + '" aria-label="Statement start day (1-28)"></label>' +
+          ? '<label class="acct-field"><span>Typical cycle starts on day</span><input type="number" min="1" max="28" step="1" class="acct-mgmt-day field-control" data-acct-index="' + idx + '" value="' + (a.statementStartDay || 1) + '" aria-label="Statement start day (1-28)"></label>' +
             '<label class="acct-field"><span>Limit $</span><input type="number" min="0" step="100" class="acct-mgmt-limit field-control" data-acct-index="' + idx + '" value="' + (a.limit != null ? a.limit : "") + '" placeholder="optional" aria-label="Credit limit"></label>' +
             // v3.139.0: paid in full by direct debit — the repayment is then taken as made on its day.
             '<label class="acct-field"><span>Paid in full by direct debit from</span><select class="acct-mgmt-autopay field-control" data-acct-index="' + idx + '" aria-label="Paid in full by direct debit from">' +

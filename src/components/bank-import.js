@@ -1,3 +1,4 @@
+import { cardStatementSnapshot, cardStatementTotal, cardStatementsInMonth, validCardPeriod, setCardStatement } from "../calc/cardstatement.js";
 import { genId as defaultId } from "../lib/ids.js";
 import { eventPaymentSchedule } from "../calc/liquidity.js";
 import { canReviewBankBalance, recordBankStatement, setBankStatement } from "../calc/monthreview.js";
@@ -157,7 +158,7 @@ export function reparseBankImportYear(year){
   return rebuildBankImport(parsed, bankImport.fileName, parsedRows, bankImport.account, bankImport.matchChoices, {
     delimiter: ",",
     encoding: bankImport.encoding, encodingGuessed: bankImport.encodingGuessed,
-    statement: bankImport.statement, statementRows: bankImport.statementRows, yearAssumed: year,
+    statement: bankImport.statement, statementRows: bankImport.statementRows, yearAssumed: year, cardPeriod:bankImport.cardPeriod,
     setBalance: bankImport.setBalance,
     propertyPayments: bankImport.propertyPayments, receiptSelections: bankImport.receiptSelections,
     draftId: bankImport.draftId, draftFromInbox: bankImport.draftFromInbox
@@ -293,6 +294,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
     encoding: meta?.encoding ?? previous?.encoding ?? "UTF-8",
     encodingGuessed: meta?.encodingGuessed ?? previous?.encodingGuessed ?? false,
     statement: meta?.statement ?? previous?.statement ?? null,
+    cardPeriod: meta?.cardPeriod ?? previous?.cardPeriod ?? null,
     statementRows: meta?.statementRows ?? previous?.statementRows ?? null,
     yearAssumed: meta?.yearAssumed ?? previous?.yearAssumed ?? null,
     reviewSavedPdfDates: meta?.reviewSavedPdfDates ?? previous?.reviewSavedPdfDates ?? false,
@@ -585,7 +587,7 @@ export function saveBankReviewDraft(fromInbox = false){
   const draft = { version:1, id:genId("bankdraft"), fileName:bankImport.fileName, rows:bankImport.rawRows,
     account:bankImport.account, dateOrder:bankImport.parsed.dateOrder, setBalance:bankImport.setBalance,
     fromInbox:!!(fromInbox || bankImport.draftFromInbox),
-    statement:bankImport.statement, yearAssumed:bankImport.yearAssumed, reviewSavedPdfDates:bankImport.reviewSavedPdfDates,
+    statement:bankImport.statement, cardPeriod:bankImport.cardPeriod, yearAssumed:bankImport.yearAssumed, reviewSavedPdfDates:bankImport.reviewSavedPdfDates,
     matchChoices:[...bankImport.matchChoices],
     propertyPayments:[...bankImport.propertyPayments],
     receiptSelections:[...bankImport.receiptSelections],
@@ -654,7 +656,7 @@ export function resumeBankReviewDraft(id){
     Array.isArray(entry) && typeof entry[0] === "string" && entry[1]?.target && ["match","new","skip"].includes(entry[1].action)));
   const statement = draft.statement ?? null;
   rebuildBankImport(parsed, draft.fileName, draft.rows, account, savedMatches, {
-    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed,
+    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed, cardPeriod:draft.cardPeriod,
     // Older PDF drafts kept the parsed dates but no information about how they were chosen.
     reviewSavedPdfDates:draft.reviewSavedPdfDates ?? (!Object.hasOwn(draft,"statement") && /\.pdf$/i.test(draft.fileName))
   });
@@ -1043,7 +1045,7 @@ export function renderBankImportPanel(){
     panel.innerHTML = source + bankImportFailureHtml() + bankImportActionsHtml(false);
     return;
   }
-  if(!bankImport.groups.length && !bankImport.duplicates.length && !bankImport.credits.length && !bankImport.possibleDuplicates.length && !loanRowCount()){
+  if(!bankImport.groups.length && !bankImport.duplicates.length && !bankImport.credits.length && !bankImport.possibleDuplicates.length && !loanRowCount() && !cardImportAccount() && !bankImport.statement?.cardPeriod){
     panel.innerHTML = source + '<p class="ledger-note bank-import-problem">Nothing importable in that file' +
       (s.skipped ? " — " + s.skipped + " row" + (s.skipped === 1 ? "" : "s") + " couldn't be read." : ".") + '</p>' +
       bankImportActionsHtml(false);
@@ -1256,8 +1258,9 @@ function bankImportHeaderHtml(s){
   } else if(cb){
     balLine = '<p class="ledger-note bank-import-meta">The statement ends on a balance of ' + fmtCurrency2.format(cb.balance) + ' (' + escapeAttr(fmtDate(cb.date, { year: true })) + ') — pick its account above to record it.</p>';
   }
+  const reviewLine = acct?.type === "credit" ? cardImportDatesHtml() : "";
   var acctLine = '<label class="bank-import-account"><span>This statement is for</span><select class="field-control" data-bank-account aria-label="Which account this statement is for">' + acctOpts + '</select></label>';
-  return '<div class="bank-import-head">' + acctLine + balLine +
+  return '<div class="bank-import-head">' + acctLine + reviewLine + balLine +
     '<p class="ledger-note" style="margin:0">' + (!count && bankImport.loan ? 'No spending in it.' : '<b>' + count + ' transaction' + (count === 1 ? "" : "s") + '</b> to import' +
       (amount > 0 ? ", " + fmtCurrency0.format(amount) + " in total" : "") + '.') +
       (s.duplicates ? " " + s.duplicates + " already logged." : "") +
@@ -1576,10 +1579,60 @@ function reviewedStatementAccount(){
   const account = (state.accounts || []).find(row => row.name === bankImport.account);
   return bankImport.closing && canReviewBankBalance(account) ? account : null;
 }
+function cardImportAccount(){
+  return (state.accounts || []).find(row => row.name === bankImport.account && row.type === "credit" && row.id);
+}
+function printedCardPeriod(){
+  return bankImport.statement?.cardPeriod ?? bankImport.statement?.cardCycle;
+}
+function reviewedCardStatement(){
+  const parsed = bankImport.statement;
+  const account = cardImportAccount();
+  const printed = printedCardPeriod();
+  const period = bankImport.cardPeriod ?? printed;
+  if(!account || !validCardPeriod(period)) return null;
+  const verified = parsed?.cardCycle && period.start === parsed.cardCycle.start && period.end === parsed.cardCycle.end &&
+    !bankImport.parsed.errors.length && bankImport.yearAssumed === parsed.assumedYear;
+  const statement = verified ? cardStatementSnapshot(period, bankImport.parsed.rows) : { ...period, entries:null };
+  if(!printed || period.start !== printed.start || period.end !== printed.end) statement.manualDates = true;
+  return { account, statement };
+}
+function cardImportSummary(card){
+  if(!card) return "";
+  return '<strong>Monthly review</strong> · ' + escapeAttr(fmtDate(card.start)) + ' – ' + escapeAttr(fmtDate(card.end)) + ' · ' +
+    (card.entries ? fmtCurrency2.format(cardStatementTotal(card)) + ' in charges after refunds. Card repayments are separate.' :
+      'Dates ready to save. Enter the statement total in Monthly review.');
+}
+function cardImportDatesHtml(){
+  const current = bankImport.cardPeriod ?? printedCardPeriod();
+  const card = reviewedCardStatement()?.statement;
+  return '<p class="ledger-note bank-import-meta" data-bank-card-cycle' + (card ? '' : ' hidden') +
+    '>' + cardImportSummary(card) + '</p><details class="bank-import-meta"' + (card && !bankImport.cardPeriod ? '' : ' open') +
+    '><summary>' + (card ? 'Check or change statement dates' : 'Enter statement dates') + '</summary>' +
+    '<p class="ledger-note">Use the start and end dates printed on the statement.</p><div class="fgrid">' +
+    '<label>Statement start<input type="date" class="field-control" data-bank-cycle-date="start" value="' + escapeAttr(current?.start || "") + '"></label>' +
+    '<label>Statement end<input type="date" class="field-control" data-bank-cycle-date="end" value="' + escapeAttr(current?.end || "") + '"></label></div></details>';
+}
+export function setBankCardPeriod(field, value){
+  if(!bankImport || !cardImportAccount() || !["start", "end"].includes(field)) return;
+  const printed = printedCardPeriod();
+  const edited = { ...(bankImport.cardPeriod ?? printed), [field]:value };
+  bankImport.cardPeriod = printed || edited.start || edited.end ? edited : null;
+  const card = reviewedCardStatement()?.statement;
+  const summary = document.querySelector("#bankImportPanel [data-bank-card-cycle]");
+  if(summary){
+    summary.innerHTML = cardImportSummary(card);
+    summary.hidden = !card;
+  }
+  const actions = document.querySelector("#bankImportPanel .bank-import-actions");
+  // Preserve the click target when the date input loses focus to Import.
+  if(actions && !importableCount() && !bankImport.possibleDuplicates.length) actions.outerHTML = bankImportActionsHtml(true);
+}
 function bankImportActionsHtml(canImport){
   var n = canImport ? importableCount() : 0, loanN = canImport ? loanRowCount() : 0, txN = n - loanN;
   // Item 243: what goes on the loan is said apart from the transactions.
-  var label = !n ? "Save statement balance" : !loanN ? "Import " + n + " transaction" + (n === 1 ? "" : "s")
+  const card = canImport && reviewedCardStatement();
+  var label = !n ? (card ? "Save card statement" : "Save statement balance") : !loanN ? "Import " + n + " transaction" + (n === 1 ? "" : "s")
     : txN ? "Import " + txN + " transaction" + (txN === 1 ? "" : "s") + " + " + loanN + " for the loan"
     : "Record " + loanN + " on the loan";
   const pending = bankImport.possibleDuplicates.filter(row => bankMatchAction(row) === null).length;
@@ -1591,7 +1644,7 @@ function bankImportActionsHtml(canImport){
     (pending ? '<p class="ledger-note bank-match-pending" role="status">Review ' + pending +
       (splitPending ? (pending === 1 ? ' possible purchase match' : ' possible purchase matches') :
         (pending === 1 ? ' possible receipt match' : ' possible receipt matches')) + ' before importing.</p>' : '') +
-    (canImport && (n || pending || reviewedStatementAccount()) ? '<button type="button" class="btn btn-sm btn-primary" id="bankImportConfirmBtn"' +
+    (canImport && (n || pending || card || reviewedStatementAccount()) ? '<button type="button" class="btn btn-sm btn-primary" id="bankImportConfirmBtn"' +
       (pending || yearChoiceRequired() || bankImport.reviewSavedPdfDates ? ' disabled' : '') + '>' + (pending && !n ? "Import statement" : label) + '</button>' : "") +
     (canImport && bankImport.rawRows ? '<button type="button" class="btn btn-sm" data-bank-draft-save>Save review for later</button>' : '') +
     '<button type="button" class="btn btn-sm btn-ghost" id="bankImportCancelBtn">Cancel</button>' +
@@ -1711,6 +1764,9 @@ export function commitBankImport(inboxSource){
   if(!bankImport || bankImport.saveFailed) return { saved: false, ids: [], learned: 0, lineIds: [], linesCreated: 0 };
   if(yearChoiceRequired()) return { saved:false, problem:"Choose a statement year before importing." };
   if(bankImport.reviewSavedPdfDates) return { saved:false, problem:"Confirm the dates shown before importing." };
+  if(cardImportAccount() && bankImport.cardPeriod && !validCardPeriod(bankImport.cardPeriod)){
+    return { saved:false, problem:"Enter the statement’s start and end dates in order before importing." };
+  }
   const propertyRows = [], staleBillMatches = [];
   let staleBuyingMatch = false;
   let staleInstalment = false;
@@ -1804,7 +1860,9 @@ export function commitBankImport(inboxSource){
     inbox.splice(index, 1);
     receiptMoves.push({ entry, index, transaction });
   }
+  const statementCard = cardImportAccount();
   function storeTransaction(t, row){
+    if(statementCard) setRowAccount(t, "account", statementCard.id);
     state.transactions.push(t);
     created.push(t.id);
     fileSelectedReceipt(row, t);
@@ -1944,6 +2002,14 @@ export function commitBankImport(inboxSource){
   // The statement's closing balance onto its account (v3.64.0), remembering what it was for undo.
   var balanceSet = null;
   var acctRec = (state.accounts || []).find(function(a){ return a.name === stAcct; });
+  const card = reviewedCardStatement();
+  const cardMonth = card?.statement.end.slice(0, 7);
+  const priorCard = card && cardStatementsInMonth(state, cardMonth, card.account.id).find(row => row.end === card.statement.end);
+  if(priorCard && priorCard.start === card.statement.start){
+    if(priorCard.entries && !card.statement.entries) card.statement.entries = priorCard.entries;
+    if(Number.isFinite(priorCard.override)) card.statement.override = priorCard.override;
+  }
+  const cardStatementReview = card && setCardStatement(state, cardMonth, card.account.id, card.statement);
   const statementReview = recordBankStatement(state, reviewedStatementAccount(), bankImport.closing, bankImport.parsed.rows);
   if(acctRec && bankImport.closing && bankImport.setBalance){
     var prev = accountBalance(acctRec);
@@ -1975,7 +2041,7 @@ export function commitBankImport(inboxSource){
   });
   var saved = bankSaveRevision !== saveRevision;
   bankImport.saveFailed = saved ? null : { inboxSource:!!inboxSource, revision:saveRevision, receipts:receiptMoves.length };
-  return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet, statementReview,
+  return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet, statementReview, cardStatementReview,
            lineIds: createdLineIds, linesCreated: createdLineIds.length, receivedIds: receivedIds, reconciled: reconciled, accountIds: accountIds, propertyUndos,
            receiptMoves:saved ? receiptMoves : [], refunds: refundGroups.reduce(function(n, g){ return n + g.rows.length; }, 0) };
 }
@@ -1983,7 +2049,10 @@ export function commitBankImport(inboxSource){
 // Undo: drop exactly the transactions this import created. Rules it taught are deliberately left
 // alone — they're a preference the user expressed, not part of the data being undone, and
 // re-importing the same file is the normal reason to undo.
-export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSet, reconciled, loanSet, accountIds, statementReview = null, propertyUndos = [], receiptMoves = []){
+export function undoBankImport(ids, lineIds, receivedIds, transferIds, balanceSet, reconciled, loanSet, accountIds, statementReview = null, propertyUndos = [], receiptMoves = [], cardStatementReview = null){
+  if(cardStatementReview && cardStatementsInMonth(state, cardStatementReview.ym, cardStatementReview.accountId).includes(cardStatementReview.statement)){
+    setCardStatement(state, cardStatementReview.ym, cardStatementReview.accountId, cardStatementReview.before, cardStatementReview.end);
+  }
   if(statementReview && state.monthReviews?.[statementReview.ym]?.bankStatements?.[statementReview.accountId] === statementReview.statement){
     setBankStatement(state, statementReview.ym, statementReview.accountId, statementReview.before);
   }

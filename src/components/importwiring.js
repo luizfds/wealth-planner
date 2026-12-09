@@ -20,7 +20,7 @@ import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, confirmSavedPdfDates, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
-import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
+import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, setBankCardPeriod, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
 import { keepUi } from "../lib/keepui.js";
 import { currentHistoryBudget, renderBudgetFromHistory } from "./budgethistory.js";
@@ -220,7 +220,7 @@ function importBankFile(file, fromInbox, request){
       if(openAsPayslip(content, st, fromInbox, request) || openAsAgentStatement(content, fromInbox, request, file.name)){
         request.file = null; clearBankImport(); return;
       }
-      if(!st.rows.length) throw new Error("No statement transactions");
+      if(!st.rows.length && !(st.card && st.cardPeriod)) throw new Error("No statement transactions");
       startBankImport(statementCsv(st.rows), file.name, { statement: st });
       var cards = (state.accounts || []).filter(function(a){ return a.type === "credit" && a.name; });
       if(st.card && cards.length === 1 && bankImport && !bankImport.account) setStatementAccount(cards[0].name);
@@ -442,6 +442,7 @@ export function wireImports(){
   document.getElementById("bankImportPanel").addEventListener("change", function(e){
     if(e.target.matches("[data-payment-property], [data-payment-cost]")){ setBankPropertyPayment(e.target); return; }
     // The statement's account changes what counts as a transfer and whose balance it sets — a full render.
+    if(e.target.hasAttribute("data-bank-cycle-date")){ setBankCardPeriod(e.target.dataset.bankCycleDate, e.target.value); return; }
     if(e.target.hasAttribute("data-bank-account")){ setStatementAccount(e.target.value); renderBankImportPanel(); return; }
     // A PDF statement's yearless dates were read as one year — the year is the
     // reader's guess, so changing it re-dates those rows and re-reads the file.
@@ -561,8 +562,8 @@ export function wireImports(){
     const repaymentsOnly = repaymentLabel && !result.ids.length && !result.reconciled?.length && !result.loanSet &&
       !result.receivedIds?.length && !transferCount;
     showUndoToast(
-      (result.statementReview && !result.ids.length && !result.reconciled?.length && !result.loanSet && !transferCount &&
-        !result.receivedIds?.length && !repaymentLabel ? "Statement balance saved" : repaymentsOnly ? "Imported " + repaymentLabel :
+      ((result.statementReview || result.cardStatementReview) && !result.ids.length && !result.reconciled?.length && !result.loanSet && !transferCount &&
+        !result.receivedIds?.length && !repaymentLabel ? (result.cardStatementReview ? "Card statement saved" : "Statement balance saved") : repaymentsOnly ? "Imported " + repaymentLabel :
         result.ids.length || !(result.reconciled && result.reconciled.length || result.loanSet) ? "Imported " + result.ids.length + " transaction" + (result.ids.length === 1 ? "" : "s") : result.loanSet ? "Loan statement recorded" : "Nothing new") +
         (result.refunds ? " · " + result.refunds + " refund" + (result.refunds === 1 ? "" : "s") : "") +
         (result.receivedIds && result.receivedIds.length ? " · " + result.receivedIds.length + " income received" : "") +
@@ -572,14 +573,14 @@ export function wireImports(){
         (result.receiptMoves.length ? " · " + result.receiptMoves.length + " receipt" + (result.receiptMoves.length === 1 ? "" : "s") + " attached" : "") +
         (result.loanCharges ? " · " + result.loanCharges + " loan charge" + (result.loanCharges === 1 ? "" : "s") : "") +
         (result.balanceSet ? " · " + result.balanceSet.account + " balance updated" : "") +
-        (result.statementReview ? " · saved for Monthly review" : "") +
+        (result.statementReview || result.cardStatementReview ? " · saved for Monthly review" : "") +
         (result.linesCreated ? " · " + result.linesCreated + " new budget line" + (result.linesCreated === 1 ? "" : "s") : "") +
         (result.learned ? " · learned " + result.learned + " shop" + (result.learned === 1 ? "" : "s") : "") +
         (repaymentLabel && result.skippedCredits ? " · " + result.skippedCredits + " credit" + (result.skippedCredits === 1 ? "" : "s") + " skipped" : ""),
       function(){
         // Rules the import taught are left in place on purpose — they're a preference, not part of
         // the data being undone, and re-importing the same file is the usual reason to undo.
-        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos, result.receiptMoves);
+        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos, result.receiptMoves, result.cardStatementReview);
         refreshAfterBankImport();
         renderAll();
       }

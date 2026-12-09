@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchOffsetTransfers } from "../src/calc/offsetfollowthrough.js";
+import { matchOffsetTransfers, checkPendingOffset } from "../src/calc/offsetfollowthrough.js";
 import { priceOffsetAllocations } from "../src/calc/offsetplanner.js";
 
 const accounts = [
@@ -34,4 +34,25 @@ test("prices fixed allocations using the offset's available capacity and full ca
   assert.equal(result.avoided, 300);
   assert.equal(result.forgone, 200);
   assert.equal(result.net, 100);
+});
+
+test("a saved transfer is checked on its scheduled date using only the allocated amount", () => {
+  const source = { balance:2000, rateKnown:true, cost:() => 0 };
+  const target = { fraction:1, start:"2026-12-14", loan:{ balance:8000, offsetBalance:1000, rate:6 } };
+  const input = {
+    source, legs:[{ amount:1200, target }], today:"2026-12-09", start:"2026-12-11", days:365, taxDelta:() => 0,
+    timingFor(amount, date){
+      assert.equal(date,"2026-12-14");
+      assert.equal(amount,1200);
+      return { room:1800 };
+    }
+  };
+  const ready = checkPendingOffset(input);
+  assert.equal(ready.reason,null);
+  assert.equal(ready.price.net,72);
+  assert.equal(checkPendingOffset({ ...input, timingFor:() => ({ room:950 }) }).reason,"buffer");
+  assert.equal(checkPendingOffset({ ...input, timingFor:() => null }).reason,"forecast");
+  assert.equal(checkPendingOffset({ ...input, earmarked:true }).reason,"earmarked");
+  assert.equal(checkPendingOffset({ ...input, legs:[{ amount:1200, target:{ ...target, currentOffset:7200 } }] }).reason,"capacity");
+  assert.equal(checkPendingOffset({ ...input, source:{ ...source, cost:() => 100 } }).reason,"savings");
 });

@@ -102,7 +102,11 @@ export function transferTiming(forecast, requested, householdRoom, currentBalanc
     if(point.balance <= low.balance) low = point;
     if(requested > 0 && requested <= householdRoom && low.balance - buffer >= requested && (i > 0 || currentBalance - buffer >= requested)) first = point.date;
   }
-  const room = Math.max(0, Math.min(householdRoom, low.balance - buffer, currentBalance - buffer));
+  const accountRoom = low.balance - buffer;
+  const balanceRoom = currentBalance - buffer;
+  const room = Math.min(householdRoom, accountRoom, balanceRoom);
+  const limit = householdRoom < Math.min(accountRoom, balanceRoom) ? "reserve" :
+    balanceRoom < accountRoom ? "balance" : "account";
   const debit = low.events.filter(e => e.amount < 0).sort((a,b) => a.amount - b.amount)[0];
-  return { room: cents(room), low, buffer, first, debit: debit?.what };
+  return { room: Math.max(0, cents(room)), low, buffer, first, limit, debit: debit?.what };
 }

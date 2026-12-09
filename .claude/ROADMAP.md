@@ -6721,6 +6721,6 @@ Pip, Trim and Checks use the same estimates and honour Keep the plan.
 
 ## Recheck saved offset transfers before they happen
 
-`[~]` Recheck the source buffer, household reserve, destination capacity and after-tax estimate for
+`[x]` Recheck the source buffer, household reserve, destination capacity and after-tax estimate for
 pending transfers. Explain when a saved date or amount needs review and let the user reopen the
 comparison from Today or Insights.

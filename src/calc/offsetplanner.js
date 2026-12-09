@@ -12,45 +12,48 @@ export function offsetRoom(loan, fraction, date){
   return fraction > 0 ? Math.max(0, loanBalance(loan, date) / fraction - (Number(loan.offsetBalance) || 0)) : 0;
 }
 
+export function priceOffsetAllocations({ source, allocations, start, end, taxDelta, countFullAllocation = false }){
+  const days = daysBetween(end, start);
+  const years = new Map();
+  let avoided = 0, forgone = 0;
+  for(let i = 0; i < days; i++){
+    const day = new Date(Date.parse(start) + i * 86400000).toISOString().slice(0, 10);
+    const active = allocations.filter(row => !row.target.start || row.target.start <= day);
+    if(!active.length) continue;
+    const fy = todayTaxFy(day);
+    if(!years.has(fy)) years.set(fy, new Map());
+    const deltas = years.get(fy);
+    let moved = 0;
+    for(const { target, amount: value } of active){
+      const allocated = Math.min(value, offsetRoom(target.loan, target.fraction, day));
+      const saving = annual(allocated * target.fraction, loanRateOn(target.loan, day));
+      avoided += saving;
+      moved += countFullAllocation ? value : allocated;
+      deltas.set(target, (deltas.get(target) || 0) + saving);
+    }
+    if(moved > 0){
+      const lost = source.cost(moved, day) / 365;
+      forgone += lost;
+      deltas.set(source, (deltas.get(source) || 0) - lost);
+    }
+  }
+  let tax = 0;
+  for(const [fy, deltas] of years){
+    const change = taxDelta(fy, deltas);
+    if(change == null){ tax = null; break; }
+    tax += change;
+  }
+  return { allocations, avoided: cents(avoided), forgone: cents(forgone),
+    tax: tax == null ? null : cents(tax), net: tax == null ? null : cents(avoided - forgone - tax) };
+}
+
 export function compareOffsets({ source, targets, amount, start, end, taxDelta }){
   const days = daysBetween(end, start);
   if(!(days > 0 && days <= 366) || !source || !(amount > 0 && amount <= source.balance)) return [];
   const eligible = targets.filter(t => t.id !== source.id && (!t.start || t.start < end))
     .map(t => ({ ...t, room: offsetRoom(t.loan, t.fraction, t.start > start ? t.start : start) }))
     .filter(t => t.room >= 0.01);
-  const price = allocations => {
-    const years = new Map();
-    let avoided = 0, forgone = 0;
-    for(let i = 0; i < days; i++){
-      const day = new Date(Date.parse(start) + i * 86400000).toISOString().slice(0, 10);
-      const active = allocations.filter(row => !row.target.start || row.target.start <= day);
-      if(!active.length) continue;
-      const fy = todayTaxFy(day);
-      if(!years.has(fy)) years.set(fy, new Map());
-      const deltas = years.get(fy);
-      let moved = 0;
-      for(const { target, amount: value } of active){
-        const allocated = Math.min(value, offsetRoom(target.loan, target.fraction, day));
-        const saving = annual(allocated * target.fraction, loanRateOn(target.loan, day));
-        avoided += saving;
-        moved += allocated;
-        deltas.set(target, (deltas.get(target) || 0) + saving);
-      }
-      if(moved > 0){
-        const lost = source.cost(moved, day) / 365;
-        forgone += lost;
-        deltas.set(source, (deltas.get(source) || 0) - lost);
-      }
-    }
-    let tax = 0;
-    for(const [fy, deltas] of years){
-      const change = taxDelta(fy, deltas);
-      if(change == null){ tax = null; break; }
-      tax += change;
-    }
-    return { allocations, avoided: cents(avoided), forgone: cents(forgone),
-      tax: tax == null ? null : cents(tax), net: tax == null ? null : cents(avoided - forgone - tax) };
-  };
+  const price = allocations => priceOffsetAllocations({ source, allocations, start, end, taxDelta });
   const baseline = price([]);
   const singles = eligible.map(target => price([{ target, amount: Math.min(amount, Math.floor(target.room * 100) / 100) }]));
   const ranked = singles.slice().sort((a, b) => (b.net ?? b.avoided - b.forgone) - (a.net ?? a.avoided - a.forgone));

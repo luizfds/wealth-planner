@@ -30,7 +30,7 @@ import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
-import { openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogContextText, quickLog, quickLogTripHtml } from "./expenses-quicklog.js";
+import { openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogPropertyTarget, quickLogContextText, quickLog, quickLogTripHtml } from "./expenses-quicklog.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOverride, resetScenarioOverride, copyScenarioAmountToAll } from "./expenses-budget.js";
 import { renderAccounts } from "./expenses-accounts.js";
@@ -289,22 +289,22 @@ function patchQuickLogTrip(){
   box.innerHTML = quickLogTripHtml(dateEl && dateEl.value ? dateEl.value : undefined);
 
 }
-function saveReceiptSpend(t, receipt, target){
-  const restoreReceipt = receipt.move(t);
-  if(!restoreReceipt) return false;
+function saveQuickLogPayment(t, receipt, target){
+  const restoreReceipt = receipt?.move(t);
+  if(receipt && !restoreReceipt) return false;
   const { transactions, assets } = state;
   const purchase = target?.type === "purchase" && target.cost === "deposit" ? state.purchases.find(p => p.id === target.id) : null;
   const depositAsset = purchase?.depositAssetId && assets.find(asset => asset.id === purchase.depositAssetId);
   const undoPayment = target && recordPropertyPayment(t, target);
   transactions.push(t);
-  const keys = ["transactions", "receiptInbox"];
+  const keys = receipt ? ["transactions", "receiptInbox"] : ["transactions"];
   if(target) keys.push("purchases", "accounts", "assets", "properties", "debts");
   let saved = true;
   commit(keys, { rollback(){
     saved = false;
     transactions.splice(transactions.indexOf(t), 1);
     undoPayment?.();
-    restoreReceipt();
+    restoreReceipt?.();
     // Persistence derives the deposit holding from the new payment before writing storage.
     if(purchase && usesLinkedDeposit(purchase)){
       if(depositAsset && !assets.includes(depositAsset)) assets.push(depositAsset);
@@ -312,11 +312,12 @@ function saveReceiptSpend(t, receipt, target){
       syncDepositAsset(state, purchase, genId, localDateStr());
     }
   } });
-  if(!saved) showToast("Couldn’t save the transaction. The receipt is still in Needs filing.");
+  if(!saved) showToast(receipt ? "Couldn’t save the transaction. The receipt is still in Needs filing." : "Couldn’t save the cost and payment. Try again.");
   return saved;
 }
 function performQuickLog(full = false){
   if(!quickLog || quickLog.submitting) return;
+  const creatingCost = quickLog.propertyMode && quickLog.costId === "new";
   var receipt = quickLog.receipt;
   var amountEl = document.getElementById("quickLogAmount");
   var noteEl = document.getElementById("quickLogNote");
@@ -331,7 +332,7 @@ function performQuickLog(full = false){
   // with "Enter an amount first", which is not what was wrong. Magnitude is what has to be
   // non-zero; the sign comes from the Spend/Refund toggle.
   if(receipt) amount = Number.isSafeInteger(Math.round(amount * 100)) ? Math.round(amount * 100) / 100 : 0;
-  if(!amount && (!full || receipt)){
+  if(!amount && (!full || receipt || creatingCost)){
     showToast("Enter an amount first.");
     if(amountEl) amountEl.focus();
     return;
@@ -342,19 +343,24 @@ function performQuickLog(full = false){
     return;
   }
   var target;
-  if(quickLog.propertyMode && (!full || receipt)){
-    target = propertyPaymentTarget(state, quickLog.propertyId, quickLog.costId);
+  if(quickLog.propertyMode && (!full || receipt || creatingCost)){
+    target = quickLogPropertyTarget();
     var missing = !target ? (quickLog.propertyId ? "Choose a property cost." : "Choose a property.") :
       !state.accounts.some(a => a.id === quickLog.accountId) ? "Choose the account you paid from." :
       dateEl && !dateEl.value ? "Enter the payment date." : "";
     if(missing){ showToast(missing); return; }
+    if(creatingCost && !noteEl?.value.trim()){
+      showToast("Enter a name for the new cost.");
+      noteEl?.focus();
+      return;
+    }
   }
   var sharing = quickLog.sign > 0 && eventBudget(state, quickLog.projectId)?.splitWithFriends === true && !!document.getElementById("quickLogShare")?.checked;
   if(!sharing || (full && !receipt)) quickLog.submitting = true;
   var catEl = document.getElementById("quickLogCategory");
-  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing || full || !!receipt);
+  var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing || full || !!receipt || creatingCost);
   if(!t) return;
-  if(full && !receipt){
+  if(full && !receipt && !creatingCost){
     var propertyId = quickLog.propertyMode ? quickLog.propertyId : null;
     var propertyMode = quickLog.propertyMode;
     requestCloseActiveOverlay().then(closed => { if(closed) openFullTransaction(t, propertyMode, propertyId); });
@@ -367,10 +373,12 @@ function performQuickLog(full = false){
     openEventSplit(quickLog.projectId, { draft:t, afterSave:closeSpend, moveReceipt:receipt?.move });
     return;
   }
-  if(receipt){
-    if(!saveReceiptSpend(t, receipt, target)){ quickLog.submitting = false; return; }
+  if(receipt || creatingCost){
+    if(!saveQuickLogPayment(t, receipt, target)){ quickLog.submitting = false; return; }
     closeSpend();
-    showToast("Logged " + fmtCurrency2.format(Math.abs(t.amount)) + (t.amount < 0 ? " refund" : "") + " and attached the receipt");
+    showToast(creatingCost
+      ? "Added " + t.what + " and logged " + fmtCurrency2.format(t.amount)
+      : "Logged " + fmtCurrency2.format(Math.abs(t.amount)) + (t.amount < 0 ? " refund" : "") + " and attached the receipt");
     return;
   }
   requestCloseActiveOverlay();
@@ -663,7 +671,16 @@ export function wireCashflowSheets(){
       document.getElementById("quickLogCost")?.focus({preventScroll:true});
       return;
     }
-    if(e.target.id === "quickLogCost") quickLog.costId = e.target.value;
+    if(e.target.id === "quickLogCost"){
+      const refresh = quickLog.costId === "new" || e.target.value === "new";
+      quickLog.costId = e.target.value;
+      if(refresh){
+        rerenderQuickLogPreservingInput(renderQuickLogSheet);
+        const note = document.getElementById("quickLogNote");
+        if(quickLog.costId === "new" && note && !note.value.trim()) note.value = quickLog.chipFilter || "";
+        document.getElementById("quickLogCost")?.focus({ preventScroll:true });
+      }
+    }
     if(e.target.id === "quickLogAccount") quickLog.accountId = e.target.value;
     if(e.target.id === "quickLogShare"){
       quickLog.share = e.target.checked;

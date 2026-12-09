@@ -8227,6 +8227,23 @@ const JOURNEYS = {
       return !spendingTransactions(state).some(t => t.forProperty === id);
     }, id), 'a property payment is in household spending');
 
+    await page.locator('#quickLogBtn').click();
+    await quick.locator('#quickLogAmount').fill('425.50');
+    await quick.locator('#quickLogSearch').fill('Example home insurance');
+    await quick.getByRole('button', { name:'A property', exact:true }).click();
+    await quick.getByLabel('Property', { exact:true }).selectOption(id);
+    await quick.getByLabel('Cost of the purchase').selectOption('new');
+    check(await quick.getByLabel('Cost name', {exact:true}).inputValue() === 'Example home insurance', 'the new cost lost the search text');
+    await quick.getByLabel('Paid from').selectOption(account);
+    await quick.locator('[data-qlog-submit]').click();
+    await quick.locator('[data-qlog-backdrop]').waitFor({ state:'detached' });
+    check(await stored(page, `(() => {
+      const costs = state.purchases.find(p => p.id === "${id}").costs.filter(c => c.what === "Example home insurance");
+      const payments = state.transactions.filter(t => t.forProperty === "${id}" && t.forCost === costs[0]?.id);
+      return costs.length === 1 && costs[0].paid && costs[0].amount === 425.50 &&
+        payments.length === 1 && payments[0].amount === 425.50 && payments[0].accountId === "${account}" && payments[0].date === "${date}";
+    })()`), 'the new cost and payment were not saved together');
+
     await go(page, 'properties');
     const card = page.locator(`[data-purchase="${id}"]`);
     await card.locator('details[id$="-costs"] > summary').click();

@@ -705,7 +705,11 @@ export function showAssetsSubpage(id, opts){
   var shown = assetsShown(id);
   document.querySelectorAll(".assets-subpage").forEach(function(el){ el.hidden = shown.indexOf(el.id.replace("assetsSub-", "")) === -1; });
   // No pills here now: Accounts' chips are the switcher, and this page is titled with the kind it shows.
-  if(currentPage === "assets"){ document.getElementById("pageTitle").textContent = titleFor("assets"); renderCrumbs(); }
+  if(currentPage === "assets"){
+    drawStale("assets");
+    document.getElementById("pageTitle").textContent = titleFor("assets");
+    renderCrumbs();
+  }
   updateQuickFab("assets");
   if(!opts.skipUrl) syncUrl("assets", !!opts.replace, true);
   renderShowMore();

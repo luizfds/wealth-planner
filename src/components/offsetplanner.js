@@ -64,7 +64,9 @@ export function offsetPlanningModel(today){
       } });
   }
   const lines = budgetLineItems();
-  const inputs = liquidityInputs(monthlyCashFlowForecast(12).months, 0);
+  const forecast = monthlyCashFlowForecast(12);
+  const inputs = liquidityInputs(forecast.months, 0);
+  const fullBudgetLiquidity = forecast.fullBudgetMonths ? liquidityForecast({ ...inputs, months: forecast.fullBudgetMonths }) : null;
   const liquidity = liquidityForecast(inputs);
   const people = getTaxPeople();
   const baseline = new Map();
@@ -88,7 +90,7 @@ export function offsetPlanningModel(today){
     if(!baseline.has(fy)) baseline.set(fy, people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines }).totalTax, 0));
     return people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines, planningRental, planningInterest }).totalTax, 0) - baseline.get(fy);
   }
-  return { targets, sources: sources.concat(offsetSources.filter(source => source.balance > 0)), offsetSources, liquidity, inputs, lines, taxDelta, today };
+  return { targets, sources: sources.concat(offsetSources.filter(source => source.balance > 0)), offsetSources, liquidity, fullBudgetLiquidity, inputs, lines, taxDelta, today };
 }
 
 export function offsetComparison(data, source, amount, start, days){
@@ -97,8 +99,8 @@ export function offsetComparison(data, source, amount, start, days){
     end: addDays(start, days), taxDelta: data.taxDelta });
 }
 
-export function minimumCash(data){
-  const f = data.liquidity;
+export function minimumCash(data, fullBudget = false){
+  const f = fullBudget ? data.fullBudgetLiquidity || data.liquidity : data.liquidity;
   if(f.startCash == null || !f.lowest) return null;
   return Math.min(f.lowest.balance, f.available);
 }
@@ -139,7 +141,7 @@ function proposalsFrom(data, today){
         (causes.length ? ". Includes " + causes.slice(0, 3).join(", ") : ". Based on forecast income and expenses."),
       go: "plan/scenarios" });
   }
-  const minimum = minimumCash(data);
+  const minimum = minimumCash(data, true);
   if(minimum != null && threshold > 0 && !f.missing.length && !f.events.some(e => e.toConfirm || e.unclassified) &&
     state.income.length && data.lines.length){
     const spare = Math.floor(minimum - threshold);
@@ -182,6 +184,7 @@ export function renderOffsetPlanner(){
   const termsOpen = root.querySelector("details")?.open;
   const rows = offsetComparison(data, source, amount, start, days);
   const minimum = minimumCash(data);
+  const fullBudgetMinimum = data.fullBudgetLiquidity ? minimumCash(data, true) : null;
   root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
     '<h2 class="section-title" id="offsetPlannerTitle">Where should spare cash go?</h2>' +
     '<p class="planning-note">Compare your offsets against keeping the cash where it is.</p>' +
@@ -202,7 +205,11 @@ export function renderOffsetPlanner(){
       rows.map(row => '<tr><th scope="row">' + esc(allocationText(row) || "Keep cash where it is") + '</th><td data-label="Interest avoided">' + money(row.avoided) +
         '</td><td data-label="Interest forgone">' + money(row.forgone) + '</td><td data-label="Tax change">' + (row.tax == null ? "—" : money(row.tax)) + '</td><td data-label="Net savings">' +
         (row.net == null ? "—" : money(row.net)) + '</td></tr>').join("") + '</tbody></table></div>' : '') +
-    (minimum != null ? '<p class="planning-note">Lowest cash available after settlement commitments across the current 12-month forecast ' + money(minimum) + '. Offset cash stays accessible in this estimate.</p>' : '') +
+    (minimum != null && fullBudgetMinimum != null ? '<div class="planning-result" aria-label="Cash available after commitments">' +
+      '<strong>Lowest cash available over 12 months</strong><dl><div><dt>Expected spending</dt><dd>' + money(minimum) +
+      '</dd></div><div><dt>Full budget</dt><dd>' + money(fullBudgetMinimum) + '</dd></div></dl>' +
+      '<p>Both include settlement commitments and accessible offset cash. Automatic suggestions use the full budget.</p></div>' :
+      minimum != null ? '<p class="planning-note">Lowest cash available after settlement commitments across the current 12-month forecast ' + money(minimum) + '. Offset cash stays accessible in this estimate.</p>' : '') +
     '<details' + (termsOpen ? ' open' : '') + '><summary>Offset terms and eligible cash</summary>' +
     '<p class="planning-note">Estimates hold today’s balances constant and use recorded rate changes. Enter the offset percentage agreed with your lender and the deductible share of each investment loan. Confirm cash is yours and free of other commitments before including it in suggestions.</p>' +
     data.targets.map(target => '<form class="planning-fields" data-offset-terms="' + esc(target.id) + '"><strong>' + esc(target.name + (target.planned ? " (planned)" : "")) + '</strong>' +

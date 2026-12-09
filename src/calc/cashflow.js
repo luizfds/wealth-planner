@@ -1,3 +1,4 @@
+import { expectedSpendFor } from "./expectedspend.js";
 import { state } from "../state.js";
 import { localDateStr } from "../lib/format.js";
 import { periodsOf, resolveSharedAmount, resolvedDueMonth, freqStepMonths } from "./ledger.js";
@@ -36,6 +37,7 @@ function toEntries(list, side, transactions){
   return list.map(function(item){
     return {
       what: item.what, side: side, amount: Number(item.amount) || 0, freq: item.freq,
+      expected: side === "expense" ? expectedSpendFor(item) : Number(item.amount) || 0,
       endDate: item.endDate || "", startDate: item.startDate || "",
       dueMonth: resolvedDueMonth(item, transactions), bucket: classifyItem(item, transactions)
     };
@@ -97,10 +99,11 @@ export function monthlyCashFlowForecast(monthsAhead, scenario){
   // date stops contributing part-way through the horizon — childcare that finishes in eight
   // months should visibly free up cash in month nine, which a single baseline figure can't show.
   function smoothTotalsFor(d){
-    var t = { baselineIncome: 0, baselineExpense: 0, reserveIncome: 0, reserveExpense: 0 };
+    var t = { baselineIncome: 0, baselineExpense: 0, reserveIncome: 0, reserveExpense: 0, unspentBudget: 0 };
     smoothEntries.forEach(function(e){
       if(!entryActiveInMonth(e, d)) return;
-      var m = monthlyEquivalent(e.amount, e.freq);
+      var m = monthlyEquivalent(e.expected, e.freq);
+      t.unspentBudget += monthlyEquivalent(e.amount - e.expected, e.freq);
       if(e.bucket === "reserve"){
         if(e.side === "income") t.reserveIncome += m; else t.reserveExpense += m;
       } else if(e.side === "income") t.baselineIncome += m; else t.baselineExpense += m;
@@ -120,24 +123,29 @@ export function monthlyCashFlowForecast(monthsAhead, scenario){
   // The headline "baseline" figures stay this month's — they describe the situation now, which is
   // what the panel labels them as; later months carry their own within each month's own net.
   var firstTotals = smoothTotalsFor(firstMonth);
-  var months = [];
+  var months = [], fullBudgetMonths = [];
+  var differs = false;
   for(var i = 0; i < monthsAhead; i++){
     var d = new Date(today.getFullYear(), today.getMonth() + i, 1);
     var monthNum = d.getMonth() + 1;
     var hitting = lumpyEntries.filter(function(e){ return entryActiveInMonth(e, d) && lumpyHitsMonth(e, monthNum); });
     var lumpyIncome = hitting.filter(function(e){ return e.side === "income"; }).reduce(function(s, e){ return s + e.amount; }, 0);
-    var lumpyExpense = hitting.filter(function(e){ return e.side === "expense"; }).reduce(function(s, e){ return s + e.amount; }, 0);
+    var lumpyExpense = hitting.filter(function(e){ return e.side === "expense"; }).reduce(function(s, e){ return s + e.expected; }, 0);
     var smooth = i === 0 ? firstTotals : smoothTotalsFor(d);
-    months.push({
-      year: d.getFullYear(), month: monthNum,
-      net: Math.round((smooth.net + lumpyIncome - lumpyExpense) * 100) / 100,
-      items: hitting.map(function(e){ return { what: e.what, side: e.side, amount: e.amount }; })
-    });
+    var net = smooth.net + lumpyIncome - lumpyExpense;
+    var difference = smooth.unspentBudget + hitting.reduce(function(s, e){ return s + e.amount - e.expected; }, 0);
+    differs ||= difference > 0;
+    var month = { year: d.getFullYear(), month: monthNum };
+    months.push({ ...month, net: Math.round(net * 100) / 100,
+      items: hitting.map(e => ({ what: e.what, side: e.side, amount: e.expected })) });
+    fullBudgetMonths.push({ ...month, net: Math.round((net - difference) * 100) / 100,
+      items: hitting.map(e => ({ what: e.what, side: e.side, amount: e.amount })) });
   }
   return {
     baselineNet: Math.round(firstTotals.net * 100) / 100,
     reserveIncome: Math.round(firstTotals.reserveIncome * 100) / 100,
     reserveExpense: Math.round(firstTotals.reserveExpense * 100) / 100,
-    months: months
+    months: months,
+    fullBudgetMonths: differs ? fullBudgetMonths : null
   };
 }

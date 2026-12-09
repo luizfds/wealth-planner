@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cashStressResponses, compareCashStress } from "../src/calc/cashstress.js";
+import { cashStressResponses, compareCashStress, savedCashStressRisks } from "../src/calc/cashstress.js";
 
 test("starts income changes in the chosen month and counts an expense once", () => {
   const months = [1, 2, 3, 4].map(month => ({ year: 2027, month, net: 100, items: [] }));
@@ -50,4 +50,22 @@ test("shows the current reserve gap independently of the month-end improvement",
   assert.equal(options.monthlyExtra, 130);
   assert.equal(options.monthlyImprovement, 150);
   assert.equal(options.delay, null);
+});
+
+test("saved risks show the first worsened reserve breach and refresh with cash balances", () => {
+  const inputs = {
+    months: [1, 2, 3].map(month => ({ year: 2027, month, net: 100, items: [] })),
+    startCash: 1000, reserveTarget: 800, today: "2027-01-05"
+  };
+  const assumptions = { rateRise: 0, incomeChange: 0, incomeStart: 0, expenseMonth: 1 };
+  const rows = [
+    { ...assumptions, id: "affordable", expense: 200 },
+    { ...assumptions, id: "larger", expense: 500 },
+    { ...assumptions, id: "earlier", expense: 400, expenseMonth: 0 }
+  ];
+  const risks = savedCashStressRisks(inputs, rows);
+  assert.deepEqual(risks.map(r => [r.row.id, r.month.month, r.month.balance, r.baselineBalance]),
+    [["earlier", 1, 700, 1100], ["larger", 2, 700, 1200]]);
+  assert.deepEqual(savedCashStressRisks({ ...inputs, startCash: 1300 }, rows), []);
+  assert.deepEqual(savedCashStressRisks({ ...inputs, startCash: null }, rows), []);
 });

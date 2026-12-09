@@ -1,3 +1,5 @@
+import { savedCashStressRisks } from "../calc/cashstress.js";
+import { openSavedCashWhatIf } from "./cashstress.js";
 import { state, updateOffsetPlanning } from "../state.js";
 import { compareOffsets, billIncreases } from "../calc/offsetplanner.js";
 import { computePersonTax, getTaxPeople, taxTablesFor } from "../calc/tax.js";
@@ -82,7 +84,7 @@ export function offsetPlanningModel(today){
     if(!baseline.has(fy)) baseline.set(fy, people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines }).totalTax, 0));
     return people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines, planningRental, planningInterest }).totalTax, 0) - baseline.get(fy);
   }
-  return { targets, sources, liquidity, lines, taxDelta, today };
+  return { targets, sources, liquidity, inputs, lines, taxDelta, today };
 }
 
 export function offsetComparison(data, source, amount, start, days){
@@ -104,6 +106,17 @@ function proposals(today){
     id, title, detail: money(detail.previous.amount) + " on " + fmtDate(detail.previous.date) + " → " +
       money(detail.latest.amount) + " on " + fmtDate(detail.latest.date) + ". About " + money(detail.annual) + " more a year.",
     go: "expenses/bills"
+  }));
+  const risks = savedCashStressRisks(data.inputs, state.cashWhatIfs || [], f);
+  suggestions.unshift(...risks.map(({ row, month, reserve, baselineBalance }) => {
+    const monthKey = month.year + "-" + String(month.month).padStart(2, "0");
+    const label = fmtDate(monthKey + "-01", { year: true }).replace(/^1 /, "");
+    const gap = month.balance < 0 ? money(-month.balance) + " short of covering expenses" :
+      money(reserve - month.balance) + " below your cash reserve";
+    return { id: "saved-what-if:" + row.id + ":" + monthKey, title: row.name + " could strain cash",
+      detail: "If this saved what-if happens, cash could be " + gap + " by the end of " + label +
+        ". Projected cash is " + money(baselineBalance - month.balance) + " lower than the current plan that month.",
+      go: "plan/scenarios", whatIfId: row.id };
   }));
   const threshold = f.reserveTarget || 0;
   const breach = f.startCash != null && f.startCash < threshold ?
@@ -201,7 +214,9 @@ export function renderPlanningSuggestions(){
   const suggestions = proposals(today).filter(s => !decisions[s.id]);
   const render = (items, detailed) => items.map(s => '<article class="planning-suggestion"><h3>' + esc(s.title) + '</h3><p>' +
     esc(s.detail) + '</p><div class="planning-actions"><button class="btn btn-sm btn-ghost" data-go="' + esc(s.go) + '"' +
-    (s.plan ? ' data-offset-review="' + esc(s.id) + '"' : '') + '>' + (s.plan ? "Review or adjust" : "Review details") + '</button>' +
+    (s.plan ? ' data-offset-review="' + esc(s.id) + '"' : '') +
+    (s.whatIfId ? ' data-review-saved-cash-what-if="' + esc(s.whatIfId) + '" data-go-record="cashStressTitle"' : '') +
+    '>' + (s.whatIfId ? "Review what-if" : s.plan ? "Review or adjust" : "Review details") + '</button>' +
     (detailed ? '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>' +
       '<button class="btn btn-sm btn-ghost" data-planning-dismiss="' + esc(s.id) + '">Dismiss</button>' : '') + '</div></article>').join("");
   const followups = Object.values(decisions).filter(d => d.status === "confirmed");
@@ -262,6 +277,15 @@ export function wireOffsetPlanner(){
 
 export function wirePlanningSuggestions(){
   function handle(event){
+    const review = event.target.closest("[data-review-saved-cash-what-if]");
+    if(review){
+      if(!openSavedCashWhatIf(review.dataset.reviewSavedCashWhatIf)){
+        event.stopPropagation();
+        renderPlanningSuggestions();
+        showToast("This what-if is no longer available.");
+      }
+      return;
+    }
     const button = event.target.closest("[data-planning-confirm], [data-planning-dismiss], [data-offset-review]");
     if(!button) return;
     const id = button.dataset.planningConfirm || button.dataset.planningDismiss || button.dataset.offsetReview;

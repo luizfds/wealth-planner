@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { statementFromLines, statementCsv, leadingDate, moneyOf, agentStatementFromLines, isAgentStatement, propertyNamedIn } from "../src/calc/pdfstatement.js";
 import { linesOf, pdfLines } from "../src/lib/pdftext.js";
 import { parseCsvGrid as parseCsv } from "../src/calc/pricesheet.js";
-import { statementPdf } from "../scripts/journeys/fixtures.mjs";
+import { statementPdf, cardCyclePdf } from "../scripts/journeys/fixtures.mjs";
 
 // PDF statements (v3.92.0). Invented lines, laid out the way pdf.js reports them.
 function L(page, y, cells, raw){ return { page: page, y: y, cells: cells.map(function(c){ return { x: c[0], x2: c[1], s: c[2] }; }), raw: raw && raw.map(function(c){ return { x: c[0], x2: c[1], s: c[2] }; }) }; }
@@ -259,4 +259,15 @@ test("the bundled PDF decoder reads bank statement bytes into dated debits and c
     ["2026-10-15", "EMPLOYER A PAY", 0, 1250, 3139.45],
     ["2026-10-20", "GREEN GROCER", 61.30, 0, 3078.15]
   ]);
+});
+
+test("a card uses the verified printed cycle despite an earlier purchase date", async () => {
+  const pdfjs = await import("../vendor/pdfjs/pdf.min.mjs");
+  const lines = await pdfLines(new Uint8Array(cardCyclePdf()), pdfjs);
+  const result = statementFromLines(lines);
+  assert.deepEqual(result.cardCycle, { start:"2025-03-16", end:"2025-04-14" });
+  assert.equal(result.rows[0].date, "2025-03-14");
+  const changed = lines.map(line => ({ ...line, cells:line.cells.map(cell =>
+    cell.s === "280.00" ? { ...cell, s:"290.00" } : cell) }));
+  assert.equal(statementFromLines(changed).cardCycle, null, "unbalanced extraction needs manual review");
 });

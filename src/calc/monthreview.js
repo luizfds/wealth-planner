@@ -1,3 +1,4 @@
+import { cardStatementActivity, cardStatementTotal, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
 import { periodsOf, currentStatementCycle, isActiveOn } from "./ledger.js";
 import { incomeActuals } from "./received.js";
@@ -135,6 +136,13 @@ export function monthReview(ym, opts){
   var incPlanned = income.reduce(function(s, r){ return s + r.planned; }, 0);
 
   var statements = (state.accounts || []).filter(function(a){ return a.type === "credit"; }).map(function(a){
+    const imported = rec.cardStatements && Object.hasOwn(rec.cardStatements, a.id) ? rec.cardStatements[a.id] : null;
+    if(imported){
+      const activity = cardStatementActivity(state, a, imported, accountOf);
+      const said = imported.override ?? cardStatementTotal(imported);
+      return { ...activity, account:a.name, start:imported.start, end:imported.end, imported:true, statement:said,
+        gap:Math.round((said - activity.logged) * 100) / 100 };
+    }
     var c = statementInMonth(a.statementStartDay, ym);
     var logged = (state.transactions || []).filter(function(t){ return t.date >= c.start && t.date <= c.end && accountOf(t) === a.name; })
       .reduce(function(s, t){ return s + (Number(t.amount) || 0); }, 0);
@@ -197,6 +205,14 @@ export function setStatementAmount(ym, account, amount){
   var rec = state.monthReviews[ym] || (state.monthReviews[ym] = {});
   if(!rec.statements) rec.statements = {};
   const id = (state.accounts || []).find(row => row.name === account)?.id;
+  const imported = rec.cardStatements && Object.hasOwn(rec.cardStatements, id) ? rec.cardStatements[id] : null;
+  if(imported){
+    const next = { ...imported };
+    if(amount === "" || amount == null || !Number.isFinite(Number(amount))) delete next.override;
+    else next.override = Number(amount);
+    setCardStatement(state, ym, id, next);
+    return;
+  }
   if(!rec.statementsById) rec.statementsById = {};
   if(amount === "" || amount == null || !Number.isFinite(Number(amount))){
     delete rec.statements[account];

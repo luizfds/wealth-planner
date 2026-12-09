@@ -1,3 +1,4 @@
+import { validCardStatement } from "./calc/cardstatement.js";
 import { validUsageBasis } from "./calc/expectedspend.js";
 import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
 import { genId, randomIdSuffix } from "./lib/ids.js";
@@ -1182,6 +1183,17 @@ export var MIGRATION_STEPS = [
       const once = line.usageOnce;
       if(once && (!validUsageBasis(once, line.freq) || !["Weekly", "Fortnightly", "Monthly"].includes(line.freq) ||
         !/^\d{4}-(0[1-9]|1[0-2])$/.test(once.month))) delete line.usageOnce;
+    }
+  } },
+  { n: 62, name: "verified credit card statement cycles", run: function(s){
+    for(const [ym, review] of Object.entries(s.monthReviews || {})){
+      if(!review?.cardStatements) continue;
+      review.cardStatements = Object.fromEntries(Object.entries(review.cardStatements).filter(([id, statement]) =>
+        id.trim() && validCardStatement(statement, ym)).map(([id, statement]) => {
+        const record = { start:statement.start, end:statement.end, entries:statement.entries };
+        if(Number.isFinite(statement.override)) record.override = statement.override;
+        return [id, record];
+      }));
     }
   } }
 ];

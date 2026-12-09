@@ -655,3 +655,12 @@ test("step 61: saved usage preserves legacy amounts and discards invalid assumpt
   step(61).run({ shared });
   assert.deepEqual(shared, [{ expectedSpend:30 }, { freq:"Weekly", usageBasis:valid }]);
 });
+
+test("step 62: keeps valid card statement evidence and the older manual total", () => {
+  const evidence = { start:"2025-04-01", end:"2025-04-30", entries:[] };
+  const row = { statements:{ Card:70 }, cardStatements:{
+    good:evidence, bad:{ ...evidence, start:"2025-04-31" }, wrongMonth:{ ...evidence, end:"2025-05-01" }
+  } };
+  step(62).run({ monthReviews:{ "2025-04":row } });
+  assert.deepEqual(row, { statements:{ Card:70 }, cardStatements:{ good:evidence } });
+});

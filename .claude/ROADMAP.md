@@ -6727,5 +6727,5 @@ comparison from Today or Insights.
 
 ## Reconcile credit-card PDFs using their printed cycles
 
-`[~]` Save verified card statement dates and net charges during import, and use them in Monthly
+`[x]` Save verified card statement dates and net charges during import, and use them in Monthly
 review. Keep manual reconciliation available when a file lacks enough statement information.

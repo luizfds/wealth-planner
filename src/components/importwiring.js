@@ -561,8 +561,8 @@ export function wireImports(){
     const repaymentsOnly = repaymentLabel && !result.ids.length && !result.reconciled?.length && !result.loanSet &&
       !result.receivedIds?.length && !transferCount;
     showUndoToast(
-      (result.statementReview && !result.ids.length && !result.reconciled?.length && !result.loanSet && !transferCount &&
-        !result.receivedIds?.length && !repaymentLabel ? "Statement balance saved" : repaymentsOnly ? "Imported " + repaymentLabel :
+      ((result.statementReview || result.cardStatementReview) && !result.ids.length && !result.reconciled?.length && !result.loanSet && !transferCount &&
+        !result.receivedIds?.length && !repaymentLabel ? (result.cardStatementReview ? "Card statement saved" : "Statement balance saved") : repaymentsOnly ? "Imported " + repaymentLabel :
         result.ids.length || !(result.reconciled && result.reconciled.length || result.loanSet) ? "Imported " + result.ids.length + " transaction" + (result.ids.length === 1 ? "" : "s") : result.loanSet ? "Loan statement recorded" : "Nothing new") +
         (result.refunds ? " · " + result.refunds + " refund" + (result.refunds === 1 ? "" : "s") : "") +
         (result.receivedIds && result.receivedIds.length ? " · " + result.receivedIds.length + " income received" : "") +
@@ -572,14 +572,14 @@ export function wireImports(){
         (result.receiptMoves.length ? " · " + result.receiptMoves.length + " receipt" + (result.receiptMoves.length === 1 ? "" : "s") + " attached" : "") +
         (result.loanCharges ? " · " + result.loanCharges + " loan charge" + (result.loanCharges === 1 ? "" : "s") : "") +
         (result.balanceSet ? " · " + result.balanceSet.account + " balance updated" : "") +
-        (result.statementReview ? " · saved for Monthly review" : "") +
+        (result.statementReview || result.cardStatementReview ? " · saved for Monthly review" : "") +
         (result.linesCreated ? " · " + result.linesCreated + " new budget line" + (result.linesCreated === 1 ? "" : "s") : "") +
         (result.learned ? " · learned " + result.learned + " shop" + (result.learned === 1 ? "" : "s") : "") +
         (repaymentLabel && result.skippedCredits ? " · " + result.skippedCredits + " credit" + (result.skippedCredits === 1 ? "" : "s") + " skipped" : ""),
       function(){
         // Rules the import taught are left in place on purpose — they're a preference, not part of
         // the data being undone, and re-importing the same file is the usual reason to undo.
-        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos, result.receiptMoves);
+        undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos, result.receiptMoves, result.cardStatementReview);
         refreshAfterBankImport();
         renderAll();
       }

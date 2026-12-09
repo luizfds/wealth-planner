@@ -2,7 +2,7 @@
 //
 // Amounts are read by the shared parser in ./importparse.js (roadmap item 268) — one
 // place that reads a number, so a fix in one import is a fix in all of them.
-import { parseAmount } from "./importparse.js";
+import { parseAmount, parseImportDate } from "./importparse.js";
 
 // Banks give a CSV for recent transactions and a PDF for everything else — a statement from last
 // year, a closed account, a card. lib/pdftext.js turns the PDF into lines of positioned text; this
@@ -86,6 +86,47 @@ function headerOf(line){
 
 var SKIP_DESC = /\b(opening balance|closing balance|brought forward|carried forward|balance (b\/f|c\/f|brought|carried)|total (debits|credits))\b/i;
 var NOISE = /^(page \d+( of \d+)?\)?|copyright|abn \d|continued|statement \d+|\(?page \d)/i;
+
+// Follow the labels across the summary table. Require its printed charges and
+// balance equation to agree with the extracted transaction rows before using it.
+function cardCycleFromLines(lines, rows){
+  const labels = (line, label) => line.cells.find(c => label.test(c.s));
+  const near = (line, label, maxDistance, read) => {
+    const first = (label.x + label.x2) / 2;
+    return lines.filter(l => l.page === line.page && l.y < line.y && line.y - l.y <= maxDistance)
+      .map(l => l.cells.find(c => c.x <= first + 12 && c.x2 >= first - 12 && read(c.s) != null))
+      .find(Boolean);
+  };
+  const date = text => parseImportDate(text, "DMY");
+  const cash = text => {
+    const m = moneyOf(text);
+    return m ? Math.round(m.value * 100) * (m.neg || m.cr ? -1 : 1) : null;
+  };
+  for(const line of lines){
+    const from = labels(line, /^statement from$/i), to = labels(line, /^statement to$/i);
+    const opening = labels(line, /^opening balance$/i);
+    if(!from || !to || !opening) continue;
+    const start = date(near(line, from, 20, date)?.s), end = date(near(line, to, 20, date)?.s);
+    const initial = cash(near(line, opening, 20, cash)?.s);
+    if(!start || !end || start > end || Date.parse(end) - Date.parse(start) > 62 * 86400000 || initial == null) continue;
+    const summary = lines.find(l => l.page === line.page && l.y < line.y && line.y - l.y < 120 &&
+      labels(l, /^new purchases$/i) && labels(l, /^fees\b/i));
+    const closingLine = lines.find(l => l.page === line.page && l.cells.length === 1 && labels(l, /^closing balance$/i));
+    if(!summary || !closingLine) continue;
+    const purchases = cash(near(summary, labels(summary, /^new purchases$/i), 40, cash)?.s);
+    const fees = cash(near(summary, labels(summary, /^fees\b/i), 40, cash)?.s);
+    // Some covers right-align the large balance further right than the title.
+    const closing = lines.find(l => l.page === line.page && l.y < closingLine.y && closingLine.y - l.y <= 24 &&
+      l.cells.some(c => c.x >= closingLine.cells[0].x && cash(c.s) != null));
+    const final = cash(closing?.cells.find(c => c.x >= closingLine.cells[0].x && cash(c.s) != null)?.s);
+    const debits = rows.reduce((sum, r) => sum + Math.round(r.debit * 100), 0);
+    const credits = rows.reduce((sum, r) => sum + Math.round(r.credit * 100), 0);
+    if(purchases == null || fees == null || final == null || debits !== purchases + fees || initial + debits - credits !== final) continue;
+    if(!rows.length || rows.some(r => !date(r.date) || r.date > end || r.date < shift(start, -31))) continue;
+    return { start, end };
+  }
+  return null;
+}
 
 // lines: [{page, y, cells:[{x, x2, s}]}] → { rows: [{date, description, debit, credit, balance, assumedYear}],
 //   columns, skipped, card, assumedYears, assumedYear, yearUnknown }
@@ -206,6 +247,7 @@ export function statementFromLines(lines){
   rows.forEach(function(r){ if(r.assumedYear != null) assumedYears[String(r.assumedYear)] = (assumedYears[String(r.assumedYear)] || 0) + 1; });
   var assumedKeys = Object.keys(assumedYears);
   return { rows: rows, columns: cols, skipped: skipped, card: isCard,
+    cardCycle: isCard ? cardCycleFromLines(lines, rows) : null,
     assumedYears: assumedKeys.length ? assumedYears : null,
     assumedYear: assumedKeys.length === 1 ? Number(assumedKeys[0]) : null,
     yearUnknown: !fullDates.length && !sawMonthHeading };

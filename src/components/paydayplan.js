@@ -12,6 +12,27 @@ const money = value => (Number.isInteger(value) ? fmtCurrency0 : fmtCurrency2).f
 const CASH = { kind:"cash", target:"", label:"Keep it available", max:0 };
 let openPayId = "";
 
+export function paydayFunding(model, receipt, household = state){
+  const source = model.sources.find(row => row.linked?.id === receipt.account?.id && row.linked);
+  const minimum = minimumCash(model, true);
+  const f = model.fullBudgetLiquidity || model.liquidity;
+  const householdRoom = minimum == null || f.missing.length || f.events.some(event => event.toConfirm || event.unclassified)
+    ? null : Math.max(0, minimum - (f.reserveTarget || 0));
+  const committed = Object.values(household.offsetPlanning.decisions)
+    .filter(row => row?.status === "confirmed" && !row.doneOn && row.plan?.source === source?.id && source)
+    .reduce((sum, row) => sum + (row.plan.allocations || []).reduce((total, leg) => total + (Number(leg.amount) || 0), 0), 0) +
+    household.savingsGoals.reduce((sum, goal) => {
+      const plan = goal.contributionFollowup;
+      return plan && !plan.doneOn && source && plan.source === source.id ? sum + plan.amount : sum;
+    }, 0);
+  const window = paydayWindow(household, receipt, model.today, { items:model.lines, accountOf:transactionAccount, householdRoom, committed });
+  if(window.issue || window.available == null) return { source, window };
+  if((source && earmarked(source)) || household.purchases.some(row => row.depositAssetId && receipt.account.link === "asset:" + row.depositAssetId)){
+    return { source, window:{ ...window, available:0 }, earmarked:true };
+  }
+  return { source, window };
+}
+
 function planningContext(){
   const today = localDateStr();
   const receipt = latestPay(state, today);
@@ -20,26 +41,10 @@ function planningContext(){
   if(saved?.status === "later" && saved.savedOn === today) return null;
   const result = { ...receipt, today, saved, options:[CASH] };
   const model = offsetPlanningModel(today);
-  const source = model.sources.find(row => row.linked?.id === receipt.account?.id && row.linked);
-  const minimum = minimumCash(model, true);
-  const f = model.fullBudgetLiquidity || model.liquidity;
-  const householdRoom = minimum == null || f.missing.length || f.events.some(event => event.toConfirm || event.unclassified)
-    ? null : Math.max(0, minimum - (f.reserveTarget || 0));
-  const committed = Object.values(state.offsetPlanning.decisions)
-    .filter(row => row?.status === "confirmed" && !row.doneOn && row.plan?.source === source?.id && source)
-    .reduce((sum, row) => sum + (row.plan.allocations || []).reduce((total, leg) => total + (Number(leg.amount) || 0), 0), 0) +
-    state.savingsGoals.reduce((sum, goal) => {
-      const plan = goal.contributionFollowup;
-      return plan && !plan.doneOn && source && plan.source === source.id ? sum + plan.amount : sum;
-    }, 0);
-  const window = paydayWindow(state, receipt, today, { items:model.lines, accountOf:transactionAccount, householdRoom, committed });
+  const { source, window, earmarked:reserved } = paydayFunding(model, receipt);
   result.window = window;
+  result.earmarked = reserved;
   if(window.issue || window.available == null) return result;
-  if((source && earmarked(source)) || state.purchases.some(row => row.depositAssetId && receipt.account.link === "asset:" + row.depositAssetId)){
-    result.window = { ...window, available:0 };
-    result.earmarked = true;
-    return result;
-  }
   if(!source || window.available <= 0 || saved?.status === "done") return result;
   const goals = state.savingsGoals.filter(goal => !goal.contributionFollowup || goal.contributionFollowup.doneOn)
     .filter(goal => (goal.accounts || []).some(name => name !== receipt.account.name &&

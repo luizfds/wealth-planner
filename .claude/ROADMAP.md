@@ -6738,5 +6738,5 @@ bills and cash buffers, suggest a use for any surplus, and let the user adjust a
 
 ## Check a purchase before committing
 
-`[~]` Compare a one-off expense against the account buffer and saved Payday Plan. Show when it
+`[x]` Compare a one-off expense against the account buffer and saved Payday Plan. Show when it
 would fit and let the user save it as a dated commitment.

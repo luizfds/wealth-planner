@@ -277,3 +277,16 @@ test("a card uses the verified printed cycle despite an earlier purchase date", 
   inline.push(L(1, 760, [[60,400,"Billing period: 29 Apr 2025 to 30 May 2025"]]));
   assert.equal(statementFromLines(inline).cardPeriod, null, "ambiguous printed periods require confirmation");
 });
+
+test("card terms distinguish the closing balance, due date and minimum payment", () => {
+  const lines = [
+    L(1, 780, [[50,125,"Credit limit"]]),
+    L(1, 762, [[50,420,"Statement period 8 May 2026 to 7 Jun 2026"]]),
+    L(1, 744, [[50,190,"Closing balance: $950.00"]]),
+    L(1, 726, [[50,190,"Payment due date: 12 Jun 26"]]),
+    L(1, 708, [[50,190,"Minimum payment due: $25.00"]]),
+  ];
+  assert.deepEqual(statementFromLines(lines).cardRepayment, { due:"2026-06-12", balance:950, minimum:25 });
+  lines.push(L(1, 690, [[50,190,"Payment due date: 13 Jun 26"]]));
+  assert.equal(statementFromLines(lines).cardRepayment.due,null,"conflicting dates require confirmation");
+});

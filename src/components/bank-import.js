@@ -1,4 +1,4 @@
-import { cardStatementSnapshot, cardStatementTotal, cardStatementsInMonth, validCardPeriod, setCardStatement } from "../calc/cardstatement.js";
+import { cardStatementSnapshot, cardStatementTotal, cardStatementsInMonth, validCardPeriod, setCardStatement, cardFundingAccounts, validStatementRepayment } from "../calc/cardstatement.js";
 import { genId as defaultId } from "../lib/ids.js";
 import { eventPaymentSchedule } from "../calc/liquidity.js";
 import { canReviewBankBalance, recordBankStatement, setBankStatement } from "../calc/monthreview.js";
@@ -158,7 +158,7 @@ export function reparseBankImportYear(year){
   return rebuildBankImport(parsed, bankImport.fileName, parsedRows, bankImport.account, bankImport.matchChoices, {
     delimiter: ",",
     encoding: bankImport.encoding, encodingGuessed: bankImport.encodingGuessed,
-    statement: bankImport.statement, statementRows: bankImport.statementRows, yearAssumed: year, cardPeriod:bankImport.cardPeriod,
+    statement: bankImport.statement, statementRows: bankImport.statementRows, yearAssumed: year, cardPeriod:bankImport.cardPeriod, cardRepayment:bankImport.cardRepayment,
     setBalance: bankImport.setBalance,
     propertyPayments: bankImport.propertyPayments, receiptSelections: bankImport.receiptSelections,
     draftId: bankImport.draftId, draftFromInbox: bankImport.draftFromInbox
@@ -295,6 +295,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
     encodingGuessed: meta?.encodingGuessed ?? previous?.encodingGuessed ?? false,
     statement: meta?.statement ?? previous?.statement ?? null,
     cardPeriod: meta?.cardPeriod ?? previous?.cardPeriod ?? null,
+    cardRepayment: meta?.cardRepayment ?? previous?.cardRepayment ?? null,
     statementRows: meta?.statementRows ?? previous?.statementRows ?? null,
     yearAssumed: meta?.yearAssumed ?? previous?.yearAssumed ?? null,
     reviewSavedPdfDates: meta?.reviewSavedPdfDates ?? previous?.reviewSavedPdfDates ?? false,
@@ -587,7 +588,7 @@ export function saveBankReviewDraft(fromInbox = false){
   const draft = { version:1, id:genId("bankdraft"), fileName:bankImport.fileName, rows:bankImport.rawRows,
     account:bankImport.account, dateOrder:bankImport.parsed.dateOrder, setBalance:bankImport.setBalance,
     fromInbox:!!(fromInbox || bankImport.draftFromInbox),
-    statement:bankImport.statement, cardPeriod:bankImport.cardPeriod, yearAssumed:bankImport.yearAssumed, reviewSavedPdfDates:bankImport.reviewSavedPdfDates,
+    statement:bankImport.statement, cardPeriod:bankImport.cardPeriod, cardRepayment:bankImport.cardRepayment, yearAssumed:bankImport.yearAssumed, reviewSavedPdfDates:bankImport.reviewSavedPdfDates,
     matchChoices:[...bankImport.matchChoices],
     propertyPayments:[...bankImport.propertyPayments],
     receiptSelections:[...bankImport.receiptSelections],
@@ -656,7 +657,7 @@ export function resumeBankReviewDraft(id){
     Array.isArray(entry) && typeof entry[0] === "string" && entry[1]?.target && ["match","new","skip"].includes(entry[1].action)));
   const statement = draft.statement ?? null;
   rebuildBankImport(parsed, draft.fileName, draft.rows, account, savedMatches, {
-    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed, cardPeriod:draft.cardPeriod,
+    statement, statementRows:statement?.rows, yearAssumed:draft.yearAssumed, cardPeriod:draft.cardPeriod, cardRepayment:draft.cardRepayment,
     // Older PDF drafts kept the parsed dates but no information about how they were chosen.
     reviewSavedPdfDates:draft.reviewSavedPdfDates ?? (!Object.hasOwn(draft,"statement") && /\.pdf$/i.test(draft.fileName))
   });
@@ -1258,7 +1259,7 @@ function bankImportHeaderHtml(s){
   } else if(cb){
     balLine = '<p class="ledger-note bank-import-meta">The statement ends on a balance of ' + fmtCurrency2.format(cb.balance) + ' (' + escapeAttr(fmtDate(cb.date, { year: true })) + ') — pick its account above to record it.</p>';
   }
-  const reviewLine = acct?.type === "credit" ? cardImportDatesHtml() : "";
+  const reviewLine = cardImportAccount() ? cardImportDatesHtml() : "";
   var acctLine = '<label class="bank-import-account"><span>This statement is for</span><select class="field-control" data-bank-account aria-label="Which account this statement is for">' + acctOpts + '</select></label>';
   return '<div class="bank-import-head">' + acctLine + reviewLine + balLine +
     '<p class="ledger-note" style="margin:0">' + (!count && bankImport.loan ? 'No spending in it.' : '<b>' + count + ' transaction' + (count === 1 ? "" : "s") + '</b> to import' +
@@ -1595,6 +1596,10 @@ function reviewedCardStatement(){
     !bankImport.parsed.errors.length && bankImport.yearAssumed === parsed.assumedYear;
   const statement = verified ? cardStatementSnapshot(period, bankImport.parsed.rows) : { ...period, entries:null };
   if(!printed || period.start !== printed.start || period.end !== printed.end) statement.manualDates = true;
+  const repayment = readRepaymentPlan(account, period);
+  if(repayment.enabled && repaymentIsValid(repayment, period.end)){
+    statement.repayment = { due:repayment.due, amount:Number(repayment.amount), accountId:repayment.accountId };
+  }
   return { account, statement };
 }
 function cardImportSummary(card){
@@ -1602,6 +1607,46 @@ function cardImportSummary(card){
   return '<strong>Monthly review</strong> · ' + escapeAttr(fmtDate(card.start)) + ' – ' + escapeAttr(fmtDate(card.end)) + ' · ' +
     (card.entries ? fmtCurrency2.format(cardStatementTotal(card)) + ' in charges after refunds. Card repayments are separate.' :
       'Dates ready to save. Enter the statement total in Monthly review.');
+}
+function readRepaymentPlan(account, period){
+  const edited = bankImport.cardRepayment;
+  if(edited?.cardId === account.id) return edited;
+  const saved = period?.end && cardStatementsInMonth(state, period.end.slice(0, 7), account.id).find(row => row.end === period.end)?.repayment;
+  if(saved) return { ...saved, enabled:true, cardId:account.id };
+  const read = bankImport.statement?.cardRepayment;
+  const payer = cardFundingAccounts(state.accounts).find(row => row.name === account.autoPayFrom);
+  const amount = payer && read?.balance != null ? read.balance : "";
+  return { cardId:account.id, due:read?.due || "", amount, accountId:payer?.id || "",
+    enabled:!!payer && amount !== "" && !!read?.due && read.due >= localDateStr() };
+}
+function repaymentIsValid(plan, end){
+  return String(plan.amount).trim() !== "" &&
+    validStatementRepayment({ ...plan, amount:Number(plan.amount) }, end) &&
+    (Number(plan.amount) === 0 || cardFundingAccounts(state.accounts).some(account => account.id === plan.accountId));
+}
+function cardRepaymentHtml(account, period){
+  const plan = readRepaymentPlan(account, period);
+  const read = bankImport.statement?.cardRepayment;
+  const printed = [
+    read?.balance != null ? "Statement balance " + fmtCurrency2.format(read.balance) : "",
+    read?.minimum != null ? "Minimum payment " + fmtCurrency2.format(read.minimum) : ""
+  ].filter(Boolean).join(" · ");
+  const choices = cardFundingAccounts(state.accounts).map(row => '<option value="' + escapeAttr(row.id) + '"' +
+    (row.id === plan.accountId ? ' selected' : '') + '>' + escapeAttr(row.name) + '</option>').join("");
+  return '<details class="bank-import-meta" data-bank-repayment' + (read?.due || plan.enabled ? ' open' : '') +
+    '><summary>Statement repayment</summary>' + (printed ? '<p class="ledger-note">' + printed + '</p>' : '') +
+    '<label class="bank-import-balance"><input type="checkbox" data-bank-repayment-field="enabled"' + (plan.enabled ? ' checked' : '') +
+    '> Use this payment in cash forecasts</label><div class="fgrid">' +
+    '<label>Payment due<input type="date" class="field-control" data-bank-repayment-field="due" value="' + escapeAttr(plan.due) + '"></label>' +
+    '<label>Planned payment ($)<input type="number" min="0" step="0.01" class="field-control" data-bank-repayment-field="amount" value="' +
+    escapeAttr(plan.amount) + '"></label><label>Pay from<select class="field-control" data-bank-repayment-field="accountId">' +
+    '<option value="">Choose an account</option>' + choices + '</select></label></div>' +
+    '<p class="ledger-note">Confirm the amount you intend to pay. Logged repayments from this account reduce what’s still due.</p></details>';
+}
+export function setBankCardRepayment(field, value){
+  const account = bankImport && cardImportAccount();
+  if(!account || !["enabled", "due", "amount", "accountId"].includes(field)) return;
+  bankImport.cardRepayment = { ...readRepaymentPlan(account, bankImport.cardPeriod ?? printedCardPeriod()), [field]:value };
 }
 function cardImportDatesHtml(){
   const current = bankImport.cardPeriod ?? printedCardPeriod();
@@ -1611,7 +1656,7 @@ function cardImportDatesHtml(){
     '><summary>' + (card ? 'Check or change statement dates' : 'Enter statement dates') + '</summary>' +
     '<p class="ledger-note">Use the start and end dates printed on the statement.</p><div class="fgrid">' +
     '<label>Statement start<input type="date" class="field-control" data-bank-cycle-date="start" value="' + escapeAttr(current?.start || "") + '"></label>' +
-    '<label>Statement end<input type="date" class="field-control" data-bank-cycle-date="end" value="' + escapeAttr(current?.end || "") + '"></label></div></details>';
+    '<label>Statement end<input type="date" class="field-control" data-bank-cycle-date="end" value="' + escapeAttr(current?.end || "") + '"></label></div></details>' + cardRepaymentHtml(cardImportAccount(), current);
 }
 export function setBankCardPeriod(field, value){
   if(!bankImport || !cardImportAccount() || !["start", "end"].includes(field)) return;
@@ -1766,6 +1811,14 @@ export function commitBankImport(inboxSource){
   if(bankImport.reviewSavedPdfDates) return { saved:false, problem:"Confirm the dates shown before importing." };
   if(cardImportAccount() && bankImport.cardPeriod && !validCardPeriod(bankImport.cardPeriod)){
     return { saved:false, problem:"Enter the statement’s start and end dates in order before importing." };
+  }
+  const selectedCard = cardImportAccount();
+  if(selectedCard){
+    const period = bankImport.cardPeriod ?? printedCardPeriod();
+    const repayment = readRepaymentPlan(selectedCard, period);
+    if(repayment.enabled && (!validCardPeriod(period) || !repaymentIsValid(repayment, period.end))){
+      return { saved:false, problem:"Confirm the statement dates, payment amount, due date and paying account before importing." };
+    }
   }
   const propertyRows = [], staleBillMatches = [];
   let staleBuyingMatch = false;

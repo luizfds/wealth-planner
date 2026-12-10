@@ -675,3 +675,14 @@ test("step 63: preserves a saved payday plan and defaults an older backup", () =
   step(63).run(older);
   assert.equal(older.paydayPlan,null);
 });
+
+test("step 64: keeps a well-formed repayment and ignores invalid repayment dates", () => {
+  const good = { start:"2026-04-02", end:"2026-04-30", entries:null,
+    repayment:{ due:"2026-05-09", amount:145, accountId:"cash" } };
+  const bad = { start:"2026-03-02", end:"2026-04-01", entries:null,
+    repayment:{ due:"2026-04-01", amount:145, accountId:"cash" } };
+  const household = { monthReviews:{ "2026-04":{ cardStatements:{ card:[bad,good] } } } };
+  const migrated = migrateState(household).monthReviews["2026-04"].cardStatements.card;
+  assert.equal(migrated[0].repayment,undefined);
+  assert.deepEqual(migrated[1].repayment,good.repayment);
+});

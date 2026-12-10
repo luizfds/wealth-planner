@@ -3,7 +3,7 @@ import { keepUi } from "../lib/keepui.js";
 import { periodsOf, resolveSharedAmount } from "../calc/ledger.js";
 import { scenarioTotals, currentScenario } from "../calc/engine.js";
 import { scenarioIncomeRows } from "../calc/tax.js";
-import { fmtCurrency0, fmtDate, fmtCurrency2 } from "../lib/format.js";
+import { fmtCurrency0, fmtDate, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { budgetPlanHtml } from "./cashflow.js";
 import { budgetTransactions } from "../calc/eventsplits.js";
 import { state, commit } from "../state.js";
@@ -18,7 +18,7 @@ import { modernPlainRowHtml } from "../lib/ledger-table.js";
 import { categoryIconHtml } from "../lib/caticons.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { showToast } from "../lib/toast.js";
-import { allBudgetGroupsCollapsed, allBudgetLines, classificationSwatchClass, computeSharedGroups, ENDED, groupLabel, groupNameHtml, isBudgetGroupCollapsed, linePropertyChipHtml, linePropertyFieldHtml, lineStatus, lineView, modernSharedRowOpen, patchSharedGroupTotals, sharedCompositionBarHtml, sortedCategories } from "./expenses-lines.js";
+import { allBudgetGroupsCollapsed, allBudgetLines, classificationSwatchClass, computeSharedGroups, groupLabel, groupNameHtml, isBudgetGroupCollapsed, linePropertyChipHtml, linePropertyFieldHtml, lineStatus, lineView, modernSharedRowOpen, patchSharedGroupTotals, sharedCompositionBarHtml, sortedCategories } from "./expenses-lines.js";
 import { categoryChartHtml, flexSummaryHtml } from "./expenses-categories.js";
 import { renderPropertyExpensesSummary } from "./expenses-bills.js";
 
@@ -36,7 +36,7 @@ function drawBudgetPlan(){
   var income = scenarioIncomeRows({ scenario: scen }).map(function(r){
     return { label: (r.what || "Income") + (r.endDate ? " — until " + fmtDate(r.endDate) : ""), monthly: periodsOf(Number(r.amount) || 0, r.freq).monthly, oneOff: !!r.oneOff };
   });
-  var groups = computeSharedGroups().map(function(g){ return { label: groupLabel(g.key), monthly: g.monthly }; });
+  var groups = computeSharedGroups(undefined, { date:localDateStr() }).map(function(g){ return { label: groupLabel(g.key), monthly: g.monthly }; });
   var grouped = groups.reduce(function(sum, g){ return sum + g.monthly; }, 0);
   var other = totals.expensesMonthly - grouped;
   el.innerHTML = budgetPlanHtml({ income: income, groups: groups, other: Math.abs(other) > 0.005 ? other : 0, net: totals.netMonthly, summary: true });
@@ -61,7 +61,7 @@ export function renderSharedGroups(){
   var byFlex = state.budgetGroupBy === "flex", byProperty = state.budgetGroupBy === "property";
   var compositionHtml = byProperty ? "" : byFlex ? flexSummaryHtml()
     : byCategory
-    ? categoryChartHtml(groups.map(function(g){ return { key: g.key, monthly: g.monthly }; }), "/mo")
+    ? categoryChartHtml(groups.filter(g => !g.inactive).map(function(g){ return { key: g.key, monthly: g.monthly }; }), "/mo")
     : sharedCompositionBarHtml(groups);
   // "+ Add expense" on a card presets whichever group it sits under, on whichever axis is showing
   // — sharedcat: for a category, shared: for a classification. The Uncategorised card presets
@@ -70,21 +70,21 @@ export function renderSharedGroups(){
   // Budget → Tidy up: how many of each line's purchases look misfiled, worked out once for every row.
   var strayList = currentStrays(), strayN = strayCountByLine(strayList);
   // November 2026: Needs a look / Spent this month / All, biggest first or A–Z (lineView). The group's own total stays its
-  // whole plan whatever's shown; an ended line shows only under All, in its folded card.
+  // whole plan whatever's shown; scheduled and ended lines show only under All, in their own cards.
   var budgetRows = budgetTransactions(state);
   var scen = currentScenario(), status = {}, counts = { look: 0, spent: 0, all: 0 };
   var monthlyOf = function(item){ return periodsOf(resolveSharedAmount(item, scen), item.freq).monthly; };
   groups.forEach(function(g){ g.members.forEach(function(line){
     var st = lineStatus(line.item, strayN, budgetRows);
     status[line.section + ":" + line.idx] = st;
-    if(g.key === ENDED) return;
+    if(g.inactive) return;
     counts.all++; if(st.look) counts.look++; if(st.any) counts.spent++;
   }); });
   var filter = lineView.filter;
   var shown = groups.map(function(g){
     var members = g.members.filter(function(line){
       var st = status[line.section + ":" + line.idx];
-      return filter === "all" || (g.key !== ENDED && (filter === "look" ? st.look : st.any));
+      return filter === "all" || (!g.inactive && (filter === "look" ? st.look : st.any));
     });
     if(lineView.sort === "big") members = members.slice().sort(function(a, b){ return monthlyOf(b.item) - monthlyOf(a.item) || String(a.item.what || "").localeCompare(String(b.item.what || "")); });
     return Object.assign({}, g, { members: members });
@@ -103,7 +103,7 @@ export function renderSharedGroups(){
     var initial = (g.key === "N/A" || g.key === UNCATEGORISED) ? "–" : groupLabel(g.key).charAt(0);
     // Category avatars take the same cycling palette as the chart, so a card and its slice are
     // the same colour; classification keeps its fixed named swatches.
-    var avatarClass = byFlex ? "m-avatar-" + ({ fixed: "needs", flex: "wants", nonmonthly: "savings" }[g.key])
+    var avatarClass = g.inactive ? "m-avatar-neutral" : byFlex ? "m-avatar-" + ({ fixed: "needs", flex: "wants", nonmonthly: "savings" }[g.key])
       : byCategory
       ? (g.key === UNCATEGORISED ? "m-avatar-neutral" : "m-avatar-series series-color-" + (gi % 8))
       : "m-avatar-" + classificationSwatchClass(g.key);
@@ -120,15 +120,15 @@ export function renderSharedGroups(){
       '<div class="m-card-head" data-budget-group-toggle="' + escapeAttr(g.key) + '" role="button" tabindex="0" aria-expanded="' + (!collapsed) + '">' +
       '<span class="icon-btn m-card-caret" aria-hidden="true"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg></span>' +
       // v3.157.0: grouped by category, a card wears the category's icon.
-      (propX ? '<span class="pm-icon' + (propX.kind === "investment" ? " is-ip" : "") + '" aria-hidden="true">⌂</span>' : byCategory && g.key !== UNCATEGORISED ? categoryIconHtml(g.key) : '<span class="m-avatar ' + avatarClass + '">' + escapeAttr(initial) + '</span>') +
+      (propX ? '<span class="pm-icon' + (propX.kind === "investment" ? " is-ip" : "") + '" aria-hidden="true">⌂</span>' : byCategory && !g.inactive && g.key !== UNCATEGORISED ? categoryIconHtml(g.key) : '<span class="m-avatar ' + avatarClass + '">' + escapeAttr(initial) + '</span>') +
       // The follow-up review: "Essentials · every month" cut off at a phone's width — the how-often is a line under it.
       '<div class="m-card-name">' + groupNameHtml(groupLabel(g.key)) + '</div>' +
-      '<div class="m-card-total">' + fmtCurrency0.format(g.monthly) + '<span>/mo</span></div></div>' +
+      '<div class="m-card-total">' + (g.inactive ? String(g.members.length) : fmtCurrency0.format(g.monthly) + '<span>/mo</span>') + '</div></div>' +
       // Each row renders under its own source section, so a housing line's edits, deletes and
       // logs land in state.home[scenario] while a shared line's land in state.shared — no
       // special-casing anywhere downstream, since every handler already keys off data-section.
       '<div class="m-rows">' + g.members.map(function(line){ return modernPlainRowHtml(line.item, line.idx, line.section, modernSharedRowOpen, {fieldScope:"budget", amountHelp:"A negative amount reduces planned spending. It does not log a refund.", showClass:true, showDone:true, categories: sortedCategories(), activeScenario: currentScenario(), extraSubLine: (status[line.section + ":" + line.idx] || lineStatus(line.item)).html + tidyMarkerHtml(line.item.id, strayN) + (byProperty ? '' : linePropertyChipHtml(line.item)), leadFieldsHtml: line.item.computed ? '' : tidyStraysForLineHtml(line.item.id, strayList), extraFieldsHtml: line.item.id ? linePropertyFieldHtml(line.item, line.section) + '<div class="m-edit-field span3"><span class="field-label">Receipts</span>' + receiptsFieldHtml("line:" + line.item.id, line.item.receipts, { label: "Attach a receipt or invoice" }) + '</div>' + (line.item.computed ? '' : tidyLinkHtml(line.item.id)) : ''}); }).join("") + '</div>' +
-      (g.key === ENDED ? '' : '<button type="button" class="m-add-row" data-add="' + escapeAttr(addValue) + '">+ Add expense</button>') +
+      (g.inactive ? '' : '<button type="button" class="m-add-row" data-add="' + escapeAttr(addValue) + '">+ Add expense</button>') +
     '</div>';
   }).join("") + '</div>';
   renderPropertyExpensesSummary(); // item 247: the loan repayments, under the lines

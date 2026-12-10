@@ -9,7 +9,7 @@ import { hasEnded } from "../lib/ledger-table.js";
 import { flexKindOf, FLEX_KINDS, FLEX_LABELS } from "../calc/flexbudget.js";
 import { currentScenario } from "../calc/engine.js";
 import { budgetLineSources } from "../calc/budgetsplit.js";
-import { sumFieldForScenario, budgetCycleFor, reserveCycleFor, transactionsInRange, TX_CLASSES } from "../calc/ledger.js";
+import { sumFieldForScenario, monthAnchorDate, budgetCycleFor, reserveCycleFor, transactionsInRange, TX_CLASSES } from "../calc/ledger.js";
 import { parseCsv } from "../lib/backup.js";
 import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
 import { budgetTransactions } from "../calc/eventsplits.js";
@@ -49,55 +49,46 @@ export function linePropertyFieldHtml(item, section){
     '<p class="field-help">' + (x && x.kind === "investment" ? "The property's: claimable on its tax schedule, and on its Money tab." : x ? "Still household spending — it says which home, and shows on its Money tab." + (x.kind === "purchase" && x.purchase.settlementDate && !item.startDate ? " Starts at settlement? Set its start date to " + escapeAttr(fmtDate(x.purchase.settlementDate, { year: true })) + "." : "") : "A home's rates or insurance stay household spending and wear its chip; an investment's line is the property's, claimable.") + '</p></div>';
 }
 
-function budgetGroupKeyOf(item, axis){
-  axis = axis || state.budgetGroupBy;
-  if(axis === "property") return hasEnded(item) ? ENDED : propertyKeyOf(item);
+function budgetGroupKeyOf(item, axis, date){
+  if(date && item.startDate && item.startDate > date) return SCHEDULED;
+  if(date && item.endDate && item.endDate < date) return ENDED;
+  if(axis === "property") return propertyKeyOf(item);
   // v3.164.0 (item 194): the flexible view — Fixed bills / Flexible / Non-monthly (calc/flexbudget.js).
   if(axis === "flex") return flexKindOf(item);
   if(axis === "category") return (item.category || "").trim() || UNCATEGORISED;
   // An ended line is in no total; it waits in a folded card of its own at the end, not among the lines still running.
-  if(hasEnded(item)) return ENDED;
+  if(!date && hasEnded(item)) return ENDED;
   // November 2026 (calc/budgetsplit.js): a set-aside Essential or Lifestyle line is a pot, in a card of its own.
   if(item.irregular && (item.classification === "Needs" || item.classification === "Wants")) return SET_ASIDE;
   return item.classification || "N/A";
 }
 
-export var SET_ASIDE = "SetAside", ENDED = "Ended";
+export var SET_ASIDE = "SetAside";
+const ENDED = "budget:ended", SCHEDULED = "budget:scheduled";
 
-var TYPE_ORDER = ["Needs", "Wants", SET_ASIDE, "Savings", "N/A", ENDED];
+var TYPE_ORDER = ["Needs", "Wants", SET_ASIDE, "Savings", "N/A"];
 // into them. The charts sort by size instead, because a chart is read, not edited.
 
 // Group order is the *stable* one — CLASSES order, or the user's own category list — not biggest
 // first. This is a list you edit: ordering it by amount would make cards jump around as you type
-function sharedGroupOrder(axis){
-  var lineItems = allBudgetLines().map(function(line){ return line.item; });
-  if((axis || state.budgetGroupBy) === "property"){
-    var usedP = {};
-    lineItems.forEach(function(item){ usedP[budgetGroupKeyOf(item, "property")] = true; });
-    // Homes (and one being bought) first, then investments, then the rest of the household, then what's ended.
+function sharedGroupOrder(axis, groups){
+  if(axis === "property"){
+    // Homes (and one being bought) first, then investments.
     var props = propertyTargets(state).sort(function(a, b){ return (a.home === b.home ? 0 : a.home ? -1 : 1); }).map(function(x){ return x.id; });
-    return props.filter(function(id){ return usedP[id]; }).concat(usedP[NO_PROPERTY] ? [NO_PROPERTY] : [], usedP[ENDED] ? [ENDED] : []);
+    return props.concat(NO_PROPERTY);
   }
-  if((axis || state.budgetGroupBy) === "flex"){
-    return FLEX_KINDS.filter(function(k){ return lineItems.some(function(item){ return flexKindOf(item) === k; }); });
-  }
-  if((axis || state.budgetGroupBy) !== "category"){
-    return TYPE_ORDER.filter(function(key){
-      return lineItems.some(function(item){ return budgetGroupKeyOf(item, "type") === key; });
-    });
-  }
-  var used = {};
-  lineItems.forEach(function(item){ used[budgetGroupKeyOf(item, axis)] = true; });
+  if(axis === "flex") return FLEX_KINDS;
+  if(axis !== "category") return TYPE_ORDER;
   // Alphabetical rather than state.categories order. That array is insertion order — the sequence
   // categories happened to be created in, which carries no meaning for a reader and drifts further
   // from useful every time one is added. The Needs/Wants/Savings/N/A sequence above is left alone
   // on purpose: that one *is* meaningful (needs before wants), and alphabetising it would open the
   // list with "N/A".
-  var order = state.categories.filter(function(name){ return used[name]; })
+  var order = state.categories.filter(function(name){ return groups.has(name); })
     .sort(function(a, b){ return String(a).localeCompare(String(b), undefined, { sensitivity: "base", numeric: true }); });
   // Uncategorised last: it's the leftovers, and putting it first would make an unstarted budget
   // look like one giant unnamed group standing in front of the real ones.
-  if(used[UNCATEGORISED]) order.push(UNCATEGORISED);
+  if(groups.has(UNCATEGORISED)) order.push(UNCATEGORISED);
   return order;
 }
 // Flat list of { item, section, idx } across every source, in display order.
@@ -136,24 +127,30 @@ export function allBudgetLines(){
   return lines;
 }
 
-export function computeSharedGroups(axis){
-  var lines = allBudgetLines();
-  return sharedGroupOrder(axis).map(function(key){
+export function computeSharedGroups(axis = state.budgetGroupBy, { date = monthAnchorDate(), forPicker = false } = {}){
+  const scenario = currentScenario();
+  const groups = new Map();
+  for(const line of allBudgetLines()){
+    const key = budgetGroupKeyOf(line.item, axis, forPicker ? null : date);
+    if(!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(line);
+  }
+  return [...sharedGroupOrder(axis, groups), SCHEDULED, ENDED].filter(key => groups.has(key)).map(function(key){
     // Alphabetical within the group. These arrive in the order they were created, which after a
     // year of adding lines is no order at all — a Subscriptions group of eleven rows takes real
     // scanning to find "Spotify". Sorting by *name* is safe in a way sorting by amount is not
     // (see sharedGroupOrder): a card only moves when you rename it, not while you type into it.
     // localeCompare so "Café" sorts next to "Cafe" rather than after "Z", and numeric:true so
     // "Car 2" comes before "Car 10" instead of after it.
-    var members = lines.filter(function(line){ return budgetGroupKeyOf(line.item, axis) === key; })
-      .sort(function(a, b){
-        return String(a.item.what || "").localeCompare(String(b.item.what || ""), undefined, { sensitivity: "base", numeric: true });
-      });
+    var members = groups.get(key).sort(function(a, b){
+      return String(a.item.what || "").localeCompare(String(b.item.what || ""), undefined, { sensitivity: "base", numeric: true });
+    });
     var items = members.map(function(line){ return line.item; });
     // Scenario-resolved, like scenarioTotals() and computeNetWorthSeries(). Raw amounts left the
     // Expenses page quoting a different household cost than the Dashboard for the very same
     // scenario, by the size of every override.
-    return { key: key, members: members, items: items, monthly: sumFieldForScenario(items, currentScenario(), "monthly") };
+    return { key, members, items, inactive:key === SCHEDULED || key === ENDED,
+      monthly:sumFieldForScenario(items, scenario, "monthly", date) };
   });
 }
 
@@ -169,7 +166,7 @@ export function patchSharedGroupTotals(){
     var head = card.querySelector("[data-budget-group-toggle]");
     var group = head && byKey[head.getAttribute("data-budget-group-toggle")];
     var totalEl = card.querySelector(".m-card-total");
-    if(totalEl && group) totalEl.innerHTML = fmtCurrency0.format(group.monthly) + "<span>/mo</span>";
+    if(totalEl && group) totalEl.innerHTML = group.inactive ? String(group.members.length) : fmtCurrency0.format(group.monthly) + "<span>/mo</span>";
   });
   var compWrap = document.querySelector("[data-shared-comp-bar]");
   if(compWrap){
@@ -276,7 +273,7 @@ export function groupNameHtml(label){
   return i === -1 ? escapeAttr(label) : escapeAttr(label.slice(0, i)) + '<small class="m-card-sub">' + escapeAttr(label.slice(i + 3)) + '</small>';
 }
 
-var TYPE_LABELS = { Needs: "Essentials · every month", Wants: "Lifestyle · every month", SetAside: "Set aside", Savings: "Savings", "N/A": "Other", Ended: "Ended · in no total" };
+var TYPE_LABELS = { Needs: "Essentials · every month", Wants: "Lifestyle · every month", SetAside: "Set aside", Savings: "Savings", "N/A": "Other", [SCHEDULED]: "Scheduled lines", [ENDED]: "Ended lines" };
 
 export function groupLabel(key){
   if(key === NO_PROPERTY) return "Not for a property";
@@ -454,7 +451,7 @@ function loggableGroups(){
   // whole point. Falls back to the type axis only when nothing is categorised, where category
   // would be one "Uncategorised" heading over everything.
   var anyCategorised = allBudgetLines().some(function(line){ return (line.item.category || "").trim(); });
-  return computeSharedGroups(anyCategorised ? "category" : "type")
+  return computeSharedGroups(anyCategorised ? "category" : "type", { forPicker:true })
     .map(function(g){ return { key: g.key, items: g.items.filter(function(item){ return loggable[item.id]; }) }; })
     .filter(function(g){ return g.items.length; });
 }

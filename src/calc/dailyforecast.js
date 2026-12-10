@@ -17,6 +17,7 @@ import { nextCharge } from "./subscriptions.js";
 import { autoPayEvents, autoPayLineIds } from "./autopay.js";
 import { eventPaymentSchedule, purchaseBillCommitments, settlementCommitments } from "./liquidity.js";
 import { isPropertyMoney, propertyCache } from "./propertymoney.js";
+import { isActiveOn, nextPayDate } from "./ledger.js";
 
 const FORECAST_DAYS = 90;
 function r2(n){ return Math.round(n * 100) / 100; }
@@ -51,7 +52,7 @@ export function dailyBalance(inp){
 
 // Pay into the account: each kind of money received there (by its target, else its description) that
 // keeps a rhythm, at its latest amount, on the dates after today it would land.
-export function payEvents(incomeLog, accountName, today, end){
+export function payEvents(incomeLog, accountName, today, end, schedules){
   var groups = {};
   (incomeLog || []).forEach(function(r){
     if(!r || r.account !== accountName || !r.date || !(Number(r.amount) > 0) || r.date > today) return;
@@ -61,9 +62,23 @@ export function payEvents(incomeLog, accountName, today, end){
   var out = [];
   Object.keys(groups).forEach(function(k){
     var g = groups[k].slice().sort(function(a, b){ return a.date < b.date ? -1 : 1; });
+    var last = g[g.length - 1];
+    const scheduled = schedules?.income?.filter(row => !row.computed && !row.irregular &&
+      k === (row.incomeType === "Gross" ? "net:" + row.person : "income:" + row.id));
+    if(scheduled?.length && scheduled.every(row => row.endDate && row.endDate <= today)) return;
+    const active = scheduled?.filter(row => isActiveOn(row,today)) || [];
+    const line = active.length === 1 && last.date >= addDays(today,-35) ? active[0] : null;
+    let due = nextPayDate(line,schedules?.transactions,addDays(today,1));
+    if(due){
+      if(last.date >= addDays(due,-2)) due = nextPayDate(line,schedules?.transactions,addDays(due,1));
+      while(due && due <= end && isActiveOn(line,due)){
+        out.push({ date:due, amount:Number(last.amount), what:last.what || "Pay", kind:"pay" });
+        due = nextPayDate(line,schedules?.transactions,addDays(due,1));
+      }
+      return;
+    }
     var freq = cadenceOf(g.map(function(r){ return r.date; }));
     if(!freq) return;
-    var last = g[g.length - 1];
     var d = last.date;
     for(var guard = 0; guard < 120; guard++){
       d = nextCharge(d, freq, d);
@@ -83,7 +98,7 @@ export function forecastInputs(st, account, today, days, opts){
   // A Budget line an automatic payment stands for is drawn as that payment, not twice (v3.196.0).
   var apLines = autoPayLineIds(st);
   var items = (opts.items || st.shared || []).filter(function(i){ return !(i && apLines[i.id]); });
-  var events = payEvents(st.incomeLog, name, today, end);
+  var events = payEvents(st.incomeLog, name, today, end, opts.usePaySchedules ? st : null);
   var payFound = events.length > 0;
   var autoPays = autoPayEvents(st, name, today, end);
   events = events.concat(autoPays);

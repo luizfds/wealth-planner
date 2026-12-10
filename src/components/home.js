@@ -1,6 +1,7 @@
 import { homeTodoItems, attentionIconHtml, knowItems } from "../lib/attention.js";
 import { getNotifications, staleAssetNamesList } from "../lib/notifications.js";
 import { lowBalanceCardHtml } from "./dailyforecast.js";
+import { cashShortfallCardHtml } from "./cashshortfall.js";
 import { state } from "../state.js";
 import { selectedMonth, monthPhrase, isPeriodToday } from "../calc/ledger.js";
 import { totalNetWorthValue, scenarioTotals, currentScenario, staleAssets } from "../calc/engine.js";
@@ -216,7 +217,7 @@ export function homeSummaryHtml(today, opts){
     '<div class="home-top">' + (opts.glance === false || (nwEmpty && monthEmpty) ? '' : glance) +
     (opts.standing === false || (nwEmpty && monthEmpty) ? '' : standingCardHtml(todos, monthEmpty ? null
       : { left: r.incomeReceived === 0 && r.income.length ? null : saved, spent: r.spent, planned: r.plannedSpend, label: mp === "this month" ? "this month" : "in " + r.label })) + '</div>' +
-    (opts.lowBalance === false ? '' : lowBalanceCardHtml(today)) +
+    (opts.lowBalance === false ? '' : cashShortfallCardHtml(today) || lowBalanceCardHtml(today)) +
     '<div class="home-grid">' + needsCard + monthCard + nwCard + '</div>' +
     goalsStripHtml(today) + (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) + (opts.week === false ? '' : weekCardHtml(today));
 }

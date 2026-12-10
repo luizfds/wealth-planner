@@ -6745,3 +6745,8 @@ would fit and let the user save it as a dated commitment.
 
 `[x]` Confirm a statement’s repayment date, amount and funding account in the import preview.
 Use that payment and any recorded partial repayments in Bills and the daily cash forecast.
+
+## Cover an upcoming cash shortfall
+
+`[x]` Show the first projected account shortfall on Today. Compare eligible funding accounts after their own
+bills, buffers and earmarks, estimate the interest cost, and recheck a saved reminder as the forecast changes.

@@ -1,6 +1,7 @@
 import { state, savePaydayPlan } from "../state.js";
 import { latestPay, paydayWindow } from "../calc/payday.js";
 import { supportsDailyForecast } from "../calc/dailyforecast.js";
+import { pendingShortfallAmount } from "../calc/cashshortfall.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { transactionAccount } from "./expenses-lines.js";
 import { earmarked, minimumCash, offsetComparison, offsetPlanningModel, sourceTiming } from "./offsetplanner.js";
@@ -18,7 +19,7 @@ export function paydayFunding(model, receipt, household = state){
   const f = model.fullBudgetLiquidity || model.liquidity;
   const householdRoom = minimum == null || f.missing.length || f.events.some(event => event.toConfirm || event.unclassified)
     ? null : Math.max(0, minimum - (f.reserveTarget || 0));
-  const committed = Object.values(household.offsetPlanning.decisions)
+  const committed = pendingShortfallAmount(household,receipt.account?.id) + Object.values(household.offsetPlanning.decisions)
     .filter(row => row?.status === "confirmed" && !row.doneOn && row.plan?.source === source?.id && source)
     .reduce((sum, row) => sum + (row.plan.allocations || []).reduce((total, leg) => total + (Number(leg.amount) || 0), 0), 0) +
     household.savingsGoals.reduce((sum, goal) => {

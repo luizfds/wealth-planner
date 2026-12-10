@@ -49,6 +49,15 @@ export function followNotificationItem(n, opener){
   }
   // The cash-rate form is a dialog over whatever page is showing — no navigation, which would close it again.
   if(action === "cashrate"){ openCashRateDialog(); return; }
+  if(action === "cashshortfall"){
+    Promise.resolve(showPage("dashboard")).then(async shown => {
+      if(shown === false) return;
+      await showDashboardSubpage("overview",{ replace:true });
+      const card = document.getElementById("homeShortfall");
+      if(card){ card.hidden = false; card.scrollIntoView({block:"center"}); document.getElementById("homeShortfallTitle")?.focus({preventScroll:true}); }
+    });
+    return;
+  }
   // #400: next year's plan — the month review, at its plan step.
   if(action === "planstep"){ showPage("dashboard"); showDashboardSubpage("review", { replace: true }); showPlanStep(); renderMonthReview(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   if(page === "tax"){ if(fy) setTaxYearSelected(fy); showPage("tax"); showTaxSubpage(sub || "year", { replace: true }); renderTaxYear(); return; }

@@ -11,6 +11,7 @@ import { sortedRateHistory, calcRepaymentMonthly } from "../calc/property.js";
 import { shiftMonth, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { toReview } from "../calc/reviewqueue.js";
 import { accountBalance } from "../calc/accounts.js";
+import { daysBetween } from "./calendar.js";
 import { cardPaymentsForMonth, upcomingBills, billLineStatus, billsToConfirm, billOccurrenceKey } from "../calc/bills.js";
 import { storageUsedChars, storageLevel, storageLineText } from "./storageuse.js";
 import { weekRecap, showWeekRecap } from "../calc/weekrecap.js";
@@ -719,6 +720,7 @@ function computeLocalNotifications(){
     txReviewNotification(),
     dueBillNotifications(pairs),
     purchaseBillReminders(state, today),
+    shortfallReminders(state,today),
     reviewDueNotifications(lines, pairs, today),
     staleAssetNotifications(),
     sharePricesNotifications(),
@@ -742,6 +744,17 @@ function computeLocalNotifications(){
     dataHealthNotification(),
     storageNotification()
   );
+}
+
+export function shortfallReminders(st,today){
+  const plan = st.shortfallPlan;
+  if(plan?.status !== "saved" || daysBetween(plan.due,today) > DUE_SOON_DAYS) return [];
+  const target = (st.accounts || []).find(account => account.id === plan.targetId);
+  const current = plan.due <= today;
+  return [{ id:"shortfall:" + plan.targetId + ":" + plan.due + ":" + (current ? "due" : "upcoming"),
+    type:"shortfall", severity:"warn", title:target ? "Review transfer to " + target.name : "Review your transfer reminder",
+    detail:"Check the latest forecast on Today. Your saved deadline is " + fmtDate(plan.due) + ".",
+    date:plan.due, page:"dashboard", sub:"overview", action:"cashshortfall" }];
 }
 
 // Public entry point the UI calls: every notification, each carrying its own `read` flag, sorted

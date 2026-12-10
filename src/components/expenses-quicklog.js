@@ -517,7 +517,7 @@ function quickLogSplitHtml(){
         (parts.length > 2 ? '<button type="button" class="btn btn-sm btn-danger" data-qlog-part-remove="' + index + '" aria-label="Remove part ' + n + '">Remove</button>' : '') + '</div>';
     }).join("") + '</div>' +
     '<div class="qlog-split-actions"><button type="button" class="btn btn-sm btn-ghost" data-qlog-part-add>+ Add part</button><span id="quickLogSplitStatus" role="status"></span></div>' +
-    '<button type="button" class="btn review-log-btn qlog-submit" data-qlog-submit>Save split</button>' +
+    '<button type="button" class="btn btn-primary qlog-submit" data-qlog-submit>Save split</button>' +
     '<button type="button" class="link-btn qlog-full" data-qlog-split-back>Back to log spend</button></div></div>';
 }
 

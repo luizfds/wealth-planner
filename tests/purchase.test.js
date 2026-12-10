@@ -183,3 +183,50 @@ test("a cost paid from an account comes off its balance, and goes back if it's u
     assert.deepEqual(payingAccounts(state).map(function(a){ return [a.name, a.balance]; }), [["Saver", 50000], ["Everyday", 4000]]);
   } finally { Object.assign(state, keep); }
 });
+
+test("mortgage repayments carry from Buying to the budget once, starting after settlement", async t => {
+  const { settlePurchase } = await import("../src/calc/purchase.js");
+  const { homeMortgageBudgetRows } = await import("../src/calc/property.js");
+  const { computeSharedGroups, budgetLineItems } = await import("../src/components/expenses-lines.js");
+  const { budgetMonthlyTotal } = await import("../src/components/expenses-bills.js");
+  const { liquidityForecast } = await import("../src/calc/liquidity.js");
+  const { monthlyCashFlowForecast } = await import("../src/calc/cashflow.js");
+  const { scenarioTotals } = await import("../src/calc/engine.js");
+  const purchase = { id: "sample-buy", what: "Sample home", kind: "PPOR", price: 800000, loanAmount: 600000, rate: 6,
+    settlementDate: "2027-01-28", costs: [] };
+  const setup = { purchases:[purchase], properties:[], assets:[], transactions:[], projects:[], income:[], shared:[],
+    home:{ Renting:[], Elsewhere:[] }, scenarios:["Renting","Elsewhere"], baselineScenario:"Renting",
+    scenarioChanges:{ Elsewhere:[{ kind:"home" }] } };
+  const saved = Object.fromEntries(Object.keys(setup).map(key => [key, state[key]]));
+  t.after(() => Object.assign(state, saved));
+  Object.assign(state, setup);
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2027,0,15,12) });
+
+  const scheduled = computeSharedGroups().find(group => group.key === "budget:scheduled");
+  assert.equal(scheduled.items[0].amount, 3597.3);
+  assert.equal(scheduled.items[0].startDate, "2027-02-01");
+  assert.equal(scheduled.monthly, 0);
+  assert.equal(budgetLineItems().length, 0);
+  const forecast = () => liquidityForecast({ months:monthlyCashFlowForecast(3).months,
+    purchases:state.purchases, startCash:300000, today:"2027-01-15" }).months.map(month => month.net);
+  assert.deepEqual(forecast().slice(1), [-3597.3, -3597.3]);
+  state.shared = [{ id:"explicit", what:"Mortgage repayment", propertyId:purchase.id, amount:3600, freq:"Monthly", startDate:"2027-02-01" }];
+  assert.deepEqual(forecast().slice(1), [-3600, -3600], "a manually tracked repayment for this purchase is counted once");
+  state.shared = [];
+
+  const property = settlePurchase(state, purchase, "2027-01-28", genId);
+  assert.equal(state.purchases.length, 0);
+  assert.equal(budgetMonthlyTotal(), 0);
+  assert.equal(homeMortgageBudgetRows(state, "Elsewhere").length, 0);
+  assert.deepEqual(forecast(), [0, -3597.3, -3597.3]);
+  t.mock.timers.setTime(new Date(2027,1,2,12).getTime());
+  assert.equal(Math.round(budgetMonthlyTotal()), 3597);
+  assert.equal(Math.round(scenarioTotals("Renting").homeMonthly), 3597);
+  property.loans[0].repaymentMode = "manual";
+  property.loans[0].manualRepaymentAmount = 3350;
+  assert.equal(budgetMonthlyTotal(), 3350);
+  assert.equal(monthlyCashFlowForecast(1).months[0].net, -3350);
+  property.loans[0].budgetRepayment = false;
+  assert.equal(budgetMonthlyTotal(), 0);
+  assert.equal(monthlyCashFlowForecast(1).months[0].net, 0);
+});

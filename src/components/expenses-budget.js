@@ -36,7 +36,7 @@ function drawBudgetPlan(){
   var income = scenarioIncomeRows({ scenario: scen }).map(function(r){
     return { label: (r.what || "Income") + (r.endDate ? " — until " + fmtDate(r.endDate) : ""), monthly: periodsOf(Number(r.amount) || 0, r.freq).monthly, oneOff: !!r.oneOff };
   });
-  var groups = computeSharedGroups(undefined, { date:localDateStr() }).map(function(g){ return { label: groupLabel(g.key), monthly: g.monthly }; });
+  var groups = computeSharedGroups(undefined, { date:localDateStr(), includeBuying:false }).map(function(g){ return { label: groupLabel(g.key), monthly: g.monthly }; });
   var grouped = groups.reduce(function(sum, g){ return sum + g.monthly; }, 0);
   var other = totals.expensesMonthly - grouped;
   el.innerHTML = budgetPlanHtml({ income: income, groups: groups, other: Math.abs(other) > 0.005 ? other : 0, net: totals.netMonthly, summary: true });
@@ -46,6 +46,18 @@ function drawBudgetPlan(){
   if(netEl){ netEl.textContent = (normalNet < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(normalNet)) + "/mo"; netEl.className = normalNet < 0 ? "neg" : ""; }
   var scEl = document.getElementById("budgetPlanScenario");
   if(scEl) scEl.textContent = scen;
+}
+
+function mortgageBudgetLineHtml(item){
+  const start = item.startDate ? new Intl.DateTimeFormat("en-AU", { month:"short", year:"numeric", timeZone:"UTC" })
+    .format(new Date(item.startDate)) : "";
+  const detail = item.buying ? start ? "Estimated from " + start + " · Buying" : "Set a settlement date in Buying" :
+    start ? "From " + start + " · Property loan" : "From Property loan";
+  const record = (item.buying ? "buying-" : "property-card-") + item.propertyId;
+  return '<div class="m-row computed" data-budget-mortgage="' + escapeAttr(item.id) + '"><div class="m-row-summary">' +
+    '<div class="budget-mortgage-source"><button type="button" class="link-btn m-row-name" data-go="properties" data-go-record="' +
+    escapeAttr(record) + '">' + escapeAttr(item.what) + '</button><div class="m-row-sub">' + escapeAttr(detail) + '</div></div>' +
+    '<span class="m-row-amt">' + (item.amount == null ? "Rate needed" : fmtCurrency0.format(item.amount) + "/mo") + '</span></div></div>';
 }
 
 export function renderSharedGroups(){
@@ -127,7 +139,7 @@ export function renderSharedGroups(){
       // Each row renders under its own source section, so a housing line's edits, deletes and
       // logs land in state.home[scenario] while a shared line's land in state.shared — no
       // special-casing anywhere downstream, since every handler already keys off data-section.
-      '<div class="m-rows">' + g.members.map(function(line){ return modernPlainRowHtml(line.item, line.idx, line.section, modernSharedRowOpen, {fieldScope:"budget", amountHelp:"A negative amount reduces planned spending. It does not log a refund.", showClass:true, showDone:true, categories: sortedCategories(), activeScenario: currentScenario(), extraSubLine: (status[line.section + ":" + line.idx] || lineStatus(line.item)).html + tidyMarkerHtml(line.item.id, strayN) + (byProperty ? '' : linePropertyChipHtml(line.item)), leadFieldsHtml: line.item.computed ? '' : tidyStraysForLineHtml(line.item.id, strayList), extraFieldsHtml: line.item.id ? linePropertyFieldHtml(line.item, line.section) + '<div class="m-edit-field span3"><span class="field-label">Receipts</span>' + receiptsFieldHtml("line:" + line.item.id, line.item.receipts, { label: "Attach a receipt or invoice" }) + '</div>' + (line.item.computed ? '' : tidyLinkHtml(line.item.id)) : ''}); }).join("") + '</div>' +
+      '<div class="m-rows">' + g.members.map(function(line){ return line.item.mortgageBudget ? mortgageBudgetLineHtml(line.item) : modernPlainRowHtml(line.item, line.idx, line.section, modernSharedRowOpen, {fieldScope:"budget", amountHelp:"A negative amount reduces planned spending. It does not log a refund.", showClass:true, showDone:true, categories: sortedCategories(), activeScenario: currentScenario(), extraSubLine: (status[line.section + ":" + line.idx] || lineStatus(line.item)).html + tidyMarkerHtml(line.item.id, strayN) + (byProperty ? '' : linePropertyChipHtml(line.item)), leadFieldsHtml: line.item.computed ? '' : tidyStraysForLineHtml(line.item.id, strayList), extraFieldsHtml: line.item.id ? linePropertyFieldHtml(line.item, line.section) + '<div class="m-edit-field span3"><span class="field-label">Receipts</span>' + receiptsFieldHtml("line:" + line.item.id, line.item.receipts, { label: "Attach a receipt or invoice" }) + '</div>' + (line.item.computed ? '' : tidyLinkHtml(line.item.id)) : ''}); }).join("") + '</div>' +
       (g.inactive ? '' : '<button type="button" class="m-add-row" data-add="' + escapeAttr(addValue) + '">+ Add expense</button>') +
     '</div>';
   }).join("") + '</div>';

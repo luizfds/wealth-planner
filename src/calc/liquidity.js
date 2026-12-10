@@ -149,6 +149,12 @@ function projectCashEntries(st, project, today, start, missing){
   return entries;
 }
 
+export function purchaseRepaymentEstimate(commitment, rateIncrease = 0){
+  const rate = num(commitment.purchase.rate);
+  const balance = commitment.figures.borrowed;
+  return balance > 0 && rate > 0 ? r2(calcRepaymentMonthly(balance, rate + rateIncrease, 30, "PI")) : null;
+}
+
 // o: { months: [{ year, month, net, items }] (monthlyCashFlowForecast), startCash (null when there's no balance to start
 // from), purchases, loans: [{ balance, rate }] (today's loans), stressPct (0, 1, 2), reserveTarget, today }
 export function liquidityForecast(o){
@@ -173,11 +179,14 @@ export function liquidityForecast(o){
     var i = idx(start, at);
     if(i < 0 || i >= months.length){ if(i >= months.length) assumptions.push(name + " settles after these 12 months."); return; }
     var rate = num(p.rate) + stress;
-    var repay = f.borrowed > 0 && num(p.rate) > 0 ? calcRepaymentMonthly(f.borrowed, rate, 30, "PI") : null;
+    var repay = purchaseRepaymentEstimate(commitment, stress);
     if(f.borrowed > 0 && repay == null) missing.push(name + " has no loan rate, so its repayments aren't counted.");
     events.push({ index: i, date: commitment.date, purchaseId: p.id, what: name, cashToBring: r2(f.cashNeeded), repayment: repay == null ? 0 : r2(repay), loan: f.borrowed, toConfirm: f.toConfirm, unclassified: f.unclassified });
     if(f.toConfirm) assumptions.push(name + ": " + f.toConfirm + " cost" + (f.toConfirm === 1 ? " is" : "s are") + " still to come. The forecast uses the amounts entered so far.");
     if(repay != null) assumptions.push(name + ": a 30-year principal-and-interest loan of $" + Math.round(f.borrowed).toLocaleString("en-AU") + " at " + r2(rate) + "% from the month after settlement.");
+    if(months.some(month => month.purchaseMortgages?.includes(p.id))){
+      assumptions.push(name + ": uses your linked mortgage budget line in the months it is active.");
+    }
     assumptions.push(name + ": anything that stops at settlement (rent you pay now, say) carries on unless its budget line has an end date.");
   });
 
@@ -207,7 +216,12 @@ export function liquidityForecast(o){
     var flow = num(m.net) - loanStress, lines = [];
     events.forEach(function(e){
       if(e.index === i){ flow -= e.cashToBring; lines.push({ what: e.what + " settles — cash to bring", amount: -e.cashToBring }); }
-      if(i > e.index && e.repayment > 0){ flow -= e.repayment; if(i === e.index + 1) lines.push({ what: e.what + " — loan repayments begin", amount: -e.repayment }); }
+      if(i > e.index && e.repayment > 0 && !m.purchaseMortgages?.includes(e.purchaseId)){
+        flow -= e.repayment;
+        if(i === e.index + 1 || months[i - 1].purchaseMortgages?.includes(e.purchaseId)){
+          lines.push({ what: e.what + " — loan repayment", amount: -e.repayment });
+        }
+      }
     });
     var payments = projectEntries.get(i) || [];
     payments.forEach(function(entry){

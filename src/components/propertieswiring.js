@@ -577,6 +577,12 @@ export function wireProperties(){
       var loan = property.loans[Number(loanTr.getAttribute("data-loan-index"))];
       if(!loan) return;
       var uiKey = property.id + ":" + loanTr.getAttribute("data-loan-index");
+      if(e.target.classList.contains("loan-budget-repayment") || e.target.classList.contains("loan-budget-start")){
+        if(e.target.classList.contains("loan-budget-repayment")) loan.budgetRepayment = e.target.checked;
+        else loan.budgetStartsOn = e.target.value || "";
+        commit(["properties"]);
+        return;
+      }
       if(e.target.classList.contains("loan-type")) loan.repaymentType = e.target.value;
       else if(e.target.classList.contains("loan-repay-mode")) loan.repaymentMode = e.target.value;
       // November 2026: the loan's switches. "I pay a set amount" is the manual repayment; turning the offset or the

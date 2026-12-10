@@ -22,7 +22,7 @@
 // The deposit is held (by the agent or a solicitor) from exchange to settlement: it is kept as an "Other" asset,
 // "Deposit held — <name>", so every net worth figure counts it and nothing else has to (components/buying.js keeps
 // it in step). A cost with `auto` is stamp duty worked out from the price, until its amount is typed.
-import { calcStampDuty, purchaseCostAmount } from "./property.js";
+import { mortgageBudgetStart, calcStampDuty, purchaseCostAmount } from "./property.js";
 import { accountBalance, setAccountBalance } from "./accounts.js";
 import { depositBalance, normalisePurchaseInstalments, paymentDate, syncDepositAsset } from "./purchasepayments.js";
 
@@ -355,8 +355,20 @@ export function addPurchase(st, fields, genId){
 }
 
 // It settles: an ordinary property in its place, and the deposit's no longer held apart.
-export function settlePurchase(st, p, today, genId, bills = []){
+// A recurring, user-entered mortgage explicitly linked to the purchase.
+export function isPurchaseMortgageLine(line){
+  return !!(line?.propertyId && !line.computed && !line.irregular && !line.oneOff &&
+    ["Weekly", "Fortnightly", "Monthly"].includes(line.freq) && Number(line.amount) > 0 &&
+    /\b(mortgage|loan repayment)\b/i.test(line.what || ""));
+}
+
+export function settlePurchase(st, p, today, genId, bills = [], budgetMortgage = true){
   var prop = settledProperty(p, today, genId, bills);
+  const loan = prop.loans[0];
+  if(loan){
+    loan.budgetStartsOn = mortgageBudgetStart(loan.settlementDate);
+    if(prop.kind === "PPOR") loan.budgetRepayment = budgetMortgage;
+  }
   if(p.settlementStatementCash != null && p.settlementStatementCash !== ""){
     Object.assign(prop, { settlementStatementCash:p.settlementStatementCash });
   }

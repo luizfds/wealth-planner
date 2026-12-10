@@ -238,7 +238,7 @@ export function propertyNoteHtml(txs, st){
 
 // ---------------- Settlement: check these, then it's a property (board Q) ----------------
 // rentLines: [{ ref, what, last }] — a rent line still running, to end at settlement (asked, never assumed).
-export var settleUi = { open: null, endRent: {}, rentDate: {}, paymentSearch: "", bankAction: null, laterBills:new Map() };
+export var settleUi = { open: null, budgetMortgage: true, endRent: {}, rentDate: {}, paymentSearch: "", bankAction: null, laterBills:new Map() };
 export function settlementDifferenceHtml(statement, figures){
   if(statement == null || statement === "") return "";
   var difference = Math.round((statement - figures.cashAtSettlement) * 100) / 100;
@@ -339,10 +339,12 @@ export function settlementSheetHtml(p, st, rentLines, figures){
       row("Price", fmtCurrency0.format(price)) + costRows.map(function(r){ return row(r.what, purchasePaymentAmountText(r.amount), r.note, "", r.linked); }).join("") +
       row("Cost base", purchasePaymentAmountText(Math.round(base * 100) / 100), "", "is-total") + '</div></div>' +
     (figures.borrowed > 0 ? '<div class="settle-sec"><div class="settle-k"><b>The loan</b><small>' + (figures.lender ? "from the lender's letter" : "from the purchase") + '</small></div><div class="settle-box">' +
-      row("Borrowed", fmtCurrency0.format(figures.borrowed)) + (loanCosts.length ? row("Borrowing costs", fmtCurrency0.format(loanCosts.reduce(function(s, c){ return s + c.amount; }, 0)), loanCosts.map(function(c){ return c.what; }).join(", ")) : '') + '</div></div>' : '') +
+      row("Borrowed", fmtCurrency0.format(figures.borrowed)) +
+      (p.kind !== "IP" ? '<label class="settle-check"><input type="checkbox" data-settle-budget-mortgage' + (settleUi.budgetMortgage ? ' checked' : '') +
+        '> <span><b>Use this loan in my budget</b><small>Starts the month after settlement. Clear this if you already budget for this repayment.</small></span></label>' : '') + (loanCosts.length ? row("Borrowing costs", fmtCurrency0.format(loanCosts.reduce(function(s, c){ return s + c.amount; }, 0)), loanCosts.map(function(c){ return c.what; }).join(", ")) : '') + '</div></div>' : '') +
     '<div class="settle-sec"><b>What changes in the app</b><ul class="settle-list">' +
       (figures.deposit > 0 ? '<li><span aria-hidden="true">✓</span><span>The deposit held (' + purchasePaymentAmountText(figures.deposit) + ') goes into the property' + (chk.txs.length ? '; the purchase\'s ' + chk.txs.length + ' transaction' + (chk.txs.length === 1 ? '' : 's') + ' stay linked to it' : '') + '.</span></li>' : '') +
-      '<li><span aria-hidden="true">✓</span><span>' + (figures.borrowed > 0 ? 'The loan starts today, and its repayments with it.' : 'It joins your properties and net worth at its price.') + '</span></li>' +
+      '<li><span aria-hidden="true">✓</span><span>' + (figures.borrowed > 0 ? 'The loan moves to Property with the settlement date.' : 'It joins your properties and net worth at its price.') + '</span></li>' +
       ((st.shared || []).some(function(l){ return l && l.propertyId === p.id; }) ? '<li><span aria-hidden="true">✓</span><span>Its budget lines (' + escapeAttr((st.shared || []).filter(function(l){ return l && l.propertyId === p.id; }).map(function(l){ return l.what; }).join(", ")) + ') say which property they\'re for.</span></li>' : '') +
     '</ul>' + rent +
     (loose.length ? '<p class="settle-loose"><span aria-hidden="true">◦</span> ' + loose.length + ' transaction' + (loose.length === 1 ? ' is' : 's are') + ' still a one-off that may belong here: “' + escapeAttr(loose[0].t.what || "A transaction") + '” ' + fmtCurrency0.format(Number(loose[0].t.amount) || 0) + ', ' + escapeAttr(shortDate(loose[0].t.date)) + '. <button type="button" class="link-btn" data-settle-link="' + loose[0].index + '" data-settle-link-cost="' + escapeAttr(loose[0].cost || "new") + '">Link it</button></p>' : '') +

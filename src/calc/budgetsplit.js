@@ -1,3 +1,4 @@
+import { homeMortgageBudgetRows } from "./property.js";
 import { eventBudgetTransactions } from "./eventsplits.js";
 // ---------------- Essentials, Lifestyle and Set aside (November 2026) ----------------
 //
@@ -28,6 +29,8 @@ export function budgetLineSources(st, scenario){
   (st.properties || []).forEach(function(p){
     if(p.kind === "IP" && p.expenses && p.expenses.length) sources.push({ section: "propexp:" + p.id, items: p.expenses });
   });
+  const mortgages = homeMortgageBudgetRows(st, scenario);
+  if(mortgages.length) sources.push({ section: "home-mortgages", items: mortgages });
   return sources;
 }
 

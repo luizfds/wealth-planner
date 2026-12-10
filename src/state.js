@@ -1,5 +1,5 @@
 import { validPaydayPlan } from "./calc/payday.js";
-import { validCardStatement } from "./calc/cardstatement.js";
+import { validCardStatement, validStatementRepayment } from "./calc/cardstatement.js";
 import { validUsageBasis } from "./calc/expectedspend.js";
 import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
 import { genId, randomIdSuffix } from "./lib/ids.js";
@@ -1199,6 +1199,7 @@ export var MIGRATION_STEPS = [
           const record = { start:statement.start, end:statement.end, entries:statement.entries ?? null };
           if(statement.manualDates === true) record.manualDates = true;
           if(Number.isFinite(statement.override)) record.override = statement.override;
+          if(statement.repayment) record.repayment = statement.repayment;
           if(byEnd.get(record.end)?.entries && !record.entries) continue;
           byEnd.set(record.end, record);
         }
@@ -1209,6 +1210,15 @@ export var MIGRATION_STEPS = [
   } },
   { n: 63, name: "saved payday plan", run: function(s){
     if(!validPaydayPlan(s.paydayPlan)) s.paydayPlan = null;
+  } },
+  { n: 64, name: "confirmed credit card statement repayments", run: function(s){
+    for(const review of Object.values(s.monthReviews || {})){
+      for(const statements of Object.values(review?.cardStatements || {})){
+        for(const statement of statements){
+          if(!validStatementRepayment(statement.repayment, statement.end)) delete statement.repayment;
+        }
+      }
+    }
   } }
 ];
 

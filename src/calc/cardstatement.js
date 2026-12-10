@@ -26,6 +26,50 @@ export function validCardStatement(statement, ym){
       Number.isSafeInteger(row.cents) && typeof row.key === "string"));
 }
 
+export function validStatementRepayment(repayment, closingDate){
+  return repayment && typeof repayment.due === "string" && parseImportDate(repayment.due, "DMY") === repayment.due &&
+    repayment.due > closingDate && Number.isFinite(repayment.amount) && repayment.amount >= 0 &&
+    Number.isSafeInteger(Math.round(repayment.amount * 100)) && Math.round(repayment.amount * 100) / 100 === repayment.amount &&
+    typeof repayment.accountId === "string" && (repayment.amount === 0 || repayment.accountId.length > 0);
+}
+
+export function cardFundingAccounts(accounts){
+  return (accounts || []).filter(account => account.id && ["everyday", "savings", "offset"].includes(account.type));
+}
+
+export function confirmedCardRepayments(accounts, transfers, monthReviews, today){
+  if(!monthReviews) return [];
+  const months = Object.keys(monthReviews).sort();
+  const funding = new Map(cardFundingAccounts(accounts).map(account => [account.id, account.name]));
+  return (accounts || []).filter(card => card.type === "credit" && card.id && card.name).flatMap(card => {
+    const statements = months.flatMap(month => cardStatementsInMonth({ monthReviews }, month, card.id));
+    const amounts = (transfers || []).filter(row => row.date && (!today || row.date <= today) && Number(row.amount) > 0 &&
+      (row.toId ? row.toId === card.id : row.to === card.name)).sort((a, b) => a.date.localeCompare(b.date));
+    return statements.flatMap((statement, index) => {
+      const payment = statement.repayment;
+      if(!validStatementRepayment(payment, statement.end)) return [];
+      const from = funding.get(payment.accountId) || "";
+      const nextEnd = statements[index + 1]?.end;
+      let remaining = Math.round(payment.amount * 100);
+      const appliedTransfers = [];
+      for(const row of amounts){
+        if(!remaining || (nextEnd && row.date > nextEnd)) break;
+        if(row.date <= statement.end || (row.fromId ? row.fromId !== payment.accountId : !from || row.from !== from)) continue;
+        const cents = Math.round(Number(row.amount) * 100);
+        remaining = Math.max(0, remaining - cents);
+        appliedTransfers.push(row);
+      }
+      const superseded = statements.slice(index + 1).some(later => later.end > payment.due &&
+        (!today || later.end <= today) && validStatementRepayment(later.repayment, later.end));
+      return [{ card:card.name, date:payment.due, from, accountId:payment.accountId,
+        confirmed:true, cycle:{ start:statement.start, end:statement.end }, charges:payment.amount, statementAmount:payment.amount,
+        amount:remaining ? remaining / 100 : payment.amount, logged:(Math.round(payment.amount * 100) - remaining) / 100,
+        appliedTransfers, paid:remaining === 0,
+        overdue:remaining > 0 && !!today && payment.due < today, superseded:remaining > 0 && superseded }];
+    });
+  });
+}
+
 export function cardStatementTotal(statement){
   return statement.entries.reduce((total, row) => total + row.cents, 0) / 100;
 }

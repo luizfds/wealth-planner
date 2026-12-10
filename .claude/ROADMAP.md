@@ -6743,5 +6743,5 @@ would fit and let the user save it as a dated commitment.
 
 ## Forecast repayments from imported card statements
 
-`[~]` Confirm a statement’s repayment date, amount and funding account in the import preview.
+`[x]` Confirm a statement’s repayment date, amount and funding account in the import preview.
 Use that payment and any recorded partial repayments in Bills and the daily cash forecast.

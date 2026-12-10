@@ -309,7 +309,7 @@ export function billsCalendarHtml(data, ym, today, opts){
   for(var d = 1; d <= daysIn; d++){
     var key = ym + "-" + String(d).padStart(2, "0");
     // The card repayment first: it's the money actually leaving the bank that day.
-    var chips = (payOn[key] || []).map(function(p){ return { what: p.card + " payment", amount: p.amount, cls: "card-pay " + st(p), title: p.card + " payment " + fmtCurrency0.format(p.amount) + (p.assumed ? " — paid by direct debit from " + p.autoPayFrom + " (not logged)" : p.paid ? " — paid" : p.overdue ? " — not logged yet" : p.autoPayFrom ? " — by direct debit from " + p.autoPayFrom : "") }; })
+    var chips = (payOn[key] || []).map(function(p){ return { what: p.card + " payment", amount: p.amount, cls: "card-pay " + st(p), title: p.card + " payment " + fmtCurrency0.format(p.amount) + (p.confirmed ? " — confirmed statement" : "") + (p.assumed ? " — paid by direct debit from " + p.autoPayFrom + " (not logged)" : p.paid ? " — paid" : p.overdue ? " — not logged yet" : p.autoPayFrom ? " — by direct debit from " + p.autoPayFrom : "") }; })
       .concat((autoOn[key] || []).map(function(p){ return { what: p.what, amount: p.amount, cls: "auto-pay " + apSt(p), title: p.what + " " + fmtCurrency0.format(p.amount) + " — automatic, " + p.from + " → " + p.to + (p.status === "paid" ? " — paid" : p.status === "skipped" ? " — skipped" : p.status === "due" ? " — not confirmed yet" : "") }; }))
       .concat((data.days[key] || []).map(function(b){ return { what: b.what, amount: b.amount, cls: (b.card ? "on-card " : "") + (b.agent ? "by-agent " : "") + st(b), title: b.what + " " + fmtCurrency0.format(b.amount) + (b.card ? " on the " + b.card + (b.payOn ? ", paid with the " + short(b.payOn) + " repayment" : "") : "") + (b.agent ? " — paid by " + b.agent + " from the rent" : "") + (b.paid ? " — paid" : b.dismissed ? " — reminder dismissed" : b.overdue ? " — not logged yet" : "") }; }));
     cells.push('<div class="bc-cell' + (key === today ? " is-today" : "") + (chips.length ? " has-bills" : "") + '"><span class="bc-day">' + d + '</span>' +
@@ -334,7 +334,8 @@ export function billsCalendarHtml(data, ym, today, opts){
         if(p.split.spending) parts.push(fmtCurrency0.format(p.split.spending) + ' everyday spending');
         if(p.split.other) parts.push(fmtCurrency0.format(p.split.other) + ' other');
       }
-      var sub = 'Everything charged ' + short(p.cycle.start) + ' – ' + short(p.cycle.end) + (p.paid ? '' : p.open ? ', so far' : '') + (parts.length ? ': ' + parts.join(' · ') : '');
+      var sub = p.confirmed ? 'Confirmed from statement' + (p.from ? ' · from ' + escapeAttr(p.from) : ' · confirm the paying account') +
+        (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '') : 'Everything charged ' + short(p.cycle.start) + ' – ' + short(p.cycle.end) + (p.paid ? '' : p.open ? ', so far' : '') + (parts.length ? ': ' + parts.join(' · ') : '');
       return { date: p.date, html: row(p.date, '<span class="bc-card-tag">Card</span>' + escapeAttr(p.card) + ' payment', sub, st(p), p.amount) };
     }))
     .concat(autos.map(function(p){

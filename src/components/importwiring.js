@@ -20,7 +20,7 @@ import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, confirmSavedPdfDates, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
-import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, setBankCardPeriod, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
+import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, setBankCardPeriod, setBankCardRepayment, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
 import { keepUi } from "../lib/keepui.js";
 import { currentHistoryBudget, renderBudgetFromHistory } from "./budgethistory.js";
@@ -442,6 +442,10 @@ export function wireImports(){
   document.getElementById("bankImportPanel").addEventListener("change", function(e){
     if(e.target.matches("[data-payment-property], [data-payment-cost]")){ setBankPropertyPayment(e.target); return; }
     // The statement's account changes what counts as a transfer and whose balance it sets — a full render.
+    if(e.target.hasAttribute("data-bank-repayment-field")){
+      setBankCardRepayment(e.target.dataset.bankRepaymentField, e.target.type === "checkbox" ? e.target.checked : e.target.value);
+      return;
+    }
     if(e.target.hasAttribute("data-bank-cycle-date")){ setBankCardPeriod(e.target.dataset.bankCycleDate, e.target.value); return; }
     if(e.target.hasAttribute("data-bank-account")){ setStatementAccount(e.target.value); renderBankImportPanel(); return; }
     // A PDF statement's yearless dates were read as one year — the year is the

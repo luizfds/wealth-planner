@@ -498,24 +498,24 @@ function rateChangeNotifications(){
 // A few days before a card's repayment (its day read from the repayments logged as transfers), the
 // amount the closed statement cycle charged; after the day with nothing logged, a nudge to log it.
 // Pure apart from its arguments: accounts, transactions, transfers, today.
-export function cardPaymentReminders(accounts, transactions, transfers, today){
+export function cardPaymentReminders(accounts, transactions, transfers, today, monthReviews){
   var out = [];
   var ym = String(today).slice(0, 7);
   var months = [shiftMonth(ym, -1), ym, shiftMonth(ym, 1)];
   months.forEach(function(m){
-    cardPaymentsForMonth(accounts, transactions, transfers, m, today).forEach(function(p){
+    cardPaymentsForMonth(accounts, transactions, transfers, m, today, null, monthReviews).forEach(function(p){
       if(p.paid || !(p.amount > 0)) return;
       var days = Math.round((Date.parse(p.date) - Date.parse(today)) / 86400000);
       if(days >= 0 && days <= 5) out.push({
         id: "cardpay:" + p.card + ":" + p.date, type: "bill", severity: days <= 1 ? "warn" : "info",
-        title: p.card + " payment " + (days === 0 ? "due today" : days === 1 ? "due tomorrow" : "due in " + days + " days") + " — about " + fmtCurrency0.format(p.amount),
-        detail: "What was charged " + fmtDate(p.cycle.start) + " to " + fmtDate(p.cycle.end) + "." + (p.autoPayFrom ? " It comes out of " + p.autoPayFrom + " by direct debit." : " Log the repayment as a transfer to the card once it's paid."),
+        title: p.card + " payment " + (days === 0 ? "due today" : days === 1 ? "due tomorrow" : "due in " + days + " days") + (p.confirmed ? " — " : " — about ") + fmtCurrency0.format(p.amount),
+        detail: p.confirmed ? "From the imported statement." + (p.from ? " Pay from " + p.from + "." : " Confirm its funding account.") : "What was charged " + fmtDate(p.cycle.start) + " to " + fmtDate(p.cycle.end) + "." + (p.autoPayFrom ? " It comes out of " + p.autoPayFrom + " by direct debit." : " Log the repayment as a transfer to the card once it's paid."),
         date: p.date, page: "expenses", sub: "bills"
       });
       else if(days < 0 && days >= -7) out.push({
         id: "cardpay:" + p.card + ":" + p.date + ":late", type: "bill", severity: "warn",
         title: p.card + " payment not logged — due " + fmtDate(p.date, { year: true }),
-        detail: "About " + fmtCurrency0.format(p.amount) + ". If it's been paid, log it as a transfer to the card (or import the statement); if not, it's overdue.",
+        detail: (p.confirmed ? "" : "About ") + fmtCurrency0.format(p.amount) + ". If it's been paid, log it as a transfer to the card (or import the statement); if not, it's overdue.",
         date: p.date, page: "expenses", sub: "bills"
       });
     });
@@ -538,7 +538,7 @@ function autoPayNotifications(){
 }
 function cardPaymentNotifications(){
   if(!(state.accounts || []).some(function(a){ return a.type === "credit"; })) return [];
-  return cardPaymentReminders(state.accounts, state.transactions, state.transfers, todayStr());
+  return cardPaymentReminders(state.accounts, state.transactions, state.transfers, todayStr(), state.monthReviews);
 }
 
 // ---------------- Data health (v3.48.0) ----------------

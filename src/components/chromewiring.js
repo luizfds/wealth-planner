@@ -133,8 +133,8 @@ function openPayCard(){
   if(card){
     var ym = today.slice(0, 7), months = [mdShiftMonth(ym, -1), ym, mdShiftMonth(ym, 1)];
     for(var i = 0; i < months.length && !amount; i++){
-      var due = cardPaymentsForMonth(state.accounts, state.transactions, state.transfers, months[i], today).find(function(p){ return p.card === card.name && (!p.paid || p.assumed) && p.amount > 0; });
-      if(due) amount = due.amount;
+      var due = cardPaymentsForMonth(state.accounts, state.transactions, state.transfers, months[i], today, null, state.monthReviews).find(function(p){ return p.card === card.name && (!p.paid || p.assumed) && p.amount > 0; });
+      if(due){ amount = due.amount; if(due.confirmed) from = due.from; }
     }
   }
   transferForm.open = true;

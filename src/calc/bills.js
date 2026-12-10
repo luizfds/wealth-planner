@@ -1,3 +1,4 @@
+import { confirmedCardRepayments } from "./cardstatement.js";
 import { periodsOf, isActiveOn } from "./ledger.js";
 import { daysBetween, freqStepMonths, isoDayNumber, occurrencesBetween, parseCalendarDate } from "../lib/calendar.js";
 import { localDateStr } from "../lib/format.js";
@@ -116,16 +117,28 @@ export function repaymentFor(date, startDay, payDay){
 // cycle: {start,end}, charges }.
 // kindOf(lineId) → "bill" | "spending" | null splits the charges: everything on the card goes out
 // in the one repayment, bills and groceries and one-offs alike.
-export function cardPaymentsForMonth(accounts, transactions, transfers, ym, today, kindOf){
-  var out = [];
+export function cardPaymentsForMonth(accounts, transactions, transfers, ym, today, kindOf, monthReviews, confirmed = confirmedCardRepayments(accounts, transfers, monthReviews, today)){
+  const out = confirmed.filter(row => row.date.slice(0, 7) === ym && !row.superseded);
+  const appliedTransfers = new Set(confirmed.flatMap(row => row.appliedTransfers));
   (accounts || []).filter(function(a){ return a && a.type === "credit" && a.name; }).forEach(function(card){
     var payDay = cardRepaymentDay(card, transfers);
     if(!payDay) return;
     var date = clampDay(ym, payDay);
-    var paidTx = (transfers || []).filter(function(t){ return t.to === card.name && t.date && Math.abs(daysBetween(t.date, date)) <= PAID_WINDOW_DAYS; });
+    var paidTx = (transfers || []).filter(function(t){ return !appliedTransfers.has(t) && t.to === card.name && t.date && Math.abs(daysBetween(t.date, date)) <= PAID_WINDOW_DAYS; });
     // The cycle this repayment settles: the one that closed most recently before it.
     var cycle = cycleFor(addDays(date, -1), card.statementStartDay);
     if(cycle.end >= date) cycle = cycleFor(addDays(cycle.start, -1), card.statementStartDay);
+    const replaced = confirmed.some(row => {
+      if(row.card !== card.name) return false;
+      if(row.date === date) return true;
+      // A shifted due date can move to another month. Match the printed
+      // statement close to the closest scheduled cycle, independent of due month.
+      const current = cycleFor(row.cycle.end, card.statementStartDay);
+      const prior = cycleFor(addDays(current.start, -1), card.statementStartDay);
+      const closest = daysBetween(current.end, row.cycle.end) <= daysBetween(row.cycle.end, prior.end) ? current : prior;
+      return closest.end === cycle.end;
+    });
+    if(replaced) return;
     var split = { bill: 0, spending: 0, other: 0 };
     var charges = (transactions || []).reduce(function(s, t){
       if(t.account !== card.name || !(t.date >= cycle.start && t.date <= cycle.end)) return s;
@@ -145,7 +158,7 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
       // Charges still being made: the cycle hasn't closed yet, so this is "so far".
       open: !!today && cycle.end >= today });
   });
-  return out;
+  return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
 // { days: { "YYYY-MM-DD": [bill] }, undated: [line], spending: [line], cardPayments: [payment],
@@ -156,6 +169,7 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
 // opts.accounts and opts.transfers support card repayments. opts.autoPayments supplies the lines managed automatically.
 export function billsForMonth(items, transactions, ym, today, opts){
   opts = opts || {};
+  const confirmed = opts.confirmedCardPayments ?? confirmedCardRepayments(opts.accounts, opts.transfers, opts.monthReviews, today);
   var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
   var start = ym + "-01", end = ym + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
   var byLine = {};
@@ -205,8 +219,9 @@ export function billsForMonth(items, transactions, ym, today, opts){
       if(!isActiveOn(i, d) || (quietAfter && d > quietAfter)) return;
       var paid = anyWithin(dayNums, isoDayNumber(d), PAID_WINDOW_DAYS);
       var dismissed = !!opts.dismissedBillOccurrences?.[billOccurrenceKey({ id: i.id, due: d })];
+      const statement = onCard && confirmed.find(row => row.card === lastAcct && d >= row.cycle.start && d <= row.cycle.end);
       var bill = { id: i.id, what: i.what || "Bill", amount: Number(i.amount) || 0, date: d, paid: paid, dismissed: dismissed, overdue: !byAgent && !paid && !dismissed && today && d < today, estimated: estimated, overridden: !!i.billKind,
-        card: onCard ? lastAcct : "", payOn: onCard && onCard.payDay ? repaymentFor(d, onCard.card.statementStartDay, onCard.payDay) : "",
+        card: onCard ? lastAcct : "", payOn: statement ? statement.date : onCard && onCard.payDay ? repaymentFor(d, onCard.card.statementStartDay, onCard.payDay) : "",
         agent: byAgent ? lastAcct : "", account: lastAcct || "" };
       (days[d] = days[d] || []).push(bill);
       total += bill.amount;
@@ -221,7 +236,7 @@ export function billsForMonth(items, transactions, ym, today, opts){
   (items || []).forEach(function(i){
     if(i.id && !kindById[i.id] && !i.irregular && !i.computed) kindById[i.id] = lineKind(i, byLine[i.id] || []);
   });
-  var cardPayments = opts.accounts ? cardPaymentsForMonth(opts.accounts, transactions, opts.transfers, ym, today, function(id){ return kindById[id] || null; }) : [];
+  var cardPayments = opts.accounts ? cardPaymentsForMonth(opts.accounts, transactions, opts.transfers, ym, today, function(id){ return kindById[id] || null; }, opts.monthReviews, confirmed) : [];
   var r2 = function(n){ return Math.round(n * 100) / 100; };
   kinds.sort(function(a, b){ return a.what.localeCompare(b.what); });
   return { start: start, end: end, days: days, undated: undated, spending: spending, cardPayments: cardPayments, kinds: kinds, stopped: stopped,
@@ -254,7 +269,7 @@ export function upcomingBills(items, transactions, today, days, opts){
     });
     r.cardPayments.forEach(function(p){
       if(p.paid || p.date < from || p.date > to || !(p.amount > 0)) return;
-      out.push({ id: "card:" + p.card, what: p.card + " payment", due: p.date, days: daysBetween(p.date, today), amount: p.amount, overdue: p.date < today, card: true });
+      out.push({ id: "card:" + p.card, what: p.card + " payment", due: p.date, days: daysBetween(p.date, today), amount: p.amount, overdue: p.date < today, card: true, confirmed:!!p.confirmed });
     });
   });
   return out.sort(function(a, b){ return a.due < b.due ? -1 : a.due > b.due ? 1 : b.amount - a.amount; });
@@ -333,15 +348,15 @@ export function oddCardRepayments(accounts, transfers){
 // debit taken as paid (item 170), or one simply not logged yet. Each comes with what the cycle
 // charged (the statement balance, as near as the app knows it) and where it's paid from, for a
 // Check to log in one step. [{ card, date, amount, from, cycle, direct }], oldest first.
-export function unloggedCardRepayments(accounts, transactions, transfers, today, kindOf){
+export function unloggedCardRepayments(accounts, transactions, transfers, today, kindOf, monthReviews){
   var ym = String(today).slice(0, 7), out = [];
   var cutoff = addDays(today, -62);
   [addMonths(ym, -2), addMonths(ym, -1), ym].forEach(function(m){
-    cardPaymentsForMonth(accounts, transactions, transfers, m, today, kindOf).forEach(function(p){
+    cardPaymentsForMonth(accounts, transactions, transfers, m, today, kindOf, monthReviews).forEach(function(p){
       if(p.date > today || p.date < cutoff) return;
       if(!(p.assumed || p.overdue) || !(p.charges > 0)) return;
       var card = (accounts || []).find(function(a){ return a.name === p.card; });
-      out.push({ card: p.card, date: p.date, amount: p.charges, from: card ? usualCardSource(card, accounts, transfers) : "", cycle: p.cycle, direct: !!p.assumed });
+      out.push({ card: p.card, date: p.date, amount: p.confirmed ? p.amount : p.charges, from: p.confirmed ? p.from : card ? usualCardSource(card, accounts, transfers) : "", cycle: p.cycle, direct: !!p.assumed });
     });
   });
   return out;

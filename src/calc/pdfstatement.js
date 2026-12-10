@@ -108,11 +108,39 @@ function statementPeriodFromLines(lines){
   return found.length && found.every(p => p.start === found[0].start && p.end === found[0].end) ? found[0] : null;
 }
 
-function underLabel(lines, line, label, maxDistance, read){
+function underLabel(lines, line, label, maxDistance, read, tolerance = 12){
   const centre = (label.x + label.x2) / 2;
   return lines.filter(l => l.page === line.page && l.y < line.y && line.y - l.y <= maxDistance)
-    .map(l => l.cells.find(c => c.x <= centre + 12 && c.x2 >= centre - 12 && read(c.s) != null))
+    .map(l => l.cells.find(c => c.x <= centre + tolerance && c.x2 >= centre - tolerance && read(c.s) != null))
     .find(Boolean);
+}
+
+function cardRepaymentFromLines(lines, period){
+  const positiveMoney = text => {
+    const money = moneyOf(text);
+    return money ? (money.neg || money.cr ? 0 : money.value) : null;
+  };
+  const readField = (label, read) => {
+    const values = new Set();
+    for(const line of lines){
+      for(const cell of line.cells){
+        const match = label.exec(cell.s);
+        if(!match) continue;
+        const adjacent = line.cells[line.cells.indexOf(cell) + 1];
+        const value = read(match[1]) ?? (adjacent && adjacent.x - cell.x2 < 35 ? read(adjacent.s) : null) ??
+          read(underLabel(lines, line, cell, 24, read, 18)?.s);
+        if(value != null) values.add(value);
+      }
+    }
+    return values.size === 1 ? [...values][0] : null;
+  };
+  const due = readField(/^(?:payment due date|due date|payment due by)\s*:?\s*(.*)$/i, text => {
+    const date = parseImportDate(text, "DMY");
+    return date && date > period.end && date <= shift(period.end, 62) ? date : null;
+  });
+  const balance = readField(/^(?:closing balance|statement balance|new balance)\s*:?\s*(.*)$/i, positiveMoney);
+  const minimum = readField(/^minimum (?:payment|repayment)(?: due)?\s*:?\s*(.*)$/i, positiveMoney);
+  return due || balance != null || minimum != null ? { due, balance, minimum } : null;
 }
 
 function verifiedCardCycle(lines, rows, period){
@@ -267,6 +295,7 @@ export function statementFromLines(lines){
   var assumedKeys = Object.keys(assumedYears);
   return { rows: rows, columns: cols, skipped: skipped, card: isCard,
     cardPeriod: period,
+    cardRepayment: isCard && period ? cardRepaymentFromLines(lines, period) : null,
     cardCycle: isCard && period ? verifiedCardCycle(lines, rows, period) : null,
     assumedYears: assumedKeys.length ? assumedYears : null,
     assumedYear: assumedKeys.length === 1 ? Number(assumedKeys[0]) : null,

@@ -1,3 +1,4 @@
+import { confirmedCardRepayments } from "./cardstatement.js";
 // ---------------- Balance forecast by the day (v3.180.0, item 206) ----------------
 //
 // The 12-month forecast is monthly and household-wide; what goes wrong in real life is one account on
@@ -113,8 +114,20 @@ export function forecastInputs(st, account, today, days, opts){
   // Bills from the calendar, month by month across the window.
   var billCount = 0;
   const unassignedCards = [], unassignedBills = [];
+  const appendCard = (payment, date, payer) => {
+    if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === payer)) unassignedCards.push(payment.card);
+    if(payer === name){
+      events.push({ date, amount:-payment.amount, what:payment.card + " payment", kind:"card",
+        includeToday:!!opts.commitmentsDueToday || !!payment.confirmed });
+      billCount++;
+    }
+  };
+  const confirmedCardPayments = confirmedCardRepayments(st.accounts, st.transfers, st.monthReviews, today);
+  for(const payment of confirmedCardPayments){
+    if(!payment.paid && !payment.superseded && payment.date <= end) appendCard(payment, payment.date < today ? today : payment.date, payment.from);
+  }
   for(var ym = today.slice(0, 7); ym <= end.slice(0, 7); ym = addMonthsYm(ym, 1)){
-    var m = billsForMonth(items, st.transactions, ym, today, { accounts: st.accounts, transfers: st.transfers });
+    var m = billsForMonth(items, st.transactions, ym, today, { accounts: st.accounts, transfers: st.transfers, monthReviews:st.monthReviews, confirmedCardPayments });
     Object.keys(m.days).forEach(function(d){
       if(d < today || (d === today && !opts.commitmentsDueToday) || d > end) return;
       m.days[d].forEach(function(b){
@@ -125,14 +138,10 @@ export function forecastInputs(st, account, today, days, opts){
       });
     });
     m.cardPayments.forEach(function(p){
-      if((p.paid && !(opts.commitmentsDueToday && p.assumed)) || !(p.amount > 0) || p.date < today || (p.date === today && !opts.commitmentsDueToday) || p.date > end) return;
+      if(p.confirmed || (p.paid && !(opts.commitmentsDueToday && p.assumed)) || !(p.amount > 0) || p.date < today || (p.date === today && !opts.commitmentsDueToday) || p.date > end) return;
       var card = (st.accounts || []).find(function(a){ return a.name === p.card; });
       const payer = card && usualCardSource(card, st.accounts, st.transfers);
-      if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === payer)) unassignedCards.push(p.card);
-      if(payer === name){
-        events.push({ date:p.date, amount:-p.amount, what:p.card + " payment", kind:"card", includeToday:!!opts.commitmentsDueToday });
-        billCount++;
-      }
+      appendCard(p, p.date, payer);
     });
   }
   // Day-to-day spending: the last 90 days on this account, less what went to bills.

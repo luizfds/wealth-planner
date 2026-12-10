@@ -5,7 +5,7 @@ import { state, commit } from "../state.js";
 import { categoryLook, CATEGORY_COLORS, CATEGORY_ICONS } from "../calc/categorylook.js";
 import { showUndoToast } from "../lib/toast.js";
 import { UNCATEGORISED } from "../constants.js";
-import { sumFieldForScenario, selectedMonth, monthAnchorDate, monthPhrase } from "../calc/ledger.js";
+import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
 import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { FLEX_LABELS, flexMonth, flexTotals } from "../calc/flexbudget.js";
@@ -148,11 +148,10 @@ export function categoryTotals(items, valueFor){
 // to), and the one number to steer by: what's left of the flexible amount this month, category by
 export function flexSummaryHtml(){
   var scenario = currentScenario();
-  const date = monthAnchorDate();
-  var lines = allBudgetLines().map(function(l){ return { item: l.item, monthly: sumFieldForScenario([l.item], scenario, "monthly", date) }; });
+  var lines = allBudgetLines().map(function(l){ return { item: l.item, monthly: periodsOf(resolveSharedAmount(l.item, scenario), l.item.freq).monthly }; });
   if(!lines.length) return "";
-  var t = flexTotals(lines);
   var ym = selectedMonth();
+  var t = flexTotals(lines, ym);
   var m = flexMonth(lines, state.transactions, ym, { categoryOf: transactionCategory, rollover: state.rollover || {} });
   var cell = function(k){ return '<div class="flex-tot flex-' + k + '"><span>' + FLEX_LABELS[k] + '</span><b>' + fmtCurrency0.format(t[k]) + '</b><small>/mo</small></div>'; };
   var rows = m.byCategory.map(function(c){

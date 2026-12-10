@@ -213,7 +213,7 @@ export function dataHealthChecks(opts){
   // The plan against the last finished year.
   var lastFy = todayTaxFy(today) - 1;
   var b = budgetComparison(householdBudgetLines(items, state.properties), state.transactions || [], lastFy, today);
-  var far = b.rows.filter(function(r){ return r.off >= 0.3 && Math.abs(r.diff) >= 200; });
+  var far = b.rows.filter(function(r){ return r.canApply && r.off >= 0.3 && Math.abs(r.diff) >= 200; });
   if(far.length) add({ id: "plan-budget:" + lastFy, severity: "warn", title: plural(far.length, "budget line") + " far from what " + fyLabel(lastFy) + " actually cost",
     detail: names(far.map(function(r){ return r.what; })) + (b.months < 12 ? " (from " + b.months + " months of logging, scaled to a year)" : "") + ". Tax → Returns → Close " + fyLabel(lastFy) + " updates them.",
     where: { page: "tax", sub: "returns", fy: lastFy } });

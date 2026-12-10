@@ -1,4 +1,4 @@
-import { periodsOf, appendHistorySnapshot } from "./ledger.js";
+import { appendHistorySnapshot, budgetMonthsInWindow, isActiveOn, periodsOf, plannedBudgetInWindow } from "./ledger.js";
 import { rentalSchedule, rentLineFor, RENT_LINES } from "./taxyear.js";
 import { fyWindow } from "./property.js";
 
@@ -93,21 +93,33 @@ export function budgetComparison(items, transactions, fy, today){
   // counting from it scaled every household line down.
   var ids = {};
   (items || []).forEach(function(i){ if(i.id) ids[i.id] = true; });
-  var months = loggedMonths((transactions || []).filter(function(t){ return ids[t.linkedExpenseId]; }), fy, today);
-  var byLine = {};
-  (transactions || []).forEach(function(t){
-    if(!t.linkedExpenseId || !t.date || t.date < w.start || t.date > w.end) return;
-    byLine[t.linkedExpenseId] = (byLine[t.linkedExpenseId] || 0) + (Number(t.amount) || 0);
-  });
-  var rows = (items || []).filter(function(i){ return i.id && !i.computed && byLine[i.id] != null; }).map(function(i){
-    var logged = round2(byLine[i.id]);
-    // Scaled only for something paid through the year; a yearly or quarterly bill logged once in
-    // nine months is a whole year's (or quarter's) bill, not three-quarters of one.
-    var frequent = ["Weekly", "Fortnightly", "Monthly"].indexOf(i.freq) !== -1;
-    var actual = months && frequent ? round2(logged * 12 / months) : logged;
-    var planned = round2(yearlyOf(i));
-    return { id: i.id, what: i.what || "Line", planned: planned, logged: logged, actual: actual, diff: round2(actual - planned),
-      off: planned > 0 ? Math.abs(actual - planned) / planned : 1 };
+  const end = today && today < w.end ? today : w.end;
+  const budgetTransactions = (transactions || []).filter(t => ids[t.linkedExpenseId] && t.date >= w.start && t.date <= end);
+  const months = loggedMonths(budgetTransactions, fy, today);
+  // Coverage starts at the first logged month, as it does for undated budgets.
+  const first = budgetTransactions.reduce((earliest, t) => t.date < earliest ? t.date : earliest, end);
+  const coveredFrom = first.slice(0, 7) + "-01";
+  const byLine = {};
+  budgetTransactions.forEach(t => { byLine[t.linkedExpenseId] = (byLine[t.linkedExpenseId] || 0) + (Number(t.amount) || 0); });
+  const rows = (items || []).flatMap(i => {
+    if(!i.id || i.computed || byLine[i.id] == null) return [];
+    const start = i.startDate > w.start ? i.startDate : w.start;
+    const last = i.endDate && i.endDate < w.end ? i.endDate : w.end;
+    if(start > last) return [];
+    const partial = start !== w.start || last !== w.end;
+    const logged = round2(byLine[i.id]);
+    const frequent = ["Weekly", "Fortnightly", "Monthly"].includes(i.freq);
+    const covered = budgetMonthsInWindow(i, coveredFrom, end);
+    const activeMonths = budgetMonthsInWindow(i, w.start, w.end);
+    const projectedMonths = partial ? activeMonths : 12;
+    const observedMonths = partial ? covered : months;
+    const actual = observedMonths && frequent ? round2(logged * projectedMonths / observedMonths) : logged;
+    const planned = round2(plannedBudgetInWindow(i, w.start, w.end));
+    // Applying a partial or ended rate would rewrite a historical budget period.
+    const canApply = !partial && isActiveOn(i, today || w.end) && (!i.endDate || i.endDate > (today || w.end));
+    return [{ id: i.id, what: i.what || "Line", planned, logged, actual, diff: round2(actual - planned),
+      off: planned > 0 ? Math.abs(actual - planned) / planned : 1, canApply,
+      ...(partial ? { start, end: last } : {}) }];
   });
   return { months: months, rows: rows };
 }
@@ -123,7 +135,7 @@ export function applyBudgetComparison(items, transactions, fy, ids, today){
   var cmp = budgetComparison(items, transactions, fy, today);
   var changed = 0;
   cmp.rows.forEach(function(r){
-    if(ids.indexOf(r.id) === -1) return;
+    if(!r.canApply || ids.indexOf(r.id) === -1) return;
     var item = items.find(function(i){ return i.id === r.id; });
     if(!item) return;
     setYearly(item, Math.max(0, r.actual), fy, today);

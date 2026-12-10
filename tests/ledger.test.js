@@ -764,15 +764,13 @@ test("a reserve line that starts mid-year targets only its share", function(){
 
 import { plannedToDateByCategory } from "../src/calc/ledger.js";
 
-test("planned to date is each line's share of the whole year, counted from its own start", function(){
+test("planned to date uses whole months and prorates only partial months within each line’s dates", function(){
   var items = [
     { amount: 1200, freq: "Yearly", category: "Insurance" },
     { amount: 100, freq: "Monthly", category: "Phone" },
     { amount: 3650, freq: "Yearly", category: "Insurance", startDate: "2025-09-01" }
   ];
-  // FY25/26 to 30 September: 92 of 365 days elapsed.
-  var p = plannedToDateByCategory(items, "2025-07-01", "2026-06-30", "2025-09-30", null, function(i){ return i.category; });
-  assert.ok(Math.abs(p.Insurance - (1200 * 92 / 365 + 3650 * 30 / 365)) < 1e-9);
-  // $100 a month round-trips through weekly: 100 x 12 / 52 x 52 = $1,200 a year.
-  assert.ok(Math.abs(p.Phone - 1200 * 92 / 365) < 1e-6);
+  var p = plannedToDateByCategory(items, "2025-07-01", "2026-06-30", "2025-09-15", null, function(i){ return i.category; });
+  assert.ok(Math.abs(p.Insurance - (1200 * 2.5 / 12 + 3650 * 0.5 / 12)) < 1e-9);
+  assert.ok(Math.abs(p.Phone - 250) < 1e-9);
 });

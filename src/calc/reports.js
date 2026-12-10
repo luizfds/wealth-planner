@@ -1,7 +1,7 @@
 import { spendingTransactions } from "./propertymoney.js";
 import { budgetTransactions } from "./eventsplits.js";
 import { state } from "../state.js";
-import { selectedYearWindow } from "./ledger.js";
+import { budgetMonthsInWindow, periodsOf, plannedBudgetInWindow, resolveSharedAmount, selectedYearWindow } from "./ledger.js";
 import { getTaxPeople, computePersonTax, currentTaxFy } from "./tax.js";
 import { totalNetWorthValue, toAudAmount, currentScenario } from "./engine.js";
 import { ipProperties, propertyTaxResultBreakdown, fyLabel } from "./property.js";
@@ -10,7 +10,6 @@ import { netWorthOn, shiftDate } from "./nwhistory.js";
 import { netWorthChecks } from "./nwcheck.js";
 import { monthsIn, spendingByGroup, change } from "./reportframe.js";
 import { incomeTargets } from "./received.js";
-import { periodsOf, sumFieldForScenario } from "./ledger.js";
 import { holdingReturns, distributionYears, cgtParcels } from "./investreports.js";
 import { propertyReturns, debtSchedule } from "./assetreports.js";
 import { superContributions } from "./investments.js";
@@ -19,6 +18,7 @@ import { taxPackReport } from "./taxpack.js";
 import { reviewYear, reviewYearSpan, taxYearNote, yearReviewSections } from "./yearreview.js";
 import { reconcileYear } from "./reconcile.js";
 import { monthLabel, monthReviewSpending } from "./monthreview.js";
+import { monthBounds } from "../lib/calendar.js";
 import { fyWindow, financialYearOf, loanRepaymentMonthly, loanBalance } from "./property.js";
 
 // ---------------- Reports (v3.62.0) ----------------
@@ -279,31 +279,33 @@ export function incomeStatementReport(opts){
   var today = opts.today || localDateStr();
   var win = opts.win || selectedYearWindow(today);
   var months = monthsOf(win, today);
+  var end = reportBudgetEnd(win, today, months);
+  var planMonths = budgetMonthsInWindow({}, win.start, end);
   var classOf = opts.classOf || function(){ return "Other"; };
   var grid = {};
   months.forEach(function(ym){ grid[ym] = { pay: 0, rent: 0, other: 0, Needs: 0, Wants: 0, Other: 0, loans: 0 }; });
-  (state.incomeLog || []).forEach(function(r){ var g = grid[(r.date || "").slice(0, 7)]; if(g && r.date >= win.start && r.date <= win.end) g[inKind(r.target)] += Number(r.amount) || 0; });
-  spendingTransactions(state).forEach(function(t){ var g = grid[(t.date || "").slice(0, 7)]; if(g && t.date >= win.start && t.date <= win.end) g[classKey(classOf(t))] += Number(t.amount) || 0; });
+  (state.incomeLog || []).forEach(function(r){ var g = grid[(r.date || "").slice(0, 7)]; if(g && r.date >= win.start && r.date <= end) g[inKind(r.target)] += Number(r.amount) || 0; });
+  spendingTransactions(state).forEach(function(t){ var g = grid[(t.date || "").slice(0, 7)]; if(g && t.date >= win.start && t.date <= end) g[classKey(classOf(t))] += Number(t.amount) || 0; });
   // Item 247: an investment property's loan repayments go out every month and aren't spending (a transfer, never
   // a transaction) — logged, they're the transfers into an account linked to one of its loans.
   var loanAcct = investmentLoanAccounts();
   (state.transfers || []).forEach(function(x){
     var g = grid[(x.date || "").slice(0, 7)];
-    if(!g || !(x.date >= win.start && x.date <= win.end)) return;
+    if(!g || !(x.date >= win.start && x.date <= end)) return;
     var to = x.toId ? loanAcct.ids[x.toId] : loanAcct.names[x.to];
     var from = x.fromId ? loanAcct.ids[x.fromId] : loanAcct.names[x.from];
     if(to && !from) g.loans += Number(x.amount) || 0;
   });
   // The plan for the same number of months.
   var plan = { pay: 0, rent: 0, other: 0, Needs: 0, Wants: 0, Other: 0, loans: 0 };
-  plan.loans = ipProperties().reduce(function(s, p){ return s + (p.loans || []).reduce(function(t, l){ return t + loanRepaymentMonthly(l); }, 0); }, 0) * months.length;
-  try { incomeTargets().forEach(function(t){ plan[inKind(t.key)] += (Number(t.monthly) || 0) * months.length; }); } catch(e){}
+  plan.loans = ipProperties().reduce(function(s, p){ return s + (p.loans || []).reduce(function(t, l){ return t + loanRepaymentMonthly(l); }, 0); }, 0) * planMonths;
+  try { incomeTargets().forEach(function(t){ plan[inKind(t.key)] += (Number(t.monthly) || 0) * planMonths; }); } catch(e){}
   // Item 247: each line as the household has it (a scenario's own amount, a line that's ended), the same sum the
   // Budget and Home make; and not the property manager's fee, which the rent above already has taken off.
   var planScenario = opts.scenario || currentScenario();
   (opts.budgetLines || []).forEach(function(l){
     if(l && l.computed && /^pmFee/.test(l.id || "")) return;
-    plan[classKey(l.classification)] += sumFieldForScenario([l], planScenario, "monthly") * months.length;
+    plan[classKey(l.classification)] += plannedBudgetInWindow(l, win.start, end, resolveSharedAmount(l, planScenario));
   });
   var lines = [
     ["pay", "Pay received"], ["rent", "Rent"], ["other", "Other money in"], ["in", "Total in", "total"],
@@ -329,7 +331,7 @@ export function incomeStatementReport(opts){
       .concat([{ key: "total", label: "Total", num: true }, { key: "plan", label: "Plan", num: true }]),
     rows: rows, wide: true,
     chart: { type: "columns", series: ["Money in", "Money out"], items: months.map(function(ym, i){ return { label: ymLabel(ym), a: r2(cols[i].in), b: r2(cols[i].out), ym: ym }; }) },
-    note: "Money in is what's been logged as received; spending is logged transactions, by their budget line's Essential or Lifestyle. Investment loan repayments are what's been transferred into a loan account linked to an investment property's loan; in the plan, each loan's repayment. Savings rate is kept ÷ money in, in %. Plan is the budget, the loan repayments and the expected income for the same number of months — a tax refund as last year's, and distributions, so it can sit a little off Home's figure, which estimates this year's refund." };
+    note: "Money in is what's been logged as received; spending is logged transactions, by their budget line's Essential or Lifestyle. Investment loan repayments are what's been transferred into a loan account linked to an investment property's loan; in the plan, each loan's repayment. Savings rate is kept ÷ money in, in %. Plan is the budget, the loan repayments and the expected income over the report dates — a tax refund as last year's, and distributions, so it can sit a little off Home's figure, which estimates this year's refund." };
 }
 
 // Pay (with the employer's super) into tax, super and take-home; take-home and other money in into
@@ -403,44 +405,105 @@ function reviewBudgetReport(opts){
     columns: [{ key: "line", label: "Category" }, { key: "actual", label: "Spent", num: true },
       { key: "plan", label: "Planned", num: true }, { key: "diff", label: "Over (−under)", num: true }],
     rows: rows, drillRows: drillRows,
-    note: "Monthly spending uses logged amounts, including one-offs and refunds. Shared purchases use the amount logged on the transaction. The monthly plan includes lines active on the 15th. Set-aside spending follows its own yearly budget." };
+    note: "Monthly spending uses logged amounts, including one-offs and refunds. Shared purchases use the amount logged on the transaction. The monthly plan uses the dates each line was active. Set-aside spending follows its own yearly budget." };
 }
+// Keep the totals inside the same dates as the monthly columns, including for
+// report windows long enough for the table to reach its column limit.
+function reportBudgetEnd(win, today, months){
+  const end = today < win.end ? today : win.end;
+  const last = months.at(-1);
+  return last && last < end.slice(0, 7) ? monthBounds(last).end : end;
+}
+
+function budgetReportGroups(lines){
+  const byId = new Map(lines.map(line => [line.id, line]));
+  const groups = new Map();
+  for(const line of lines){
+    // Only a recorded replacement can join two lines. Unrelated lines may share a name.
+    let target = line;
+    const seen = new Set();
+    while(target.endDate && byId.has(target.budgetReplacement) && !seen.has(target.id)){
+      seen.add(target.id);
+      target = byId.get(target.budgetReplacement);
+    }
+    if(seen.has(target.id)) target = line;
+    if(!groups.has(target)) groups.set(target, []);
+    groups.get(target).push(line);
+  }
+  return groups;
+}
+
 export function budgetActualReport(opts){
   opts = opts || {};
   if(opts.reviewMonth) return reviewBudgetReport(opts);
-  var today = opts.today || localDateStr();
-  var win = opts.win || selectedYearWindow(today);
-  var months = monthsOf(win, today);
-  var lines = (opts.budgetLines || []).filter(function(l){ return l.id && !l.computed; });
-  var byLine = {};
-  spendingTransactions({ ...state, transactions: budgetTransactions(state) }).forEach(function(t){
-    if(!t.linkedExpenseId || !t.date || t.date < win.start || t.date > win.end) return;
-    var ym = t.date.slice(0, 7);
-    var g = byLine[t.linkedExpenseId] = byLine[t.linkedExpenseId] || {};
-    g[ym] = (g[ym] || 0) + (Number(t.amount) || 0);
+  const today = opts.today || localDateStr();
+  const win = opts.win || selectedYearWindow(today);
+  const months = monthsOf(win, today);
+  const end = reportBudgetEnd(win, today, months);
+  const scenario = opts.scenario || currentScenario();
+  const lines = (opts.budgetLines || []).filter(line => line.id && !line.computed);
+  const transactions = new Map();
+  for(const row of spendingTransactions({ ...state, transactions: budgetTransactions(state) })){
+    if(!row.linkedExpenseId || !row.date || row.date < win.start || row.date > end) continue;
+    if(!transactions.has(row.linkedExpenseId)) transactions.set(row.linkedExpenseId, []);
+    transactions.get(row.linkedExpenseId).push(row);
+  }
+  const periods = months.map(ym => {
+    const bounds = monthBounds(ym);
+    return { ym, start: bounds.start < win.start ? win.start : bounds.start, end: bounds.end > end ? end : bounds.end };
   });
-  var rows = lines.map(function(l){
-    var monthly = periodsOf(Number(l.amount) || 0, l.freq).monthly;
-    var lumpy = !!l.irregular || ["Quarterly", "Half-yearly", "Yearly"].indexOf(l.freq) !== -1;
-    var cells = { line: l.what || "Line" }, heat = {}, actual = 0;
-    months.forEach(function(ym){
-      var a = (byLine[l.id] || {})[ym] || 0; actual += a;
-      if(lumpy){ cells[ym] = r2(a); return; }
-      cells[ym] = r2(a - monthly); heat[ym] = heatOf(a - monthly, monthly);
-    });
-    var plan = monthly * months.length;
-    cells.actual = r2(actual); cells.plan = r2(plan); cells.diff = r2(actual - plan); heat.diff = heatOf(actual - plan, plan);
-    return { cells: cells, heat: heat, lumpy: lumpy, abs: Math.abs(actual - plan) };
-  }).filter(function(r){ return r.cells.actual || r.cells.plan; }).sort(function(a, b){ return b.abs - a.abs; });
-  var tot = { line: "Total" }, ta = 0, tp = 0;
-  rows.forEach(function(r){ ta += r.cells.actual; tp += r.cells.plan; });
-  tot.actual = r2(ta); tot.plan = r2(tp); tot.diff = r2(ta - tp);
-  rows.push({ cls: "total", cells: tot });
+  const drillRows = new Map();
+  const rows = [];
+  let totalActual = 0, totalPlan = 0;
+  for(const [target, versions] of budgetReportGroups(lines)){
+    const segments = versions.flatMap(line => {
+      const entries = transactions.get(line.id) || [];
+      const actual = entries.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+      const start = line.startDate > win.start ? line.startDate : win.start;
+      const stop = line.endDate && line.endDate < end ? line.endDate : end;
+      if(start > stop && !entries.length) return [];
+      const amount = resolveSharedAmount(line, scenario);
+      const plan = plannedBudgetInWindow(line, win.start, end, amount);
+      return [{ line, entries, amount, actual, plan, start, end: stop }];
+    }).sort((a, b) => a.start.localeCompare(b.start));
+    if(!segments.some(segment => segment.actual || segment.plan)) continue;
+    const actual = segments.reduce((sum, segment) => sum + segment.actual, 0);
+    const plan = segments.reduce((sum, segment) => sum + segment.plan, 0);
+    totalActual += actual;
+    totalPlan += plan;
+    const label = (segments.length === 1 ? segments[0].line.what : target.what) || "Line";
+    const cells = { line: label, actual: r2(actual), plan: r2(plan), diff: r2(actual - plan) };
+    const lumpy = segments.some(({line}) => line.irregular || ["Quarterly", "Half-yearly", "Yearly"].includes(line.freq));
+    const heat = { diff: heatOf(actual - plan, plan) };
+    const entries = segments.flatMap(segment => segment.entries);
+    const monthlyActual = new Map();
+    for(const entry of entries){
+      const ym = entry.date.slice(0, 7);
+      monthlyActual.set(ym, (monthlyActual.get(ym) || 0) + (Number(entry.amount) || 0));
+    }
+    for(const period of periods){
+      const spent = monthlyActual.get(period.ym) || 0;
+      const planned = segments.reduce((sum, segment) =>
+        sum + plannedBudgetInWindow(segment.line, period.start, period.end, segment.amount), 0);
+      if(!spent && !planned && !segments.some(segment => budgetMonthsInWindow(segment.line, period.start, period.end))) continue;
+      cells[period.ym] = r2(lumpy ? spent : spent - planned);
+      if(!lumpy) heat[period.ym] = heatOf(spent - planned, planned);
+    }
+    const drill = "budget:" + target.id;
+    drillRows.set(drill, { label, rows: entries, periods: segments.map(segment => ({
+      label: segment.line.what || "Line", start: segment.start <= segment.end ? segment.start : null,
+      end: segment.start <= segment.end ? segment.end : null, monthly: periodsOf(segment.amount, segment.line.freq).monthly,
+      actual: segment.actual, plan: segment.plan
+    })) });
+    rows.push({ cells, drill, heat, lumpy, abs: Math.abs(actual - plan) });
+  }
+  rows.sort((a, b) => b.abs - a.abs);
+  rows.push({ cls: "total", cells: { line: "Total", actual: r2(totalActual), plan: r2(totalPlan), diff: r2(totalActual - totalPlan) } });
   return { key: "budget", frame: { range: true }, title: "Budget vs actual", subtitle: win.label + (today < win.end ? " so far" : ""),
-    columns: [{ key: "line", label: "Line" }].concat(months.map(function(ym){ return { key: ym, label: ymLabel(ym), num: true }; }))
+    columns: [{ key: "line", label: "Line" }].concat(months.map(ym => ({ key: ym, label: ymLabel(ym), num: true })))
       .concat([{ key: "actual", label: "Spent", num: true }, { key: "plan", label: "Planned", num: true }, { key: "diff", label: "Over (−under)", num: true }]),
-    rows: rows, wide: true, heat: true,
-    note: "Shared purchases count your household’s share, as on Money → Budget. Each month: spent less planned, red over and green under. Lines billed quarterly or yearly, or with no fixed timing, show what was spent each month unshaded and are judged on their total. Biggest differences first." };
+    rows, drillRows, wide: true, heat: true,
+    note: "Plans follow the dates each line was active. Partial months are prorated. Open a line to see its budget periods and transactions. Monthly cells show spent less planned, red over and green under. Quarterly, yearly and set-aside budgets show monthly spending and are judged on their total. Shared purchases count your household’s share." };
 }
 
 // The last 12 months against the 12 before, by the frame's grouping, and the merchants that moved most.

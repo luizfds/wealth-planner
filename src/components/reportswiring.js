@@ -209,7 +209,7 @@ export function wireReports(){
       var dk = drill.dataset.rfDrill, opening = reportFrame.open[dk] !== true;
       reportFrame.open = { ...reportFrame.open, [dk]: opening };
       renderReports();
-      if(reportShown.key === "budget" && reportFrame.range === "review"){
+      if(reportShown.key === "budget"){
         var id = CSS.escape(dk);
         var target = opening ? this.querySelector('[data-rp-drill-panel="' + id + '"] [data-rf-drill]') :
           [...this.querySelectorAll('[data-rf-drill="' + id + '"]')].find(button => button.getClientRects().length);

@@ -1,6 +1,7 @@
+import { monthBounds, shiftMonth } from "../lib/calendar.js";
 import { cardStatementActivity, cardStatementTotal, cardStatementsInMonth, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
-import { periodsOf, currentStatementCycle, isActiveOn } from "./ledger.js";
+import { currentStatementCycle, plannedBudgetInWindow } from "./ledger.js";
 import { incomeActuals } from "./received.js";
 import { dataHealthChecks } from "./health.js";
 import { accountBalance, forEachAccountMovement, isOwedType } from "./accounts.js";
@@ -25,15 +26,7 @@ import { spendingTransactions } from "./propertymoney.js";
 // owns that), passed in so this stays a calc module.
 export var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export function monthLabel(ym){ return MONTH_NAMES[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4); }
-export function monthBounds(ym){
-  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
-  return { start: ym + "-01", end: ym + "-" + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0") };
-}
-export function shiftMonth(ym, n){
-  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 + n;
-  y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
-  return y + "-" + String(m + 1).padStart(2, "0");
-}
+export { monthBounds, shiftMonth };
 // The month a review is for: last month, until it's been reviewed — then this one.
 export function reviewMonth(today){
   today = today || localDateStr();
@@ -178,9 +171,9 @@ export function monthReviewSpending(st, ym, items = claimItems(), categoryOf = t
   var reserveIds = new Set(items.filter(i => i.irregular && i.id).map(i => i.id));
   var plannedSpend = 0;
   items.forEach(i => {
-    // Budget uses the same mid-month check for whether a line is active.
-    if(i.irregular || !isActiveOn(i, ym + "-15")) return;
-    var monthly = periodsOf(Number(i.amount) || 0, i.freq).monthly;
+    if(i.irregular) return;
+    var monthly = plannedBudgetInWindow(i, range.start, range.end);
+    if(!monthly) return;
     group(i.category || "Uncategorised").planned += monthly;
     plannedSpend += monthly;
   });

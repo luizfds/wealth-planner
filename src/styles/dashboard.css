@@ -510,6 +510,8 @@
 .rp-table th, .rp-table td{ padding:6px 8px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
 .rp-table thead th{ font-size:var(--fs-xs); font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); }
 .rp-table tbody th{ font-weight:600; }
+.rp-budget-periods th:first-child{ width:44%; white-space:normal; overflow-wrap:anywhere; }
+.rp-budget-periods th small{ display:block; font-weight:400; color:var(--ink-soft); }
 .rp-table tr.sub th{ padding-left:18px; font-weight:400; }
 .rp-table tr.head td{ font-weight:600; padding-top:14px; }
 .rp-table .num{ text-align:right; font-variant-numeric:tabular-nums; }

@@ -1,4 +1,5 @@
 import { activePaydayAllocation } from "../calc/payday.js";
+import { pendingShortfallAmount } from "../calc/cashshortfall.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
 import { daysBetween } from "../lib/calendar.js";
 import { matchOffsetTransfers, checkPendingOffset } from "../calc/offsetfollowthrough.js";
@@ -119,10 +120,12 @@ export function sourceTiming(data, source, amount, start = data.today){
   if(!data.accountForecasts.has(account.id)){
     data.accountForecasts.set(account.id, accountForecast(state, account, data.today, 90, { items:data.lines, accountOf:transactionAccount }));
   }
-  const f = data.accountForecasts.get(account.id);
+  const forecast = data.accountForecasts.get(account.id);
+  const pending = pendingShortfallAmount(state,account.id);
+  const f = forecast && pending ? { ...forecast, points:forecast.points.map(point => ({ ...point,balance:point.balance-pending })) } : forecast;
   const minimum = minimumCash(data, true);
   const room = minimum == null ? null : Math.max(0, minimum - (data.liquidity.reserveTarget || 0));
-  if(start === data.today) return transferTiming(f, amount, room, source.balance);
+  if(start === data.today) return transferTiming(f, amount, room, source.balance-pending);
   if(!f || start < data.today || start > f.points.at(-1).date) return null;
   return transferTiming({ ...f, points:f.points.filter(point => point.date >= start) }, amount, room);
 }

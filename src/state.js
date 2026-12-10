@@ -1,4 +1,5 @@
 import { validPaydayPlan } from "./calc/payday.js";
+import { validShortfallPlan } from "./calc/cashshortfall.js";
 import { validCardStatement, validStatementRepayment } from "./calc/cardstatement.js";
 import { validUsageBasis } from "./calc/expectedspend.js";
 import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
@@ -120,6 +121,7 @@ export function defaultState(){
     dismissedBillOccurrences: {},
     cashWhatIfs: [],
     paydayPlan: null,
+    shortfallPlan: null,
     offsetPlanning: { accounts: {}, loans: {}, decisions: {} },
     // Budget → Tidy up (calc/tidy.js): {"<merchant>|<lineId>": true} — a merchant someone said belongs on that line.
     tidyOk: {},
@@ -1219,6 +1221,9 @@ export var MIGRATION_STEPS = [
         }
       }
     }
+  } },
+  { n: 65, name: "saved cash shortfall reminder", run: function(s){
+    if(!validShortfallPlan(s.shortfallPlan)) s.shortfallPlan = null;
   } }
 ];
 
@@ -1570,6 +1575,14 @@ export function savePaydayPlan(plan){
   state.paydayPlan = plan;
   commit(["paydayPlan"], { rollback: () => { state.paydayPlan = previous; } });
   return state.paydayPlan === plan;
+}
+
+export function saveShortfallPlan(plan){
+  if(plan && !validShortfallPlan(plan)) return false;
+  const previous = state.shortfallPlan;
+  state.shortfallPlan = plan;
+  commit(["shortfallPlan"], { rollback:() => { state.shortfallPlan = previous; } });
+  return state.shortfallPlan === plan;
 }
 
 export function updateOffsetPlanning(patch){

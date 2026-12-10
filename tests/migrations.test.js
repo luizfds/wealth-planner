@@ -686,3 +686,10 @@ test("step 64: keeps a well-formed repayment and ignores invalid repayment dates
   assert.equal(migrated[0].repayment,undefined);
   assert.deepEqual(migrated[1].repayment,good.repayment);
 });
+
+test("step 65: keeps a saved shortfall reminder and defaults an older backup", () => {
+  const plan = { status:"saved", targetId:"everyday", sourceId:"savings", amount:800, breach:"2026-06-12",due:"2026-06-11",savedOn:"2026-06-09" };
+  assert.deepEqual(run(65,{shortfallPlan:plan}).shortfallPlan,plan);
+  assert.equal(run(65,{shortfallPlan:{ ...plan, due:"2026-06-13" }}).shortfallPlan,null);
+  assert.equal(run(65,{}).shortfallPlan,null);
+});

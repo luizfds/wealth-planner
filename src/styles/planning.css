@@ -168,3 +168,44 @@
 .payday-bills ul {
   padding-inline-start: 1.2rem;
 }
+
+.shortfall-panel {
+  border-inline-start: 3px solid var(--warn-ink);
+}
+
+.shortfall-warning {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.shortfall-sources {
+  display: grid;
+  gap: .45rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.shortfall-sources legend {
+  margin-bottom: .45rem;
+  font-weight: 600;
+}
+
+.shortfall-sources label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: .65rem;
+  padding: .62rem;
+  border: 1px solid var(--border);
+  border-radius: var(--inner-radius);
+}
+
+.shortfall-sources label:has(:checked) {
+  border-color: var(--brass);
+}
+
+.shortfall-sources small {
+  display: block;
+  color: var(--ink-soft);
+}

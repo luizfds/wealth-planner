@@ -44,7 +44,7 @@ function fundingForm(gap,comparison){
   const days = gap.costDays + ' day' + (gap.costDays === 1 ? '' : 's');
   return '<form data-shortfall-form data-account="' + esc(gap.account.id) + '" data-amount="' + gap.amount + '" data-due="' + esc(gap.deadline) + '">' +
     '<fieldset class="shortfall-sources"><legend>Where to move it from</legend>' + choices.map((choice,index) => {
-      const cost = choice.net != null ? fmtCurrency2.format(choice.net) + ' after tax' : choice.gross != null ? fmtCurrency2.format(choice.gross) + ' before tax' : 'Interest cost unavailable';
+      const cost = afterTax ? fmtCurrency2.format(choice.net) + ' after tax' : choice.gross != null ? fmtCurrency2.format(choice.gross) + ' before tax' : 'Interest cost unavailable';
       return '<label><input type="radio" name="source" value="' + esc(choice.account.id) + '"' + (index === 0 ? ' checked' : '') + '><span><strong>' + esc(choice.account.name) +
         '</strong><small>' + esc(cost) + ' · projected low ' + esc(money(choice.low)) + '</small></span></label>';
     }).join('') + '</fieldset><p class="planning-note">' +

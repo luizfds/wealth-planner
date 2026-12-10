@@ -1,7 +1,7 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cashShortfallOptions, findCashShortfall, firstCashGap, pendingShortfallAmount, shortfallReview } from "../src/calc/cashshortfall.js";
+import { cashShortfallOptions, findCashShortfall, firstCashGap, pendingShortfallAmount, priceCashWithdrawal, shortfallReview } from "../src/calc/cashshortfall.js";
 import { shortfallReminders } from "../src/lib/notifications.js";
 
 const today = "2026-06-09";
@@ -69,4 +69,11 @@ test("debits are covered even if same-day pay would hide the shortfall", () => {
   const gap = firstCashGap({ buffer:500,points:[{ date:"2026-06-09",balance:900,events:[] },
     { date:"2026-06-10",balance:1000,events:[{amount:-900,what:"Rent"},{amount:1000,what:"Pay"}] }] },today);
   assert.deepEqual([gap.amount,gap.deadline,gap.recovery,gap.cause],[500,today,"2026-06-10","Rent"]);
+});
+
+test("missing mortgage rates and tax inputs leave the corresponding estimate unavailable", () => {
+  const source = { rateKnown:true, loan:{ rate:"" }, cost:()=>48 };
+  assert.deepEqual(priceCashWithdrawal(source,800,"2026-06-11",10,()=>0),{ gross:null,net:null });
+  source.loan.rate = 6;
+  assert.deepEqual(priceCashWithdrawal(source,800,"2026-06-11",10,()=>null),{ gross:1.32,net:null });
 });

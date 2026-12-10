@@ -107,7 +107,10 @@ function committedCash(st, source, today){
 }
 
 export function priceCashWithdrawal(source, amount, date, days, taxDelta){
-  if(!source.rateKnown) return { gross:null, net:null };
+  const hasRate = rate => rate != null && rate !== "" && Number.isFinite(Number(rate));
+  if(!source.rateKnown || (source.loan && !hasRate(source.loan.rate) && !source.loan.rateHistory?.some(entry => hasRate(entry?.rate)))){
+    return { gross:null, net:null };
+  }
   const years = new Map();
   for(let index=0; index<days; index++){
     const day = addDays(date,index);

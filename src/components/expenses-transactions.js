@@ -21,7 +21,7 @@ import { emptyStateHtml } from "../lib/empty.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { purchaseCardFigures } from "./buying.js";
 import { exportYearTransactionsCsv } from "../lib/backup.js";
-import { budgetLineItems, transactionAccount, transactionAccountOptionsHtml, transactionCategory, transactionDescriptionPlaceholder, transactionLinkOptionsHtml, transactionSummaryText, txClassSelectHtml, withOptgroupBase } from "./expenses-lines.js";
+import { budgetLineItems, transactionAccount, transactionAccountOptionsHtml, transactionCategory, transactionCategoryOptionsHtml, transactionDescriptionPlaceholder, transactionLinkOptionsHtml, transactionSummaryText, txClassSelectHtml, withOptgroupBase } from "./expenses-lines.js";
 import { renderBillsCalendar } from "./expenses-bills.js";
 
 // ---------------- Transactions: real dated spend, separate from the planned budget ----------------
@@ -71,6 +71,7 @@ function transactionRowHtml(t, idx, allocationName = ""){
   '</div>';
   var linkSelect = '<select class="tx-link field-control" data-tx-index="' + idx + '" aria-label="Linked expense" title="Pick a budget line to log this transaction against — fills in its description and amount for you, or leave it as One-off for spend that has no matching budget line">' + transactionLinkOptionsHtml(t.linkedExpenseId) + '</select>';
   var acctSelect = '<select class="tx-account field-control" data-tx-index="' + idx + '" aria-label="Account">' + transactionAccountOptionsHtml(t.account || "") + '</select>';
+  const lineCategory = t.linkedExpenseId && budgetLineItems().find(line => line.id === t.linkedExpenseId)?.category;
   var eventId = t.project || t.trip;
   var event = eventId && (state.projects || []).concat(state.trips || []).find(function(b){ return b.id === eventId; });
   var plannedItem = eventItem(event, t.eventItemId);
@@ -102,6 +103,8 @@ function transactionRowHtml(t, idx, allocationName = ""){
     '<div class="m-edit-field"><label>Amount</label>' + amountInput + '</div>' +
     '<div class="m-edit-field"><label>Date</label>' + dateInput + '</div>' +
     '<div class="m-edit-field"><label>Account</label>' + acctSelect + '</div>' +
+    (state.categories.length || t.category ? '<label class="m-edit-field">Category<select class="tx-category field-control" data-tx-index="' + idx + '">' +
+      transactionCategoryOptionsHtml(t.category,lineCategory) + '</select></label>' : '') +
     // Budget → Tidy up: Essential or Lifestyle on this purchase, whatever its line is (the dog's toys on an Essential line).
     '<div class="m-edit-field"><label>Counts as</label>' + txClassSelectHtml(t, idx) + '</div>' +
     // v3.170.0 (item 201): the receipt — a photo or PDF, kept on this device and in the backup.

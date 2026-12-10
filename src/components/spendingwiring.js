@@ -25,7 +25,7 @@ import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId, storageWriteProblem } from "../state.js";
 import { txFilters, txSelect, transferForm, splitEditing, resetTxFilters, setTxGrid, txFilterPanel, transferHint, txViewForm } from "./cashflow.js";
 import { afterReceivedChange } from "./redraw.js";
-import { transactionSummaryText, budgetLineItems, transactionAccount } from "./expenses-lines.js";
+import { transactionSummaryText, budgetLineItems, transactionAccount, transactionCategoryOptionsHtml } from "./expenses-lines.js";
 import { renderTransactions, addTransaction, deleteTransaction, renderActualVsPlannedPanel, setTransactionsShowAll, setTransactionsRange, modernTransactionRowOpen, visibleSpendingIndices } from "./expenses-transactions.js";
 import { firstRun, firstRunHtml } from "./firstrun.js";
 import { offerTour } from "./tourwiring.js";
@@ -690,6 +690,9 @@ export function wireSpending(){
     else if(e.target.classList.contains("tx-link")){
       var linkedId = e.target.value || null;
       t.linkedExpenseId = linkedId;
+      const linkedItem = linkedId && budgetLineItems().find(line => line.id === linkedId);
+      const category = txRow?.querySelector(".tx-category");
+      if(category) category.innerHTML = transactionCategoryOptionsHtml(t.category,linkedItem?.category);
       // Picking a budget line to log against does most of the work for you, the same way an
       // existing expense row's own "Log a transaction" control already does — but only fills in
       // fields the user hasn't touched yet (still zero), never overwriting something they've
@@ -698,7 +701,6 @@ export function wireSpending(){
       // text in would only create a duplicate that goes stale when the line is renamed. The
       // placeholder is repointed instead, so the field still shows what it'll be listed as.
       if(linkedId){
-        var linkedItem = budgetLineItems().find(function(i){ return i.id === linkedId; });
         if(linkedItem && txRow){
           var whatField = txRow.querySelector(".tx-what");
           if(whatField) whatField.placeholder = linkedItem.what || "Optional note";
@@ -716,6 +718,14 @@ export function wireSpending(){
         if(whatFieldOff) whatFieldOff.placeholder = "Optional note";
       }
       if(txRow) patchTransactionRowHeader(txRow, t);
+    }
+    else if(e.target.classList.contains("tx-category")){
+      t.category = e.target.value;
+      setTimeout(function(){
+        commit(["transactions"]);
+        document.querySelector('#transactionsTable .tx-category[data-tx-index="' + idx + '"]')?.focus();
+      },0);
+      return;
     }
     else if(e.target.classList.contains("tx-class")){
       // Budget → Tidy up: Needs or Wants on the purchase itself; blank follows its line.

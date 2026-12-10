@@ -350,9 +350,11 @@ export function closeYearHtml(fy, today){
   var money0 = function(n){ return fmtCurrency0.format(Number(n) || 0); };
   var diffCell = function(d){ return '<span class="cy-diff ' + (Math.abs(d) < 1 ? "" : d > 0 ? "up" : "down") + '">' + (d > 0 ? "+" : d < 0 ? "−" : "") + money0(Math.abs(d)) + '</span>'; };
   var sections = [];
+  var canApply = false;
   ipProperties().forEach(function(p){
     var rows = rentalComparison(p, fy);
     if(!rows.length) return;
+    if(rows.some(r => r.action)) canApply = true;
     sections.push('<div class="cy-head">' + escapeAttr(p.what || "Property") + ' — rental schedule</div>' + rows.map(function(r){
       var tick = r.action && Math.abs(r.diff) >= Math.max(50, Math.abs(r.planned) * 0.05);
       return '<label class="cy-row' + (r.action ? "" : " is-fixed") + '">' +
@@ -363,19 +365,23 @@ export function closeYearHtml(fy, today){
   });
   var b = budgetComparison(householdBudgetLines(claimItems(), state.properties), state.transactions || [], fy, today);
   if(b.rows.length){
-    sections.push('<div class="cy-head">Budget lines <small>' + (b.months < 12 ? 'logged over ' + b.months + ' month' + (b.months === 1 ? '' : 's') + ', scaled to a year' : 'a full year logged') + '</small></div>' +
+    if(b.rows.some(r => r.canApply)) canApply = true;
+    sections.push('<div class="cy-head">Budget lines <small>' + (b.months < 12 ? 'logged over ' + b.months + ' month' + (b.months === 1 ? '' : 's') + ', spending estimated over the active dates' : 'a full year logged') + '</small></div>' +
       b.rows.map(function(r){
         var tick = r.off >= 0.15 && Math.abs(r.diff) >= 100;
-        return '<label class="cy-row"><input type="checkbox" data-cy-line="' + escapeAttr(r.id) + '"' + (tick ? " checked" : "") + '>' +
-          '<span class="cy-name">' + escapeAttr(r.what) + '</span><span class="cy-num">' + money0(r.planned) + '</span><span class="cy-num">' + money0(r.actual) + '</span>' + diffCell(r.diff) + '</label>';
+        var dateLabel = r.start ? fmtDate(r.start, { year: true }) + " – " + fmtDate(r.end, { year: true }) : "";
+        var content = '<span class="cy-name">' + escapeAttr(r.what) + (dateLabel ? ' <small>' + escapeAttr(dateLabel) + '</small>' : '') +
+          '</span><span class="cy-num">' + money0(r.planned) + '</span><span class="cy-num">' + money0(r.actual) + '</span>' + diffCell(r.diff);
+        return r.canApply ? '<label class="cy-row"><input type="checkbox" data-cy-line="' + escapeAttr(r.id) + '"' + (tick ? " checked" : "") + '>' + content + '</label>' :
+          '<div class="cy-row is-fixed"><span class="cy-nobox" title="Historical budget period">—</span>' + content + '</div>';
       }).join(""));
   }
   if(!sections.length) return '<details class="row-more-options ty-close"><summary>Close ' + fyLabel(fy) + '</summary><p class="ledger-note" style="margin-left:0">Type the year\'s rental figures above, or log transactions against the budget, and this compares them with the plan.</p></details>';
   return '<details class="row-more-options ty-close"><summary>Close ' + fyLabel(fy) + ' — the plan against what happened</summary>' +
-    '<p class="ledger-note" style="margin-left:0">Ticked lines become next year\'s plan: each row is set to what the year actually came to (the old amount stays in its history). Rows a line\'s figure comes from are scaled together.</p>' +
+    (canApply ? '<p class="ledger-note" style="margin-left:0">Ticked lines become next year\'s plan: each row is set to what the year actually came to (the old amount stays in its history). Rows a line\'s figure comes from are scaled together.</p>' : '<p class="ledger-note" style="margin-left:0">These figures are shown for comparison.</p>') +
     '<div class="cy-cols" aria-hidden="true"><span></span><span></span><span>Planned</span><span>Actual</span><span>Change</span></div>' +
     sections.join("") +
-    '<button type="button" class="btn btn-sm' + (nextToLodge(fy) == null ? " btn-primary" : "") + '" data-cy-apply="' + fy + '">Use the ticked lines as the plan</button></details>';
+    (canApply ? '<button type="button" class="btn btn-sm' + (nextToLodge(fy) == null ? " btn-primary" : "") + '" data-cy-apply="' + fy + '">Use the ticked lines as the plan</button>' : '') + '</details>';
 }
 // Documents (v3.43.0): the papers a year's return is built from, and the one-step import of a
 // whole year's figures — the checklist used to sit under the last person's card on the worksheet.

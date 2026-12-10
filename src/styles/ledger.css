@@ -1402,6 +1402,7 @@
   .rf-bar{ display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin:10px 0; }
   @media (max-width:600px){
     .rf-bar{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+    .rf-bar > :only-child,
     .rf-bar:has([data-rf="group"], [data-rf="from"], [data-rf="reviewMonth"]) > :first-child,
     .rf-bar label:has([data-rf="reviewMonth"]){ grid-column:1 / -1; }
     .rf-bar .field-control{ min-width:0; width:100%; }

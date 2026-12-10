@@ -5,6 +5,16 @@ export function parseCalendarDate(iso){
   return new Date(year, month - 1, day);
 }
 
+export function monthBounds(ym){
+  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  return { start: ym + "-01", end: ym + "-" + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0") };
+}
+export function shiftMonth(ym, n){
+  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 + n;
+  y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+  return y + "-" + String(m + 1).padStart(2, "0");
+}
+
 // Month-based cycles use this span. Weekly and fortnightly occurrences advance in days.
 export function freqStepMonths(freq){
   switch(freq){

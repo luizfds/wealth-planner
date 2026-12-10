@@ -1,5 +1,5 @@
 import { localDateStr } from "../lib/format.js";
-import { freqStepMonths, isoDayNumber } from "../lib/calendar.js";
+import { freqStepMonths, isoDayNumber, monthBounds } from "../lib/calendar.js";
 import { MONTH_NAMES } from "../constants.js";
 import { state } from "../state.js";
 import { cleanMerchantName } from "./merchantbook.js";
@@ -392,8 +392,7 @@ export function selectedMonth(todayStr){
   return today >= win.start && today <= win.end ? today.slice(0, 7) : win.end.slice(0, 7);
 }
 function lastDayOf(ym){
-  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
-  return ym + "-" + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0");
+  return monthBounds(ym).end;
 }
 // A date to measure "as of" inside the selected month: today if it's this month, else its last day.
 export function monthAnchorDate(todayStr){
@@ -602,6 +601,24 @@ export function activeShareOfWindow(item, start, end){
   var days = overlapDaysInclusive(start, end, (item && item.startDate) || start, (item && item.endDate) || end);
   return days / total;
 }
+// A whole calendar month contributes one monthly allowance. Only partial months are
+// prorated, including when a report window or a line starts or ends in the middle.
+export function budgetMonthsInWindow(item, start, end){
+  const first = item.startDate > start ? item.startDate : start;
+  const last = item.endDate && item.endDate < end ? item.endDate : end;
+  if(first > last) return 0;
+  const from = first.slice(0, 7), to = last.slice(0, 7);
+  const days = month => Number(lastDayOf(month).slice(8));
+  if(from === to) return overlapDaysInclusive(first, last, first, last) / days(from);
+  const index = month => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7));
+  return (days(from) - Number(first.slice(8)) + 1) / days(from) +
+    (index(to) - index(from) - 1) + Number(last.slice(8)) / days(to);
+}
+
+export function plannedBudgetInWindow(item, start, end, amount = item.amount){
+  return periodsOf(amount, item.freq).monthly * budgetMonthsInWindow(item, start, end);
+}
+
 // The same question asked in the projection's own terms — "is this row still running N years from
 // today?". Anchored on a passed-in today so the series is reproducible in tests.
 export function isActiveInYear(item, yearsFromNow, todayStr){
@@ -744,23 +761,16 @@ export function resolvedDueMonth(item, transactions){
 
 // ---------------- Planned for the year to date (v3.32.0) ----------------
 //
-// What the budget says should have gone out between the start of the household year and `toDate`,
-// by category: each line's yearly amount times the share of the WHOLE year it was running in that
-// stretch. Not the share of the elapsed part — a full year's $1,200 of insurance, three months in,
-// is $296 planned so far, not $1,200 × (running days ÷ elapsed days). A line that starts or ends
-// part-way through counts only its own days. Lumpy bills are smoothed (a yearly bill paid in
-// August reads as over-plan until the year catches up), which the panel says.
+// Planned spending by group within the requested dates, capped at the date of the report.
 export function plannedToDateByCategory(items, fullStart, fullEnd, toDate, amountFor, categoryFor){
-  var fullDays = overlapDaysInclusive(fullStart, fullEnd, fullStart, fullEnd);
-  var out = {};
-  if(!(fullDays > 0)) return out;
-  (items || []).forEach(function(item){
-    var days = overlapDaysInclusive(fullStart, toDate, item.startDate || fullStart, item.endDate || fullEnd);
-    if(!(days > 0)) return;
-    var yearly = periodsOf(Number(amountFor ? amountFor(item) : item.amount) || 0, item.freq).yearly;
-    var cat = categoryFor(item);
-    out[cat] = (out[cat] || 0) + yearly * days / fullDays;
-  });
+  const end = toDate < fullEnd ? toDate : fullEnd;
+  const out = Object.create(null);
+  for(const item of items || []){
+    const planned = plannedBudgetInWindow(item, fullStart, end, amountFor ? amountFor(item) : item.amount);
+    if(!planned) continue;
+    const category = categoryFor(item);
+    out[category] = (out[category] || 0) + planned;
+  }
   return out;
 }
 // ---------------- Needs or Wants, per purchase (Tidy up, November 2026) ----------------

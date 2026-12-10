@@ -8,7 +8,8 @@
 // guess is wrong. A category can roll what's unspent into next month (state.rollover[category] =
 // the month it started). Pure.
 
-import { freqStepMonths } from "./ledger.js";
+import { budgetMonthsInWindow, freqStepMonths } from "./ledger.js";
+import { monthBounds, shiftMonth } from "../lib/calendar.js";
 
 export var FLEX_KINDS = ["fixed", "flex", "nonmonthly"];
 export var FLEX_LABELS = { fixed: "Fixed bills", flex: "Flexible", nonmonthly: "Non-monthly" };
@@ -27,10 +28,8 @@ export function flexKindOf(item){
   return item.freq === "Monthly" ? "fixed" : "flex";
 }
 
-function ymAdd(ym, n){
-  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 + n;
-  y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
-  return y + "-" + String(m + 1).padStart(2, "0");
+function monthlyPlan(row, bounds){
+  return (Number(row.monthly) || 0) * (bounds ? budgetMonthsInWindow(row.item, bounds.start, bounds.end) : 1);
 }
 
 // The flexible month. lines: [{ item, monthly }] (monthly already scenario-resolved, as the cards
@@ -42,41 +41,58 @@ export function flexMonth(lines, transactions, ym, opts){
   opts = opts || {};
   var categoryOf = opts.categoryOf || function(t){ return t.category || ""; };
   var flexLines = (lines || []).filter(function(l){ return flexKindOf(l.item) === "flex"; });
-  var lineIds = {}, kindById = {};
-  (lines || []).forEach(function(l){ if(l.item && l.item.id) kindById[l.item.id] = flexKindOf(l.item); });
-  flexLines.forEach(function(l){ if(l.item.id) lineIds[l.item.id] = true; });
-  var isFlexSpend = function(t){ return t.linkedExpenseId ? !!lineIds[t.linkedExpenseId] : !kindById[t.linkedExpenseId]; };
-  var spentIn = function(month){
-    var byCat = {}, total = 0;
-    (transactions || []).forEach(function(t){
-      if(!t || !t.date || t.date.slice(0, 7) !== month || !isFlexSpend(t)) return;
-      var a = Number(t.amount) || 0, c = categoryOf(t) || "Other";
-      byCat[c] = (byCat[c] || 0) + a; total += a;
-    });
-    return { byCat: byCat, total: total };
-  };
-  var planned = {}, plannedTotal = 0;
-  flexLines.forEach(function(l){ var c = (l.item.category || "").trim() || "Other"; planned[c] = (planned[c] || 0) + (Number(l.monthly) || 0); plannedTotal += Number(l.monthly) || 0; });
-  var now = spentIn(ym);
-  var cats = Object.keys(planned).concat(Object.keys(now.byCat).filter(function(c){ return planned[c] == null; }));
-  var rolled = {}, rolledTotal = 0;
-  cats.forEach(function(c){
-    var start = opts.rollover && opts.rollover[c];
-    if(!start || start >= ym) return;
-    var bal = 0;
-    for(var m = start, guard = 0; m < ym && guard < 120; m = ymAdd(m, 1), guard++) bal += (planned[c] || 0) - (spentIn(m).byCat[c] || 0);
-    rolled[c] = bal; rolledTotal += bal;
-  });
-  var byCategory = cats.map(function(c){
-    var p = planned[c] || 0, s = now.byCat[c] || 0, r = rolled[c] || 0;
+  const flexIds = new Set(flexLines.map(row => row.item.id).filter(Boolean));
+  const spending = new Map();
+  for(const t of transactions || []){
+    if(!t?.date || (t.linkedExpenseId && !flexIds.has(t.linkedExpenseId))) continue;
+    const month = t.date.slice(0, 7);
+    const category = categoryOf(t) || "Other";
+    if(month !== ym && !(opts.rollover?.[category] <= month && month < ym)) continue;
+    if(!spending.has(month)) spending.set(month, Object.create(null));
+    const byCategory = spending.get(month);
+    byCategory[category] = (byCategory[category] || 0) + (Number(t.amount) || 0);
+  }
+  const plans = new Map();
+  function planFor(month){
+    if(!plans.has(month)){
+      const bounds = monthBounds(month);
+      const byCategory = Object.create(null);
+      for(const row of flexLines){
+        const category = (row.item.category || "").trim() || "Other";
+        byCategory[category] = (byCategory[category] || 0) + monthlyPlan(row, bounds);
+      }
+      plans.set(month, byCategory);
+    }
+    return plans.get(month);
+  }
+  const planned = planFor(ym);
+  const plannedTotal = Object.values(planned).reduce((sum, amount) => sum + amount, 0);
+  const now = spending.get(ym) || Object.create(null);
+  const spentTotal = Object.values(now).reduce((sum, amount) => sum + amount, 0);
+  const cats = new Set([...Object.keys(planned), ...Object.keys(now), ...Object.keys(opts.rollover || {})]);
+  const rolled = Object.create(null);
+  let rolledTotal = 0;
+  for(const category of cats){
+    const start = opts.rollover?.[category];
+    if(!start || start >= ym) continue;
+    let balance = 0;
+    for(let month = start, guard = 0; month < ym && guard < 120; month = shiftMonth(month, 1), guard++){
+      balance += (planFor(month)[category] || 0) - (spending.get(month)?.[category] || 0);
+    }
+    rolled[category] = balance;
+    rolledTotal += balance;
+  }
+  var byCategory = [...cats].map(function(c){
+    var p = planned[c] || 0, s = now[c] || 0, r = rolled[c] || 0;
     return { category: c, planned: p, spent: s, rolled: r, left: p + r - s, rollover: !!(opts.rollover && opts.rollover[c]) };
   }).sort(function(a, b){ return b.planned - a.planned || b.spent - a.spent; });
-  return { planned: plannedTotal, spent: now.total, rolled: rolledTotal, left: plannedTotal + rolledTotal - now.total, byCategory: byCategory };
+  return { planned: plannedTotal, spent: spentTotal, rolled: rolledTotal, left: plannedTotal + rolledTotal - spentTotal, byCategory: byCategory };
 }
 
 // The three totals, a month each — the same money the detailed view totals.
-export function flexTotals(lines){
+export function flexTotals(lines, ym){
+  const bounds = ym && monthBounds(ym);
   var out = { fixed: 0, flex: 0, nonmonthly: 0 };
-  (lines || []).forEach(function(l){ out[flexKindOf(l.item)] += Number(l.monthly) || 0; });
+  (lines || []).forEach(function(l){ out[flexKindOf(l.item)] += monthlyPlan(l, bounds); });
   return out;
 }

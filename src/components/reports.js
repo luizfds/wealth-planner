@@ -10,9 +10,9 @@ import { currentTaxFy, getTaxPeople } from "../calc/tax.js";
 import { fyLabel } from "../calc/property.js";
 import { transactionCategory, transactionAccount, budgetLineItems, loggableBudgetLineItems } from "./expenses-lines.js";
 import { spendingHistoryHtml } from "./expenses-trends.js";
-import { RANGES, COMPARES, GROUPS, rangeWindow, compareWindow, monthsIn } from "../calc/reportframe.js";
+import { RANGES, COMPARES, GROUPS, rangeWindow, compareWindow } from "../calc/reportframe.js";
 import { classWord } from "../constants.js";
-import { selectedYearWindow, periodsOf, transactionDisplayName, transactionClass, plannedToDateByCategory, resolveSharedAmount } from "../calc/ledger.js";
+import { selectedYearWindow, transactionDisplayName, transactionClass, plannedToDateByCategory, resolveSharedAmount } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
 import { monthBounds, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { reportChartHtml, fitReportCharts } from "../lib/reportcharts.js";
@@ -71,15 +71,7 @@ function budgetByGroup(group, win, today, scoped){
   var scenario = currentScenario();
   var lines = scoped ? loggableBudgetLineItems(scenario).filter(l =>
     (!scoped.account || l.account === scoped.account) && (!scoped.category || (l.category || "").trim() === scoped.category)) : budgetLineItems(scenario);
-  if(scoped && scoped.range === "period") return plannedToDateByCategory(lines, win.start, win.end, today < win.end ? today : win.end,
-    l => resolveSharedAmount(l, scenario), keyFor);
-  var months = monthsIn(win, today).length || 1;
-  var out = Object.create(null);
-  lines.forEach(function(l){
-    var k = keyFor(l);
-    out[k] = (out[k] || 0) + periodsOf(Number(l.amount) || 0, l.freq).monthly * months;
-  });
-  return out;
+  return plannedToDateByCategory(lines, win.start, win.end, today, l => resolveSharedAmount(l, scenario), keyFor);
 }
 // The options every report gets from the frame.
 export function reportOpts(today){
@@ -151,16 +143,24 @@ function drillHtml(rep, opts){
     var drill = rep.drillRows?.get(k);
     var rows = rep.drillRows ? (drill?.rows || []).slice() : (opts.spendingRows || spendingTransactions(state)).filter(function(t){ return t.date >= opts.win.start && t.date <= end && opts.groupOf(t) === k; });
     var tx = rows.sort((a, b) => b.date.localeCompare(a.date));
-    if(!tx.length) return "";
+    if(!tx.length && !drill?.periods?.length) return "";
+    var periods = drill?.periods?.length ? '<table class="rp-table rp-drill-table rp-budget-periods"><thead><tr>' +
+      '<th scope="col">Budget period</th><th scope="col" class="num">Planned</th><th scope="col" class="num">Spent</th></tr></thead><tbody>' +
+      drill.periods.map(function(period){
+        var dates = period.start ? fmtDate(period.start, { year: true }) + ' – ' + fmtDate(period.end, { year: true }) : 'Outside the active dates';
+        var heading = period.label === drill.label ? escapeAttr(dates) : escapeAttr(period.label) + '<small>' + escapeAttr(dates) + '</small>';
+        return '<tr><th scope="row">' + heading + (period.start ? '<small>' + escapeAttr(fmtCurrency2.format(period.monthly)) + ' / month</small>' : '') + '</th>' +
+          '<td class="num">' + escapeAttr(fmtCurrency2.format(period.plan)) + '</td><td class="num">' + escapeAttr(fmtCurrency2.format(period.actual)) + '</td></tr>';
+      }).join("") + '</tbody></table>' : "";
     return '<div class="rp-drill" data-rp-drill-panel="' + escapeAttr(k) + '"><div class="rp-drill-head"><b>' + escapeAttr(drill?.label || k) + '</b> — ' + tx.length + ' transaction' + (tx.length === 1 ? '' : 's') +
       // v3.168.0: by category, the same rows in Spending — a filter there, and a view to keep.
       (rep.key === "categories" && reportFrame.group === "category" && k !== "Uncategorised" ? '<button type="button" class="btn btn-ghost btn-sm" data-sv data-sv-direction="' +
         escapeAttr(reportFrame.scope === "all" ? "out" : reportFrame.scope) + '" data-sv-account="' + escapeAttr(reportFrame.account) + '" data-sv-category="' + escapeAttr(k) +
         '" data-sv-from="' + escapeAttr(opts.win.start) + '" data-sv-to="' + escapeAttr(end) + '">Show in Transactions</button>' : '') +
-      '<button type="button" class="btn btn-ghost btn-sm" data-rf-drill="' + escapeAttr(k) + '">Close</button></div>' +
-      '<table class="rp-table rp-drill-table">' + (drill ? '<thead><tr><th scope="col">Date</th><th scope="col">Transaction</th><th scope="col" class="num">Amount</th></tr></thead>' : '') + '<tbody>' + tx.slice(0, 60).map(function(t){
+      '<button type="button" class="btn btn-ghost btn-sm" data-rf-drill="' + escapeAttr(k) + '">Close</button></div>' + periods +
+      (tx.length ? '<table class="rp-table rp-drill-table">' + (drill ? '<thead><tr><th scope="col">Date</th><th scope="col">Transaction</th><th scope="col" class="num">Amount</th></tr></thead>' : '') + '<tbody>' + tx.slice(0, 60).map(function(t){
         return '<tr><td>' + escapeAttr(fmtDate(t.date)) + '</td><td>' + escapeAttr(transactionDisplayName(t, lines)) + '</td><td class="num">' + fmtCurrency2.format(Number(t.amount) || 0) + '</td></tr>';
-      }).join("") + '</tbody></table>' + (tx.length > 60 ? '<p class="ledger-note">The 60 most recent of ' + tx.length + '.</p>' : '') + '</div>';
+      }).join("") + '</tbody></table>' : '') + (tx.length > 60 ? '<p class="ledger-note">The 60 most recent of ' + tx.length + '.</p>' : '') + '</div>';
   }).join("");
 }
 function cell(v, num){
@@ -193,7 +193,7 @@ function reportRowName(rep, r, c){
   var name = reportValue(r, c);
   if(r.ym) return '<button type="button" class="rp-month-link" data-md-open="' + escapeAttr(r.ym) + '">' + name + '</button>';
   if(!r.drill) return name;
-  var isCategory = rep.reviewMonth ? r.drill.startsWith("category:") : reportFrame.group === "category";
+  var isCategory = rep.reviewMonth ? r.drill.startsWith("category:") : rep.key === "categories" && reportFrame.group === "category";
   return (isCategory ? categoryIconHtml(r.cells[c.key] === "Uncategorised" ? "" : r.cells[c.key], { small: true }) : '') +
     '<button type="button" class="rp-month-link" data-rf-drill="' + escapeAttr(r.drill) + '" aria-expanded="' + (reportFrame.open[r.drill] === true) + '">' + name + '</button>';
 }

@@ -1,7 +1,7 @@
 // ---------------- Bills: the month's calendar, the one-at-a-time review flow, and the property-loan summary on the Budget page. Split out of components/expenses.js (item 272). ----------------
 import { renderSubscriptions } from "./subscriptions.js";
 import { state, commit } from "../state.js";
-import { selectedMonth, sumFieldForScenario } from "../calc/ledger.js";
+import { monthAnchorDate, selectedMonth, sumFieldForScenario } from "../calc/ledger.js";
 import { billsForMonth, billsToConfirm, billOccurrenceKey, setBillOccurrenceDismissed } from "../calc/bills.js";
 import { autoPaysForMonth } from "../calc/autopay.js";
 import { localDateStr, fmtCurrency0, fmtDate } from "../lib/format.js";
@@ -47,7 +47,7 @@ export function investmentLoanRepaymentsMonthly(){
 
 // The Budget's "Monthly total": every budget line, as the scenario has it, and the investment loan repayments.
 export function budgetMonthlyTotal(){
-  return sumFieldForScenario(budgetLineItems(), currentScenario(), "monthly") + investmentLoanRepaymentsMonthly();
+  return sumFieldForScenario(budgetLineItems(), currentScenario(), "monthly", monthAnchorDate()) + investmentLoanRepaymentsMonthly();
 }
 
 export function propertyLoansGroupHtml(rows){

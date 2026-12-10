@@ -1,6 +1,6 @@
 import { payPerUsePrice, supportsExpectedSpend, usageBasisText } from "../calc/expectedspend.js";
 import { FREQS, CLASSES, MONTH_NAMES, DEDUCTION_LABELS, classWord } from "../constants.js";
-import { periodsOf, RESERVE_YEAR_BASES, resolveSharedAmount } from "../calc/ledger.js";
+import { monthAnchorDate, periodsOf, RESERVE_YEAR_BASES, resolveSharedAmount } from "../calc/ledger.js";
 import { fmtCurrency0, fmtCurrency2, fmtPercent1, localDateStr, fmtDate } from "./format.js";
 import { escapeAttr } from "./html.js";
 import { fieldHtml, pillsHtml } from "./field.js";
@@ -159,17 +159,17 @@ function reserveYearFieldHtml(item, field){
 // differently. Past tense once the date has gone by, since a row that has already ended is still
 // in the list contributing to every "per month" figure on the page — that's the case worth
 // noticing.
-export function hasEnded(item){
-  return !!(item && item.endDate && item.endDate < todayStr());
+export function hasEnded(item, date = todayStr()){
+  return !!(item && item.endDate && item.endDate < date);
 }
-export function endDateNoteHtml(item){
+export function endDateNoteHtml(item, date = todayStr()){
   if(!item) return "";
   // A line that hasn't started yet says so — it's in the list but in none of the totals.
-  if(item.startDate && item.startDate > todayStr()){
+  if(item.startDate && item.startDate > date){
     return '<span class="row-end-note">Starts ' + escapeAttr(fmtDate(item.startDate)) + (item.endDate ? ", ends " + escapeAttr(fmtDate(item.endDate)) : "") + '</span>';
   }
   if(!item.endDate) return "";
-  var ended = hasEnded(item);
+  var ended = hasEnded(item, date);
   return '<span class="row-end-note' + (ended ? " ended" : "") + '">' +
     (ended ? "Ended " : "Ends ") + escapeAttr(fmtDate(item.endDate)) + '</span>';
 }
@@ -306,6 +306,7 @@ export function modernRowShellHtml(section, idx, openState, summaryHtml, editHtm
 // caller (not module-level here) so each page owns and exports its own open/closed map.
 export function modernPlainRowHtml(item, idx, section, openState, opts){
   opts = opts || {};
+  const date = opts.fieldScope === "budget" ? monthAnchorDate() : todayStr();
   var isComputed = !!item.computed;
   // The row's headline figure is what THIS scenario pays, so the list adds up to the card total
   // above it (which is scenario-resolved). The edit panel's Amount field still edits the default —
@@ -321,11 +322,11 @@ export function modernPlainRowHtml(item, idx, section, openState, opts){
     // progress bar, so the planned figure and what's actually gone against it read together in
     // the list rather than in a second, parallel list further down the page.
     subLines: [isComputed && item.computedNote ? escapeAttr(item.computedNote) : "", trendHtml,
-      endDateNoteHtml(item), scenarioVaryNoteHtml(item, opts.activeScenario), opts.extraSubLine || ""],
+      endDateNoteHtml(item, date), scenarioVaryNoteHtml(item, opts.activeScenario), opts.extraSubLine || ""],
     // An ended row is no longer in any total (sumField skips it), so its amount is struck through
     // rather than silently reading as money still going out. The row stays in the list — you have
     // to be able to see it to extend or delete it.
-    ended: hasEnded(item),
+    ended: hasEnded(item, date),
     amountHtml: fmtCurrency2.format(monthly) + "/mo"
   });
   if(isComputed){

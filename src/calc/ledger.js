@@ -64,10 +64,9 @@ export function resolveSharedAmount(item, scenarioName){
   var overrides = item.scenarioOverrides;
   return (overrides && overrides[scenarioName] != null) ? overrides[scenarioName] : item.amount;
 }
-export function sumFieldForScenario(items, scenarioName, field){
-  var today = localDateStr();
+export function sumFieldForScenario(items, scenarioName, field, date = localDateStr()){
   return items.reduce(function(s, i){
-    if(!isActiveOn(i, today)) return s;
+    if(!isActiveOn(i, date)) return s;
     return s + periodsOf(resolveSharedAmount(i, scenarioName), i.freq)[field];
   }, 0);
 }

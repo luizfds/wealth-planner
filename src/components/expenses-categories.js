@@ -5,7 +5,7 @@ import { state, commit } from "../state.js";
 import { categoryLook, CATEGORY_COLORS, CATEGORY_ICONS } from "../calc/categorylook.js";
 import { showUndoToast } from "../lib/toast.js";
 import { UNCATEGORISED } from "../constants.js";
-import { sumFieldForScenario, selectedMonth, monthPhrase } from "../calc/ledger.js";
+import { sumFieldForScenario, selectedMonth, monthAnchorDate, monthPhrase } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
 import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { FLEX_LABELS, flexMonth, flexTotals } from "../calc/flexbudget.js";
@@ -148,7 +148,8 @@ export function categoryTotals(items, valueFor){
 // to), and the one number to steer by: what's left of the flexible amount this month, category by
 export function flexSummaryHtml(){
   var scenario = currentScenario();
-  var lines = allBudgetLines().map(function(l){ return { item: l.item, monthly: sumFieldForScenario([l.item], scenario, "monthly") }; });
+  const date = monthAnchorDate();
+  var lines = allBudgetLines().map(function(l){ return { item: l.item, monthly: sumFieldForScenario([l.item], scenario, "monthly", date) }; });
   if(!lines.length) return "";
   var t = flexTotals(lines);
   var ym = selectedMonth();

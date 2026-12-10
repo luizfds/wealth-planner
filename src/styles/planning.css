@@ -209,3 +209,93 @@
   display: block;
   color: var(--ink-soft);
 }
+
+.mortgage-review {
+  --mortgage-surface: var(--paper-sunken);
+}
+
+.mortgage-loan-name {
+  margin-block: 0 .65rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mortgage-benchmark {
+  margin-block: .7rem 1rem;
+  padding: .8rem;
+  border-radius: var(--inner-radius);
+  background: var(--mortgage-surface);
+}
+
+.mortgage-benchmark dl, .mortgage-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .7rem;
+}
+
+.mortgage-benchmark dl {
+  margin: 0 0 .7rem;
+}
+
+.mortgage-benchmark dd {
+  margin: .15rem 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mortgage-benchmark dt, .mortgage-result dt {
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+
+.mortgage-benchmark p {
+  border-top: 1px solid var(--border);
+  margin: 0;
+  padding-top: .65rem;
+}
+
+.mortgage-offer, .mortgage-assumptions {
+  border-top: 1px solid var(--border);
+  padding-top: .8rem;
+}
+
+.mortgage-assumptions {
+  margin-top: .8rem;
+}
+
+.mortgage-assumptions summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+
+.mortgage-assumptions p {
+  margin-block: .4rem;
+}
+
+.mortgage-review h3 {
+  margin: 0 0 .65rem;
+}
+
+.mortgage-fields .field {
+  min-width: 0;
+  margin: 0;
+}
+
+.mortgage-offer form > button {
+  margin-top: .75rem;
+}
+
+.mortgage-result {
+  border-inline-start: 3px solid var(--good-ink);
+}
+
+.mortgage-result.is-bad {
+  border-inline-start-color: var(--bad-ink);
+}
+
+@media (max-width: 380px) {
+  .mortgage-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

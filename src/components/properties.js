@@ -182,7 +182,7 @@ function modernLoanCompBarHtml(rowMeta){
     return '<div class="m-comp-seg series-color-' + x.colorIdx + '" style="flex:' + x.balance + ' 1 0%"' + figureAttrs(label) + '></div>';
   }).join("") + '</div>';
 }
-function loanRowModernHtml(loan, li, propId, colorIdx){
+function loanRowModernHtml(loan, li, propId, colorIdx, kind){
   var section = "loan:" + propId;
   var isOpen = !!modernPropRowOpen[section + ":" + li];
   var disp = loanRepaymentDisplay(loan);
@@ -220,6 +220,11 @@ function loanRowModernHtml(loan, li, propId, colorIdx){
     pillsHtml({ id: fid("freq"), label: "Paid", name: fid("freq"), value: disp.freq, className: "loan-repay-freq", options: PAYMENT_FREQS.map(function(f){ return { value: f, label: f }; }) }) +
     switchHtml({ id: fid("manual"), label: "I pay a set amount", sub: manual ? "Your own amount, paid " + disp.freq.toLowerCase() : "Off: worked out from the balance, rate and years left", checked: manual, className: "loan-repay-mode-switch" }) +
     (manual ? fieldHtml({ id: fid("manual-amount"), label: "Amount each time", type: "money", value: Number(loan.manualRepaymentAmount) || 0, className: "loan-manual-amount" }) : "") +
+    (kind === "PPOR" ? switchHtml({ id: fid("budget-repayment"), label: "Include repayment in Budget", checked: loan.budgetRepayment === true,
+      sub: "Turn this on when the loan should supply the repayment amount.", className: "loan-budget-repayment" }) : "") +
+    (loan.budgetRepayment || kind === "IP" && loan.budgetStartsOn ? fieldHtml({ id: fid("budget-start"), label: "First repayment date",
+      type: "date", box:true, value: loan.budgetStartsOn || "", className: "loan-budget-start",
+      help: "The budget and monthly forecast count this loan from this month." }) : "") +
     '<div class="fsec">Extras</div>' +
     switchHtml({ id: fid("has-offset"), label: "Offset account", sub: "Counted here — not as cash as well", checked: hasOffset, className: "loan-offset-switch" }) +
     (hasOffset ? fieldHtml({ id: fid("offset"), label: "Offset balance", type: "money", value: Number(loan.offsetBalance) || 0, className: "loan-offset" }) : "") +
@@ -322,7 +327,7 @@ export function borrowingNoteText(loan){
 }
 function modernLoanListHtml(p){
   var rowMeta = loanRowMeta(p);
-  var rows = rowMeta.map(function(m){ return loanRowModernHtml(m.loan, m.li, p.id, m.colorIdx); }).join("");
+  var rows = rowMeta.map(function(m){ return loanRowModernHtml(m.loan, m.li, p.id, m.colorIdx, p.kind); }).join("");
   return modernLoanCompBarHtml(rowMeta) + '<div class="m-rows">' + rows + '</div>';
 }
 

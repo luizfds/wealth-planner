@@ -3,7 +3,7 @@ import { state } from "../state.js";
 import { LIQUID_CATEGORIES, MARKET_CURRENCY, IP_CATEGORY } from "../constants.js";
 import { periodsOf, toWeekly, sumField, sumFieldForScenario, sumFieldActiveInYear, isActiveInYear, resolveSharedAmount } from "./ledger.js";
 import {
-  recalcPurchase, ipProperties, ipExpensesMonthly, ipLoansMonthly,
+  recalcPurchase, homeMortgageBudgetRows, ipProperties, ipExpensesMonthly, ipLoansMonthly,
   shockedLoanRepaymentMonthly, scenarioInflatableHomeItems,
   calcRepaymentMonthly, purchaseActiveRate, loanBalanceAfterMonths,
   propertiesTotalEquityToday, propertiesOffsetTotal, landTaxDetailForProperty,
@@ -315,6 +315,7 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
   // default matches inflation, so the surplus at least holds its real value.
   var incomeGrowthRate = (Number(proj.incomeGrowthRate) || 0) / 100;
   var todayStr = localDateStr();
+  var homeMortgageRows = homeMortgageBudgetRows(state, scenario);
 
   // Item 282 (M6): the rate the cash-survival path's debts grow at. Debts (credit cards,
   // personal loans) carry no rate of their own, so the rate is the balance-weighted average of
@@ -477,7 +478,7 @@ export function computeNetWorthSeries(scenario, horizonYears, opts){
       // A return override applies only to its specified year; subsequent years recover to the scenario rate.
       monthlyInvestRate = Math.pow(1 + (investPath && investPath[year] != null ? investPath[year] : investRate), 1 / 12) - 1;
       var ev = events.length ? eventEffects(events, year, thisYear) : null;
-      var savingsThisYear = incomeThisYear - fixedMonthly - repaymentMonthly * owned - inflatableThisYear - (ev ? ev.yearly / 12 * Math.pow(1 + inflationRate, year) : 0);
+      var savingsThisYear = incomeThisYear - fixedMonthly - sumFieldActiveInYear(homeMortgageRows, "monthly", year, todayStr) - repaymentMonthly * owned - inflatableThisYear - (ev ? ev.yearly / 12 * Math.pow(1 + inflationRate, year) : 0);
       if(stressedYear && year === stress.startYear){
         portfolio -= stress.maintenanceCost;
         cashTrack -= stress.maintenanceCost;
@@ -765,7 +766,8 @@ export function scenarioTotals(scenario){
   // household itself after its home moved into Budget (v3.172.0).
   var sharedItems = scenarioSharedItems(scenario, state);
   var sharedMonthly = sumFieldForScenario(sharedItems.filter(function(l){ return !(l && l.homeCost); }), scenario, "monthly");
-  var homeMonthly = sumField(state.home[scenario], "monthly") + sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly");
+  var homeMonthly = sumField(state.home[scenario], "monthly") + sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly") +
+    sumField(homeMortgageBudgetRows(state, scenario), "monthly");
   var expensesMonthly = ipMonthly + sharedMonthly + homeMonthly;
   // v3.173.0 (item 208): the scenario's own changes, once they've all happened — rent elsewhere, an
   // investment property (its rent, costs, loan and tax effect), a new cost; a sale takes away what
@@ -837,7 +839,7 @@ export function savingsBreakdown(scenario){
     return { label: r.what || "Income", monthly: periodsOf(Number(r.amount) || 0, r.freq).monthly, oneOff: !!(r.oneOff || r.irregular), go: r.syntheticRentForProperty ? "property" : "income" };
   });
   var sharedItems = scenarioSharedItems(scenario, state);
-  var homeShared = sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly");
+  var homeShared = sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly") + sumField(homeMortgageBudgetRows(state, scenario), "monthly");
   var out = [
     { label: "Everyday spending", monthly: t.sharedMonthly, go: "budget" },
     { label: "Where you live", monthly: sumField(state.home[scenario], "monthly") + homeShared, go: "budget" }
@@ -890,7 +892,7 @@ export function scenarioBudgetComposition(scenario){
     if(c.kind === "rent" || c.kind === "extra" || c.kind === "ip") needs += amount;
     else if(c.kind === "cost") add(c,amount,false);
   });
-  needs += t.drawInterestMonthly;
+  needs += sumField(homeMortgageBudgetRows(state, scenario), "monthly") + t.drawInterestMonthly;
   // Includes credits and changes that have no Needs/Wants classification. Never hide a discrepancy.
   other += t.expensesMonthly - needs - wants - other;
   var round = function(v){ return Math.round(v * 100) / 100 || 0; };

@@ -1,9 +1,10 @@
 import { state } from "../state.js";
 import { STAMP_DUTY_BRACKETS, FHB_RULES, VIC_PPR_BRACKETS, LMI_BANDS, LMI_SIZE_FACTORS, LAND_TAX_BRACKETS, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, VIC_TRANSFER_FEE } from "../constants.js";
-import { periodsOf, sumField, sumFieldForScenario, isoDayNumber, overlapDaysInclusive, householdYearWindow } from "./ledger.js";
+import { periodsOf, sumField, sumFieldForScenario, isoDayNumber, overlapDaysInclusive, householdYearWindow, isActiveOn } from "./ledger.js";
+import { shiftMonth } from "../lib/calendar.js";
 import { localDateStr } from "../lib/format.js";
 import { propertyClaimsAnnual } from "./claims.js";
-import { scenarioSharedItems } from "./scenariochanges.js";
+import { livesElsewhere, scenarioSharedItems } from "./scenariochanges.js";
 
 export function bracketDuty(brackets, price){
   // At exactly $0, no bracket's "price > b.from" matches (every table's first bracket starts
@@ -642,8 +643,8 @@ export function loanBalanceAfterMonths(principal, annualRatePct, termYears, mont
   return Math.max(0, principal * pow - M * ((pow - 1) / r));
 }
 
-export function loanRepaymentMonthly(loan){
-  if(loanPaidOut(loan)) return 0;
+export function loanRepaymentMonthly(loan, onDate){
+  if(loanPaidOut(loan, onDate)) return 0;
   if(loan.repaymentMode === "manual") return periodsOf(Number(loan.manualRepaymentAmount) || 0, loan.manualRepaymentFreq || "Monthly").monthly;
   // An interest-only repayment IS the interest owed, so an offset (which reduces interest
   // charged) reduces it too. A P&I repayment is fixed by the bank regardless of any offset —
@@ -666,6 +667,31 @@ export function loanRepaymentDisplay(loan){
   return { amount: amount, freq: freq };
 }
 
+export function mortgageBudgetStart(settlementDate){
+  return /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(settlementDate || "") ? shiftMonth(settlementDate.slice(0, 7), 1) + "-01" : "";
+}
+
+// A loan is the source for the budget amount. Existing home loans opt in so an
+// existing manual housing line never acquires a second repayment on upgrade.
+export function homeMortgageBudgetRows(st, scenario){
+  if(livesElsewhere(scenario, st)) return [];
+  return (st.properties || []).flatMap(property => property.kind === "PPOR" ? (property.loans || []).flatMap(loan => {
+    if(loan.budgetRepayment !== true || !loan.id || (!(Number(loan.rate) > 0) && loan.repaymentMode !== "manual")) return [];
+    const amount = loanRepaymentMonthly({ ...loan, endedOn: "" });
+    if(!(amount > 0)) return [];
+    const payout = Date.parse(loan.endedOn || "");
+    const name = property.what || "Home";
+    return [{ id: "mortgage:" + loan.id, what: (property.loans.length > 1 && loan.what ? name + " · " + loan.what : name + " mortgage"), propertyId: property.id,
+      amount, freq: "Monthly", classification: "Needs", category: st.categories?.includes("Housing") ? "Housing" : "", computed: true,
+      homeCost: true, mortgageBudget: true, startDate: loan.budgetStartsOn || mortgageBudgetStart(loan.settlementDate),
+      endDate: Number.isFinite(payout) ? new Date(payout - 86400000).toISOString().slice(0, 10) : "" }];
+  }) : []);
+}
+
+export function investmentLoanBudgetActive(loan, date = localDateStr()){
+  return isActiveOn({ startDate:loan.budgetStartsOn }, date) && !loanPaidOut(loan, date);
+}
+
 export function propertyLoanRepaymentMonthly(property){
   return (property.loans || []).reduce(function(s, l){ return s + loanRepaymentMonthly(l); }, 0);
 }
@@ -684,7 +710,7 @@ export function shockedLoanRepaymentMonthly(loan, shockPts){
 // are out of scope here since they'd double up with whichever scenario's own home cost is being compared.
 export function ipProperties(){ return state.properties.filter(function(p){ return p.kind === "IP"; }); }
 export function ipExpensesMonthly(){ return ipProperties().reduce(function(s, p){ return s + sumField(p.expenses, "monthly"); }, 0); }
-export function ipLoansMonthly(){ return ipProperties().reduce(function(s, p){ return s + p.loans.reduce(function(ss, l){ return ss + loanRepaymentMonthly(l); }, 0); }, 0); }
+export function ipLoansMonthly(date = localDateStr()){ return ipProperties().reduce(function(s, p){ return s + p.loans.reduce(function(ss, l){ return ss + (investmentLoanBudgetActive(l, date) ? loanRepaymentMonthly(l, date) : 0); }, 0); }, 0); }
 export function ipExpenseItemsForClassification(){
   var items = [];
   ipProperties().forEach(function(p){

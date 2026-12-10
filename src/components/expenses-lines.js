@@ -1,6 +1,7 @@
+import { purchaseRepaymentEstimate, settlementCommitments } from "../calc/liquidity.js";
 // ---------------- Budget lines: the data the Budget list, the pickers and the transaction rows share — groups, line status, optgroups, a transaction's line and account, the spreadsheet import, and the rename-everywhere helpers. Split out of components/expenses.js (item 272). ----------------
 import { state, genId } from "../state.js";
-import { ipProperties } from "../calc/property.js";
+import { ipProperties, mortgageBudgetStart } from "../calc/property.js";
 import { targetById, propertyTargets } from "../calc/propertymoney.js";
 import { escapeAttr, segLabel } from "../lib/html.js";
 import { fmtDate, fmtCurrency0, fmtPercent1, localDateStr, fmtCurrency2 } from "../lib/format.js";
@@ -127,13 +128,29 @@ export function allBudgetLines(){
   return lines;
 }
 
-export function computeSharedGroups(axis = state.budgetGroupBy, { date = monthAnchorDate(), forPicker = false } = {}){
+function scheduledMortgageLines(){
+  return settlementCommitments(state, localDateStr()).flatMap((commitment, idx) => {
+    if(!(commitment.figures.borrowed > 0)) return [];
+    const amount = purchaseRepaymentEstimate(commitment);
+    return [{ idx, section: "buying-mortgages", item: {
+      id: "buying-mortgage:" + commitment.purchase.id, what: commitment.name + " mortgage",
+      amount, freq: "Monthly", propertyId: commitment.purchase.id, computed: true, mortgageBudget: true,
+      buying: true, startDate: mortgageBudgetStart(commitment.date)
+    } }];
+  });
+}
+
+export function computeSharedGroups(axis = state.budgetGroupBy, { date = monthAnchorDate(), forPicker = false, includeBuying = true } = {}){
   const scenario = currentScenario();
   const groups = new Map();
   for(const line of allBudgetLines()){
     const key = budgetGroupKeyOf(line.item, axis, forPicker ? null : date);
     if(!groups.has(key)) groups.set(key, []);
     groups.get(key).push(line);
+  }
+  if(!forPicker && includeBuying){
+    const mortgages = scheduledMortgageLines();
+    if(mortgages.length) groups.set(SCHEDULED, (groups.get(SCHEDULED) || []).concat(mortgages));
   }
   return [...sharedGroupOrder(axis, groups), SCHEDULED, ENDED].filter(key => groups.has(key)).map(function(key){
     // Alphabetical within the group. These arrive in the order they were created, which after a
@@ -150,7 +167,7 @@ export function computeSharedGroups(axis = state.budgetGroupBy, { date = monthAn
     // Expenses page quoting a different household cost than the Dashboard for the very same
     // scenario, by the size of every override.
     return { key, members, items, inactive:key === SCHEDULED || key === ENDED,
-      monthly:sumFieldForScenario(items, scenario, "monthly", date) };
+      monthly:key === ENDED || key === SCHEDULED ? 0 : sumFieldForScenario(items, scenario, "monthly", date) };
   });
 }
 

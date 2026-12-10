@@ -1,9 +1,10 @@
+import { isPurchaseMortgageLine } from "./purchase.js";
 import { expectedSpendFor, supportsExpectedSpend } from "./expectedspend.js";
 import { state } from "../state.js";
 import { localDateStr } from "../lib/format.js";
 import { periodsOf, resolveSharedAmount, resolvedDueMonth, freqStepMonths } from "./ledger.js";
 import { scenarioIncomeRows } from "./tax.js";
-import { ipProperties, ipLoansMonthly } from "./property.js";
+import { homeMortgageBudgetRows, ipProperties, ipLoansMonthly } from "./property.js";
 import { scenarioSharedItems } from "./scenariochanges.js";
 import { currentScenario } from "./engine.js";
 
@@ -36,7 +37,7 @@ function classifyItem(item, transactions){
 function toEntries(list, side, transactions){
   return list.map(function(item){
     return {
-      what: item.what, side: side, amount: Number(item.amount) || 0, freq: item.freq,
+      what: item.what, side: side, purchaseMortgage: side === "expense" && isPurchaseMortgageLine(item) ? item.propertyId : "", amount: Number(item.amount) || 0, freq: item.freq,
       onePeriod: side === "expense" && supportsExpectedSpend(item) && item.usageOnce?.freq === item.freq ? item.usageOnce : null,
       expected: side === "expense" ? expectedSpendFor(item) : Number(item.amount) || 0,
       endDate: item.endDate || "", startDate: item.startDate || "",
@@ -77,7 +78,8 @@ function collectCashFlowEntries(scenario){
   });
   var entries = toEntries(scenarioIncomeRows({ scenario: scenario, withFuture: true }), "income", txns)
     .concat(toEntries(sharedResolved, "expense", txns))
-    .concat(toEntries(state.home[scenario] || [], "expense", txns));
+    .concat(toEntries(state.home[scenario] || [], "expense", txns))
+    .concat(toEntries(homeMortgageBudgetRows(state, scenario), "expense", txns));
   ipProperties().forEach(function(p){
     entries = entries.concat(toEntries(p.expenses, "expense", txns));
   });
@@ -120,7 +122,7 @@ export function monthlyCashFlowForecast(monthsAhead, scenario){
     // they belong in the baseline as a straight addition rather than needing their own per-item
     // "entry" — matches ipLoansMonthly()'s own existing scope exactly, so this forecast's baseline
     // agrees with scenarioTotals()'s netMonthly rather than silently omitting a real cost.
-    t.baselineExpense += ipLoansMonthly();
+    t.baselineExpense += ipLoansMonthly(localDateStr(d));
     t.net = t.baselineIncome - t.baselineExpense + t.reserveIncome - t.reserveExpense;
     return t;
   }
@@ -141,7 +143,9 @@ export function monthlyCashFlowForecast(monthsAhead, scenario){
     var net = smooth.net + lumpyIncome - lumpyExpense;
     var difference = smooth.unspentBudget + hitting.reduce(function(s, e){ return s + e.amount - e.expected; }, 0);
     differs ||= difference > 0;
-    var month = { year: d.getFullYear(), month: monthNum };
+    const purchaseMortgages = (state.purchases || []).length ?
+      smoothEntries.filter(e => e.purchaseMortgage && entryActiveInMonth(e, d)).map(e => e.purchaseMortgage) : [];
+    var month = { year: d.getFullYear(), month: monthNum, ...(purchaseMortgages.length ? { purchaseMortgages } : {}) };
     months.push({ ...month, net: Math.round(net * 100) / 100,
       items: hitting.map(e => ({ what: e.what, side: e.side, amount: e.expected })) });
     fullBudgetMonths.push({ ...month, net: Math.round((net - difference) * 100) / 100,

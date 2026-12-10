@@ -1,7 +1,7 @@
 // ---------------- Buying a home: its listeners (November 2026) — buying.js draws it ----------------
 import { focusOnOpen } from "../lib/formfocus.js";
 import { state, commit, genId, setState } from "../state.js";
-import { syncDepositAsset, settlePurchase, scheduledPurchaseCosts, separatePurchaseBills, removePurchase,
+import { isPurchaseMortgageLine, syncDepositAsset, settlePurchase, scheduledPurchaseCosts, separatePurchaseBills, removePurchase,
   costAmount, setCostPaid, setPurchaseCostAmount, paymentDate, COMMON_PURCHASE_COSTS } from "../calc/purchase.js";
 import { localDateStr } from "../lib/format.js";
 import { showUndoToast } from "../lib/toast.js";
@@ -49,6 +49,11 @@ function renderSettle(){
 }
 function openSettle(p){
   settleUi.open = p.id;
+  const manualLines = (state.shared || []).concat(state.home[currentScenario()] || []);
+  // Default to the loan-linked repayment unless an ordinary recurring line is
+  // already linked to this purchase and looks like the same mortgage.
+  settleUi.budgetMortgage = !manualLines.some(line => line.propertyId === p.id && isPurchaseMortgageLine(line) &&
+    (!line.endDate || line.endDate > (p.settlementDate || localDateStr())));
   settleUi.paymentSearch = "";
   settleUi.bankAction = null;
   settleUi.laterBills = scheduledPurchaseCosts(purchaseCardFigures(p), p.settlementDate || localDateStr());
@@ -70,7 +75,7 @@ function settleNow(p){
   settleUi.open = null;
   requestCloseActiveOverlay();
   undoable(name + " is settled — it's on Property now", ["purchases", "properties", "assets", "transactions", "shared", "home", "projects", "trips", "offsetPlanning"], function(){
-    var prop = settlePurchase(state, fed, localDateStr(), genId, bills);
+    var prop = settlePurchase(state, fed, localDateStr(), genId, bills, settleUi.budgetMortgage);
     moveToProperty(state, p.id, prop.id, fed);
     (state.projects || []).concat(state.trips || []).forEach(function(event){
       if(event.purchaseId === p.id){ event.purchaseId = prop.id; event.propertyName = prop.what; }
@@ -162,6 +167,7 @@ export function wireSettlement(){
       comparison.innerHTML = settlementDifferenceHtml(p.settlementStatementCash, plannedSettlement(p).figures);
       return;
     }
+    if(e.target.matches("[data-settle-budget-mortgage]")){ settleUi.budgetMortgage = e.target.checked; return; }
     var a = e.target.getAttribute && e.target.getAttribute("data-settle-endrent");
     if(a){ settleUi.endRent[a] = e.target.checked; return; }
     var d = e.target.getAttribute && e.target.getAttribute("data-settle-rentdate");

@@ -6,7 +6,7 @@ import { billsForMonth, billsToConfirm, billOccurrenceKey, setBillOccurrenceDism
 import { autoPaysForMonth } from "../calc/autopay.js";
 import { localDateStr, fmtCurrency0, fmtDate } from "../lib/format.js";
 import { billsCalendarHtml } from "./cashflow.js";
-import { loanRepaymentMonthly, ipProperties } from "../calc/property.js";
+import { loanRepaymentMonthly, ipProperties, investmentLoanBudgetActive } from "../calc/property.js";
 import { currentScenario } from "../calc/engine.js";
 import { escapeAttr } from "../lib/html.js";
 import { showToast } from "../lib/toast.js";
@@ -30,19 +30,22 @@ export function renderBillsCalendar(){
 // so there's nothing to edit and nothing to log against, and it stays out of budgetLineItems() (bills, catch-up,
 // the CSV, the Income statement's lines). But it is money that goes out every month, and the Budget total left it
 // out while Home's savings took it off: a household read "Budget $12k" and "Income $22k" and couldn't find where
-function loanRows(){
+function loanRows(date = monthAnchorDate()){
   var out = [];
   ipProperties().forEach(function(p){
     (p.loans || []).forEach(function(l){
-      var m = loanRepaymentMonthly(l);
-      if(m > 0.005) out.push({ property: p, loan: l, monthly: m });
+      var active = investmentLoanBudgetActive(l, date);
+      var upcoming = l.budgetStartsOn > date && (!l.endedOn || l.endedOn > l.budgetStartsOn);
+      if(!active && !upcoming) return;
+      var m = loanRepaymentMonthly(l, upcoming ? l.budgetStartsOn : date);
+      if(m > 0.005) out.push({ property: p, loan: l, monthly: m, ...(upcoming ? { starts: l.budgetStartsOn } : {}) });
     });
   });
   return out;
 }
 
 export function investmentLoanRepaymentsMonthly(){
-  return loanRows().reduce(function(s, r){ return s + r.monthly; }, 0);
+  return loanRows().reduce(function(s, r){ return s + (r.starts ? 0 : r.monthly); }, 0);
 }
 
 // The Budget's "Monthly total": every budget line, as the scenario has it, and the investment loan repayments.
@@ -52,7 +55,7 @@ export function budgetMonthlyTotal(){
 
 export function propertyLoansGroupHtml(rows){
   if(!rows.length) return "";
-  var total = rows.reduce(function(s, r){ return s + r.monthly; }, 0);
+  var total = rows.reduce(function(s, r){ return s + (r.starts ? 0 : r.monthly); }, 0);
   return '<div class="m-people budget-loans"><div class="m-card" data-budget-loans>' +
     '<div class="m-card-head" style="cursor:default">' +
       '<span class="m-avatar m-avatar-neutral" aria-hidden="true">–</span>' +
@@ -62,6 +65,7 @@ export function propertyLoansGroupHtml(rows){
       return '<div class="m-row computed"><div class="m-row-summary" style="cursor:default">' +
         '<div style="flex:1 1 auto; min-width:0">' +
           '<div class="m-row-name">' + escapeAttr(r.loan.what || ((r.property.what || "Property") + " — loan")) + '</div>' +
+          (r.starts ? '<div class="m-row-sub">Starts ' + escapeAttr(fmtDate(r.starts, { year:true })) + '</div>' : '') +
         '</div>' +
         '<span class="m-row-amt">' + fmtCurrency0.format(r.monthly) + '/mo</span>' +
       '</div></div>';

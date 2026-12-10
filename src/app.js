@@ -1,3 +1,4 @@
+import { wirePurchaseCheck } from "./components/purchasecheck.js";
 import { wirePaydayPlan } from "./components/paydayplan.js";
 import { wireFolds } from "./lib/folds.js";
 // v3.202.0 (item 233): first, so it is listening before any other module runs.
@@ -124,6 +125,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireNavigation();
   wireMonthReview();
   wirePaydayPlan();
+  wirePurchaseCheck();
   wireSubpages();
 
 

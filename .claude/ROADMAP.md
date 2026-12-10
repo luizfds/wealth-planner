@@ -6735,3 +6735,8 @@ allow manual confirmation when a file lacks a readable period.
 
 `[x]` Start from confirmed pay and forecast the receiving account through its next payday. Protect
 bills and cash buffers, suggest a use for any surplus, and let the user adjust and save a plan.
+
+## Check a purchase before committing
+
+`[x]` Compare a one-off expense against the account buffer and saved Payday Plan. Show when it
+would fit and let the user save it as a dated commitment.

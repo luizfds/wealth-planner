@@ -1,3 +1,4 @@
+import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
 import { state, onStateReplaced } from "../state.js";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
@@ -15,7 +16,7 @@ import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
 import { wirePipCommandMenu } from "./pipcommandmenu.js";
 
-const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts" };
+const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -54,6 +55,7 @@ const limitLabel = {
 };
 
 function openSource(source){
+  if(source.kind === "purchase") return openPurchaseCheck(source);
   if(source.kind === "transactions"){
     return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
       line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "", merchant:source.merchant || "" });
@@ -238,14 +240,16 @@ function openMoneyQuestions(opener){
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
-    const budget = !slash && !conversational ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
-    const builtIn = conversational || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
+    const purchase = !slash && !conversational ? purchaseCheckReply(question,today) : null;
+    const budget = !slash && !conversational && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
+    const builtIn = conversational || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
     const card = addExchange(question);
     input.value = "";
 
     let followAnswer = true;
     let answerMethod = conversational ? "Built-in reply" : interpreted ? "Local intent classifier" : "Built-in parser", answerDetail;
+    if(purchase) answerMethod = "Built-in cash forecast";
     if(budget) answerMethod = "Built-in budget calculation";
     if(!slash && answer.canInterpret && model){
       const working = append(card,"p","Working on your question…");

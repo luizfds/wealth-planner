@@ -1538,6 +1538,15 @@ export function storeGoalContribution(id, followup){
   return goal.contributionFollowup === followup;
 }
 
+export function savePlannedProject(project){
+  const previous = state.projects;
+  if(previous.some(row => row.id === project.id)) return false;
+  const projects = previous.concat(project);
+  state.projects = projects;
+  commit(["projects"], { rollback: () => { state.projects = previous; } });
+  return state.projects === projects;
+}
+
 export function storeCashWhatIfs(rows){
   const previous = state.cashWhatIfs;
   state.cashWhatIfs = rows;

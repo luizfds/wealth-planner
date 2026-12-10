@@ -1,3 +1,4 @@
+import { renderPurchaseCheck } from "./purchasecheck.js";
 import { renderPaydayPlan } from "./paydayplan.js";
 import { renderCashStress, renderCashStressProjection, renderCashStressRetirement } from "./cashstress.js";
 import { renderCashDecision } from "./cashdecision.js";
@@ -184,6 +185,7 @@ function defineViews(){
   defineView("benchmarks", ["dashboard"], renderBenchmarks, ["*"]);
   defineView("totals", null, renderTotals, ["*"]);
   defineView("offsetPlanner", ["assets"], renderOffsetPlanner, ["*"], { tabs: { assets: ["assetsSub-Offsets"] } });
+  defineView("purchaseCheck", ["dashboard"], renderPurchaseCheck, ["*"], { tabs:{ dashboard:["dashboardSub-overview"] } });
   defineView("paydayPlan", ["dashboard"], renderPaydayPlan, ["*"], { tabs:{ dashboard:["dashboardSub-overview"] } });
   defineView("planningSuggestions", ["dashboard"], renderPlanningSuggestions, ["*"]);
   defineView("assets", ["assets", "plan"], renderAssets, ["*"]);

@@ -69,7 +69,8 @@ export function offsetPlanningModel(today){
   const lines = budgetLineItems();
   const forecast = monthlyCashFlowForecast(12);
   const inputs = liquidityInputs(forecast.months, 0);
-  const fullBudgetLiquidity = forecast.fullBudgetMonths ? liquidityForecast({ ...inputs, months: forecast.fullBudgetMonths }) : null;
+  const fullBudgetInputs = forecast.fullBudgetMonths ? { ...inputs, months:forecast.fullBudgetMonths } : null;
+  const fullBudgetLiquidity = fullBudgetInputs ? liquidityForecast(fullBudgetInputs) : null;
   const liquidity = liquidityForecast(inputs);
   const people = getTaxPeople();
   const baseline = new Map();
@@ -93,7 +94,7 @@ export function offsetPlanningModel(today){
     if(!baseline.has(fy)) baseline.set(fy, people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines }).totalTax, 0));
     return people.reduce((sum, p) => sum + computePersonTax(p, { fy, deductibleItems: lines, planningRental, planningInterest }).totalTax, 0) - baseline.get(fy);
   }
-  return { targets, sources: sources.concat(offsetSources.filter(source => source.balance > 0)), offsetSources, liquidity, fullBudgetLiquidity, inputs, lines, taxDelta, today };
+  return { targets, sources: sources.concat(offsetSources.filter(source => source.balance > 0)), offsetSources, liquidity, fullBudgetLiquidity, inputs, fullBudgetInputs, lines, taxDelta, today };
 }
 
 export function offsetComparison(data, source, amount, start, days){

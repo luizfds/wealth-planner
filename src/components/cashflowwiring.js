@@ -1,4 +1,6 @@
 import { openEventSplit } from "./eventsplits.js";
+import { purchaseAllocations } from "../calc/cashflowlist.js";
+import { setRowAccount } from "../calc/accounts.js";
 import { eventBudget } from "../calc/projects.js";
 import { eventItemHint } from "./eventitems.js";
 import { keepUi } from "../lib/keepui.js";
@@ -28,9 +30,10 @@ import { billsView } from "./cashflow.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
-import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
+import { loggableBudgetLineItems, budgetLineItems, transactionCategoryOptionsHtml } from "./expenses-lines.js";
 import { openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
 import { openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogPropertyTarget, quickLogContextText, quickLog, quickLogTripHtml } from "./expenses-quicklog.js";
+import { canSplitQuickLog, quickLogSplitStatus, quickLogSplitLines, quickLogMerchantSuggestion, patchQuickLogSuggestion } from "./expenses-quicklog.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOverride, resetScenarioOverride, copyScenarioAmountToAll } from "./expenses-budget.js";
 import { renderAccounts } from "./expenses-accounts.js";
@@ -263,10 +266,7 @@ function rerenderQuickLogPreservingInput(apply){
   var noteEl = document.getElementById("quickLogNote");
   var amount = amountEl ? amountEl.value : "";
   var note = noteEl ? noteEl.value : "";
-  var category = document.getElementById("quickLogCategory")?.value;
   apply();
-  var cat = document.getElementById("quickLogCategory");
-  if(cat && category) cat.value = category;
   var newAmount = document.getElementById("quickLogAmount");
   var newNote = document.getElementById("quickLogNote");
   if(newAmount) newAmount.value = amount;
@@ -274,6 +274,17 @@ function rerenderQuickLogPreservingInput(apply){
   var panel = document.querySelector(".qlog-panel");
   if(panel) panel.scrollTop = scroll;
   updateQuickLogItemHint();
+  patchQuickLogSuggestion();
+  patchQuickLogSplitStatus();
+}
+function patchQuickLogSplitStatus(){
+  const slot = document.getElementById("quickLogSplitStatus");
+  if(!slot) return;
+  const amount = document.getElementById("quickLogAmount").value;
+  const date = document.getElementById("quickLogDate").value;
+  const problem = quickLogSplitStatus(amount,date);
+  slot.textContent = problem || "All allocated";
+  document.querySelector("[data-qlog-submit]").disabled = !!problem;
 }
 function updateQuickLogItemHint(){
   var hint = document.getElementById("quickLogItemHint");
@@ -289,20 +300,21 @@ function patchQuickLogTrip(){
   box.innerHTML = quickLogTripHtml(dateEl && dateEl.value ? dateEl.value : undefined);
 
 }
-function saveQuickLogPayment(t, receipt, target){
+function saveQuickLogPayment(t, receipt, target, rows = [t]){
   const restoreReceipt = receipt?.move(t);
   if(receipt && !restoreReceipt) return false;
   const { transactions, assets } = state;
   const purchase = target?.type === "purchase" && target.cost === "deposit" ? state.purchases.find(p => p.id === target.id) : null;
   const depositAsset = purchase?.depositAssetId && assets.find(asset => asset.id === purchase.depositAssetId);
   const undoPayment = target && recordPropertyPayment(t, target);
-  transactions.push(t);
+  const at = transactions.length;
+  transactions.push(...rows);
   const keys = receipt ? ["transactions", "receiptInbox"] : ["transactions"];
   if(target) keys.push("purchases", "accounts", "assets", "properties", "debts");
   let saved = true;
   commit(keys, { rollback(){
     saved = false;
-    transactions.splice(transactions.indexOf(t), 1);
+    transactions.splice(at, rows.length);
     undoPayment?.();
     restoreReceipt?.();
     // Persistence derives the deposit holding from the new payment before writing storage.
@@ -312,11 +324,35 @@ function saveQuickLogPayment(t, receipt, target){
       syncDepositAsset(state, purchase, genId, localDateStr());
     }
   } });
-  if(!saved) showToast(receipt ? "Couldn’t save the transaction. The receipt is still in Needs filing." : "Couldn’t save the cost and payment. Try again.");
+  if(!saved) showToast(receipt ? "Couldn’t save the transaction. The receipt is still in Needs filing." : rows.length > 1 ? "Couldn’t save the split. Try again." : "Couldn’t save the cost and payment. Try again.");
   return saved;
+}
+function performQuickLogSplit(){
+  const amount = Number(document.getElementById("quickLogAmount").value);
+  const date = document.getElementById("quickLogDate").value;
+  const note = document.getElementById("quickLogNote").value.trim();
+  const account = state.accounts.find(row => row.id === quickLog.splitAccountId);
+  if(!date){ showToast("Enter the purchase date."); return; }
+  const problem = quickLogSplitStatus(amount,date);
+  if(problem){ showToast(problem); return; }
+  if(state.accounts.length && !account){ showToast("Choose the account you paid from."); document.getElementById("quickLogAccount")?.focus(); return; }
+  const lineAccounts = new Set(quickLogSplitLines(date)
+    .filter(line => quickLog.parts.some(part => part.linkedExpenseId === line.id) && line.account).map(line => line.account));
+  if(!account && lineAccounts.size > 1){ showToast("Add the account this purchase was paid from before saving the split."); return; }
+  const draft = { id:genId("t"), date, what:note, amount, account:[...lineAccounts][0] || "" };
+  if(account) setRowAccount(draft,"account",account.id);
+  const rows = purchaseAllocations(draft,quickLog.parts);
+  if(!rows) return;
+  quickLog.submitting = true;
+  if(!saveQuickLogPayment(rows[0],quickLog.receipt,null,rows)){ quickLog.submitting = false; return; }
+  requestCloseActiveOverlay();
+  renderTransactions();
+  renderActualVsPlannedPanel();
+  showToast("Logged " + fmtCurrency2.format(amount) + " in " + rows.length + " parts");
 }
 function performQuickLog(full = false){
   if(!quickLog || quickLog.submitting) return;
+  if(quickLog.parts){ performQuickLogSplit(); return; }
   const creatingCost = quickLog.propertyMode && quickLog.costId === "new";
   var receipt = quickLog.receipt;
   var amountEl = document.getElementById("quickLogAmount");
@@ -587,6 +623,41 @@ export function wireCashflowSheets(){
       return;
     }
     if(e.target.closest("[data-tx-add-full]")){ performQuickLog(true); return; }
+    if(e.target.closest("[data-qlog-suggestion]")){
+      const choice = quickLogMerchantSuggestion(document.getElementById("quickLogNote").value,quickLog.date || localDateStr());
+      if(!choice) return;
+      rerenderQuickLogPreservingInput(function(){
+        if(choice.line) setQuickLogLink(choice.line.id);
+        if(choice.category) quickLog.category = choice.category === choice.line?.category ? "" : choice.category;
+        renderQuickLogSheet();
+      });
+      document.getElementById("quickLogCategory")?.focus({preventScroll:true});
+      return;
+    }
+    if(e.target.closest("[data-qlog-split]") && canSplitQuickLog()){
+      const item = budgetLineItems().find(line => line.id === quickLog.linkedId);
+      quickLog.parts = [{ linkedExpenseId:item?.id || "", category:quickLog.category || "", amount:"" }, { linkedExpenseId:"", category:"", amount:"" }];
+      quickLog.splitAccountId = quickLog.accountId || state.accounts.find(account => account.id === item?.accountId || account.name === item?.account)?.id || "";
+      rerenderQuickLogPreservingInput(renderQuickLogSheet);
+      document.querySelector(".qlog-panel").scrollTop = 0;
+      document.querySelector("[data-qlog-close]")?.focus({preventScroll:true});
+      return;
+    }
+    if(e.target.closest("[data-qlog-split-back]")){
+      delete quickLog.parts;
+      rerenderQuickLogPreservingInput(renderQuickLogSheet);
+      document.querySelector("[data-qlog-split]")?.focus({preventScroll:true});
+      return;
+    }
+    const removePart = e.target.closest("[data-qlog-part-remove]");
+    const addPart = e.target.closest("[data-qlog-part-add]");
+    if(addPart || removePart){
+      if(addPart) quickLog.parts.push({ linkedExpenseId:"", category:"", amount:"" });
+      else if(quickLog.parts.length > 2) quickLog.parts.splice(Number(removePart.dataset.qlogPartRemove),1);
+      rerenderQuickLogPreservingInput(renderQuickLogSheet);
+      document.querySelector(addPart ? '[data-qlog-part-line="' + (quickLog.parts.length - 1) + '"]' : '[data-qlog-part-add]')?.focus();
+      return;
+    }
     if(e.target.closest("[data-qlog-property]")){
       rerenderQuickLogPreservingInput(function(){
         quickLog.projectId = null;
@@ -664,6 +735,29 @@ export function wireCashflowSheets(){
   // setQuickLogChipFilter) — a re-render per keystroke would drop the caret out of the field
   // being typed into, the same reason picking a chip patches in place.
   document.getElementById("quickLogRoot").addEventListener("change", function(e){
+    if(e.target.id === "quickLogCategory"){ quickLog.category = e.target.value; patchQuickLogSuggestion(); return; }
+    if(quickLog.parts){
+      const target = e.target;
+      if(target.id === "quickLogAccount") quickLog.splitAccountId = target.value;
+      if(target.id === "quickLogDate"){
+        quickLog.date = target.value;
+        quickLog.dateOpen = true;
+        if(target.value){
+          rerenderQuickLogPreservingInput(renderQuickLogSheet);
+          document.getElementById("quickLogDate")?.focus({preventScroll:true});
+        }
+      }
+      if(target.hasAttribute("data-qlog-part-category")) quickLog.parts[target.dataset.qlogPartCategory].category = target.value;
+      if(target.hasAttribute("data-qlog-part-line")){
+        const part = quickLog.parts[target.dataset.qlogPartLine];
+        part.linkedExpenseId = target.value;
+        const line = budgetLineItems().find(row => row.id === part.linkedExpenseId);
+        const category = document.querySelector('[data-qlog-part-category="' + target.dataset.qlogPartLine + '"]');
+        if(category) category.innerHTML = transactionCategoryOptionsHtml(part.category,line?.category);
+      }
+      patchQuickLogSplitStatus();
+      return;
+    }
     if(e.target.id === "quickLogProperty"){
       quickLog.propertyId = e.target.value;
       quickLog.costId = "";
@@ -697,9 +791,16 @@ export function wireCashflowSheets(){
       patchQuickLogTrip();
       var context = document.querySelector(".qlog-context");
       if(context) context.textContent = quickLogContextText(budgetLineItems().find(function(l){ return l.id === quickLog.linkedId; }));
+      patchQuickLogSuggestion();
     }
   });
   document.getElementById("quickLogRoot").addEventListener("input", function(e){
+    if(quickLog.parts){
+      if(e.target.hasAttribute("data-qlog-part-amount")) quickLog.parts[e.target.dataset.qlogPartAmount].amount = e.target.value;
+      if(e.target.id === "quickLogAmount" || e.target.hasAttribute("data-qlog-part-amount")) patchQuickLogSplitStatus();
+      return;
+    }
+    if(e.target.id === "quickLogNote"){ patchQuickLogSuggestion(); return; }
     if(e.target.id === "quickLogSearch"){ setQuickLogChipFilter(e.target.value); return; }
     // A desktop keyboard has a minus key, so a negative amount typed straight into the field is
     // the natural thing to do there — and it must mean the same as tapping Refund, not quietly

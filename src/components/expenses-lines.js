@@ -421,7 +421,7 @@ function lastLoggedByExpense(){
 export function quickLogChipOrder(date = localDateStr(), selected = null){
   var lastByExpense = lastLoggedByExpense();
   return loggableBudgetLineItems()
-    .filter(item=>item.id === selected || !isTidyArchive(item) || item.endDate >= date)
+    .filter(item=>item.id === selected || ((!item.startDate || item.startDate <= date) && (!isTidyArchive(item) || item.endDate >= date)))
     .map(function(item, i){ return { item: item, i: i, last: lastByExpense[item.id] || "" }; })
     .sort(function(a, b){
       if(a.last !== b.last) return a.last > b.last ? -1 : 1;
@@ -530,6 +530,13 @@ export function sortedCategories(){
   });
 }
 
+export function transactionCategoryOptionsHtml(category, lineCategory){
+  const categories = sortedCategories();
+  if(category && !categories.includes(category)) categories.push(category);
+  return '<option value="">' + escapeAttr(lineCategory ? "Use budget category · " + lineCategory : "No category") + '</option>' +
+    categories.map(name => '<option value="' + escapeAttr(name) + '"' + (name === category ? ' selected' : '') + '>' + escapeAttr(name) + '</option>').join("");
+}
+
 export function transactionLinkOptionsHtml(selectedId, selectEmpty = true){
   return '<option value=""' + (!selectedId && selectEmpty ? " selected" : "") + '>— One-off (not linked) —</option>' +
     budgetLineOptgroupsHtml(selectedId);
@@ -624,6 +631,7 @@ export function transactionSummaryText(t){
   var acct = transactionAccount(t);
   // v3.138.0: no date — the list is grouped under a header per day.
   var bits = [linked ? linked.what : t.project ? "Paid from savings" : "One-off"];
+  if(t.category && t.category !== linked?.category) bits.push(t.category);
   if(acct) bits.push(acct);
   var refundLabel = refundTargetLabel(t);
   if(refundLabel) bits.push(refundLabel);

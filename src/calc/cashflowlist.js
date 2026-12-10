@@ -172,10 +172,8 @@ export function deleteTransfer(id){
 // ---------------- Splits ----------------
 // Allocations carry the purchase's identity. Only one holds the original
 // receipt, and only the allocation amounts contribute to the budget. parts:
-// [{ linkedExpenseId, amount, what? }]. Returns the new transactions, or null if the parts are empty.
-export function splitTransaction(idx, parts, payingAccount){
-  if(state.transactions[idx] && sharedEventForTransaction(state, state.transactions[idx])) return null;
-  var t = state.transactions[idx];
+// [{ linkedExpenseId, amount, what?, category? }]. Returns allocations before anything is saved.
+export function purchaseAllocations(t, parts, payingAccount){
   if(!t) return null;
   var clean = (parts || []).filter(function(p){ return Number(p.amount); });
   const original = Math.round(Number(t.amount)*100);
@@ -185,9 +183,9 @@ export function splitTransaction(idx, parts, payingAccount){
     amounts.reduce((sum,value)=>sum+value,0)!==original) return null;
   var group = t.splitGroup || t.id || genId("sg");
   const account = payingAccount && (state.accounts || []).find(row=>row.name===payingAccount);
-  var made = clean.map(function(p, i){
+  return clean.map(function(p, i){
     const row = { ...t, id:i===0 && t.id ? t.id : genId("t"), amount:amounts[i]/100, linkedExpenseId:p.linkedExpenseId || null,
-      what:p.what ?? t.what, splitGroup:group, splitWhat:t.splitWhat ?? t.what ?? "", category:p.linkedExpenseId ? "" : (t.category || "") };
+      what:p.what ?? t.what, splitGroup:group, splitWhat:t.splitWhat ?? t.what ?? "", category:p.category ?? (p.linkedExpenseId ? "" : t.category || "") };
     if(payingAccount){
       row.account = payingAccount;
       if(account) row.accountId = account.id;
@@ -196,6 +194,13 @@ export function splitTransaction(idx, parts, payingAccount){
     if(i>0) delete row.receipts;
     return row;
   });
+}
+
+export function splitTransaction(idx, parts, payingAccount){
+  const purchase = state.transactions[idx];
+  if(!purchase || sharedEventForTransaction(state, purchase)) return null;
+  const made = purchaseAllocations(purchase, parts, payingAccount);
+  if(!made) return null;
   state.transactions.splice.apply(state.transactions, [idx, 1].concat(made));
   return made;
 }

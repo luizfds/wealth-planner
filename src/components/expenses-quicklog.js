@@ -7,16 +7,17 @@ import { eventBudget, eventItem, itemSpending, projectSpent, fileProject, shared
 import { tripOn, tripTakes, tripLeft, tripSpend, answerTrip } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
 import { escapeAttr } from "../lib/html.js";
-import { resolveSharedAmount, periodsOf, transactionsInMonth, selectedMonth, monthPhrase, refundableTransactions } from "../calc/ledger.js";
+import { resolveSharedAmount, periodsOf, transactionsInMonth, selectedMonth, monthPhrase, refundableTransactions, isActiveOn } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
 import { setRowAccount } from "../calc/accounts.js";
 import { propertyPaymentTarget, linkTransaction, propertyPaymentChoices } from "../calc/propertymoney.js";
 import { recordPropertyPayment, propertyPaymentFieldsHtml } from "./propertymoney.js";
-import { recentMerchants } from "../calc/merchants.js";
-import { optionsHtml } from "../lib/ledger-table.js";
+import { recentMerchants, merchantGroupKey } from "../calc/merchants.js";
+import { applySuggestions } from "../calc/import-rules.js";
+import { routedBudgetLine } from "../calc/simplifybudget.js";
 import { iconSvg } from "../lib/caticons.js";
 import { eventItemOptions } from "./eventitems.js";
-import { QUICK_LOG_CHIP_COUNT, budgetLineChoiceLabel, budgetLineItems, loggableBudgetLineItems, quickLogChipOrder, sortedCategories } from "./expenses-lines.js";
+import { QUICK_LOG_CHIP_COUNT, budgetLineChoiceLabel, budgetLineItems, loggableBudgetLineItems, quickLogChipOrder, transactionCategoryOptionsHtml } from "./expenses-lines.js";
 
 // ---------------- Quick log: the one-tap "I just spent money" sheet ----------------
 // The everyday path into state.transactions[], and the reason the budget lines above are worth
@@ -83,6 +84,7 @@ export function openQuickLog(projectId, itemId, payment, receipt){
   if(receipt){
     document.getElementById("quickLogAmount").value = receipt.details.amount ?? "";
     document.getElementById("quickLogNote").value = receipt.details.merchant;
+    patchQuickLogSuggestion();
   }
   if(item){
     var amount = Math.round(item.budget * 100) - (itemSpending(event, eventBudgetTransactions(state, event)).get(item.id) || 0);
@@ -240,9 +242,7 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
     what: (note || "").trim(),
     linkedExpenseId: item ? item.id : null,
     account: item && item.account ? item.account : "",
-    // Only ever set for a one-off — a linked transaction resolves its category through the link
-    // (transactionCategory), so storing a copy here would go stale the moment the line is recategorised.
-    category: item ? "" : (category || "")
+    category: category || ""
   };
   if(quickLog.propertyMode){
     var target = quickLogPropertyTarget();
@@ -276,10 +276,6 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
   return t;
 }
 // eat. With no line chosen yet (a one-off), it falls back to whatever is most recent overall.
-
-// Shown only when nothing is linked: a transaction against a budget line already takes that
-// line's category, so offering a second one would invite them to disagree. A one-off has nothing
-// to inherit from, and without this every one-off would land in Uncategorised forever.
 
 // Tap-to-fill chips for the places you have recently spent on this line.
 //
@@ -325,11 +321,49 @@ export function quickLogRefundChipsHtml(item){
 }
 
 function quickLogCategoryHtml(item){
-  if(item || !state.categories.length) return "";
+  if(!state.categories.length || quickLog.propertyMode) return "";
   return '<div class="qlog-cat-row"><label class="qlog-cat-label" for="quickLogCategory">Category</label>' +
     '<select id="quickLogCategory" class="qlog-cat field-control" aria-label="Category (optional)">' +
-      '<option value="">— None —</option>' + optionsHtml(sortedCategories(), "") +
+      transactionCategoryOptionsHtml(quickLog.category, item?.category) +
     '</select></div>';
+}
+
+export function quickLogMerchantSuggestion(note, date){
+  const name = String(note || "").trim();
+  const key = merchantGroupKey(name);
+  if(key.length < 3) return null;
+  const lines = loggableBudgetLineItems();
+  const byId = new Map(lines.map(line => [line.id,line]));
+  const [row] = applySuggestions([{ date, description:name, direction:"debit" }], state.importRules, lines, { categories:state.categories });
+  const rule = row.suggestion;
+  if(rule.transferAccount) return null;
+  const choice = (id, category) => {
+    const line = byId.get(id);
+    return { line:line && isActiveOn(line,date) ? line : null, category:state.categories.includes(category) ? category : "" };
+  };
+  if(rule.source === "rule") return choice(rule.linkedExpenseId,rule.category);
+
+  const recent = state.transactions.filter(tx => !tx.splitGroup && tx.amount > 0 && tx.date <= date &&
+    (merchantGroupKey(tx.what) === key || merchantGroupKey(tx.bankWhat) === key))
+    .sort((a,b) => b.date.localeCompare(a.date)).slice(0,5);
+  const matches = recent.map(tx => {
+    const route = routedBudgetLine(tx.linkedExpenseId,lines,date);
+    const id = route ? route.line?.id : tx.linkedExpenseId;
+    return choice(id, tx.category || byId.get(tx.linkedExpenseId)?.category);
+  });
+  const first = matches[0];
+  if(first) return matches.every(match => match.line === first.line && match.category === first.category) ? first : null;
+  return choice(rule.linkedExpenseId, rule.category);
+}
+
+export function patchQuickLogSuggestion(){
+  const slot = document.getElementById("quickLogSuggestion");
+  if(!slot) return;
+  const choice = quickLogMerchantSuggestion(document.getElementById("quickLogNote").value, quickLog.date || localDateStr());
+  const current = budgetLineItems().find(line => line.id === quickLog.linkedId);
+  const label = [choice?.line?.id !== current?.id ? choice?.line?.what : "",
+    choice?.category !== (quickLog.category || current?.category) ? choice?.category : ""].filter(Boolean).join(" · ");
+  slot.innerHTML = label ? '<button type="button" class="qlog-chip" data-qlog-suggestion>Use ' + escapeAttr(label) + '</button>' : "";
 }
 // setQuickLogChipFilter).
 
@@ -438,10 +472,60 @@ function quickLogDateRowHtml(){
     'Today · ' + escapeAttr(today) + ' <span class="qlog-date-change">Change</span></button></div>';
 }
 
+export function canSplitQuickLog(){
+  return quickLog?.sign > 0 && !quickLog.propertyMode && !quickLog.projectId;
+}
+
+export function quickLogSplitLines(date){
+  return loggableBudgetLineItems().filter(line => isActiveOn(line,date))
+    .sort((a,b) => (a.what || "").localeCompare(b.what || ""));
+}
+
+export function quickLogSplitStatus(total, date){
+  const lines = quickLogSplitLines(date);
+  const parts = quickLog.parts;
+  const validMoney = value => Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === Number(value) && Number(value) > 0;
+  const left = Math.round(Number(total) * 100) - parts.reduce((sum,part) => sum + Math.round(Number(part.amount) * 100),0);
+  if(!validMoney(total)) return "Enter the purchase total.";
+  if(parts.some(part => part.linkedExpenseId && !lines.some(line => line.id === part.linkedExpenseId))) return "Choose budget lines that are active on this date.";
+  if(left) return fmtCurrency2.format(Math.abs(left) / 100) + (left > 0 ? " left to allocate" : " over the purchase total");
+  if(parts.length < 2 || parts.some(part => !validMoney(part.amount))) return "Enter a positive amount with up to two decimals for each part.";
+  return "";
+}
+
+function quickLogSplitHtml(){
+  const lines = quickLogSplitLines(quickLog.date || localDateStr());
+  const parts = quickLog.parts;
+  const options = part => '<option value="">One-off</option>' + lines.map(line => '<option value="' + escapeAttr(line.id) + '"' +
+    (line.id === part.linkedExpenseId ? ' selected' : '') + '>' + escapeAttr(line.what) + '</option>').join("") +
+    (part.linkedExpenseId && !lines.some(line => line.id === part.linkedExpenseId) ? '<option value="' + escapeAttr(part.linkedExpenseId) + '" selected>Line unavailable on this date</option>' : '');
+  const account = state.accounts.length ? '<label class="qlog-split-field">Paid from<select id="quickLogAccount" class="field-control"><option value="">Choose an account</option>' +
+    state.accounts.map(row => '<option value="' + escapeAttr(row.id) + '"' + (row.id === quickLog.splitAccountId ? ' selected' : '') + '>' + escapeAttr(row.name) + '</option>').join("") + '</select></label>' : '';
+  return '<div class="review-backdrop" data-qlog-backdrop><div class="review-panel qlog-panel" role="dialog" aria-modal="true" aria-label="Split purchase">' +
+    '<div class="review-head"><h4>Split purchase</h4><button type="button" class="icon-btn" data-qlog-close aria-label="Close">✕</button></div>' +
+    '<div class="qlog-split-fields"><label class="qlog-split-field">Purchase total ($)<input id="quickLogAmount" class="field-control" type="number" min="0.01" step="0.01" inputmode="decimal"></label>' +
+    '<label class="qlog-split-field">Date<input type="date" id="quickLogDate" class="field-control" value="' + escapeAttr(quickLog.date || localDateStr()) + '"></label>' +
+    '<label class="qlog-split-field">Merchant or note<input id="quickLogNote" class="field-control" type="text"></label>' + account + '</div>' +
+    (quickLog.receipt ? '<p class="field-help">Receipt to attach · ' + escapeAttr(quickLog.receipt.ref.name) + '</p>' : '') +
+    '<div class="qlog-allocations">' + parts.map((part,index) => {
+      const n = index + 1;
+      const line = lines.find(row => row.id === part.linkedExpenseId);
+      return '<div class="qlog-allocation" role="group" aria-label="Part ' + n + '"><div class="qlog-split-fields">' +
+        '<label class="qlog-split-field">Budget line<select class="field-control" aria-label="Part ' + n + ' budget line" data-qlog-part-line="' + index + '">' + options(part) + '</select></label>' +
+        '<label class="qlog-split-field">Amount ($)<input class="field-control" aria-label="Part ' + n + ' amount" type="number" step="0.01" min="0.01" inputmode="decimal" data-qlog-part-amount="' + index + '" value="' + escapeAttr(part.amount) + '"></label></div>' +
+        (state.categories.length ? '<label class="qlog-split-field">Category<select class="field-control" aria-label="Part ' + n + ' category" data-qlog-part-category="' + index + '">' + transactionCategoryOptionsHtml(part.category,line?.category) + '</select></label>' : '') +
+        (parts.length > 2 ? '<button type="button" class="btn btn-sm btn-danger" data-qlog-part-remove="' + index + '" aria-label="Remove part ' + n + '">Remove</button>' : '') + '</div>';
+    }).join("") + '</div>' +
+    '<div class="qlog-split-actions"><button type="button" class="btn btn-sm btn-ghost" data-qlog-part-add>+ Add part</button><span id="quickLogSplitStatus" role="status"></span></div>' +
+    '<button type="button" class="btn review-log-btn qlog-submit" data-qlog-submit>Save split</button>' +
+    '<button type="button" class="link-btn qlog-full" data-qlog-split-back>Back to log spend</button></div></div>';
+}
+
 export function renderQuickLogSheet(){
   var root = document.getElementById("quickLogRoot");
   if(!root) return;
   if(!quickLog){ root.innerHTML = ""; return; }
+  if(quickLog.parts){ root.innerHTML = quickLogSplitHtml(); return; }
   if(!quickLog.receipt && !state.shared.length && !(state.projects || []).length && !(state.trips || []).length){
     // Nothing to log against yet — the sheet would be all "One-off", which teaches the wrong
     // model of what this page is for. Point at the budget instead.
@@ -464,6 +548,7 @@ export function renderQuickLogSheet(){
   var paymentAccount = quickLog.propertyMode || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
     '<option value="">' + (quickLog.propertyMode ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
       (quickLog.accountId === a.id ? ' selected' : '') + '>' + escapeAttr(a.name) + '</option>').join("") + '</select></div></div>' : "";
+  const noteLabel = creatingCost ? "Cost name" : "Merchant or note (optional)";
   root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +
     // The heading follows the toggle. It is the first thing read on the way back to the sheet and
     // the last thing read on the way out of it, and a sheet titled "Log spend" over a button that
@@ -483,13 +568,15 @@ export function renderQuickLogSheet(){
       (canShare ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
         (quickLog.share ? ' checked' : '') + '> Split with friends</label>' : '') +
       quickLogRefundChipsHtml(item) +
-      '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + escapeAttr(creatingCost ? "Cost name" : item ? "Note (optional)" : "What was it? (optional)") + '" aria-label="' + (creatingCost ? "Cost name" : "Note (optional)") + '">' +
-      (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) + quickLogCategoryHtml(item)) +
+      '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + noteLabel + '" aria-label="' + noteLabel + '">' +
+      (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) +
+        (canSplitQuickLog() ? '<div id="quickLogSuggestion"></div>' : '') + quickLogCategoryHtml(item)) +
       quickLogDateRowHtml() +
       paymentAccount +
       '<div id="quickLogTrip">' + quickLogTripHtml(quickLog.date) + '</div>' +
       '<button type="button" class="btn review-log-btn qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
         (canShare && quickLog.share ? "Continue to split" : title) + '</button>' +
+      (canSplitQuickLog() ? '<button type="button" class="link-btn qlog-full" data-qlog-split>Split purchase</button>' : '') +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>' +
         ((quickLog.receipt || creatingCost) ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field — account, link, description →') + '</button>' +

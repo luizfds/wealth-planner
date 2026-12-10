@@ -760,6 +760,16 @@
   .qlog-cat-row{ display:flex; align-items:center; gap:8px; margin:10px 0 0; }
   .qlog-cat-label{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); font-weight:600; }
   .qlog-cat{ flex:1 1 auto; min-width:0; font-family:inherit; }
+  #quickLogSuggestion:not(:empty){ margin-top:8px; }
+  .qlog-split-fields{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .qlog-split-field{ display:grid; gap:4px; font-size:var(--fs-sm); color:var(--ink-soft); min-width:0; }
+  .qlog-split-field .field-control{ width:100%; min-width:0; }
+  .qlog-allocations{ display:grid; gap:8px; margin:12px 0 8px; }
+  .qlog-allocation{ display:grid; gap:8px; border:1px solid var(--border); border-radius:10px; padding:10px; }
+  .qlog-allocation .qlog-split-fields{ grid-template-columns:minmax(0,1fr) minmax(80px,30%); }
+  .qlog-allocation .btn{ justify-self:end; }
+  .qlog-split-actions{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+  #quickLogSplitStatus{ color:var(--ink-soft); font-size:var(--fs-sm); }
   /* The −/+ next to a transaction row's Amount. A phone's numeric keypad has no minus key, so
      without this a refund cannot be entered on a phone at all — it is a control, not a garnish,
      and it gets a real 44px tap target. */

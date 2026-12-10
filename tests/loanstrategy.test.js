@@ -16,15 +16,12 @@ test("runLoan: extra repayments and offset both shorten it; offset never repays 
   assert.ok(runLoan(500000, 6, rep, { offset: 50000 }).months < 360);
   assert.equal(runLoan(500000, 6, 100).neverPaid, true);
 });
-test("loanStrategy: extra, offset, a rate change and a refinance break-even", () => {
+test("loanStrategy: extra, offset and a rate change", () => {
   const loan = { balance: 400000, rate: 6.2, termYears: 25, repaymentType: "PI", offsetBalance: 0 };
-  const s = loanStrategy(loan, { extra: 300, offsetAdd: 20000, newRate: 6.7, refiRate: 5.8, refiCosts: 1500, cashback: 2000 });
+  const s = loanStrategy(loan, { extra: 300, offsetAdd: 20000, newRate: 6.7 });
   assert.ok(s.extra.monthsSaved > 24 && s.extra.interestSaved > 40000, JSON.stringify(s.extra));
   assert.equal(s.offset.yearlySaved, 1240);
   assert.ok(s.rate.monthlyChange > 100 && s.rate.monthlyChange < 140, String(s.rate.monthlyChange));
-  assert.ok(s.refi.monthlySaving > 80);
-  assert.equal(s.refi.netCosts, -500);
-  assert.equal(s.refi.breakEvenMonths, 0);
   const io = loanStrategy(Object.assign({}, loan, { repaymentType: "IO" }), { extra: 300, offsetAdd: 10000 });
   assert.equal(io.extra, undefined);
   assert.equal(io.offset.yearlySaved, 620);

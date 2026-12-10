@@ -473,15 +473,12 @@ export function loanStrategyHtml(p){
     : r.extra ? "Paid off <b>" + yrs(r.extra.monthsSaved) + " sooner</b>, <b>" + money(r.extra.interestSaved) + "</b> less interest." : "How much more a month?";
   var offBody = r.offset ? "<b>" + money(r.offset.yearlySaved) + "</b> a year less interest" + (r.offset.monthsSaved != null ? ", paid off " + yrs(r.offset.monthsSaved) + " sooner if it stays there" : "") + "." : "Money you'd park in offset.";
   var rateBody = r.rate ? "Repayments " + (r.rate.monthlyChange >= 0 ? "up " : "down ") + "<b>" + money(Math.abs(r.rate.monthlyChange)) + "</b> a month (" + money(Math.abs(r.rate.yearlyChange)) + " a year), to " + money(r.rate.repayment) + "." : "Try a rate.";
-  var refiBody = r.refi ? (r.refi.monthlySaving > 0
-      ? "<b>" + money(r.refi.monthlySaving) + "</b> a month less, about " + money(r.refi.firstYearInterestSaved) + " less interest in the first year. " +
-        (r.refi.breakEvenMonths === 0 ? "The cashback covers the switching costs from day one." : "Pays back the " + money(r.refi.netCosts) + " net switching cost in <b>" + r.refi.breakEvenMonths + " month" + (r.refi.breakEvenMonths === 1 ? "" : "s") + "</b>.")
-      : "Not cheaper: the new repayment is " + money(Math.abs(r.refi.monthlySaving)) + " a month more.") : "A rate you've been offered.";
   return picker + '<p class="ls-base">' + baseLine + '</p><div class="ls-grid">' +
     card("Extra repayments", input("extra", "$ a month", { step: "50", placeholder: "300" }), extraBody) +
     card("More in offset", input("offsetAdd", "$", { step: "1000", placeholder: "20000" }), offBody) +
     card("If the rate moves", input("newRate", "New rate %", { step: "0.05", placeholder: (Number(loan.rate) + 0.5).toFixed(2) }), rateBody) +
-    card("Refinance", input("refiRate", "Rate %", { step: "0.05", placeholder: "5.79" }) + input("refiCosts", "Costs $", { step: "50", placeholder: "800" }) + input("cashback", "Cashback $", { step: "500", placeholder: "2000" }), refiBody) +
+    (loan.id && (!loan.settlementDate || loan.settlementDate <= localDateStr()) ? card("Mortgage rate review", "", '<button type="button" class="btn btn-sm btn-ghost" data-go="assets/Offsets" data-go-record="mortgageRateTitle" data-mortgage-loan="' +
+      escapeAttr(loan.id) + '">Compare a lender offer</button>') : "") +
   '</div>' + spareCashHtml(p, loan, idx, st) +
   (p.kind === "IP" ? '<p class="ledger-note" style="margin:8px 0 0">On an investment loan, offset and extra repayments save the same interest while the money stays put — but money redrawn from extra repayments for anything private isn\'t deductible, while money taken back out of offset leaves the deductible loan intact. Offset keeps the options.</p>' : '');
 }

@@ -805,13 +805,13 @@ test("Returns offers Print; Documents offers Import a year and the checklist", a
 
 test("loan strategy: four cards with results, and the IP note", async function(){
   const { loanStrategyHtml } = await import("../src/components/properties.js");
-  const html = loanStrategyHtml({ id: "p1", kind: "IP", loans: [{ what: "Home loan", balance: 400000, rate: 6.2, termYears: 25, repaymentType: "PI", offsetBalance: 0,
-    strategy: { extra: 300, offsetAdd: 20000, newRate: 6.7, refiRate: 5.8, refiCosts: 1500, cashback: 0 } }] });
+  const html = loanStrategyHtml({ id: "p1", kind: "IP", loans: [{ id: "l1", what: "Home loan", balance: 400000, rate: 6.2, termYears: 25, repaymentType: "PI", offsetBalance: 0,
+    strategy: { extra: 300, offsetAdd: 20000, newRate: 6.7 } }] });
   assert.match(html, /a month · paid off in 25y 0m/);
   assert.match(html, /sooner<\/b>, <b>\$[\d,]+<\/b> less interest/);
   assert.match(html, /<b>\$1,240<\/b> a year less interest/);
   assert.match(html, /Repayments up <b>\$1\d\d<\/b> a month/);
-  assert.match(html, /Pays back the \$1,500 net switching cost in <b>\d+ months?<\/b>/);
+  assert.match(html, /data-go="assets\/Offsets"[^>]+data-mortgage-loan="l1">Compare a lender offer/);
   assert.match(html, /Offset keeps the options/);
   // #455: spare cash four ways — an amount given, no savings rate entered (said, not guessed), the tax shown to change.
   const spare = loanStrategyHtml({ id: "p1", kind: "IP", loans: [{ what: "Home loan", balance: 400000, rate: 6, termYears: 25, repaymentType: "PI", offsetBalance: 0, strategy: { spare: 30000, taxPct: 37, horizon: 10 } }] });

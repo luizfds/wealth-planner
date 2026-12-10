@@ -1,4 +1,4 @@
-// Loan strategy (v3.41.0) — the four questions people actually ask about a mortgage, answered by
+// Loan strategy (v3.41.0) — the questions people actually ask about a mortgage, answered by
 // running the loan month by month rather than with rules of thumb. Pure.
 import { calcRepaymentMonthly } from "./property.js";
 
@@ -59,16 +59,6 @@ export function loanStrategy(loan, s){
   if(newRate != null && isFinite(newRate)){
     var newRep = calcRepaymentMonthly(balance, newRate, term, loan.repaymentType);
     out.rate = { newRate: newRate, repayment: Math.round(newRep), monthlyChange: Math.round(newRep - repayment), yearlyChange: Math.round((newRep - repayment) * 12) };
-  }
-  var refiRate = s.refiRate === "" || s.refiRate == null ? null : Number(s.refiRate);
-  if(refiRate != null && isFinite(refiRate)){
-    var refiRep = calcRepaymentMonthly(balance, refiRate, term, loan.repaymentType);
-    var monthlySaving = repayment - refiRep;
-    var costs = Math.max(0, Number(s.refiCosts) || 0) - Math.max(0, Number(s.cashback) || 0);
-    out.refi = { rate: refiRate, repayment: Math.round(refiRep), monthlySaving: Math.round(monthlySaving),
-      firstYearInterestSaved: Math.round(Math.max(0, balance - offset) * (rate - refiRate) / 100),
-      netCosts: Math.round(costs),
-      breakEvenMonths: monthlySaving > 0 ? Math.max(0, Math.ceil(costs / monthlySaving)) : null };
   }
   return out;
 }

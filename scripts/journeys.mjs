@@ -5633,7 +5633,7 @@ const JOURNEYS = {
     await tab('loans', ['loans','strategy']);
     await page.locator('[data-strategy-pick]').selectOption('1');
     check(await saved('strategyLoan') === 1, 'strategy loan choice did not save');
-    for(const [key,value] of Object.entries({extra:500,offsetAdd:10000,newRate:5,refiRate:4,refiCosts:1000,cashback:500})){
+    for(const [key,value] of Object.entries({extra:500,offsetAdd:10000,newRate:5})){
       const field = page.locator('[data-strategy-field="' + key + '"]');
       await field.fill(String(value)); await field.press('Tab');
       check(await saved('loans[1].strategy.' + key) === value, 'strategy ' + key + ' did not save');
@@ -5664,6 +5664,18 @@ const JOURNEYS = {
     await price.fill(''); await price.press('Tab');
     check(await saved('saleWhatIf.price') == null, 'blank sale price did not restore estimate');
     await inspect('[data-sale-field]');
+    await tab('loans', ['strategy']);
+    await page.getByRole('button', {name:'Compare a lender offer'}).click();
+    const review = page.locator('#mortgageRateReview');
+    await waited(page, () => document.activeElement?.id === 'mortgageRateTitle', 'the mortgage review heading to receive focus');
+    check(await review.getByLabel('Loan', {exact:true}).inputValue() === 'sample-second-loan', 'review opened the wrong loan');
+    for(const [key, amount] of Object.entries({refiRate:4,refiCosts:1000,cashback:500,refiOffsetPct:25,refiAnnualFees:-25})){
+      await review.locator('[name="' + key + '"]').fill(String(amount));
+    }
+    await review.getByRole('button', {name:'Compare offer'}).click();
+    await review.locator('#mortgageOfferResult').waitFor({state:'visible'});
+    check(await saved('loans[1].strategy.refiOffsetPct') === 25 && await saved('loans[1].strategy.refiAnnualFees') === -25,
+      'the mortgage offer did not save to the selected loan');
     check(JSON.stringify(await saved('loans.map(l => ({balance:l.balance,rate:l.rate}))')) === JSON.stringify(actual) && await saved('value') === value,
       'what-if controls changed actual loan/property figures');
   },

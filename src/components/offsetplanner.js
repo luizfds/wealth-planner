@@ -1,3 +1,4 @@
+import { mortgageRateSuggestion, renderMortgageRateReview, wireMortgageRateReview } from "./mortgagerates.js";
 import { activePaydayAllocation } from "../calc/payday.js";
 import { pendingShortfallAmount } from "../calc/cashshortfall.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
@@ -232,6 +233,8 @@ function proposalsFrom(data, today){
           allocations: best.allocations.map(({ target, amount: value }) => ({ id: target.id, name: target.name, start: target.start || "", amount: value })), net: best.net } });
     }
   }
+  const rateReview = mortgageRateSuggestion(data, settings().decisions);
+  if(rateReview) suggestions.push(rateReview);
   return suggestions;
 }
 
@@ -252,6 +255,7 @@ export function renderOffsetPlanner(){
   const root = document.getElementById("offsetPlanner");
   if(!root) return;
   const today = localDateStr(), data = offsetPlanningModel(today);
+  renderMortgageRateReview(data);
   const saved = Object.values(settings().decisions).slice().reverse().find(decision => decision.status === "confirmed" && decision.plan)?.plan;
   const source = plannerSource(data, ui.source || saved?.source);
   const start = ui.start || (saved?.start >= today ? saved.start : today);
@@ -386,9 +390,10 @@ export function renderPlanningSuggestions(){
   const render = (items, detailed) => items.map(s => '<article class="planning-suggestion"><h3>' + esc(s.title) + '</h3><p>' +
     esc(s.detail) + '</p><div class="planning-actions"><button class="btn btn-sm btn-ghost" data-go="' + esc(s.go) + '"' +
     (s.plan ? ' data-offset-review="' + esc(s.id) + '"' : '') +
+    (s.mortgageLoan ? ' data-mortgage-loan="' + esc(s.mortgageLoan) + '" data-go-record="mortgageRateTitle"' : '') +
     (s.whatIfId ? ' data-review-saved-cash-what-if="' + esc(s.whatIfId) + '" data-go-record="cashStressTitle"' : '') +
-    '>' + (s.whatIfId ? "Review what-if" : s.plan ? "Review or adjust" : "Review details") + '</button>' +
-    (detailed ? '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>' +
+    '>' + (s.whatIfId ? "Review what-if" : s.plan ? "Review or adjust" : s.mortgageLoan ? "Review mortgage rate" : "Review details") + '</button>' +
+    (detailed ? (s.mortgageLoan ? "" : '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>') +
       '<button class="btn btn-sm btn-ghost" data-planning-dismiss="' + esc(s.id) + '">Dismiss</button>' : '') + '</div></article>').join("");
   const followups = Object.values(decisions).filter(d => d?.status === "confirmed" && !d.plan);
   const goals = (state.savingsGoals || []).filter(goal => goal.contributionFollowup);
@@ -407,6 +412,7 @@ export function renderPlanningSuggestions(){
 }
 
 export function wireOffsetPlanner(){
+  wireMortgageRateReview(() => offsetPlanningModel(localDateStr()));
   document.getElementById("offsetPlanner")?.addEventListener("submit", event => {
     const form = event.target;
     if(!form.matches("[data-offset-form], [data-offset-terms]")) return;

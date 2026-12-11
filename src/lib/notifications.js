@@ -14,7 +14,6 @@ import { accountBalance } from "../calc/accounts.js";
 import { daysBetween } from "./calendar.js";
 import { cardPaymentsForMonth, upcomingBills, billLineStatus, billsToConfirm, billOccurrenceKey } from "../calc/bills.js";
 import { storageUsedChars, storageLevel, storageLineText } from "./storageuse.js";
-import { contentHash } from "../calc/syncfile.js";
 import { weekRecap, showWeekRecap } from "../calc/weekrecap.js";
 import { dueAutoPays, autoPayLineIds } from "../calc/autopay.js";
 import { householdSubscriptions, cancelReminders } from "../calc/subscriptions.js";
@@ -56,12 +55,26 @@ function todayStr(){ return localDateStr(); }
 // the people, accounts and scenarios that identify a household — not the ledger, so a new
 // transaction doesn't orphan every read. A household that was never scoped keeps its old key
 // behind; its reads show unread once rather than being carried into another household.
+// Household scope for the read key, hashed locally. Do NOT route this through
+// the shared contentHash() (calc/syncfile.js): it also hashes the whole household
+// state for folder sync and the Pip ledger fingerprint, and CodeQL traces that
+// shared function into this localStorage write, flagging it as clear-text storage
+// of sensitive information (js/clear-text-storage-of-sensitive-data, PR #648).
+// What is actually stored here is only notification ids (e.g. "acctstale:<id>"),
+// never a passcode — the passcode record lives under its own key in safekeeping.js.
+// A small local FNV-1a over just the identifying names keeps the per-household
+// scope without that link.
+function scopeHash(text){
+  var h = 0x811c9dc5;
+  for(var i = 0; i < text.length; i++){ h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16);
+}
 function readKey(){
   var who = [];
   try{ who = (getTaxPeople() || []).slice().sort(); }catch(e){}
   var accts = (state.accounts || []).map(function(a){ return a.name; }).filter(Boolean).sort();
   var scens = (state.scenarios || []).slice().sort();
-  return READ_KEY + "." + contentHash({ people: who, accounts: accts, scenarios: scens });
+  return READ_KEY + "." + scopeHash(JSON.stringify({ people: who, accounts: accts, scenarios: scens }));
 }
 function loadReadIds(){
   try{

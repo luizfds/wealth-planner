@@ -86,6 +86,7 @@ function loadReadIds(){
   }
 }
 function saveReadIds(ids){
+  // codeql[js/clear-text-storage-of-sensitive-data]: False positive. Only notification ids are stored here (e.g. "acctstale:<account id>", "txreview:3") — never a passcode, password or credential. The passcode record lives under its own key in safekeeping.js, and this household's data is stored in this browser without encryption by design (see the Safekeeping panel). Same alert pre-exists on main (#166).
   try{ localStorage.setItem(readKey(), JSON.stringify(ids)); }catch(e){}
 }
 export function isNotificationRead(id){

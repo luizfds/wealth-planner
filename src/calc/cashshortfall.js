@@ -1,5 +1,4 @@
 import { accountBalance } from "./accounts.js";
-import { accountFor } from "./accountlinks.js";
 import { dailyBalance, forecastInputs, supportsDailyForecast } from "./dailyforecast.js";
 import { parseImportDate } from "./importparse.js";
 import { transferTiming } from "./offsetplanner.js";
@@ -32,22 +31,6 @@ function balanceIssue(st, account, today){
   return "";
 }
 
-function scheduledMovements(st, account, today, end, accountOf){
-  const events = [];
-  for(const row of st.transfers || []){
-    if(!row.date || row.date <= today || row.date > end || !(Number(row.amount) > 0)) continue;
-    const to = accountFor(row,"to",st);
-    if(to?.type === "credit") continue; // The card statement and repayment forecast cover this payment.
-    if(accountFor(row,"from",st)?.id === account.id) events.push({ date:row.date, amount:-Number(row.amount), what:row.what || "Scheduled transfer", kind:"transfer" });
-    if(to?.id === account.id) events.push({ date:row.date, amount:Number(row.amount), what:row.what || "Scheduled transfer", kind:"transfer" });
-  }
-  for(const row of st.transactions || []){
-    if(!row.date || row.date <= today || row.date > end || row.project || accountOf(row) !== account.name || !(Number(row.amount) > 0)) continue;
-    events.push({ date:row.date, amount:-Number(row.amount), what:row.what || "Scheduled spending", kind:"spend" });
-  }
-  return events;
-}
-
 // Measure the first stretch below the buffer through the first income that restores it.
 // On payday, a debit can arrive before the credit, so check both sides of the deposit.
 export function firstCashGap(forecast, today){
@@ -74,13 +57,14 @@ export function findCashShortfall(st, today, opts = {}){
   const accounts = (st.accounts || []).filter(account => account.id && supportsDailyForecast(account));
   const target = saved && accounts.find(account => account.id === saved.targetId);
   const issue = saved ? balanceIssue(st,target,today) : "";
-  const end = addDays(today,SHORTFALL_DAYS);
   const cache = new Map();
   function inputFor(account){
     if(!cache.has(account.id)){
       const accountOf = opts.accountOf || (row => row.account || "");
+      // Scheduled transfers and future dated transactions are read by forecastInputs itself
+      // now (calc/dailyforecast.js), so the shortfall card and the balance forecast can no
+      // longer disagree about them — or count one twice.
       const input = forecastInputs(st,account,today,SHORTFALL_DAYS,{ ...opts, accountOf, commitmentsDueToday:true, usePaySchedules:true });
-      input.events.push(...scheduledMovements(st,account,today,end,accountOf));
       cache.set(account.id,input);
     }
     return cache.get(account.id);

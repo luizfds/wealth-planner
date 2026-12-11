@@ -75,7 +75,9 @@ function fillBreakEvensSoon(){
 function regularOf(t){ return t.regularNetMonthly != null ? t.regularNetMonthly : t.netMonthly; }
 
 // Every scenario's normal month of savings on one scale — which comes out ahead, at a glance, before reading a card.
-// Shown with two or more. The Current situation is marked; the one shown on Today is in bold.
+// Shown with two or more. The Current situation is marked; the selected scenario is highlighted.
+// Today deliberately keeps showing the Current situation (figures describing today must not
+// become what-ifs), so nothing here promises to put a scenario on Today.
 export function scenarioCompareHtml(){
   if((state.scenarios || []).length < 2) return "";
   var rows = state.scenarios.map(function(s){ var v = 0; try { v = regularOf(scenarioTotals(s)); } catch(e){ v = 0; } return { name: s, v: v }; });
@@ -144,7 +146,7 @@ export function renderCards(){
                   (canDelete && !isBaseline ? '<button type="button" class="btn btn-sm btn-danger menu-danger" data-delete="' + escapeAttr(scenario) + '">Delete</button>' : "") +
                 '</span>' +
               '</span>' +
-              '<button type="button" class="card-radio" role="radio" aria-checked="' + (isActive ? "true" : "false") + '" aria-label="Show ' + escapeAttr(scenario) + ' on Today"></button>' +
+              '<button type="button" class="card-radio" role="radio" aria-checked="' + (isActive ? "true" : "false") + '" aria-label="Select ' + escapeAttr(scenario) + ' to compare"></button>' +
             '</span>' +
           '</div>' +
           '<div>' +

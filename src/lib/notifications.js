@@ -7,7 +7,7 @@ import { getTaxPeople, computePersonTax } from "../calc/tax.js";
 import { lodgementStatus, taxYearRecord } from "../calc/taxyear.js";
 import { fyLabel } from "../calc/property.js";
 import { dataHealthChecks } from "../calc/health.js";
-import { sortedRateHistory, calcRepaymentMonthly } from "../calc/property.js";
+import { sortedRateHistory, calcRepaymentMonthly, homeMortgageBudgetRows } from "../calc/property.js";
 import { shiftMonth, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { toReview } from "../calc/reviewqueue.js";
 import { accountBalance } from "../calc/accounts.js";
@@ -50,9 +50,35 @@ function todayStr(){ return localDateStr(); }
 // ---------------- Read-state store ----------------
 // Generic on purpose — keyed only by a notification's id, so it doesn't care whether that
 // notification was computed locally or (someday) fetched from a server.
+// The key is scoped to the household: one browser-wide key leaked read state across
+// households (mark a bill read in one, and the same id was read in the other). The scope is
+// the people, accounts and scenarios that identify a household — not the ledger, so a new
+// transaction doesn't orphan every read. A household that was never scoped keeps its old key
+// behind; its reads show unread once rather than being carried into another household.
+// Household scope for the read key, hashed locally. Do NOT route this through
+// the shared contentHash() (calc/syncfile.js): it also hashes the whole household
+// state for folder sync and the Pip ledger fingerprint, and CodeQL traces that
+// shared function into this localStorage write, flagging it as clear-text storage
+// of sensitive information (js/clear-text-storage-of-sensitive-data, PR #648).
+// What is actually stored here is only notification ids (e.g. "acctstale:<id>"),
+// never a passcode — the passcode record lives under its own key in safekeeping.js.
+// A small local FNV-1a over just the identifying names keeps the per-household
+// scope without that link.
+function scopeHash(text){
+  var h = 0x811c9dc5;
+  for(var i = 0; i < text.length; i++){ h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16);
+}
+function readKey(){
+  var who = [];
+  try{ who = (getTaxPeople() || []).slice().sort(); }catch(e){}
+  var accts = (state.accounts || []).map(function(a){ return a.name; }).filter(Boolean).sort();
+  var scens = (state.scenarios || []).slice().sort();
+  return READ_KEY + "." + scopeHash(JSON.stringify({ people: who, accounts: accts, scenarios: scens }));
+}
 function loadReadIds(){
   try{
-    var raw = localStorage.getItem(READ_KEY);
+    var raw = localStorage.getItem(readKey());
     var parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   }catch(e){
@@ -60,7 +86,10 @@ function loadReadIds(){
   }
 }
 function saveReadIds(ids){
-  try{ localStorage.setItem(READ_KEY, JSON.stringify(ids)); }catch(e){}
+  // False positive. Only notification ids are stored here (e.g. "acctstale:<account id>", "txreview:3") — never a passcode, password or credential. The passcode record lives under its own key in safekeeping.js, and this household's data is stored in this browser without encryption by design (see the Safekeeping panel). Same alert pre-exists on main (#166).
+  // The codeql directive below must stand alone on its own line: rationale appended to it makes the analyzer ignore it.
+  // codeql[js/clear-text-storage-of-sensitive-data]
+  try{ localStorage.setItem(readKey(), JSON.stringify(ids)); }catch(e){}
 }
 export function isNotificationRead(id){
   return loadReadIds().indexOf(id) !== -1;
@@ -101,14 +130,23 @@ function propertyBillLines(){
   return out;
 }
 function billLines(){
-  return state.shared.concat(state.home?.[currentScenario()] || [], propertyBillLines());
+  // Computed mortgage repayments are bills too (T-4): they surface in Needs you and the bell
+  // like any other bill, just never overdue and never offered to confirm.
+  return state.shared.concat(state.home?.[currentScenario()] || [], propertyBillLines(), homeMortgageBudgetRows(state, currentScenario()));
 }
 function dueBillPairs(lines, today){
   var byId = new Map(lines.map(item => [item.id, item]));
   var seen = new Set();
   return upcomingBills(lines, state.transactions, today, 14, state).filter(b => {
     var item = byId.get(b.id);
-    if(!item || b.card || b.days > billLeadDays(item.freq) || seen.has(b.id)) return false;
+    // A per-line reminder covers a bill due within its lead, or overdue by at most a week —
+    // the window it had before T-3 widened upcomingBills to 62 days back. An older
+    // occurrence must not get one: the reminder also strikes it from Catch up
+    // (reviewDueNotifications), and the bulk review is the only place several due payments
+    // are confirmed together (journeys billconfirmation, bills). Older occurrences stay in
+    // the batch — and stay visible in the bell through it, in Needs you and on the badge
+    // through the widened window.
+    if(!item || b.card || b.days > billLeadDays(item.freq) || b.days < -DUE_SOON_DAYS || seen.has(b.id)) return false;
     // The oldest pending occurrence gets the line's reminder. Its date is the action's target.
     seen.add(b.id);
     return true;

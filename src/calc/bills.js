@@ -54,7 +54,9 @@ export function lineKindFeatures(payments, freq){
   var amts = pays.map(function(p){ return Number(p.amount); });
   var mean = amts.reduce(function(s, a){ return s + a; }, 0) / amts.length;
   var sd = Math.sqrt(amts.reduce(function(s, a){ return s + (a - mean) * (a - mean); }, 0) / amts.length);
-  return { count: pays.length, perPeriod: pays.length / (span / per + 1), regular: regular, spread: mean ? sd / mean : 0 };
+  // Payments per calendar month, whatever the line's own frequency says: a weekly line can never
+  // exceed 1 per period, so perPeriod alone can never tell groceries from a direct debit.
+  return { count: pays.length, perPeriod: pays.length / (span / per + 1), perMonth: pays.length / (span / 30.44 + 1), regular: regular, spread: mean ? sd / mean : 0 };
 }
 export function lineKind(line, payments){
   // A later change in Bills takes precedence over a saved check-in.
@@ -68,6 +70,11 @@ export function lineKind(line, payments){
 export function inferredLineKind(line, payments){
   var f = lineKindFeatures(payments, line && line.freq);
   if(!f || f.count < 3) return "bill";
+  // Paid several times a month in varying amounts is day-to-day spending, not a bill —
+  // measured against the month, not the line's own frequency, so a weekly groceries or fuel
+  // budget stops sitting on the calendar as if it were a direct debit. A steady amount stays
+  // a bill whatever its rhythm: the gym, twice a week at the same $16.
+  if(f.perMonth >= 3 && f.spread >= 0.05) return "spending";
   if(f.perPeriod >= 2.5 && f.spread >= 0.2) return "spending";
   // A quarterly or yearly line is paid when the invoice comes, which wanders — an uneven rhythm
   // there is still one bill a period. Only several payments a period make it spending.
@@ -161,6 +168,49 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// The schedule a bill is due on, read from when it was actually paid — not from the last
+// payment alone. Paying 7 days late used to re-anchor the whole calendar (a 10th-of-the-month
+// bill paid on the 17th came due on the 17th next month). The anchor is the day the payments
+// usually land on: the modal day-of-month for monthly-or-longer lines, the modal weekday for
+// weekly/fortnightly ones, over the last twelve months, ties going to the most recent payment.
+// Falls back to the first payment when there is nothing to take a mode from.
+function scheduleAnchor(dates, freq){
+  if(!dates || !dates.length) return null;
+  var last = dates[dates.length - 1];
+  var win = dates.filter(function(d){ return d > String(Number(last.slice(0, 4)) - 1) + last.slice(4); });
+  var use = win.length ? win : dates;
+  var counts = {}, recent = {};
+  use.forEach(function(d){
+    var k = (freq === "Weekly" || freq === "Fortnightly") ? String(new Date(d + "T00:00:00").getDay()) : d.slice(8, 10);
+    counts[k] = (counts[k] || 0) + 1;
+    recent[k] = d;
+  });
+  var best = Object.keys(counts).sort(function(a, b){ return counts[b] - counts[a] || (recent[b] < recent[a] ? -1 : 1); })[0];
+  if(freq === "Weekly" || freq === "Fortnightly"){
+    var wd = Number(best), base = new Date(last + "T00:00:00"), diff = (wd - base.getDay() + 7) % 7;
+    if(diff > 3) diff -= 7;
+    base.setDate(base.getDate() + diff);
+    return localDateStr(base);
+  }
+  var y = Number(last.slice(0, 4)), m = Number(last.slice(5, 7)), dim = new Date(y, m, 0).getDate();
+  return last.slice(0, 7) + "-" + String(Math.min(Number(best), dim)).padStart(2, "0");
+}
+// Whether a logged payment pays the occurrence on `due`: within the usual window, or up to a
+// week late — but only when the payment isn't another occurrence's own payment (a weekly bill
+// paid on its next due date pays that one, not this).
+function occurrencePaid(dayNums, due, anchor, freq){
+  var occDay = isoDayNumber(due);
+  if(anyWithin(dayNums, occDay, PAID_WINDOW_DAYS)) return true;
+  for(var i = 0; i < dayNums.length; i++){
+    var p = dayNums[i];
+    if(p <= occDay || p > occDay + 7) continue;
+    var near = occurrencesBetween(anchor, freq, addDays(due, -14), addDays(due, 14));
+    var other = near.some(function(o){ return o !== due && Math.abs(isoDayNumber(o) - p) <= PAID_WINDOW_DAYS; });
+    if(!other) return true;
+  }
+  return false;
+}
+
 // { days: { "YYYY-MM-DD": [bill] }, undated: [line], spending: [line], cardPayments: [payment],
 //   total, paidTotal, directTotal, cardTotal } for one month.
 // bill: { id, what, amount, date, paid, overdue, estimated, card, payOn, agent }. agent: the property
@@ -182,6 +232,27 @@ export function billsForMonth(items, transactions, ym, today, opts){
   var days = {}, undated = [], spending = [], kinds = [], stopped = [], kindById = {}, total = 0, paidTotal = 0, cardTotal = 0, agentTotal = 0;
   var managed = autoPayLineIds(opts);
   (items || []).forEach(function(i){
+    // A computed mortgage repayment (a PPOR loan with "Include repayment in Budget"): it is
+    // money out every month, so it gets a dated occurrence on the first-repayment day — but it
+    // is a bank debit, not a bill to chase: never overdue, never offered to confirm, and with no
+    // Paid button (there is no transaction to log against a computed line). Its payer account
+    // isn't recorded anywhere, so the forecast can't debit it to an account; a scheduled
+    // transfer for it is read by the forecast instead (calc/dailyforecast.js).
+    if(i.computed && i.mortgageBudget && i.id && !managed[i.id] && !(i.endDate && i.endDate < start) && !(i.startDate && i.startDate > end)){
+      var mAmount = Number(i.amount) || 0;
+      if(mAmount > 0 && i.startDate){
+        kinds.push({ id: i.id, what: i.what || "Mortgage", kind: "bill", setting: "", auto: "bill" });
+        kindById[i.id] = "bill";
+        occurrencesBetween(i.startDate, "Monthly", start, end).forEach(function(d){
+          if(!isActiveOn(i, d)) return;
+          var mb = { id: i.id, what: i.what || "Mortgage", amount: mAmount, date: d, paid: false, dismissed: false, overdue: false, estimated: false, overridden: false,
+            card: "", payOn: "", agent: "", account: "", computed: true };
+          (days[d] = days[d] || []).push(mb);
+          total += mb.amount;
+        });
+      }
+      return;
+    }
     if(!i.id || i.irregular || i.computed || managed[i.id]) return;
     // Ended before the month began, or not started by its end: not this month's business.
     if((i.endDate && i.endDate < start) || (i.startDate && i.startDate > end)) return;
@@ -200,7 +271,10 @@ export function billsForMonth(items, transactions, ym, today, opts){
     var onCard = cards[lastAcct] || null;
     var byAgent = !!agents[lastAcct];
     var anchor, estimated = false;
-    if(dates.length) anchor = dates[dates.length - 1];
+    // Occurrences step from the schedule's usual day (scheduleAnchor), not the last payment —
+    // a late payment must not move next month's due date. `anchor` stays the last payment for
+    // the stopped-bill check below, which is about how long since anything was paid.
+    if(dates.length) anchor = scheduleAnchor(dates, i.freq) || dates[dates.length - 1];
     else if(i.dueMonth >= 1 && i.dueMonth <= 12 && freqStepMonths(i.freq) > 1){
       // v3.72.0: a renewal with a due month (and day) gets its date before it's ever paid.
       var dim = new Date(y, Number(i.dueMonth), 0).getDate();
@@ -217,7 +291,9 @@ export function billsForMonth(items, transactions, ym, today, opts){
     }
     occurrencesBetween(anchor, i.freq, start, end).forEach(function(d){
       if(!isActiveOn(i, d) || (quietAfter && d > quietAfter)) return;
-      var paid = anyWithin(dayNums, isoDayNumber(d), PAID_WINDOW_DAYS);
+      // A $0 line has no payment due: it must not sit in Needs you as overdue with a Paid button.
+      if(!(Number(i.amount) > 0)) return;
+      var paid = occurrencePaid(dayNums, d, anchor, i.freq);
       var dismissed = !!opts.dismissedBillOccurrences?.[billOccurrenceKey({ id: i.id, due: d })];
       const statement = onCard && confirmed.find(row => row.card === lastAcct && d >= row.cycle.start && d <= row.cycle.end);
       var bill = { id: i.id, what: i.what || "Bill", amount: Number(i.amount) || 0, date: d, paid: paid, dismissed: dismissed, overdue: !byAgent && !paid && !dismissed && today && d < today, estimated: estimated, overridden: !!i.billKind,
@@ -256,19 +332,35 @@ function ymOf(iso){ return iso.slice(0, 7); }
 export function upcomingBills(items, transactions, today, days, opts){
   var horizon = days == null ? 14 : days;
   var from = addDays(today, -7), to = addDays(today, horizon);
-  var months = [ymOf(from), ymOf(today), ymOf(to)].filter(function(m, i, a){ return a.indexOf(m) === i; });
+  // An unpaid bill stays visible until it is paid or dismissed — it used to vanish 8 days
+  // after its due date from Needs you, the bell and the badge, so a bill missed by a fortnight
+  // stopped existing anywhere. The look-back is 62 days, the same as Catch up's; the
+  // stopped-bill rule in billsForMonth still retires a line nobody has paid for months.
+  var back = addDays(today, -62);
+  // Every month in the look-back window, not just its endpoints: an overdue bill in the
+  // middle month (November, when today is in December) is still an overdue bill.
+  var months = [];
+  for(var m = ymOf(back); m <= ymOf(to); m = ymOf(addDays(m + "-28", 7))) months.push(m);
+  // Not before a line's first logged payment: the calendar projects a bill backwards from it,
+  // but months before you started tracking it aren't bills you missed (same rule as
+  // billsToConfirm).
+  var first = {};
+  (transactions || []).forEach(function(t){ if(t.linkedExpenseId && t.date && (!first[t.linkedExpenseId] || t.date < first[t.linkedExpenseId])) first[t.linkedExpenseId] = t.date; });
   var out = [];
   months.forEach(function(m){
     var r = billsForMonth(items, transactions, m, today, opts);
     Object.keys(r.days).forEach(function(d){
-      if(d < from || d > to) return;
+      if(d > to || d < back) return;
       r.days[d].forEach(function(b){
         if(b.paid || b.dismissed || b.card || b.agent) return;
-        out.push({ id: b.id, what: b.what, due: d, days: daysBetween(d, today), amount: b.amount, overdue: d < today, estimated: !!b.estimated });
+        if(d < from && !b.overdue) return;
+        if(first[b.id] && d < first[b.id]) return;
+        out.push({ id: b.id, what: b.what, due: d, days: daysBetween(d, today), amount: b.amount, overdue: d < today, estimated: !!b.estimated, computed: !!b.computed });
       });
     });
     r.cardPayments.forEach(function(p){
-      if(p.paid || p.date < from || p.date > to || !(p.amount > 0)) return;
+      if(p.paid || p.date > to || p.date < back || !(p.amount > 0)) return;
+      if(p.date < from && !p.overdue) return;
       out.push({ id: "card:" + p.card, what: p.card + " payment", due: p.date, days: daysBetween(p.date, today), amount: p.amount, overdue: p.date < today, card: true, confirmed:!!p.confirmed });
     });
   });
@@ -310,7 +402,9 @@ export function billsToConfirm(items, transactions, today, opts){
     Object.keys(r.days).forEach(function(d){
       if(d < from || d > today) return;
       r.days[d].forEach(function(b){
-        if(b.paid || b.dismissed || b.agent || !(b.amount > 0)) return;
+        // A computed mortgage repayment is a bank debit, not a bill to confirm: there is no
+        // transaction to log against it, and confirming one would invent a payment.
+        if(b.paid || b.dismissed || b.agent || b.computed || !(b.amount > 0)) return;
         if(first[b.id] && d < first[b.id]) return;
         out.push({ id: b.id, what: b.what, due: d, amount: b.amount, estimated: !!b.estimated, card: b.card || "", payOn: b.payOn || "" });
       });

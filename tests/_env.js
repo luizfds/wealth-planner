@@ -14,3 +14,7 @@ if(typeof globalThis.localStorage === "undefined"){
 if(typeof globalThis.window === "undefined"){
   globalThis.window = { innerWidth: 1280 };
 }
+// nav.js reads location.hostname at module load to pick the GitHub Pages base path.
+if(typeof globalThis.location === "undefined"){
+  globalThis.location = { hostname: "localhost", pathname: "/", href: "http://localhost/" };
+}

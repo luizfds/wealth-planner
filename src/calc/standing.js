@@ -26,10 +26,16 @@ export function standingFigures(o){
       sub: (f.lowest.now ? "today's" : "end of " + label(f.lowest)) + (f.events && f.events.length ? " · settlement included" : ""), go: "forecast" });
   } else out.push({ key: "cashlow", label: "Lowest cash, next 12 months", value: null, sub: "Record a cash or offset balance to know it", go: "accounts" });
   // What's left this month: received less spent — first, it's what most people open Today for.
+  // A negative figure days before payday is not a shortfall: the pay is still to come, so the
+  // tone stays neutral (and the sub says how much is coming) until the pay that would cover it
+  // has actually arrived — or failed to.
   var m = o.month;
+  var stillToCome = m ? Math.max(0, Number(m.payStillToCome) || 0) : 0;
   out.unshift(m && m.left == null ? { key: "left", label: "Left " + (m.label || "this month"), value: null, sub: "Log money received to know it", go: "income" }
-    : m ? { key: "left", label: "Left " + (m.label || "this month"), value: r0(m.left), tone: m.left < 0 ? "bad" : "good",
-      sub: "$" + r0(m.spent).toLocaleString("en-AU") + (m.planned > 0 ? " of $" + r0(m.planned).toLocaleString("en-AU") : "") + " spent", go: "spending" }
+    : m ? { key: "left", label: "Left " + (m.label || "this month"), value: r0(m.left),
+      tone: m.left < 0 ? (stillToCome >= Math.abs(m.left) ? "" : "bad") : "good",
+      sub: "$" + r0(m.spent).toLocaleString("en-AU") + (m.planned > 0 ? " of $" + r0(m.planned).toLocaleString("en-AU") : "") + " spent" +
+        (stillToCome > 0 ? " · $" + r0(stillToCome).toLocaleString("en-AU") + " pay still to come" : ""), go: "spending" }
     : { key: "left", label: "Left this month", value: null, sub: "Add income and spending to know it", go: "budget" });
   // The reserve, in months.
   var e = o.emergency;

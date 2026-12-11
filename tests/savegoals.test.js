@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { state, migrateState } from "../src/state.js";
 import { goalStatus, goalsOverview, addSavingsGoal } from "../src/calc/savegoals.js";
-import { goalsSectionHtml, goalOpen } from "../src/components/savegoals.js";
+import { goalsSectionHtml, goalCardHtml, goalOpen } from "../src/components/savegoals.js";
 
 function withState(fn){
   var keep = { accounts: state.accounts, assets: state.assets, debts: state.debts, properties: state.properties, savingsGoals: state.savingsGoals };
@@ -108,4 +108,29 @@ test("a goal with no balance to measure is untracked, never behind", function(){
     assert.equal(some.current, 5000);
     assert.deepEqual(some.missing, ["New saver"]);
   } finally { Object.assign(state, keep); }
+});
+
+test("a past-due goal says the amount is needed now, not a monthly rate by a gone date (T-9)", function(){
+  withState(function(){
+    var g = addSavingsGoal({ name: "Deposit", target: 30000, by: "2026-06-01", accounts: ["Bank One Saver"] });
+    var s = goalStatus(g, "2026-12-11", {});
+    assert.equal(s.left, 18000);
+    assert.equal(s.overdue, true);
+    assert.equal(s.neededMonthly, 18000, "the whole amount left, not a rate");
+    var html = goalsSectionHtml("2026-12-11", 1000);
+    assert.match(html, /Target date Jun 2026 has passed — \$18,000 still needed, now\./);
+    assert.doesNotMatch(html, /needed to reach it by Jun 2026/);
+  });
+});
+
+test("on Today the goal name is a navigation button with no expanded state (T-7)", function(){
+  withState(function(){
+    var g = addSavingsGoal({ name: "Deposit", target: 30000, by: "2027-10-01", accounts: ["Bank One Saver"] });
+    var st = goalStatus(g, "2026-10-01", {});
+    var compact = goalCardHtml(st, 0, { compact: true });
+    assert.match(compact, /data-goal-go/);
+    assert.doesNotMatch(compact, /aria-expanded/);
+    var full = goalCardHtml(st, 0, {});
+    assert.match(full, /aria-expanded="false"/);
+  });
 });

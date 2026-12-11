@@ -153,3 +153,93 @@ test("the funding account sees event and Buying commitments once, linked payment
   state.projects[0].items[0].paymentDate = today;
   assert.equal(accountForecast(state, account, today, 12).points[0].events[0].amount, -650);
 });
+
+// ---------------- Today fixes T-1, T-4 ----------------
+test("the forecast counts home-block rent and IP lines when given the full budget (T-1)", function(){
+  var keep = state;
+  try {
+    // A quarterly IP bill whose last payment is over 90 days old: the old forecast (shared
+    // lines only) never sees it — neither as a bill event nor in day-to-day spending, which
+    // only looks back 90 days. The full budget sees the next occurrence on the calendar.
+    setState(migrateState({
+      scenarios: ["Today"], baselineScenario: "Today", scenarioModel: 2,
+      assets: [{ id: "c1", what: "Everyday", category: "Cash", amount: 1300, history: [{ date: "2026-12-11", value: 1300 }] }],
+      accounts: [{ id: "a1", name: "Everyday", type: "everyday", link: "asset:c1", buffer: 1000 }],
+      properties: [{ id: "ip1", kind: "IP", what: "Investment unit", expenses: [
+        { id: "rates", what: "Council rates", amount: 520, freq: "Quarterly", account: "Everyday" } ] }],
+      shared: [],
+      transactions: [{ date: "2026-08-12", what: "Council rates", amount: 520, account: "Everyday", linkedExpenseId: "rates" }],
+      incomeLog: []
+    }));
+    var acct = state.accounts[0];
+    var rates = state.properties[0].expenses;
+    var sharedOnly = accountForecast(state, acct, "2026-12-11", 90, {});
+    assert.equal(sharedOnly.lowest.balance, 1300, "shared lines only: the rates bill is invisible");
+    assert.equal(sharedOnly.below, null);
+    assert.equal(forecastWarnings(state, "2026-12-11", {}).length, 0);
+    var full = accountForecast(state, acct, "2026-12-11", 90, { items: rates });
+    assert.deepEqual(full.lowest, { date: "2027-02-12", balance: 780 }, "exactly the $520 rates bill off");
+    assert.deepEqual(full.below, { date: "2027-02-12", balance: 780 });
+    assert.equal(forecastWarnings(state, "2026-12-11", { items: rates }).length, 1);
+    assert.deepEqual(full.points.find(function(p){ return p.date === "2027-02-12"; }).events.map(function(e){ return [e.what, e.amount]; }),
+      [["Council rates", -520]]);
+  } finally { setState(keep); }
+});
+
+test("rent in the home block lands as dated debits, not smeared daily spending (T-1)", function(){
+  var keep = state;
+  try {
+    setState(migrateState({
+      scenarios: ["Renting"], baselineScenario: "Renting", scenarioModel: 2,
+      assets: [{ id: "c1", what: "Everyday", category: "Cash", amount: 5000, history: [{ date: "2026-12-11", value: 5000 }] }],
+      accounts: [{ id: "a1", name: "Everyday", type: "everyday", link: "asset:c1", buffer: 1000 }],
+      home: { Renting: [{ id: "rent", what: "Rent", amount: 620, freq: "Weekly", account: "Everyday" }] },
+      shared: [],
+      transactions: [],
+      incomeLog: []
+    }));
+    // The home block's row is normalised to homeLoanRow on load; the rent payments log
+    // against that id.
+    var rentId = state.home.Renting[0].id;
+    for(var d = new Date(2026, 8, 3); d <= new Date(2026, 11, 10); d.setDate(d.getDate() + 7)){
+      state.transactions.push({ date: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), what: "Rent", amount: 620, account: "Everyday", linkedExpenseId: rentId });
+    }
+    var acct = state.accounts[0];
+    var rentEvents = function(f){ return f.points.flatMap(function(p){ return p.events; }).filter(function(e){ return e.kind === "bill"; }); };
+    assert.equal(rentEvents(accountForecast(state, acct, "2026-12-11", 90, {})).length, 0,
+      "shared lines only: no dated rent debits — the money only smears into daily spending");
+    var full = accountForecast(state, acct, "2026-12-11", 90, { items: state.home.Renting });
+    assert.equal(rentEvents(full).length, 13, "13 Thursday rents in 90 days");
+    assert.equal(full.spendDaily, 0, "rent is a bill, not day-to-day spending");
+    assert.deepEqual(full.points.find(function(p){ return p.date === "2026-12-17"; }).events.map(function(e){ return [e.what, e.amount]; }),
+      [["Rent", -620]]);
+  } finally { setState(keep); }
+});
+
+test("a scheduled transfer lands in the forecast; a card repayment transfer does not, and one that pays a bill is not counted twice (T-4)", function(){
+  var keep = state;
+  try {
+    setState(migrateState({
+      scenarios: ["Today"], baselineScenario: "Today", scenarioModel: 2,
+      assets: [{ id: "c1", what: "Everyday", category: "Cash", amount: 10000, history: [{ date: "2026-12-11", value: 10000 }] }],
+      accounts: [{ id: "a1", name: "Everyday", type: "everyday", link: "asset:c1", buffer: 0 },
+        { id: "a2", name: "Offset", type: "offset" },
+        { id: "a3", name: "Card", type: "credit", statementStartDay: 1 }],
+      shared: [{ id: "power", what: "Power", amount: 100, freq: "Monthly", account: "Everyday" }],
+      transactions: [{ date: "2026-11-15", what: "Power", amount: 100, account: "Everyday", linkedExpenseId: "power" }],
+      transfers: [
+        { date: "2026-12-15", amount: 2997.75, from: "Everyday", to: "Offset", what: "Mortgage" },
+        { date: "2026-12-15", amount: 100, from: "Everyday", to: "Offset", what: "Power payment" },
+        { date: "2026-12-20", amount: 500, from: "Everyday", to: "Card", what: "Card repayment" }
+      ],
+      incomeLog: []
+    }));
+    var f = accountForecast(state, state.accounts[0], "2026-12-11", 30, {});
+    var on15 = f.points.find(function(p){ return p.date === "2026-12-15"; }).events;
+    assert.deepEqual(on15.map(function(e){ return [e.what, e.amount]; }),
+      [["Mortgage", -2997.75], ["Power", -100]],
+      "the Power bill once (the matching transfer is the same money), the mortgage transfer in full");
+    var on20 = f.points.find(function(p){ return p.date === "2026-12-20"; }).events;
+    assert.deepEqual(on20, [], "a transfer to a credit card is the card repayment's business, not this forecast's");
+  } finally { setState(keep); }
+});

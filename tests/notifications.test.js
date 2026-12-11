@@ -5,7 +5,7 @@ import { state, setState } from "../src/state.js";
 // v3.298: notifications and advice are kept until the household changes (state.js stateVersion: every save and
 // replacement). These tests change it in place, so each read first says so, as a save would.
 const changed = () => setState(state);
-import { staleAssetNamesList, getLocalNotifications, purchaseBillReminders } from "../src/lib/notifications.js";
+import { staleAssetNamesList, getLocalNotifications, purchaseBillReminders, isNotificationRead, markNotificationRead } from "../src/lib/notifications.js";
 
 test("Buying reminders use the unpaid balance and offer invoice review when the total is pending", function(){
   const today = "2026-11-03";
@@ -327,4 +327,18 @@ test("a property bill due within three days opens its Paid sheet; one the proper
       state.accounts.push({ name: "Agent Co", type: "agent" });
       assert.equal((changed(), getLocalNotifications()).filter(function(x){ return x.type === "duebill"; }).length, 0);
     });
+});
+
+test("read state is scoped per household, not shared browser-wide (T-17)", function(){
+  var keep = state;
+  try {
+    setState(Object.assign({}, state, { accounts: [{ name: "Everyday A", type: "everyday" }], scenarios: ["Renting"] }));
+    markNotificationRead("t17-bill-power");
+    assert.equal(isNotificationRead("t17-bill-power"), true);
+    setState(Object.assign({}, state, { accounts: [{ name: "Everyday B", type: "everyday" }], scenarios: ["Renting"] }));
+    assert.equal(isNotificationRead("t17-bill-power"), false, "another household's read must not leak in");
+    markNotificationRead("t17-bill-power");
+    setState(Object.assign({}, state, { accounts: [{ name: "Everyday A", type: "everyday" }], scenarios: ["Renting"] }));
+    assert.equal(isNotificationRead("t17-bill-power"), true, "the first household's read is still there");
+  } finally { setState(keep); }
 });

@@ -33,3 +33,14 @@ test("not known is said, never $0: nothing received, no cash balance, no plan, n
   const stressUnknown = standingFigures({ liquidity, hasLoans: true, stress: null }).find(x => x.key === "stress");
   assert.equal(stressUnknown.value, null);
 });
+
+test("a negative left is neutral while the pay that covers it is still to come (T-6)", function(){
+  const fig = month => standingFigures({ month })[0];
+  var beforePayday = fig({ left: -239, spent: 2617, planned: 6370, payStillToCome: 13276, label: "this month" });
+  assert.deepEqual([beforePayday.value, beforePayday.tone, beforePayday.sub],
+    [-239, "", "$2,617 of $6,370 spent · $13,276 pay still to come"]);
+  var short = fig({ left: -5000, spent: 8000, planned: 6370, payStillToCome: 1000, label: "this month" });
+  assert.equal(short.tone, "bad", "pay still to come, but not enough to cover it");
+  var missed = fig({ left: -239, spent: 2617, planned: 6370, payStillToCome: 0, label: "this month" });
+  assert.deepEqual([missed.tone, missed.sub], ["bad", "$2,617 of $6,370 spent"]);
+});

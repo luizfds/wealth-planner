@@ -30,7 +30,8 @@ function goalLine(g){
     else if(to && to.kind === "offset") bits.push("Kept in " + to.name + " instead, it would bring the loan's interest down.");
   }
   else {
-    if(g.neededMonthly != null) bits.push(money(g.neededMonthly) + "/mo needed to reach it by " + ym(g.by) + ".");
+    if(g.overdue) bits.push("Target date " + ym(g.by) + " has passed — " + money(g.left) + " still needed, now.");
+    else if(g.neededMonthly != null) bits.push(money(g.neededMonthly) + "/mo needed to reach it by " + ym(g.by) + ".");
     if(g.pace != null) bits.push("Balances have moved " + (g.pace >= 0 ? "+" : "") + money(g.pace) + "/mo over the last " + g.paceMonths + " months" + (g.projected ? " — at that pace, " + ym(g.projected + "-01") + "." : "."));
     else bits.push("Update the balances now and then to see the pace.");
   }
@@ -42,7 +43,10 @@ export function goalCardHtml(g, i, opts){
   opts = opts || {};
   var st = STATUS[g.status] || ["", ""];
   var open = !opts.compact && goalOpen[g.id];
-  var head = '<div class="sgl-head"><button type="button" class="sgl-name" data-goal-toggle="' + escapeAttr(g.id) + '"' + (opts.compact ? ' data-goal-go' : '') + ' aria-expanded="' + !!open + '">' + escapeAttr(g.name) + '</button>' +
+  // In compact mode (Today) the name navigates to Plan → Goals rather than expanding
+  // anything, so it carries no aria-expanded — the old value said whether the goal was open
+  // on a tab the user was not looking at.
+  var head = '<div class="sgl-head"><button type="button" class="sgl-name" data-goal-toggle="' + escapeAttr(g.id) + '"' + (opts.compact ? ' data-goal-go' : ' aria-expanded="' + !!open + '"') + '>' + escapeAttr(g.name) + '</button>' +
     '<span class="sgl-status ' + st[1] + '">' + st[0] + '</span></div>' +
     (g.tracked === false ? '<div class="sgl-amounts"><b>—</b><span>of ' + money(g.target) + (g.by ? ' by ' + ym(g.by) : '') + ' · not known yet</span></div><div class="sgl-bar is-unknown"></div>'
     : '<div class="sgl-amounts"><b>' + money(g.current) + '</b><span>of ' + money(g.target) + (g.by ? ' by ' + ym(g.by) : '') + ' · ' + (g.over > 0 && g.times >= 1.1 ? g.times + '× the target' : fmtPercent0.format(g.pct)) + '</span></div>' +

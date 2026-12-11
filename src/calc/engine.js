@@ -12,6 +12,7 @@ import {
 } from "./property.js";
 import { getTaxPeople, computePersonTax, annualSuperContributions, scenarioIncomeMonthly, scenarioIncomeRows, scenarioOneOffYearly, takeHomeAdjust, personTakeHomeParts } from "./tax.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
+import { daysBetween } from "../lib/calendar.js";
 import { dueAfterDays } from "./estimates.js";
 import { projectionRatios } from "./actuals.js";
 import { eventEffects } from "./lifeevents.js";
@@ -117,16 +118,17 @@ export function actualAssetGrowthLastMonth(){
 // backend), so this only surfaces on load/whenever the Dashboard re-renders.
 // v3.114.0: due on each kind's own rhythm (calc/estimates.js DUE_DAYS) — super about twice a year, a
 // car valued from its price never — not every asset every 30 days.
-export function staleAssets(){
-  var todayMs = Date.now();
-  var today = localDateStr();
+export function staleAssets(today){
+  today = today || localDateStr();
   var result = [];
   state.assets.forEach(function(a){
     var due = dueAfterDays(a, today);
     if(due == null) return;
     var hist = a.history;
     var lastDate = hist && hist.length ? hist[hist.length - 1].date : null;
-    var days = lastDate ? Math.floor((todayMs - new Date(lastDate + "T00:00:00").getTime()) / (24 * 60 * 60 * 1000)) : null;
+    // Calendar days, not 24-hour blocks: across Sydney's spring-forward the day is 23 hours,
+    // so the old ms arithmetic called a snapshot logged exactly `due` days ago one day fresh.
+    var days = lastDate ? daysBetween(today, lastDate) : null;
     // label (v3.32.1): two people's "Superannuation" were indistinguishable in the banner.
     if(days == null || days >= due) result.push({ what: a.what, label: a.person ? a.what + " — " + a.person : a.what, days: days });
   });
@@ -753,6 +755,25 @@ export function currentScenario(){
   return b && (state.scenarios || []).indexOf(b) !== -1 ? b : state.activeScenario;
 }
 
+// A manual Budget line that is the same payment as a computed mortgage row (a PPOR loan with
+// "Include repayment in Budget" on, and a "Mortgage" line typed into Budget): the totals used to
+// count both. Each match carries whether its amount is the computed one — only those are
+// dropped from the totals, and the line itself stays in the Budget editor to delete. The
+// Checks tab (health.js) warns about every name match, exact amount or not.
+var MORTGAGE_LINE_NAME = /mortgage|home\s*loan/i;
+export function duplicateMortgageLines(scenario){
+  var rows = homeMortgageBudgetRows(state, scenario);
+  if(!rows.length) return [];
+  return scenarioSharedItems(scenario, state).filter(function(l){
+    return l && MORTGAGE_LINE_NAME.test(l.what || "");
+  }).map(function(l){
+    var monthly = sumFieldForScenario([l], scenario, "monthly");
+    var computed = rows.map(function(r){ return sumField([r], "monthly"); });
+    return { line: l, monthly: monthly, computed: computed,
+      exact: computed.some(function(c){ return Math.abs(monthly - c) <= 1; }) };
+  });
+}
+
 export function scenarioTotals(scenario){
   // Per-scenario: an income row can carry the same scenarioOverrides map a shared expense can, and
   // a Gross row's override re-runs the whole tax computation (see scenarioIncomeMonthly). Before
@@ -764,7 +785,10 @@ export function scenarioTotals(scenario){
   // v3.195.0 (item 226): today's home lines (Budget, homeCost) count as the home's cost, not as other
   // spending — the total's the same, but the card's "Home cost" and Benchmarks' housing read $0 for the
   // household itself after its home moved into Budget (v3.172.0).
-  var sharedItems = scenarioSharedItems(scenario, state);
+  // A manual mortgage line that duplicates a computed row is counted once, through the
+  // computed row — see duplicateMortgageLines above.
+  var dupMortgageIds = duplicateMortgageLines(scenario).filter(function(d){ return d.exact; }).map(function(d){ return d.line.id; });
+  var sharedItems = scenarioSharedItems(scenario, state).filter(function(l){ return !l || dupMortgageIds.indexOf(l.id) === -1; });
   var sharedMonthly = sumFieldForScenario(sharedItems.filter(function(l){ return !(l && l.homeCost); }), scenario, "monthly");
   var homeMonthly = sumField(state.home[scenario], "monthly") + sumFieldForScenario(sharedItems.filter(function(l){ return l && l.homeCost; }), scenario, "monthly") +
     sumField(homeMortgageBudgetRows(state, scenario), "monthly");

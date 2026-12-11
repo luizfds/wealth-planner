@@ -47,3 +47,18 @@ test("the sheet lists every card, figure and Insights panel", function(){
   assert.ok(html.indexOf('data-ha-move="goals"') === -1);
   assert.ok(html.indexOf('data-ha-move="week"') === -1);
 });
+
+test("Payday plan, Purchase check and Planning suggestions can be hidden from Arrange (T-15)", function(){
+  ["payday", "purchase-check", "planning"].forEach(function(k){
+    var c = HOME_CARDS.find(function(x){ return x.key === k; });
+    assert.ok(c, k + " is a card");
+    assert.equal(c.group, "strip", "hide-only, like the other strips");
+  });
+  var l = normaliseLayout({ hidden: { planning: true } });
+  assert.deepEqual(l.hidden, { planning: true });
+  var html = homeArrangeHtml();
+  ["payday", "purchase-check", "planning"].forEach(function(k){
+    assert.ok(html.indexOf('data-ha-show="' + k + '"') !== -1, k + " has a show checkbox");
+    assert.ok(html.indexOf('data-ha-move="' + k + '"') === -1, k + " has no move buttons");
+  });
+});

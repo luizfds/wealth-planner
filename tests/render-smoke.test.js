@@ -3599,3 +3599,29 @@ test("setup: an unnamed payer is You, amounts read with commas; a transfer to an
   assert.equal(newTransferAccountName("Transfer from bonus saver"), "Bonus Saver");
   assert.equal(newTransferAccountName("INTERNET TRANSFER 12345"), "Other account");
 });
+
+// T-1: Today warns about the balance ahead when the rent lives in the home block — the
+// low-balance card used to read shared lines only, so it stayed silent while the account
+// went under on rent.
+test("Today: Balance ahead counts rent from the home block", async function(){
+  const { setState, migrateState } = await import("../src/state.js");
+  const { homeSummaryHtml } = await import("../src/components/home.js");
+  var keep = state;
+  try {
+    setState(migrateState({
+      scenarios: ["Renting"], baselineScenario: "Renting", scenarioModel: 2,
+      assets: [{ id: "c1", what: "Everyday", category: "Cash", amount: 5000, history: [{ date: "2026-12-11", value: 5000 }] }],
+      accounts: [{ id: "a1", name: "Everyday", type: "everyday", link: "asset:c1", buffer: 1000 }],
+      home: { Renting: [{ id: "rent", what: "Rent", amount: 620, freq: "Weekly", account: "Everyday" }] },
+      shared: [], transactions: [], incomeLog: [], income: []
+    }));
+    var rentId = state.home.Renting[0].id;
+    for(var d = new Date(2026, 8, 3); d <= new Date(2026, 11, 10); d.setDate(d.getDate() + 7)){
+      state.transactions.push({ date: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), what: "Rent", amount: 620, account: "Everyday", linkedExpenseId: rentId });
+    }
+    var html = homeSummaryHtml("2026-12-11", { netWorth: 5000, todos: [], know: false });
+    assert.match(html, /data-home-card="lowbal"/);
+    assert.match(html, /Everyday dips under \$1,000 on/);
+    assert.match(html, /lowest −\$3,060 on/);
+  } finally { setState(keep); }
+});

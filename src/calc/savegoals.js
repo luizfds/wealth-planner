@@ -68,8 +68,12 @@ export function goalStatus(goal, today, opts){
     : (surplus != null && surplus >= neededMonthly ? "possible" : "behind");
   // v3.146.0: past the target, by how much — `times` is how many targets' worth is there.
   var over = target > 0 && current > target ? round(current - target) : 0;
+  // A date already past with money still to save: monthsBetween clamps to 0, so neededMonthly
+  // is the whole amount left — it must be said as "needed now", never as a monthly rate by a
+  // date that has gone.
+  var overdue = !!(goal.by && goal.by < today && left > 0);
   return { id: goal.id, name: goal.name, target: round(target), current: round(current), left: round(left), pct: target > 0 ? Math.min(1, Math.max(0, current / target)) : 0,
-    over: over, times: target > 0 ? Math.round(current / target * 10) / 10 : null,
+    over: over, times: target > 0 ? Math.round(current / target * 10) / 10 : null, overdue: overdue,
     by: goal.by || "", months: months == null ? null : Math.round(months * 10) / 10, neededMonthly: neededMonthly == null ? null : round(neededMonthly),
     pace: pace == null ? null : round(pace), paceMonths: Math.round(span * 10) / 10, projected: projected, status: status, missing: missing, accounts: (goal.accounts || []).slice(),
     tracked: tracked };

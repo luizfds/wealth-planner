@@ -23,8 +23,8 @@ import { renderHealth } from "./health.js";
 import { renderDashboardStats, savingsWhyOpen, setSavingsWhyOpen } from "./dashboard.js";
 import { renderHomeSummary, weekView } from "./home.js";
 import { renderMonthReview, stepReviewMonth, reviewMonthShown, setReviewMonth, setReviewStep, dismissReviewIntro } from "./monthreview.js";
-import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage } from "./nav.js";
-import { renderGoalsTab } from "./savegoals.js";
+import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage, currentPageId } from "./nav.js";
+import { renderGoalsTab, goalOpen } from "./savegoals.js";
 import { chooseScenario, withUndo } from "./redraw.js";
 import { renameScenario, cloneScenario, deleteScenario, renderHomeBody, homeBlockCollapsed } from "./scenarios.js";
 import { renderPeopleTab } from "./people.js";
@@ -88,7 +88,8 @@ function renderBenchmarksOther(){
 }
 function renderHomeArrange(focusSel){
   homeArrangeRoot.innerHTML = homeArrangeOpen ? homeArrangeHtml() : "";
-  var f = homeArrangeOpen && homeArrangeRoot.querySelector(focusSel || "[data-ha-close]:not(.icon-btn)");
+  // Opens on the first control (the close button in the header), not Done at the bottom.
+  var f = homeArrangeOpen && homeArrangeRoot.querySelector(focusSel || "[data-ha-close]");
   if(f) f.focus({ preventScroll: !focusSel });
 }
 function openHomeArrange(){ var opener = document.activeElement; homeArrangeOpen = true; renderHomeArrange(); pushActiveOverlay(function(){ homeArrangeOpen = false; renderHomeArrange(); if(opener && opener.isConnected) opener.focus({ preventScroll: true }); }, false, document.getElementById("homeArrangeRoot")); }
@@ -331,9 +332,30 @@ export function wireHomeArrange(){
 export function wireHomeSummary(){
   wirePlanningSuggestions();
   wireCashShortfall(renderHomeSummary);
+  // A tab left open on Today past midnight kept yesterday's bills, month, week recap and
+  // badge. Re-render when the day has changed — on coming back to the tab, and once a minute
+  // while it stays open. Only while Today is showing: leaving and coming back re-renders
+  // through navigation anyway.
+  var homeDaySeen = localDateStr();
+  var rollHomeOverIfNewDay = function(){
+    var now = localDateStr();
+    if(now === homeDaySeen || currentPageId() !== "dashboard") return;
+    homeDaySeen = now;
+    renderHomeSummary(); renderNotifBadge();
+  };
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden) rollHomeOverIfNewDay(); });
+  setInterval(rollHomeOverIfNewDay, 60000);
   // ---------------- Home (v3.58.0): the summary's links and to-dos ----------------
   document.getElementById("homeSummary").addEventListener("click", function(e){
-    if(e.target.closest("[data-goal-go]")){ showPage("accounts"); return; }
+    // A goal's name goes where goals live — Plan → Goals, that goal open — the same place
+    // "All goals →" goes. It used to land on Bank accounts.
+    var goalGo = e.target.closest("[data-goal-go]");
+    if(goalGo){
+      var gid = goalGo.getAttribute("data-goal-toggle");
+      if(gid) goalOpen[gid] = true;
+      showPage("plan"); showPlanSubpage("goals", { replace: true }); renderGoalsTab();
+      return;
+    }
     // The glance: each figure is a way to its card — scrolled to, and focus on it so a keyboard carries on from there.
     var glance = e.target.closest("[data-glance-go]");
     if(glance){

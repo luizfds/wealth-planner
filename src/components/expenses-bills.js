@@ -18,8 +18,10 @@ export function renderBillsCalendar(){
   if(!el) return;
   var ym = selectedMonth();
   // v3.196.0: an automatic payment shows on its days, in place of a Budget line it stands for.
+  // Computed mortgage repayments are included too (T-4): the calendar is where a household
+  // looks for what's due, and the mortgage is its largest monthly outgoing.
   var today = localDateStr();
-  var data = billsForMonth(loggableBudgetLineItems(), state.transactions, ym, today, state);
+  var data = billsForMonth(budgetLineItems(), state.transactions, ym, today, state);
   data.autoPays = autoPaysForMonth(state, ym, today).filter(function(p){ return p.status !== "before"; });
   el.innerHTML = billsCalendarHtml(data, ym);
   renderSubscriptions(); // v3.179.0 (item 205)

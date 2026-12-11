@@ -21,6 +21,11 @@ export var HOME_CARDS = [
   { key: "goals", label: "Goals (under the cards)", group: "strip" },
   { key: "yearreview", label: "Year in review (once a year has finished)", group: "strip" },
   { key: "week", label: "Your week (expandable recap)", group: "strip" },
+  // These three sit outside the card grid, so they can be hidden, not moved — but until they
+  // were listed here at all, Arrange couldn't hide them.
+  { key: "payday", label: "Payday plan", group: "strip" },
+  { key: "purchase-check", label: "Purchase check", group: "strip" },
+  { key: "planning", label: "Planning suggestions", group: "strip" },
   { key: "savings", label: "Planned monthly surplus", group: "figures" },
   { key: "projected", label: "Projected net worth", group: "figures" },
   { key: "fi", label: "Financial independence", group: "figures" },

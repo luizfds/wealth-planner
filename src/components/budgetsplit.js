@@ -153,7 +153,9 @@ var REVIEW_GROUPS = [
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },
   { key: "tidy", title: "Tidy up", icon: "txreview", rowName: "tidy item" },
   { key: "suggestions", title: "Pip suggests", icon: "budgetsuggest", rowName: "suggestion" },
-  { key: "checks", title: "Checks", icon: "data", rowName: "check" }
+  // MO-19: these are notices worth knowing about, not checks to perform — "Checks" promised
+  // an action where there is only information.
+  { key: "checks", title: "Worth knowing", icon: "data", rowName: "notice" }
 ];
 var NOTICE_DESTINATIONS = new Map([
   ["budgetsuggest", ["historyBudgetCard", "Review spending suggestions"]],

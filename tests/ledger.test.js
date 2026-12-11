@@ -409,6 +409,19 @@ test("budgetCycleFor counts whole periods in the month for sub-monthly lines", f
   assert.equal(fn.target, 400);
   // A 31-day month still holds only four whole weeks.
   assert.equal(budgetCycleFor({ amount: 200, freq: "Weekly" }, [], "2026-08-08").target, 800);
+});
+
+test("MO-3: a weekly line counts its own weekday's occurrences in the month, not floor(days/7)", function(){
+  // December 2026 has five Tuesdays (1, 8, 15, 22, 29) and four Mondays.
+  var tue = [{ linkedExpenseId: "g", date: "2026-12-01", amount: 200 }];
+  var wk = budgetCycleFor({ id: "g", amount: 200, freq: "Weekly" }, tue, "2026-12-08");
+  assert.equal(wk.target, 1000, "five Tuesday payments, not four");
+  assert.equal(wk.label, "this month \u00d75");
+  var fn = budgetCycleFor({ id: "g", amount: 200, freq: "Fortnightly" }, tue, "2026-12-08");
+  assert.equal(fn.target, 600, "the 1st, 15th and 29th — fortnightly parity from the anchor");
+  // A Monday anchor in the same month still counts four.
+  var mon = [{ linkedExpenseId: "g", date: "2026-12-07", amount: 200 }];
+  assert.equal(budgetCycleFor({ id: "g", amount: 200, freq: "Weekly" }, mon, "2026-12-08").target, 800);
   // February 2026 (28 days) also holds exactly four.
   assert.equal(budgetCycleFor({ amount: 200, freq: "Weekly" }, [], "2026-02-10").target, 800);
 });

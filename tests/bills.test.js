@@ -15,6 +15,55 @@ test("occurrences keep the anchor's day, clamped to short months", function(){
   assert.deepEqual(occurrencesBetween("2026-10-20", "Monthly", "2026-08-01", "2026-08-31"), ["2026-08-20"], "steps backwards too");
 });
 
+test("MO-28: two payments, one late, do not re-anchor the due date", function(){
+  var items = [{ id: "phone", what: "Phone", amount: 50, freq: "Monthly" }];
+  var tx = [
+    { linkedExpenseId: "phone", date: "2026-11-10", amount: 50 },
+    { linkedExpenseId: "phone", date: "2026-12-17", amount: 50 }
+  ];
+  // A tie (one payment on the 10th, one on the 17th) goes to the earliest day, not the newest.
+  var jan = billsForMonth(items, tx, "2027-01", "2027-01-05");
+  assert.deepEqual(Object.keys(jan.days), ["2027-01-10"]);
+  var dec = billsForMonth(items, tx, "2026-12", "2026-12-20");
+  assert.deepEqual(Object.keys(dec.days), ["2026-12-10"]);
+});
+
+test("MO-7: a card repayment short of the cycle's charges is part-paid, and the remainder is the amount", function(){
+  var accounts = [{ name: "Everyday", type: "everyday" }, { name: "Card", type: "credit", statementStartDay: 12 }];
+  var tx = monthly(14, [40, 40, 40, 40, 40, 40, 40], "Card").map(function(t){ t.linkedExpenseId = "ph"; return t; })
+    .concat(weeklyShop().map(function(t){ t.linkedExpenseId = "gr"; t.account = "Card"; return t; }));
+  var transfers = [{ to: "Card", date: "2026-09-27", amount: 540 }];
+  var ps = cardPaymentsForMonth(accounts, tx, transfers, "2026-09", "2026-09-30", null, null);
+  assert.equal(ps.length, 1);
+  assert.equal(ps[0].charges, 580.15);
+  assert.equal(ps[0].logged, 540);
+  assert.equal(ps[0].amount, 40.15, "the still-owed remainder, not the transfer");
+  assert.equal(ps[0].paid, false);
+  assert.equal(ps[0].overdue, true);
+  // A transfer that does cover the cycle stays paid in full.
+  var full = cardPaymentsForMonth(accounts, tx, [{ to: "Card", date: "2026-09-27", amount: 600 }], "2026-09", "2026-09-30", null, null);
+  assert.equal(full[0].paid, true);
+  assert.equal(full[0].amount, 600);
+});
+
+test("MO-8: a card with charges but no repayment day is named, not folded as paid", function(){
+  var accounts = [{ name: "Everyday", type: "everyday" }, { name: "Card", type: "credit", statementStartDay: 12 }];
+  var tx = [{ linkedExpenseId: "g", date: "2026-09-05", amount: 120, account: "Card" }];
+  var r = billsForMonth([{ id: "g", what: "Groceries", amount: 200, freq: "Weekly" }], tx, "2026-09", "2026-09-30", { accounts: accounts, transfers: [] });
+  assert.deepEqual(r.cardsNoPayDay, [{ card: "Card", charges: 120 }]);
+  assert.equal(r.cardPayments.length, 0, "nothing is scheduled to pay it off");
+});
+
+test("MO-26: the computed mortgage has no fold entry — its select would silently do nothing", function(){
+  var items = [
+    { id: "m", what: "Home mortgage", amount: 3000, freq: "Monthly", computed: true, mortgageBudget: true, startDate: "2026-01-15" },
+    { id: "p", what: "Phone", amount: 50, freq: "Monthly" }
+  ];
+  var r = billsForMonth(items, [], "2026-09", "2026-09-30", {});
+  assert.deepEqual(r.kinds.map(function(k){ return k.id; }), ["p"]);
+  assert.deepEqual(Object.keys(r.days), ["2026-09-15"], "the mortgage still shows on the calendar");
+});
+
 test("a month's bills: paid when logged near the date, overdue when past and not, undated when never logged", function(){
   var items = [
     { id: "a", what: "Phone", amount: 50, freq: "Monthly" },
@@ -24,8 +73,10 @@ test("a month's bills: paid when logged near the date, overdue when past and not
   ];
   var tx = [{ linkedExpenseId: "a", date: "2026-09-03" }, { linkedExpenseId: "a", date: "2026-10-04" }, { linkedExpenseId: "b", date: "2026-10-02" }];
   var r = billsForMonth(items, tx, "2026-10", "2026-10-18");
-  assert.equal(r.days["2026-10-04"][0].what, "Phone");
-  assert.equal(r.days["2026-10-04"][0].paid, true);
+  // MO-28: two payments on different days tie, and the tie goes to the earliest day — the
+  // October occurrence is the 3rd (paid by the 4th's payment, within the window), not the 4th.
+  assert.equal(r.days["2026-10-03"][0].what, "Phone");
+  assert.equal(r.days["2026-10-03"][0].paid, true);
   assert.equal(r.days["2026-10-09"][0].overdue, true);
   assert.equal(r.days["2026-10-23"][0].overdue, false);
   assert.deepEqual(r.undated.map(function(u){ return u.what; }), ["Rates"]);
@@ -150,16 +201,22 @@ test("the calendar: spending budgets off the days, card bills grouped under the 
   assert.equal(r.days["2026-09-03"][0].card, "");
   assert.equal(r.directTotal, 150);
   assert.equal(r.cardTotal, 40);
-  assert.equal(r.cardPayments[0].amount, 540);
+  // MO-7: the 27 September transfer ($540) never covered the cycle's $580.15 of charges — it
+  // is part-paid, and the $40.15 still owed is the amount, not the transfer.
+  assert.equal(r.cardPayments[0].charges, 580.15);
+  assert.equal(r.cardPayments[0].logged, 540);
+  assert.equal(r.cardPayments[0].amount, 40.15);
+  assert.equal(r.cardPayments[0].paid, false);
   var html = billsCalendarHtml(r, "2026-09", "2026-09-30", { view: "calendar" });
-  assert.match(html, /bc-bill card-pay paid/);
+  assert.match(html, /bc-bill card-pay overdue" title="Card payment \$40 — part-paid, \$540 logged/);
   assert.match(html, /bc-bill on-card paid" title="Phone \$40 on the Card, paid with the 27 Oct repayment/);
   // November 2026: the list — the card's bills one folded row; spending budgets are Budget's, not here.
   var list = billsCalendarHtml(r, "2026-09", "2026-09-30", { view: "list" });
   assert.match(list, /From your accounts/);
   assert.match(list, /<details class="bc-card-fold"><summary>.*On the Card · 1 bill/);
   assert.doesNotMatch(list + html, /Spending budgets/);
-  assert.match(list, /Still to pay in September<\/span><b class="bc-hero-v">\$0<\/b>/);
+  // MO-7: September still owes the $40.15 remainder of the short repayment.
+  assert.match(list, /Still to pay in September<\/span><b class="bc-hero-v">\$40<\/b>/);
   assert.match(list, /\$690 paid so far/);
   assert.match(html, /data-bc-kind="gr"[^>]*>.*?<option value="" selected>Auto \(spending\)/);
 });
@@ -240,7 +297,9 @@ test("upcoming bills leave out ended lines, spending budgets, bills on a card an
   var accounts = [{ name: "Everyday", type: "everyday" }, { name: "Card", type: "credit", statementStartDay: 12 }];
   var transfers = [{ to: "Card", date: "2026-08-27", amount: 610 }, { to: "Card", date: "2026-09-27", amount: 540 }];
   var up = upcomingBills(items, tx, "2026-10-20", 14, { accounts: accounts, transfers: transfers });
-  assert.deepEqual(up.map(function(b){ return b.what + "@" + b.due; }), ["Card payment@2026-10-27", "Internet@2026-10-29"]);
+  // MO-7: the August ($610 of $1,142.60) and September ($540 of $580.15) repayments were both
+  // short, so their remainders are still owed and stay in the list — they used to read paid.
+  assert.deepEqual(up.map(function(b){ return b.what + "@" + b.due; }), ["Card payment@2026-08-27", "Card payment@2026-09-27", "Card payment@2026-10-27", "Internet@2026-10-29"]);
   assert.equal(billLineStatus(items[1], tx, "2026-10-20"), "ended");
   assert.equal(billLineStatus(items[2], tx, "2026-10-20"), "stopped");
   assert.equal(billLineStatus(items[4], tx, "2026-10-20"), "spending");

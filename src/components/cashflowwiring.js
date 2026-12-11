@@ -26,7 +26,8 @@ import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/fo
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { state, persist, commit, genId, onPendingWork, storageWriteProblem } from "../state.js";
-import { billsView } from "./cashflow.js";
+import { billsView, transferForm } from "./cashflow.js";
+import { setBillOccurrenceDismissed } from "../calc/bills.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
@@ -47,6 +48,7 @@ import { recalcComputedItems } from "../calc/engine.js";
 import { appendHistorySnapshot } from "../calc/ledger.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { renderCards, renderDetail } from "./dashboard.js";
+import { showPage, showExpensesSubpage } from "./nav.js";
 import { modernSharedRowOpen } from "./expenses-lines.js";
 import { renderSharedGroups, openScenarioOverridePanel } from "./expenses-budget.js";
 import { personBreakdownHtml, renderIncomeGroups, patchOpenRowBreakdowns, patchIncomeGroupTotals, patchSyntheticIncomeRows, patchIncomeAfterTax, patchIncomeSuperNotes, modernIncomeRowOpen } from "./income.js";
@@ -126,7 +128,14 @@ defineRowAction("[data-pay-change]", function(payChangeBtn){
   var dateEl = pWrap && pWrap.querySelector(".pay-change-date");
   var newAmount = amountEl ? parseFloat(amountEl.value) : NaN;
   if(!pItem || isNaN(newAmount)){ showToast("Enter the new amount first."); return; }
+  // MO-13: a negative amount was accepted and written straight onto the row.
+  if(newAmount < 0){ showToast("The new amount can't be negative."); return; }
   var effectiveFrom = (dateEl && dateEl.value) || undefined;
+  // MO-13: the date used to be a label on a change that applied immediately, whatever it said —
+  // a rise dated next February inflated every current figure from the day it was recorded, and
+  // there is no staging to apply it later (history is a record, nothing reads it as the amount).
+  // A future date is refused instead: record the change on or after the day it takes effect.
+  if(effectiveFrom && effectiveFrom > localDateStr()){ showToast("That date is in the future — record the change on or after " + fmtDate(effectiveFrom) + ", so today's figures stay as they are until then."); return; }
   var previousAmount = Number(pItem.amount) || 0;
   if(!Array.isArray(pItem.history)) pItem.history = [];
   // Seed the history with what it was *before* this change, so a first-ever recorded rise
@@ -456,7 +465,9 @@ function submitReceived(){
   var amountEl = document.getElementById("rcvAmount");
   var amount = parseAmountInput(amountEl.value || amountEl.placeholder);
   if(!(amount > 0)){ amountEl.focus(); showToast("Type the amount that arrived"); return; }
-  var rec = logIncomeReceived({ target: receivedSheet.target, amount: amount, date: document.getElementById("rcvDate").value, what: document.getElementById("rcvNote").value });
+  // MO-14: the franking credit travels with a payout log (the field only exists for those).
+  var creditEl = document.getElementById("rcvCredit");
+  var rec = logIncomeReceived({ target: receivedSheet.target, amount: amount, date: document.getElementById("rcvDate").value, what: document.getElementById("rcvNote").value, credit: creditEl ? Number(creditEl.value) || 0 : 0 });
   if(!rec){ showToast("Pick what it was"); return; }
   requestCloseActiveOverlay();
   afterReceivedChange();
@@ -587,6 +598,36 @@ export function wireCashflowSheets(){
     var paid = e.target.closest && e.target.closest("[data-bill-paid]");
     if(paid){ e.preventDefault(); openBillPaidSheet(paid); }
   });
+  // MO-8: the Bills prompt for a card with no repayment day — Accounts is where the day is set.
+  document.addEventListener("click", function(e){
+    if(e.target.closest && e.target.closest("[data-goto-accounts]")) showPage("accounts");
+  });
+  // MO-11: "Confirm" on a "to confirm" auto-pay row — the same dialog the bell opens.
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest && e.target.closest("[data-ap-confirm]");
+    if(!btn) return;
+    openAutoPayConfirmation(btn.getAttribute("data-ap-confirm"), btn.getAttribute("data-ap-date"), btn);
+  });
+  // MO-12: "Log repayment" on an unpaid card row — the transfer form, pre-filled with this
+  // card, the amount still owed and where it usually comes from. Same shape as the quick
+  // action's openPayCard, but for the row's card and remainder rather than the first card.
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest && e.target.closest("[data-log-card-repayment]");
+    if(!btn) return;
+    var card = btn.getAttribute("data-log-card-repayment");
+    showPage("expenses", { replace: true });
+    showExpensesSubpage("transactions", { replace: true });
+    // Deferred like runQuickAction: the page render has to settle before the form exists.
+    setTimeout(function(){
+      transferForm.open = true;
+      transferForm.preset = { from: btn.getAttribute("data-repay-from") || "", to: card, amount: Number(btn.getAttribute("data-repay-amount")) || 0, what: card + " repayment" };
+      renderTransactions();
+      transferForm.preset = null;
+      var f = document.querySelector('#transactionsTable [data-tf="amount"]');
+      if(f) f.scrollIntoView({ block: "center" });
+      focusOnOpen(f, document.querySelector("#transactionsTable [data-tf-cancel]"), { preventScroll: true });
+    }, 240);
+  });
   document.getElementById("expenseReviewRoot").addEventListener("click", function(e){
     if(e.target.closest("[data-review-close]") || e.target === e.target.closest("[data-review-backdrop]")){
       requestCloseActiveOverlay();
@@ -681,6 +722,9 @@ export function wireCashflowSheets(){
         quickLog.propertyMode = false;
         if(quickLog.projectId !== eventId){ quickLog.eventItemId = ""; quickLog.share = false; }
         quickLog.projectId = eventId;
+        // MO-6: an explicit "No, everyday" tap on the trip question — and only that tap —
+        // records the trip as answered-no, so the submit can stamp tripNo for it.
+        if(choice.hasAttribute("data-event-answer") && !eventId && choice.dataset.tripNo) quickLog.tripNo = choice.dataset.tripNo;
         setQuickLogLink(lineId);
         renderQuickLogSheet();
       });
@@ -872,7 +916,17 @@ export function wireCashflowSheets(){
     if(e.target.closest("[data-rcv-submit]")) submitReceived();
   });
   document.getElementById("receivedRoot").addEventListener("keydown", function(e){
-    if(e.key === "Enter" && (e.target.id === "rcvAmount" || e.target.id === "rcvNote")){ e.preventDefault(); submitReceived(); }
+    if(e.key === "Enter" && (e.target.id === "rcvAmount" || e.target.id === "rcvNote" || e.target.id === "rcvCredit")){ e.preventDefault(); submitReceived(); }
+  });
+  // MO-14: typing the cash fills the credit at the holding's usual rate — until the user types
+  // a credit of their own, after which their figure stands and no longer follows the cash.
+  document.getElementById("receivedRoot").addEventListener("input", function(e){
+    if(e.target.id !== "rcvAmount") return;
+    var creditEl = document.getElementById("rcvCredit");
+    if(!creditEl || creditEl.value !== "" || !creditEl.getAttribute("data-credit-ratio")) return;
+    var ratio = Number(creditEl.getAttribute("data-credit-ratio")) || 0;
+    var cash = Number(e.target.value) || 0;
+    if(cash > 0) creditEl.value = (Math.round(cash * ratio * 100) / 100).toFixed(2);
   });
   document.addEventListener("keydown", function(e){
     if(e.key === "Escape" && document.querySelector("[data-rcv-backdrop]")) requestCloseActiveOverlay();
@@ -880,6 +934,22 @@ export function wireCashflowSheets(){
 }
 
 export function wireBillsCalendar(){
+  // MO-29: "Dismiss" on an overdue Bills row — the same dismissal the Catch-up panel offers,
+  // with the same undo. The key is the line id + due date, as the calendar reads it.
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest && e.target.closest("[data-bill-dismiss]");
+    if(!btn) return;
+    var key = btn.getAttribute("data-bill-dismiss");
+    var save = function(dismissed){
+      var rollback = setBillOccurrenceDismissed(state, key, dismissed);
+      var saved = true;
+      commit(["dismissedBillOccurrences"], { rollback: function(){ rollback(); saved = false; } });
+      return saved;
+    };
+    if(!save(true)){ showToast("Could not dismiss this reminder"); return; }
+    renderBillsCalendar();
+    showUndoToast("Reminder dismissed", function(){ if(save(false)) renderBillsCalendar(); else showToast("Could not restore this reminder"); });
+  });
   // v3.83.0: Bills calendar — a line is a bill or a spending budget (auto, or set here).
   document.addEventListener("change", function(e){
     if(!e.target.matches || !e.target.matches("[data-bc-kind]")) return;
@@ -919,7 +989,10 @@ export function wireForecast(){
     var k = e.target.getAttribute && e.target.getAttribute("data-sub-cancel");
     if(k == null) return;
     if(e.target.value) subNote(k).cancelBy = e.target.value; else { subNote(k); delete state.subscriptionNotes[k].cancelBy; tidySubNote(k); }
-    persist(); renderNotifBadge();
+    // MO-27: the row itself shows the date, so it needs the same re-render the ignore
+    // handler below it already does — without it the picked date only appeared on the next
+    // visit, while the toast claimed it was set.
+    persist(); renderSubscriptions(); renderNotifBadge();
     showToast(e.target.value ? "A reminder comes a week before " + fmtDate(e.target.value) : "Cancel-by date cleared");
   });
   document.addEventListener("click", function(e){

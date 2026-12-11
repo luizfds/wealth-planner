@@ -73,7 +73,10 @@ export function lineMatchesFilter(item, needle, loggedTerms){
 // the lines you log most often are by definition the ones you logged most recently.
 
 export function openQuickLog(projectId, itemId, payment, receipt){
-  quickLog = { projectId: typeof projectId === "string" ? projectId : null, linkedId: null, dateOpen: false, showAllChips: false, chipFilter: "", sign: 1, refundOf: null, tripYes: true };
+  // MO-6: tripYes used to sit here as a "Yes is the default" that nothing ever read — the
+  // submit stamped tripNo instead. The answer state is now quickLog.tripNo (the trip id the
+  // user tapped "No, everyday" for), set by the trip question's No button.
+  quickLog = { projectId: typeof projectId === "string" ? projectId : null, linkedId: null, dateOpen: false, showAllChips: false, chipFilter: "", sign: 1, refundOf: null, tripNo: null };
   if(payment) Object.assign(quickLog, { propertyMode:true, propertyId:payment.id, costId:payment.cost, accountId:payment.accountId, dateOpen:true, payment });
   if(receipt) Object.assign(quickLog, { receipt, date:receipt.details.date || localDateStr(), dateOpen:true });
   var event = eventBudget(state, quickLog.projectId);
@@ -134,7 +137,9 @@ export function quickLogTripHtml(dateStr){
   if(quickLog.projectId !== null || !suggested || quickLog.linkedId) return "";
   return '<div class="qlog-trip"><b>Part of ' + escapeAttr(suggested.name) + '?</b><div class="qlog-trip-acts">' +
     '<button type="button" class="btn btn-sm" data-event-answer="' + escapeAttr(suggested.id) + '">Yes, this event</button>' +
-    '<button type="button" class="btn btn-sm" data-event-answer="">No, everyday</button></div><small>' + escapeAttr(eventFundingHint(suggested.id,dateStr)) + '</small></div>';
+    // MO-6: the trip id rides on the No button so the submit can tell an explicit "No" from
+    // never having been asked — only the former may stamp tripNo.
+    '<button type="button" class="btn btn-sm" data-event-answer="" data-trip-no="' + escapeAttr(suggested.id) + '">No, everyday</button></div><small>' + escapeAttr(eventFundingHint(suggested.id,dateStr)) + '</small></div>';
 }
 
 function eventFundingHint(id,dateStr){
@@ -256,11 +261,20 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
   // Which purchase this undoes, if the user picked one from quickLogRefundChipsHtml's list —
   // display/traceability only (see transactionSummaryText), never required, so guarded on Refund
   // mode rather than trusted to have been cleared by every path that could get here.
-  if(quickLog.sign < 0 && quickLog.refundOf) t.refundOf = quickLog.refundOf;
+  // MO-23: a refund of a trip purchase carries the trip link too, so it nets against the trip
+  // even though refunds never get the trip question (and land after the trip ends).
+  if(quickLog.sign < 0 && quickLog.refundOf){
+    t.refundOf = quickLog.refundOf;
+    var refunded = state.transactions.find(function(x){ return x.id === quickLog.refundOf; });
+    if(refunded && refunded.trip) t.trip = refunded.trip;
+  }
   var trip = quickLogTrip(t.date);
   var sharedEvent = sharedEventForTransaction(state, t);
   var eventId = sharedEvent?.id || quickLog.projectId;
-  if(trip && !eventId) answerTrip(t, trip, false);
+  // MO-6: only an explicit "No, everyday" tap stamps tripNo. When the question was never
+  // shown (a line was picked) or never answered, both trip/tripNo stay unset so the purchase
+  // surfaces in the trip's "purchases to confirm" list instead of being silently filed away.
+  if(trip && !eventId && quickLog.tripNo === trip.id) answerTrip(t, trip, false);
   if(eventId && fileProject(state, t, eventId)){
     var original = sharedEvent && state.transactions.find(row => row.id === t.refundOf);
     var itemId = original?.eventItemId || quickLog.eventItemId;

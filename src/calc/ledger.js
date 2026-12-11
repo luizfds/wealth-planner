@@ -529,6 +529,28 @@ export function budgetCycleFor(item, transactions, todayStr){
   if(freq === "Weekly" || freq === "Fortnightly"){
     var win = monthWindow(today);
     var count = wholePeriodsInMonth(today, freq === "Weekly" ? 7 : 14);
+    // MO-3: the count is a property of the month AND the anchor weekday, not of the month
+    // alone — December 2026 has 5 Tuesdays, so a Tuesday weekly line is paid 5 times, not
+    // 4, and the row read "$287 over" while exactly on plan. Count the anchor weekday's
+    // occurrences in the month (fortnightly: only the ones on the anchor's fortnight). The
+    // anchor is the last logged date, as resolvedDueMonth does; with no anchor the old
+    // whole-periods count stands.
+    var anchorDate = lastKnownDateFor(item, transactions);
+    if(anchorDate){
+      var ad = new Date(anchorDate + "T00:00:00");
+      if(!isNaN(ad.getTime())){
+        var stepDays = freq === "Weekly" ? 7 : 14, n = 0;
+        var cursor = new Date(win.start + "T00:00:00"), monthEnd = new Date(win.end + "T00:00:00");
+        while(cursor <= monthEnd){
+          if(cursor.getDay() === ad.getDay()){
+            var diffDays = Math.round((cursor.getTime() - ad.getTime()) / 86400000);
+            if(stepDays === 7 || ((diffDays % 14) + 14) % 14 === 0) n++;
+          }
+          cursor.setDate(cursor.getDate() + 1);
+        }
+        if(n > 0) count = n;
+      }
+    }
     // The count goes in the label because the target it produces ($250 x 4 = $1,000) deliberately
     // differs from the smoothed "/mo" figure shown right beside it on the row ($1,083.33, i.e.
     // x 52/12). Both are correct — one is this month's actual payments, the other the long-run

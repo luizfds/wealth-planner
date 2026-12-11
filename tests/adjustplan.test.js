@@ -33,6 +33,13 @@ test("typicalMonthly: the last 12 full months, or fewer for a line that started 
   assert.deepEqual([fee.monthly, fee.months, fee.monthsSpent], [0, 12, 0]);
 });
 
+test("MO-5: an infrequent line's first payment month does not shrink the 12-month window", () => {
+  // A yearly $780 rego first paid in March 2026 reads as $780/12 = $65/mo, not $780/9 = $87.
+  var rego = { id: "rego", what: "Car rego", amount: 780, freq: "Yearly", startDate: "2026-01-15" };
+  var t = typicalMonthly(rego, [{ id: "r1", linkedExpenseId: "rego", date: "2026-03-10", amount: 780 }], TODAY, 65);
+  assert.deepEqual([t.monthly, t.months], [65, 12]);
+});
+
 test("adjustRows: furthest first, far only when it matters, the amount in the line's own frequency", () => {
   const rows = adjustRows(lines(), txs(), TODAY);
   assert.deepEqual(rows.map(r => r.id), ["shop", "fee", "food", "new"], "ended and worked-out lines are left out");

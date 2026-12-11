@@ -351,12 +351,28 @@ export function propertySuggestions(st, today, ok){
   // A shop linked to an investment's line before: its next visits probably are too.
   var shopLine = {};
   ((st.transactions) || []).forEach(function(t){ if(t && t.linkedExpenseId && cache.ip[t.linkedExpenseId]){ var k = merchantKey(t); if(k) (shopLine[k] = shopLine[k] || {})[t.linkedExpenseId] = ((shopLine[k] || {})[t.linkedExpenseId] || 0) + 1; } });
+  // MO-2: how the merchant is actually filed. A shop filed mostly on household budget lines
+  // (rent paid to "Example Realty", car insurance with "Steady Insurance") is not a property
+  // cost just because the address shares a word or it was once linked to an IP line — the
+  // majority filing is the evidence, and the minority history was flooding the inbox (32 of
+  // 35 items on the demo household). A single household filing doesn't block a suggestion;
+  // two or more, outnumbering the IP filings, does.
+  var merchantFiled = {};
+  ((st.transactions) || []).forEach(function(t){
+    if(!t || !t.linkedExpenseId) return;
+    var k = merchantKey(t);
+    if(!k) return;
+    var f = merchantFiled[k] || (merchantFiled[k] = { ip: 0, other: 0 });
+    if(cache.ip[t.linkedExpenseId]) f.ip++; else f.other++;
+  });
   var since = addDays(today, -180);
   ((st.transactions) || []).forEach(function(t, i){
     if(!t || !t.date || t.date < since || t.forProperty || t.project || t.trip || num(t.amount) <= 0) return;
     if(t.linkedExpenseId && (cache.ip[t.linkedExpenseId] || cache.home[t.linkedExpenseId])) return;
     var key = "inbox:prop|" + (t.id || i);
     if(ok[key]) return;
+    var filed = merchantFiled[merchantKey(t)];
+    if(filed && filed.other >= 2 && filed.other > filed.ip) return;
     var text = (t.what || "") + " " + (t.description || ""), cat = lower(t.category);
     var hit = null;
     targets.forEach(function(x){

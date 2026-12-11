@@ -12,7 +12,7 @@ import { fieldHtml, switchHtml } from "../lib/field.js";
 import { showToast } from "../lib/toast.js";
 
 import { addTrip, updateTrip } from "../calc/trips.js";
-import { budgetLineOptgroupsHtml, transactionAccount } from "./expenses-lines.js";
+import { budgetLineItems, budgetLineOptgroupsHtml, transactionAccount } from "./expenses-lines.js";
 
 var editing = null;
 var money = function(n){ return fmtCurrency2.format(n); };
@@ -35,7 +35,13 @@ function editor(p){
   return '<form class="trip-form" data-furnishing><h2 class="section-title">' + (p.id ? "Edit budget" : "Add budget") + '</h2><div class="trip-form-grid">' +
     field("name", "Event name", p.name, "text", "required") +
     field("budget","Budget ($, optional)",p.budget,"number",'min="0" step="0.01"') +
-    (p.id && !p.lineId ? '<p>Paid from savings</p>' : '<label class="field-label">Paid from<select class="field-control" name="lineId">' + (p.id ? "" : '<option value="">Savings</option>') + budgetLineOptgroupsHtml(p.lineId || "") + '</select></label>') +
+    (p.id && !p.lineId ? '<p>Paid from savings</p>' : '<label class="field-label">Paid from<select class="field-control" name="lineId">' + (p.id ? "" : '<option value="">Savings</option>') +
+      // MO-24: when the trip's budget line was deleted, no option is selected and the browser
+      // silently defaults to the first line — saving re-files the trip there. Keep the stored
+      // line as an explicit (visibly deleted) option, so saving without touching the select
+      // keeps the trip where it was instead of moving it.
+      (p.id && p.lineId && !budgetLineItems().some(function(l){ return l.id === p.lineId; }) ? '<option value="' + escapeAttr(p.lineId) + '" selected>— Deleted budget line —</option>' : '') +
+      budgetLineOptgroupsHtml(p.lineId || "") + '</select></label>') +
     '</div>' + switchHtml({ id:"eventSplitWithFriends", label:"Split with friends", checked:p.splitWithFriends === true,
       sub:sharingInUse ? "This event has saved splits or repayments." : "Add people, share purchases and track repayments.",
       attrs:sharingInUse ? { disabled:"disabled" } : undefined }) +
@@ -205,7 +211,11 @@ export function wireFurnishing(body, redraw){
       form.elements.to.setCustomValidity("End date must follow the start date."); form.elements.to.reportValidity(); return;
     }
     values.splitWithFriends = form.querySelector("#eventSplitWithFriends").checked || hasSharedActivity(state, editing);
-    if(values.lineId){
+    // MO-25: route by where the thing being edited actually lives, not by whether a line is
+    // set — a line-less trip edited here used to fall through to the projects branch below,
+    // which created a phantom savings event and left the trip itself unedited.
+    var existingTrip = editing !== "new" && (state.trips || []).some(function(t){ return t.id === editing; });
+    if(values.lineId || existingTrip){
       var event = editing === "new" ? addTrip(state, values, function(){ return genId("trip"); }) : updateTrip(state, editing, values);
       event.purchaseId = values.purchaseId;
       editing = null;

@@ -130,6 +130,11 @@ export function strays(transactions, lines, opts){
     var label = bestLabel(g.rows);
     lineIds.slice(1).forEach(function(lid){
       var few = g.byLine[lid];
+      // MO-17: one merchant can legitimately serve two lines (same insurer for the car and
+      // for an investment property). A few payments on a property expense line are not a slip
+      // onto the majority line — and the property suggester says the opposite about the same
+      // merchant, so the two tools contradicted each other in one inbox.
+      if(byId[lid] && (byId[lid].propertyId || byId[lid].claimProperty)) return;
       if(few.length > STRAY_MAX || ok[key + "|" + lid] || namedFor(lid, key)) return;
       // What someone typed for these, where it isn't the bank's shop: "The Bakery" on a purchase the bank calls a gym —
       // the card says so, so a stray that isn't a slip isn't moved as one.

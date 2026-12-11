@@ -132,10 +132,16 @@ function scheduledMortgageLines(){
   return settlementCommitments(state, localDateStr()).flatMap((commitment, idx) => {
     if(!(commitment.figures.borrowed > 0)) return [];
     const amount = purchaseRepaymentEstimate(commitment);
+    // MO-20: this row is the mortgage on the purchase actually in progress — it is not the
+    // active scenario's purchase config, and hiding it in Renting would hide a real commitment
+    // while scoping it to the config would quote a different purchase's figure (the demo's
+    // in-progress 2 Sample Rd is $3,490.53/mo; "Buy a house" config implies ~$5,575). So it
+    // stays in every scenario and says so: the purchase in progress, from its settlement date.
     return [{ idx, section: "buying-mortgages", item: {
       id: "buying-mortgage:" + commitment.purchase.id, what: commitment.name + " mortgage",
       amount, freq: "Monthly", propertyId: commitment.purchase.id, computed: true, mortgageBudget: true,
-      buying: true, startDate: mortgageBudgetStart(commitment.date)
+      buying: true, startDate: mortgageBudgetStart(commitment.date),
+      computedNote: "auto: the purchase in progress — from settlement " + fmtDate(commitment.date, { year: true }) + ". It applies whatever the scenario; a scenario's own purchase config is a separate what-if."
     } }];
   });
 }

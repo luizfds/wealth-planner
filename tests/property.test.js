@@ -8,7 +8,8 @@ import {
   propertyCapitalGain, propertyYieldOnCost, propertyLVR, propertyNetLVR, propertiesTotalValue,
   propertiesTotalMortgageBalance, propertiesNetCashFlowMonthly, propertiesWeightedGrossYield,
   scenarioInflatableHomeItems, scenarioInflatableMonthly,
-  propertyOwnershipPct, propertyOwnershipTotal, ipOwnershipMismatches, personIpResultAnnual
+  propertyOwnershipPct, propertyOwnershipTotal, ipOwnershipMismatches, personIpResultAnnual,
+  loanRepaymentAccount, homeMortgageBudgetRows
 } from "../src/calc/property.js";
 import { STAMP_DUTY_BRACKETS, FHB_RULES } from "../src/constants.js";
 import { state } from "../src/state.js";
@@ -606,4 +607,31 @@ test("LVR net of offset: each loan less what its offset holds, never below nothi
   assert.equal(propertyLVR(p), 0.75);
   assert.equal(propertyNetLVR(p), 0.5);
   assert.equal(propertyNetLVR({ value: 0, loans: [] }), null);
+});
+
+// MO-9/MO-10: a loan repayment is charged to its linked offset account, and the PPOR
+// mortgage row carries that account so the by-account panel can show it.
+test("loanRepaymentAccount: the linked offset, else the transfer trail, else nothing", function(){
+  var loan = { id: "ip-loan", what: "IP loan", rate: 6, termYears: 30, balance: 500000 };
+  var st = {
+    accounts: [
+      { name: "Everyday", type: "everyday" },
+      { name: "Offset", type: "offset", link: "offset:ip-loan" },
+      { name: "IP loan", type: "loan", link: "loan:ip-loan" }
+    ],
+    transfers: [{ from: "Everyday", to: "IP loan", date: "2026-11-01", amount: 2000 }],
+    properties: [
+      { id: "ppor", what: "1 Home St", kind: "PPOR", loans: [{ id: "ppor-loan", what: "Home loan", rate: 6, termYears: 30, balance: 600000, budgetRepayment: true, settlementDate: "2025-01-15" }] }
+    ]
+  };
+  assert.equal(loanRepaymentAccount(loan, st), "Offset", "the linked offset account wins over the transfer trail");
+  var noOffset = Object.assign({}, st, { accounts: st.accounts.filter(function(a){ return a.link !== "offset:ip-loan"; }) });
+  assert.equal(loanRepaymentAccount(loan, noOffset), "Everyday", "else the most recent transfer into the loan account names the source");
+  assert.equal(loanRepaymentAccount(loan, { accounts: [], transfers: [] }), "", "with no trail it says nothing rather than guessing");
+  var st3 = Object.assign({}, st, { accounts: [{ name: "Home Offset", type: "offset", link: "offset:ppor-loan" }] });
+  var rows = homeMortgageBudgetRows(st3, null);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].what, "1 Home St mortgage");
+  assert.equal(Math.round(rows[0].amount * 100) / 100, 3597.3);
+  assert.equal(rows[0].account, "Home Offset");
 });

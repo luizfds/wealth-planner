@@ -382,6 +382,21 @@ test("the app suggests a link: a purchase word in the purchase's dates, the addr
   assert.equal(propertySuggestions(st, "2026-11-23", {}).some(x => x.t.id === "old"), false);
 });
 
+test("MO-2: a merchant mostly filed on a household line is never suggested for a property", function(){
+  var st = household();
+  // FIXIT PLUMBING is already on the investment twice and on Groceries once; two more
+  // household filings make the household the majority — the next visit is an ordinary
+  // shop, not a property lead, and the Groceries visit stops being suggested too.
+  st.transactions.push(
+    { id: "t8", date: "2026-11-12", amount: 150, what: "FIXIT PLUMBING", linkedExpenseId: "groc" },
+    { id: "t9", date: "2026-11-15", amount: 90, what: "FIXIT PLUMBING", linkedExpenseId: "groc" },
+    { id: "t10", date: "2026-11-20", amount: 210, what: "FIXIT PLUMBING" }
+  );
+  var s = propertySuggestions(st, "2026-11-23", {});
+  assert.equal(s.some(function(x){ return x.t.id === "t10"; }), false);
+  assert.equal(s.some(function(x){ return x.t.id === "t6"; }), false);
+});
+
 test("a rates line with a home and an investment is asked about once", function(){
   var st = household();
   var s = lineSuggestions(st, {});

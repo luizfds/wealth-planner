@@ -275,6 +275,11 @@ html[data-mode="simple"] [data-level="advanced"]:not([data-shown]){ display:none
   color: var(--brass-strong); font:inherit; font-size:var(--fs-xs); font-weight:600; cursor:pointer; align-self:center; }
 .home-bill-paid:hover, .bc-list-paid:hover{ background: var(--brass-wash); }
 .home-bill-paid:focus-visible, .bc-list-paid:focus-visible{ outline:none; box-shadow: var(--focus-ring); }
+/* MO-29: "Dismiss" on an overdue bill (Money → Bills) — the quiet sibling of Paid. */
+.bc-list-dismiss{ min-height:44px; padding:0 12px; border-radius:100px; border:1px solid transparent; background: transparent;
+  color: var(--ink-soft); font:inherit; font-size:var(--fs-xs); font-weight:600; cursor:pointer; align-self:center; }
+.bc-list-dismiss:hover{ background: var(--paper); border-color: var(--border); }
+.bc-list-dismiss:focus-visible{ outline:none; box-shadow: var(--focus-ring); }
 .bc-confirm-account{ display:flex; flex-direction:column; gap:4px; margin:10px 0 0; font-size:var(--fs-sm); }
 .bc-confirm-list.is-single .bc-confirm-check{ display:none; }
 

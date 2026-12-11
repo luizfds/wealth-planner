@@ -3816,9 +3816,18 @@ const JOURNEYS = {
         await go(page, 'more'); await page.locator('#moreList [data-more-go="backup"]').click();
         await page.waitForFunction(() => location.pathname === '/settings/preferences');
       } else {
+        // The Today badge renders in a "later" pass (renderChecksBadge), so let the
+        // nav settle before reading it: this read raced the badge twice (CI + once
+        // locally in-shard) and passed on re-run both times.
+        await settle(page);
         const side = await page.locator('.app-nav > .nav-item, .nav-group, .nav-group-items .nav-item').allInnerTexts();
-        check(side.map(t => t.trim()).join() === 'Today,Money,Accounts,Plan,MORE,Tax,Reports,Calculators,Settings,Backup & sync' ||
-          side.map(t => t.trim()).join() === 'Today,Money,Accounts,Plan,More,Tax,Reports,Calculators,Settings,Backup & sync', 'the sidebar reads ' + side.join());
+        // MO-7: the Today tab carries a "!" badge when something in Needs you is urgent — the short
+        // card payment now surfaces as not-logged — so its label reads "Today!" (the badge's text
+        // lands on its own line in innerText). The badge is aria-hidden; the navigation itself
+        // is unchanged.
+        const sideText = side.map(t => t.trim().replace(/^Today\s*!$/, 'Today')).join();
+        check(sideText === 'Today,Money,Accounts,Plan,MORE,Tax,Reports,Calculators,Settings,Backup & sync' ||
+          sideText === 'Today,Money,Accounts,Plan,More,Tax,Reports,Calculators,Settings,Backup & sync', 'the sidebar reads ' + side.join());
         await page.locator('.nav-item[data-page="tax"]').click(); await page.waitForFunction(() => location.pathname.indexOf('/tax/') === 0);
         check((await shown()).lit.join() === 'Tax', 'the sidebar does not light Tax');
       }
@@ -4936,10 +4945,12 @@ const JOURNEYS = {
     await root.locator('[data-showas="hour"]').click();
     const personCard = root.locator('.m-card').filter({has:page.getByText(person,{exact:true})});
     const sharedCard = root.locator('.m-card').filter({has:page.getByText('Household / Shared',{exact:true})});
-    for(const card of [personCard,sharedCard]){
-      const dash = card.locator('.m-card-total [role="img"]');
-      check(await dash.getAttribute('aria-label') === 'Hourly income unavailable' && await dash.getAttribute('aria-describedby') === 'incomeHourlyHelp', 'hourly dash lacks its explanation');
-    }
+    // The person's card dashes: zero working hours means no hourly figure. The household
+    // card does not — MO-31 reads it over everyone's hours (Sam's 38 here), the same rule
+    // the header uses, so it shows an hourly figure instead of the old always-dash.
+    const dash = personCard.locator('.m-card-total [role="img"]');
+    check(await dash.getAttribute('aria-label') === 'Hourly income unavailable' && await dash.getAttribute('aria-describedby') === 'incomeHourlyHelp', 'hourly dash lacks its explanation');
+    check(/\/hr/.test(await sharedCard.locator('.m-card-total').innerText()), 'household card did not show an hourly figure over everyone\u2019s hours');
     const cdp = await page.context().newCDPSession(page), tree = await cdp.send('Accessibility.getFullAXTree');
     check(tree.nodes.some(n=>!n.ignored && n.name?.value === 'Hourly income unavailable' && /zero working hours/.test(n.description?.value || '')), 'hourly explanation is missing from the accessibility tree while folded');
     await cdp.detach();
@@ -4973,7 +4984,24 @@ const JOURNEYS = {
       (await import('/src/components/income.js')).patchIncomeGroupTotals();
     },person);
     check(await personCard.locator('.m-card-total [role="img"]').count() === 0 && /\/hr/.test(await personCard.locator('.m-card-total').innerText()), 'positive hours did not replace the unavailable figure');
-    check(await sharedCard.locator('.m-card-total [role="img"]').count() === 1, 'shared income acquired a person’s hourly figure');
+    // MO-31: the household card reads over everyone's hours now, so it shows an hourly
+    // figure — but it must be the household's own figure, not one person's: the hourly
+    // figure is the household monthly over everyone's hours (20 + 38 here).
+    var sharedHourly = await page.evaluate(async () => {
+      const s = await import('/src/state.js');
+      const inc = await import('/src/components/income.js');
+      const tax = await import('/src/calc/tax.js');
+      const showas = await import('/src/calc/showas.js');
+      const ledger = await import('/src/calc/ledger.js');
+      const household = s.state.income.filter(i => !i.syntheticNetFor && !i.person && i.incomeType !== 'Gross');
+      const monthly = ledger.sumField(household, 'monthly');
+      const hours = tax.getTaxPeople().reduce((sum, p) => sum + (inc.hoursPerWeekOf(p) || 0), 0);
+      return showas.fromMonthly(monthly, 'hour', hours);
+    });
+    var sharedText = await sharedCard.locator('.m-card-total').innerText();
+    var sharedShown = Number((sharedText.match(/\$([\d,]+)/) || [])[1]?.replace(/,/g, ''));
+    check(/\/hr/.test(sharedText) && await sharedCard.locator('.m-card-total [role="img"]').count() === 0, 'household card did not show an hourly figure over everyone\u2019s hours');
+    check(sharedShown != null && Math.abs(sharedShown - sharedHourly) < 1, 'household hourly figure is not its monthly over everyone\u2019s hours: showed ' + sharedShown + ', expected ' + sharedHourly);
     const beforeLabel = await figures.evaluateAll(es=>es.map(e=>e.getAttribute('aria-label')));
     const index = await page.evaluate(async()=> (await import('/src/state.js')).state.income.findIndex(i=>i.id==='example-extra-pay'));
     const row = root.locator('.m-row[data-index="'+index+'"]');

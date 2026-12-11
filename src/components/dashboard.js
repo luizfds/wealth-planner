@@ -3,7 +3,7 @@ import { state, persist } from "../state.js";
 import { setupProgress, shouldShowSetup } from "../lib/setup.js";
 import { firstRun } from "./firstrun.js";
 import { sumByAccount, resolveSharedAmount, appendHistorySnapshot } from "../calc/ledger.js";
-import { ipExpenseItemsForClassification, fyLabel, loanBalance, ipProperties } from "../calc/property.js";
+import { ipExpenseItemsForClassification, homeMortgageBudgetRows, fyLabel, loanBalance, ipProperties } from "../calc/property.js";
 import { getTaxPeople, computePersonTax } from "../calc/tax.js";
 import { lodgementStatus, taxYearRecord } from "../calc/taxyear.js";
 import { evidenceItems } from "./taxyear.js";
@@ -696,7 +696,10 @@ export function renderDetail(){
     var amt = resolveSharedAmount(item, scenario);
     return amt === item.amount ? item : Object.assign({}, item, { amount: amt });
   });
-  var combined = ipExpenseItemsForClassification().concat(sharedForScenario).concat(state.home[scenario] || []);
+  // MO-10: the PPOR mortgage rows are budget lines too (budgetLineItems lists them) — include
+  // them here or the panel omits the household's largest outgoing. They carry their repayment
+  // account from loanRepaymentAccount (MO-9), like the IP loan rows above.
+  var combined = ipExpenseItemsForClassification().concat(sharedForScenario).concat(state.home[scenario] || []).concat(homeMortgageBudgetRows(state, scenario));
   var acctMap = sumByAccount(combined, "monthly");
   var entries = Object.keys(acctMap).map(function(k){ return [k, acctMap[k]]; }).sort(function(a,b){ return b[1]-a[1]; });
   var maxAcct = Math.max.apply(null, entries.map(function(e){ return e[1]; }).concat([1]));

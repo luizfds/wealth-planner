@@ -157,11 +157,22 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
     // v3.139.0: a card paid in full by direct debit (`autoPayFrom`, an account name) is taken as paid
     // once its day has come, until the real repayment is logged — never "overdue" for want of logging.
     var autoPaid = !paidTx.length && !!card.autoPayFrom && !!today && date <= today;
+    // MO-7: any transfer near the day used to count as paid in full, whatever its size — a $400
+    // transfer against $2,579 of charges read "paid ✓" and the $2,179 remainder was chased
+    // nowhere. Paid now means the transfer covers the cycle's charges (within cents); anything
+    // less leaves the remainder still due, and `amount` is that remainder — the same shape the
+    // confirmed-statement rows already use (cardstatement.js: remaining/logged/paid).
+    var chargesR = Math.round(charges * 100) / 100, paidR = Math.round(paid * 100) / 100;
+    var fullyPaid = paidTx.length > 0 && paidR + 0.005 >= chargesR;
+    var remaining = Math.max(0, Math.round((chargesR - paidR) * 100) / 100);
     out.push({ card: card.name, date: date, payDay: payDay, cycle: cycle, autoPayFrom: card.autoPayFrom || "", assumed: autoPaid,
-      charges: Math.round(charges * 100) / 100,
+      // MO-12: where the repayment usually comes from, so Bills can pre-fill "Log repayment".
+      from: usualCardSource(card, accounts, transfers),
+      charges: chargesR,
       split: { bills: Math.round(split.bill * 100) / 100, spending: Math.round(split.spending * 100) / 100, other: Math.round(split.other * 100) / 100 },
-      amount: Math.round((paidTx.length ? paid : charges) * 100) / 100,
-      paid: paidTx.length > 0 || autoPaid, overdue: !paidTx.length && !autoPaid && !!today && date < today,
+      amount: Math.round((paidTx.length ? (fullyPaid ? paidR : remaining) : chargesR) * 100) / 100,
+      logged: paidR,
+      paid: fullyPaid || autoPaid, overdue: !fullyPaid && !autoPaid && !!today && date < today,
       // Charges still being made: the cycle hasn't closed yet, so this is "so far".
       open: !!today && cycle.end >= today });
   });
@@ -172,20 +183,22 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
 // payment alone. Paying 7 days late used to re-anchor the whole calendar (a 10th-of-the-month
 // bill paid on the 17th came due on the 17th next month). The anchor is the day the payments
 // usually land on: the modal day-of-month for monthly-or-longer lines, the modal weekday for
-// weekly/fortnightly ones, over the last twelve months, ties going to the most recent payment.
+// weekly/fortnightly ones, over the last twelve months. A tie means there is no usual day yet
+// — with two payments, one on time and one late, the late one must not win by being newer —
+// so ties go to the earliest day (MO-28, the T-11 residual).
 // Falls back to the first payment when there is nothing to take a mode from.
 function scheduleAnchor(dates, freq){
   if(!dates || !dates.length) return null;
   var last = dates[dates.length - 1];
   var win = dates.filter(function(d){ return d > String(Number(last.slice(0, 4)) - 1) + last.slice(4); });
   var use = win.length ? win : dates;
-  var counts = {}, recent = {};
+  var counts = {}, first = {};
   use.forEach(function(d){
     var k = (freq === "Weekly" || freq === "Fortnightly") ? String(new Date(d + "T00:00:00").getDay()) : d.slice(8, 10);
     counts[k] = (counts[k] || 0) + 1;
-    recent[k] = d;
+    if(!first[k]) first[k] = d;
   });
-  var best = Object.keys(counts).sort(function(a, b){ return counts[b] - counts[a] || (recent[b] < recent[a] ? -1 : 1); })[0];
+  var best = Object.keys(counts).sort(function(a, b){ return counts[b] - counts[a] || (first[a] < first[b] ? -1 : 1); })[0];
   if(freq === "Weekly" || freq === "Fortnightly"){
     var wd = Number(best), base = new Date(last + "T00:00:00"), diff = (wd - base.getDay() + 7) % 7;
     if(diff > 3) diff -= 7;
@@ -241,7 +254,9 @@ export function billsForMonth(items, transactions, ym, today, opts){
     if(i.computed && i.mortgageBudget && i.id && !managed[i.id] && !(i.endDate && i.endDate < start) && !(i.startDate && i.startDate > end)){
       var mAmount = Number(i.amount) || 0;
       if(mAmount > 0 && i.startDate){
-        kinds.push({ id: i.id, what: i.what || "Mortgage", kind: "bill", setting: "", auto: "bill" });
+        // MO-26: no kinds entry — the fold's select writes billKind onto a loggable line, and a
+        // computed mortgage isn't one, so its select silently did nothing. It is a bank debit,
+        // always a bill; there is nothing to choose. kindById still records that.
         kindById[i.id] = "bill";
         occurrencesBetween(i.startDate, "Monthly", start, end).forEach(function(d){
           if(!isActiveOn(i, d)) return;
@@ -315,7 +330,16 @@ export function billsForMonth(items, transactions, ym, today, opts){
   var cardPayments = opts.accounts ? cardPaymentsForMonth(opts.accounts, transactions, opts.transfers, ym, today, function(id){ return kindById[id] || null; }, opts.monthReviews, confirmed) : [];
   var r2 = function(n){ return Math.round(n * 100) / 100; };
   kinds.sort(function(a, b){ return a.what.localeCompare(b.what); });
+  // MO-8: a card with charges but no repayment day gets no repayment row at all — its bills
+  // fold away as "paid with the card" while nothing will ever pay them. Name those cards
+  // (with the month's charges on them) so Bills can prompt for a repayment day instead of
+  // silently showing $0 still to pay.
+  var cardsNoPayDay = Object.keys(cards).filter(function(name){ return !cards[name].payDay; }).map(function(name){
+    var charged = (transactions || []).reduce(function(s, t){ return t && t.account === name && t.date >= start && t.date <= end ? s + (Number(t.amount) || 0) : s; }, 0);
+    return { card: name, charges: r2(charged) };
+  }).filter(function(c){ return c.charges > 0; });
   return { start: start, end: end, days: days, undated: undated, spending: spending, cardPayments: cardPayments, kinds: kinds, stopped: stopped,
+    cardsNoPayDay: cardsNoPayDay,
     total: r2(total), paidTotal: r2(paidTotal), cardTotal: r2(cardTotal), agentTotal: r2(agentTotal), directTotal: r2(total - cardTotal - agentTotal) };
 }
 

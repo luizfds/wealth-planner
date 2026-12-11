@@ -20,6 +20,7 @@ import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { escapeAttr } from "../lib/html.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
+import { showDashboardSubpage } from "./nav.js";
 
 const ui = { source: "", amount: "", start: "", days: 365, review: "" };
 const esc = escapeAttr;
@@ -475,6 +476,11 @@ export function wireOffsetPlanner(){
 
 export function wirePlanningSuggestions(){
   function handle(event){
+    // "Manage suggestions" opens the full list in Insights. It used to be a dead button: the
+    // only listener for [data-dashboard-sub] lives on .today-more, which does not contain
+    // #planningToday, so this panel's copy never reached it.
+    const sub = event.target.closest("[data-dashboard-sub]");
+    if(sub){ showDashboardSubpage(sub.getAttribute("data-dashboard-sub")); return; }
     const revisit = event.target.closest("[data-offset-revisit]");
     if(revisit){
       const id = revisit.dataset.offsetRevisit;

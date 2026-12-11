@@ -2,7 +2,10 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setAccountBalance } from "../src/calc/accounts.js";
-import { state } from "../src/state.js";
+import { state, setState, migrateState } from "../src/state.js";
+import { demoHousehold, demoReceipts } from "../src/calc/demo.js";
+import { incomeTargets } from "../src/calc/received.js";
+import { recalcComputedItems } from "../src/calc/engine.js";
 import { bankBalanceReview, recordBankStatement, setBankStatement, monthReview, reviewMonth, statementInMonth, setStatementAmount, markReviewed, shiftMonth } from "../src/calc/monthreview.js";
 import { cardStatementSnapshot, setCardStatement } from "../src/calc/cardstatement.js";
 import { budgetActualReport, reportCsvRows } from "../src/calc/reports.js";
@@ -74,6 +77,9 @@ test("the review and its Budget vs actual report share a posted-spending basis",
     const categoryOf = t => cat(items)(t) || t.category;
     const review = monthReview("2026-09", { items, categoryOf, today:"2026-10-03" });
     const report = budgetActualReport({ reviewMonth:"2026-09", budgetLines:items, categoryOf });
+    // T-12: six September transactions, one of them set-aside (the $400 trip pot) — the
+    // Spent total excludes it, so the count beside the meter must too.
+    assert.equal(review.transactions, 5);
     assert.equal(review.spent, 445);
     assert.equal(review.plannedSpend, 500);
     assert.equal(review.statements[0].logged, 520, "bank reconciliation uses the full posted card charge");
@@ -200,5 +206,34 @@ test("two statements for the same card can close in one month and keep their own
     assert.deepEqual(rows().map(r => [r.statement, r.gap]), [[150,0],[95,5]]);
     setCardStatement(state, ym, card.id, saved.before, first.end);
     assert.deepEqual(rows().map(r => [r.end, r.statement]), [[second.end,95]]);
+  });
+});
+
+// ---------------- Today fixes T-6, T-12 ----------------
+test("income is only missing once its payday has passed; pay still to come is said (T-6)", function(){
+  var keep = state;
+  try {
+    setState(migrateState(demoHousehold("2026-12-11")));
+    recalcComputedItems();
+    demoReceipts(state, "2026-12-11", incomeTargets());
+    // 11 Dec: Alex's pay is due the 15th, Sam's the 16th, rent has arrived. Nothing is
+    // missing yet, and $13,276 of pay is still to come.
+    var early = monthReview("2026-12", { today: "2026-12-11" });
+    assert.equal(early.missingIncome, 0);
+    assert.equal(early.payStillToCome, 13276);
+    assert.equal(early.incomeReceived, 2377.7);
+    // 17 Dec: both paydays have passed with nothing logged — now it is missing, and nothing
+    // is still to come.
+    var late = monthReview("2026-12", { today: "2026-12-17" });
+    assert.equal(late.missingIncome, 2);
+    assert.equal(late.payStillToCome, 0);
+  } finally { setState(keep); }
+});
+
+test("a line with no schedule is still flagged missing, as before (T-6)", function(){
+  withState(function(items){
+    // Tutoring has no pay day set: the app cannot know its payday, so it stays flagged.
+    var r = monthReview("2026-09", { items: items, categoryOf: cat(items), today: "2026-10-03" });
+    assert.equal(r.missingIncome, 1);
   });
 });

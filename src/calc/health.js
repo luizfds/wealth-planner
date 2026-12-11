@@ -9,6 +9,7 @@ import { takeHomeDrifts } from "./takehome.js";
 import { oddCardRepayments, unloggedCardRepayments } from "./bills.js";
 import { rentCheck } from "./rentcheck.js";
 import { integrityChecks } from "./integrity.js";
+import { duplicateMortgageLines } from "./engine.js";
 
 // ---------------- Data health (v3.48.0) ----------------
 //
@@ -209,6 +210,18 @@ export function dataHealthChecks(opts){
   });
   if(dupLines.length) add({ id: "dup-lines", severity: "warn", title: plural(dupLines.length, "budget line") + " that look entered twice",
     detail: names(dupLines) + " — same name, amount and frequency as another line.", where: { page: "expenses", sub: "budget" } });
+
+  // A manual mortgage line on top of a loan's "Include repayment in Budget": the same payment
+  // twice. The totals already count it once (through the computed row); this says which line to
+  // remove — or which toggle to switch off — so the Budget stops showing it twice.
+  var dupMortgage = duplicateMortgageLines(state.baselineScenario || state.activeScenario);
+  if(dupMortgage.length) add({ id: "dup-mortgage", severity: "warn",
+    title: plural(dupMortgage.length, "mortgage line") + " that duplicate the loan's own repayment",
+    detail: dupMortgage.map(function(d){
+      var what = "“" + (d.line.what || "Untitled") + "”";
+      return d.exact ? what + " is the same payment the loan's “Include repayment in Budget” already adds — the totals count it once. Delete the manual line, or switch the toggle off on the loan."
+        : what + " looks like the same payment as the loan's “Include repayment in Budget”, but the amounts differ — check whether both should be there.";
+    }).join(" "), where: { page: "expenses", sub: "budget" } });
 
   // The plan against the last finished year.
   var lastFy = todayTaxFy(today) - 1;

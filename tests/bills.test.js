@@ -315,3 +315,57 @@ test("dismissing a bill date clears its reminders while the next occurrence is s
   assert.equal(october.total, 20);
   assert.equal(october.paidTotal, 0);
 });
+
+// ---------------- Today fixes T-2, T-3, T-4, T-11, T-13 ----------------
+test("weekly shopping in varying amounts is spending, not a bill (T-2)", function(){
+  // The demo shape: a weekly line, about one shop a week, amounts that wander $60–$90.
+  var pays = [];
+  [65, 82, 70, 91, 62, 78, 88, 66, 74, 85, 69, 80].forEach(function(a, i){
+    var d = new Date(2026, 8, 7 + i * 7);
+    pays.push({ date: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"), amount: a });
+  });
+  assert.equal(inferredLineKind({ freq: "Weekly" }, pays), "spending");
+  var r = billsForMonth([{ id: "fuel", what: "Fuel", amount: 70, freq: "Weekly" }], pays.map(function(p){ return Object.assign({ linkedExpenseId: "fuel" }, p); }), "2026-12", "2026-12-11");
+  assert.deepEqual(Object.keys(r.days), [], "no Fuel due-date on the calendar");
+  assert.equal(r.spending[0].what, "Fuel");
+});
+
+test("an overdue bill stays visible past a week, until paid or dismissed (T-3)", function(){
+  var items = [{ id: "ph", what: "Phone", amount: 50, freq: "Monthly" }];
+  var tx = [{ linkedExpenseId: "ph", date: "2026-11-03", amount: 50 }];
+  var up = upcomingBills(items, tx, "2026-12-11", 14, {});
+  assert.deepEqual(up.map(function(b){ return b.what + "@" + b.due + (b.overdue ? " overdue" : ""); }), ["Phone@2026-12-03 overdue"]);
+  var paid = upcomingBills(items, tx.concat([{ linkedExpenseId: "ph", date: "2026-12-03", amount: 50 }]), "2026-12-11", 14, {});
+  assert.deepEqual(paid, [], "paid, so gone");
+  var dismissed = upcomingBills(items, tx, "2026-12-11", 14, { dismissedBillOccurrences: { "ph:2026-12-03": true } });
+  assert.deepEqual(dismissed, [], "dismissed, so gone");
+});
+
+test("a computed mortgage repayment surfaces as a dated, never-overdue bill (T-4)", function(){
+  var items = [{ id: "mortgage:loan1", what: "Home mortgage", amount: 2997.75, freq: "Monthly", computed: true, mortgageBudget: true, startDate: "2026-12-15" }];
+  var r = billsForMonth(items, [], "2026-12", "2026-12-20", {});
+  assert.equal(r.days["2026-12-15"][0].what, "Home mortgage");
+  assert.equal(r.days["2026-12-15"][0].amount, 2997.75);
+  assert.equal(r.days["2026-12-15"][0].overdue, false, "a bank debit, not a bill to chase");
+  assert.equal(r.days["2026-12-15"][0].computed, true);
+  assert.deepEqual(upcomingBills(items, [], "2026-12-11", 14, {}).map(function(b){ return b.what + "@" + b.due; }), ["Home mortgage@2026-12-15"]);
+  assert.deepEqual(billsToConfirm(items, [], "2026-12-20", {}), [], "never offered to confirm");
+});
+
+test("paying a bill a week late does not move next month's due date (T-11)", function(){
+  var items = [{ id: "ph", what: "Phone", amount: 50, freq: "Monthly" }];
+  var tx = ["2026-09-10", "2026-10-10", "2026-11-10", "2026-12-17"].map(function(d){ return { linkedExpenseId: "ph", date: d, amount: 50 }; });
+  var dec = billsForMonth(items, tx, "2026-12", "2026-12-20", {});
+  assert.deepEqual(Object.keys(dec.days), ["2026-12-10"], "due on the 10th, not the 17th");
+  assert.equal(dec.days["2026-12-10"][0].paid, true, "the 17 Dec payment pays the 10 Dec bill");
+  var jan = billsForMonth(items, tx, "2027-01", "2026-12-20", {});
+  assert.deepEqual(Object.keys(jan.days), ["2027-01-10"], "next due 10 Jan, not 17 Jan");
+});
+
+test("a $0 bill has no occurrence to chase (T-13)", function(){
+  var items = [{ id: "free", what: "Freebie", amount: 0, freq: "Monthly" }];
+  var tx = [{ linkedExpenseId: "free", date: "2026-11-10", amount: 0 }];
+  var r = billsForMonth(items, tx, "2026-12", "2026-12-11", {});
+  assert.deepEqual(Object.keys(r.days), []);
+  assert.deepEqual(upcomingBills(items, tx, "2026-12-11", 14, {}), []);
+});

@@ -314,3 +314,36 @@ test("combined downside rejects invalid market or cash assumptions", async funct
   assert.throws(() => combinedStressSeries("Test", 3, { marketDuration: 0 }), RangeError);
   assert.throws(() => combinedStressSeries("Test", 3, { lostIncomeMonthly: -5 }), RangeError);
 });
+
+test("staleAssets counts calendar days, not 24-hour blocks (T-14)", function(){
+  resetState();
+  // Cash is due after 35 days. 5 Sep → 10 Oct 2026 is 35 calendar days, but Sydney springs
+  // forward on 4 Oct, so the span is only 839 hours: the old ms arithmetic called it 34 days
+  // and the nudge came a day late. A 34-calendar-day snapshot on the same dates stays fresh.
+  state.assets = [
+    { what: "Logged 35 days ago", category: "Cash", amount: 100, history: [{ date: "2026-09-05", value: 100 }] },
+    { what: "Logged 34 days ago", category: "Cash", amount: 100, history: [{ date: "2026-09-06", value: 100 }] }
+  ];
+  var stale = staleAssets("2026-10-10");
+  assert.equal(stale.filter(function(s){ return s.what === "Logged 35 days ago"; })[0].days, 35);
+  assert.ok(stale.some(function(s){ return s.what === "Logged 35 days ago"; }));
+  assert.ok(!stale.some(function(s){ return s.what === "Logged 34 days ago"; }));
+});
+
+test("a manual mortgage line plus the loan's own repayment counts the mortgage once (T-10)", function(){
+  resetState();
+  state.properties = [{ id: "p1", kind: "PPOR", what: "Home", loans: [{
+    id: "loan1", balance: 500000, rate: 6, termYears: 30, repaymentType: "PI",
+    budgetRepayment: true, settlementDate: "2020-01-01" }] }];
+  state.shared = [
+    { id: "m1", what: "Mortgage", amount: 2997.75, freq: "Monthly" },
+    { id: "g1", what: "Groceries", amount: 1000, freq: "Monthly" }
+  ];
+  var t = scenarioTotals("Test");
+  // $2,997.75/mo for $500k at 6% over 30 years P&I, counted once — not $6,995.50.
+  assert.equal(Math.round(t.expensesMonthly * 100) / 100, 3997.75);
+  assert.equal(Math.round(t.homeMonthly * 100) / 100, 2997.75);
+  // Without the toggle the manual line is the only mortgage, and counts in full.
+  state.properties[0].loans[0].budgetRepayment = false;
+  assert.equal(Math.round(scenarioTotals("Test").expensesMonthly * 100) / 100, 3997.75);
+});

@@ -326,7 +326,9 @@ export function billsCalendarHtml(data, ym, today, opts){
       '<span class="bc-list-state">' + (st === "paid" ? "paid ✓" : st === "dismissed" ? "dismissed" : st === "overdue" ? "not logged" : date === today ? "today" : "due") + '</span><b>' + fmtCurrency0.format(amount) + '</b>' +
       (pay && st !== "paid" ? '<button type="button" class="bc-list-paid" data-bill-paid="' + escapeAttr(pay.id) + '" data-bill-due="' + escapeAttr(date) + '" data-bill-amount="' + escapeAttr(String(amount)) + '" aria-label="Log ' + escapeAttr(pay.what) + ' as paid">Paid</button>' : '') + '</li>';
   }
-  var direct = all.filter(function(b){ return !b.card && !b.agent; }).map(function(b){ return { date: b.date, html: row(b.date, escapeAttr(b.what), "", st(b), b.amount, b.id ? b : null) }; })
+  // A computed mortgage is a bank debit: it shows on its day, but with no Paid button — there
+  // is no transaction to log against a computed line (T-4).
+  var direct = all.filter(function(b){ return !b.card && !b.agent; }).map(function(b){ return { date: b.date, html: row(b.date, escapeAttr(b.what), b.computed ? "Taken by the bank" : "", st(b), b.amount, b.id && !b.computed ? b : null) }; })
     .concat(pays.map(function(p){
       var parts = [];
       if(p.split){

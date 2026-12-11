@@ -17,3 +17,22 @@ test("names used twice: accounts warn, other things are worth knowing", () => {
     assert.equal(other.severity, "info"); assert.match(other.detail, /Fern Fund/); assert.match(other.detail, /Main/);
   } finally { Object.assign(state, keep); }
 });
+
+test("a manual mortgage line duplicating the loan's repayment is flagged (T-10)", () => {
+  const keep = { accounts: state.accounts, assets: state.assets, properties: state.properties, debts: state.debts, shared: state.shared, home: state.home, scenarios: state.scenarios, baselineScenario: state.baselineScenario, activeScenario: state.activeScenario, income: state.income };
+  try {
+    state.scenarios = ["Renting"]; state.baselineScenario = "Renting"; state.activeScenario = "Renting";
+    state.income = [];
+    state.home = { Renting: [] };
+    state.properties = [{ id: "p1", kind: "PPOR", what: "Home", loans: [{
+      id: "loan1", balance: 500000, rate: 6, termYears: 30, repaymentType: "PI",
+      budgetRepayment: true, settlementDate: "2020-01-01" }] }];
+    state.shared = [{ id: "m1", what: "Mortgage", amount: 2997.75, freq: "Monthly" }];
+    const c = dataHealthChecks({ today: "2026-12-11", items: [] });
+    const dup = c.find(x => x.id === "dup-mortgage");
+    assert.ok(dup, "the duplicate is flagged");
+    assert.equal(dup.severity, "warn");
+    assert.match(dup.detail, /same payment/);
+    assert.match(dup.detail, /Delete the manual line/);
+  } finally { Object.assign(state, keep); }
+});

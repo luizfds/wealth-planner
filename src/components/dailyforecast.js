@@ -7,17 +7,20 @@
 import { state } from "../state.js";
 import { accountForecast, forecastWarnings } from "../calc/dailyforecast.js";
 import { cashSourceLinkHtml } from "./dashboard.js";
-import { transactionAccount } from "./expenses-lines.js";
+import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { renderLineChart, dateAxisFormat } from "../lib/charts.js";
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Number(n) || 0)); }
-var opts = { accountOf: transactionAccount };
+// The low-balance forecast reads the whole budget, not just the shared lines: home-block
+// rent and investment-property lines are money out of the account too, and the shortfall card
+// on the same page already counts them (T-1). Built per call — the lines change with edits.
+function fullOpts(){ return { accountOf: transactionAccount, items: budgetLineItems() }; }
 
 export function balanceForecastHtml(account, today){
   today = today || localDateStr();
-  var f = accountForecast(state, account, today, 90, opts);
+  var f = accountForecast(state, account, today, 90, fullOpts());
   if(!f) return '<p class="ledger-note">Record this account\'s balance once (on Accounts) and its next 90 days are worked out from there.</p>';
   var buf = account.buffer != null && account.buffer !== "" ? Number(account.buffer) : null;
   var head = f.below
@@ -42,7 +45,7 @@ export function balanceForecastHtml(account, today){
 export function renderBalanceForecastChart(account, today){
   var host = typeof document !== "undefined" && document.getElementById("acctForecastChart");
   if(!host) return;
-  var f = accountForecast(state, account, today || localDateStr(), 90, opts);
+  var f = accountForecast(state, account, today || localDateStr(), 90, fullOpts());
   if(!f) return;
   var pts = f.points.map(function(p){ return { x: Date.parse(p.date + "T00:00:00"), y: p.balance }; });
   var series = [{ label: "Balance", colorClass: "series-color-0", points: pts }];
@@ -54,7 +57,7 @@ export function renderBalanceForecastChart(account, today){
 export function lowBalanceCardHtml(today){
   today = today || localDateStr();
   var w;
-  try { w = forecastWarnings(state, today, opts); } catch(e){ w = []; }
+  try { w = forecastWarnings(state, today, fullOpts()); } catch(e){ w = []; }
   if(!w.length) return "";
   return '<div class="home-lowbal" data-home-card="lowbal" role="status"><span class="home-k">Balance ahead</span><ul class="home-list">' + w.map(function(x){
     var f = x.forecast;

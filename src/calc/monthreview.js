@@ -1,7 +1,7 @@
 import { monthBounds, shiftMonth } from "../lib/calendar.js";
 import { cardStatementActivity, cardStatementTotal, cardStatementsInMonth, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
-import { currentStatementCycle, plannedBudgetInWindow } from "./ledger.js";
+import { currentStatementCycle, plannedBudgetInWindow, lastPayDate } from "./ledger.js";
 import { incomeActuals } from "./received.js";
 import { dataHealthChecks } from "./health.js";
 import { accountBalance, forEachAccountMovement, isOwedType } from "./accounts.js";
@@ -118,15 +118,60 @@ export function bankBalanceReview(ym, opts = {}){
   return rows;
 }
 
+// The income rows behind one income target, for working out when its payday falls: a
+// take-home target's Gross rows (the synthetic net row carries no schedule — the Gross row
+// it was computed from does), a Net row itself, a property's rent rows.
+function incomeLinesFor(target){
+  if(!target) return [];
+  if(target.kind === "net"){
+    var person = target.key.slice(4);
+    return (state.income || []).filter(function(i){ return i.person === person && i.incomeType === "Gross"; });
+  }
+  if(target.kind === "income") return (state.income || []).filter(function(i){ return i.id === target.key.slice(7); });
+  if(target.kind === "rent"){
+    var p = (state.properties || []).find(function(x){ return x.id === target.key.slice(5); });
+    return (p && p.income) || [];
+  }
+  return [];
+}
+// The most recent scheduled payday on or before `today` for each of a target's rows, where
+// the row says enough to know one (a pay day, weekday or anchor). Rows with no schedule
+// don't count either way: the target is unknown, not early or late.
+function scheduledPaydays(target, today){
+  return incomeLinesFor(target).map(function(l){ return lastPayDate(l, state.incomeLog, today); })
+    .filter(function(d){ return d != null; });
+}
+
 export function monthReview(ym, opts){
   opts = opts || {};
   var accountOf = opts.accountOf || function(t){ return t.account || ""; };
   var items = opts.items || claimItems();
   var rec = (state.monthReviews && state.monthReviews[ym]) || {};
+  var today = opts.today || localDateStr();
 
   var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; });
   var incReceived = income.reduce(function(s, r){ return s + r.received; }, 0);
   var incPlanned = income.reduce(function(s, r){ return s + r.planned; }, 0);
+  // Pay still to come this month (current month only — for a past month it is overdue, not
+  // coming): the planned amount of each line with nothing logged yet whose payday has not
+  // fallen due this month. A line whose payday passed with nothing logged is missing pay, not
+  // pay still to come, and a line with unknown schedule says nothing here (missingIncome
+  // still flags it).
+  var payStillToCome = ym === today.slice(0, 7) ? Math.round(income.reduce(function(s, r){
+    if(r.rows.length) return s;
+    var due = scheduledPaydays(r, today);
+    if(!due.length) return s;
+    return due.every(function(last){ return last < ym + "-01"; }) ? s + Math.max(0, r.planned - r.received) : s;
+  }, 0) * 100) / 100 : 0;
+  // Missing means a payday has actually passed with nothing logged — not merely that the
+  // month's pay hasn't arrived yet. A line whose schedule the app doesn't know keeps the old
+  // behaviour (still flagged), so an unconfigured line is never silently excused.
+  var missingIncome = income.filter(function(r){
+    if(r.rows.length) return false;
+    var due = scheduledPaydays(r, today);
+    if(!due.length) return true;
+    return due.some(function(last){ return last >= ym + "-01"; });
+  }).length;
 
   const statements = (state.accounts || []).filter(a => a.type === "credit").flatMap(account => {
     const imported = cardStatementsInMonth(state, ym, account.id);
@@ -152,7 +197,8 @@ export function monthReview(ym, opts){
   return {
     ym: ym, label: monthLabel(ym), done: rec.done || null,
     income: income, incomeReceived: Math.round(incReceived * 100) / 100, incomePlanned: Math.round(incPlanned * 100) / 100,
-    missingIncome: income.filter(function(r){ return !r.rows.length; }).length,
+    payStillToCome: payStillToCome,
+    missingIncome: missingIncome,
     statements: statements, checks: checks,
     ...monthReviewSpending(state, ym, items, opts.categoryOf)
   };
@@ -177,7 +223,7 @@ export function monthReviewSpending(st, ym, items = claimItems(), categoryOf = t
     group(i.category || "Uncategorised").planned += monthly;
     plannedSpend += monthly;
   });
-  var reserveSpent = 0, spent = 0;
+  var reserveSpent = 0, spent = 0, counted = 0;
   var reserveRows = [];
   txns.forEach(t => {
     var amount = Number(t.amount) || 0;
@@ -186,13 +232,16 @@ export function monthReviewSpending(st, ym, items = claimItems(), categoryOf = t
     c.actual += amount;
     c.rows.push(t);
     spent += amount;
+    counted++;
   });
   var round = n => Math.round(n * 100) / 100;
   var categories = [...groups.values()].map(c => ({ ...c, planned: round(c.planned), actual: round(c.actual) }))
     .filter(c => c.actual || c.planned || c.rows.length).sort((a, b) => (b.actual - b.planned) - (a.actual - a.planned));
   return {
     categories: categories, spent: round(spent), plannedSpend: round(plannedSpend),
-    reserveSpent: round(reserveSpent), reserveRows: reserveRows, transactions: txns.length
+    // Only the transactions inside the Spent total: a set-aside (pot) payment is judged over
+    // its year, not this month, so counting it beside the meter overstated the month's tally.
+    reserveSpent: round(reserveSpent), reserveRows: reserveRows, transactions: counted
   };
 }
 

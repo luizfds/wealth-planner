@@ -153,7 +153,9 @@ export function homeSummaryHtml(today, opts){
   // The planned surplus is Plans' tile and the reserve Where you stand's — each said once, not here as well.
   else monthCard += monthLink + '</div>';
 
-  var bills = upcomingBills(opts.items || loggableBudgetLineItems(currentScenario()), state.transactions, today, 14);
+  // Budget lines including computed mortgage repayments (T-4): a mortgage is the household's
+  // largest monthly outgoing and belongs in Needs you like any other bill.
+  var bills = upcomingBills(opts.items || budgetLineItems(currentScenario()), state.transactions, today, 14);
   var tasks = opts.todos || homeTodos();
   var auto = opts.autoPay === false ? [] : tasks.filter(t => t.action === "autopay");
   var purchaseBills = tasks.filter(t => t.type === "purchasebill").sort((a, b) => a.date.localeCompare(b.date));
@@ -168,8 +170,9 @@ export function homeSummaryHtml(today, opts){
     // A date chip, tinted by how soon: overdue, within three days, later.
     var tone = b.days < 0 ? "bad" : b.days <= 3 ? "warn" : "";
     var chip = b.days < 0 ? '<b>' + Math.abs(b.days) + 'd</b><small>late</small>' : b.days === 0 ? '<b>Today</b>' : b.days === 1 ? '<b>Tmrw</b>' : '<b>' + Number(b.due.slice(8, 10)) + '</b><small>' + MONTHS[Number(b.due.slice(5, 7)) - 1] + '</small>';
-    // Paid: log it from here, pre-filled (a card's repayment and what the property manager pays come with their statements).
-    var paid = b.card || b.agent ? '' : '<button type="button" class="home-bill-paid" data-bill-paid="' + escapeAttr(b.id) + '" data-bill-due="' + escapeAttr(b.due) + '" data-bill-amount="' + escapeAttr(String(b.amount)) + '" aria-label="Log ' + escapeAttr(b.what) + ' as paid">Paid</button>';
+    // Paid: log it from here, pre-filled (a card's repayment and what the property manager pays come with their statements;
+    // a computed mortgage is a bank debit, with nothing to log against it).
+    var paid = b.card || b.agent || b.computed ? '' : '<button type="button" class="home-bill-paid" data-bill-paid="' + escapeAttr(b.id) + '" data-bill-due="' + escapeAttr(b.due) + '" data-bill-amount="' + escapeAttr(String(b.amount)) + '" aria-label="Log ' + escapeAttr(b.what) + ' as paid">Paid</button>';
     return '<li><span class="home-date ' + tone + '" aria-hidden="true">' + chip + '</span><span class="home-bill-name" title="' + escapeAttr(b.what) + '">' + escapeAttr(b.what) + '</span><em class="' + tone + '">' + when + '</em><b>' + money(b.amount) + '</b>' + paid + '</li>';
   });
   var purchaseRows = purchaseBills.slice(0, HOME_TODO_MAX).map(todoRow);
@@ -216,7 +219,7 @@ export function homeSummaryHtml(today, opts){
     // The hero and Where you stand side by side on a wide screen (dashboard.css .home-top), stacked on a phone.
     '<div class="home-top">' + (opts.glance === false || (nwEmpty && monthEmpty) ? '' : glance) +
     (opts.standing === false || (nwEmpty && monthEmpty) ? '' : standingCardHtml(todos, monthEmpty ? null
-      : { left: r.incomeReceived === 0 && r.income.length ? null : saved, spent: r.spent, planned: r.plannedSpend, label: mp === "this month" ? "this month" : "in " + r.label })) + '</div>' +
+      : { left: r.incomeReceived === 0 && r.income.length ? null : saved, spent: r.spent, planned: r.plannedSpend, payStillToCome: r.payStillToCome, label: mp === "this month" ? "this month" : "in " + r.label })) + '</div>' +
     (opts.lowBalance === false ? '' : cashShortfallCardHtml(today) || lowBalanceCardHtml(today)) +
     '<div class="home-grid">' + needsCard + monthCard + nwCard + '</div>' +
     goalsStripHtml(today) + (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) + (opts.week === false ? '' : weekCardHtml(today));

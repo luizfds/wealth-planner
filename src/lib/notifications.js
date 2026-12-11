@@ -7,13 +7,14 @@ import { getTaxPeople, computePersonTax } from "../calc/tax.js";
 import { lodgementStatus, taxYearRecord } from "../calc/taxyear.js";
 import { fyLabel } from "../calc/property.js";
 import { dataHealthChecks } from "../calc/health.js";
-import { sortedRateHistory, calcRepaymentMonthly } from "../calc/property.js";
+import { sortedRateHistory, calcRepaymentMonthly, homeMortgageBudgetRows } from "../calc/property.js";
 import { shiftMonth, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { toReview } from "../calc/reviewqueue.js";
 import { accountBalance } from "../calc/accounts.js";
 import { daysBetween } from "./calendar.js";
 import { cardPaymentsForMonth, upcomingBills, billLineStatus, billsToConfirm, billOccurrenceKey } from "../calc/bills.js";
 import { storageUsedChars, storageLevel, storageLineText } from "./storageuse.js";
+import { contentHash } from "../calc/syncfile.js";
 import { weekRecap, showWeekRecap } from "../calc/weekrecap.js";
 import { dueAutoPays, autoPayLineIds } from "../calc/autopay.js";
 import { householdSubscriptions, cancelReminders } from "../calc/subscriptions.js";
@@ -50,9 +51,21 @@ function todayStr(){ return localDateStr(); }
 // ---------------- Read-state store ----------------
 // Generic on purpose — keyed only by a notification's id, so it doesn't care whether that
 // notification was computed locally or (someday) fetched from a server.
+// The key is scoped to the household: one browser-wide key leaked read state across
+// households (mark a bill read in one, and the same id was read in the other). The scope is
+// the people, accounts and scenarios that identify a household — not the ledger, so a new
+// transaction doesn't orphan every read. A household that was never scoped keeps its old key
+// behind; its reads show unread once rather than being carried into another household.
+function readKey(){
+  var who = [];
+  try{ who = (getTaxPeople() || []).slice().sort(); }catch(e){}
+  var accts = (state.accounts || []).map(function(a){ return a.name; }).filter(Boolean).sort();
+  var scens = (state.scenarios || []).slice().sort();
+  return READ_KEY + "." + contentHash({ people: who, accounts: accts, scenarios: scens });
+}
 function loadReadIds(){
   try{
-    var raw = localStorage.getItem(READ_KEY);
+    var raw = localStorage.getItem(readKey());
     var parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   }catch(e){
@@ -60,7 +73,7 @@ function loadReadIds(){
   }
 }
 function saveReadIds(ids){
-  try{ localStorage.setItem(READ_KEY, JSON.stringify(ids)); }catch(e){}
+  try{ localStorage.setItem(readKey(), JSON.stringify(ids)); }catch(e){}
 }
 export function isNotificationRead(id){
   return loadReadIds().indexOf(id) !== -1;
@@ -101,7 +114,9 @@ function propertyBillLines(){
   return out;
 }
 function billLines(){
-  return state.shared.concat(state.home?.[currentScenario()] || [], propertyBillLines());
+  // Computed mortgage repayments are bills too (T-4): they surface in Needs you and the bell
+  // like any other bill, just never overdue and never offered to confirm.
+  return state.shared.concat(state.home?.[currentScenario()] || [], propertyBillLines(), homeMortgageBudgetRows(state, currentScenario()));
 }
 function dueBillPairs(lines, today){
   var byId = new Map(lines.map(item => [item.id, item]));

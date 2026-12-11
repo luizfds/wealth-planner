@@ -11,6 +11,7 @@ import { confirmedCardRepayments } from "./cardstatement.js";
 // dailyBalance is pure; accountForecast gathers its inputs from a state.
 
 import { billsForMonth, usualCardSource, lineKind } from "./bills.js";
+import { accountFor } from "./accountlinks.js";
 import { rolledBalance } from "./accounts.js";
 import { cadenceOf } from "./recurring.js";
 import { nextCharge } from "./subscriptions.js";
@@ -126,6 +127,22 @@ export function forecastInputs(st, account, today, days, opts){
     if(entry.amount) events.push({ ...entry, includeToday:true });
     else if(entry.pending) unpricedPurchaseBills.push(entry);
   }
+  // Scheduled movements: a transfer dated in the window, and a spending transaction dated
+  // ahead (a mortgage logged as a future transfer is the usual case — the forecast used to be
+  // blind to it). A transfer to a credit card is left out: the card's repayment forecast
+  // covers that payment. This used to live only in the shortfall card (calc/cashshortfall.js),
+  // so the two Today cash cards disagreed about the same account.
+  for(const row of st.transfers || []){
+    if(!row.date || row.date <= today || row.date > end || !(Number(row.amount) > 0)) continue;
+    const to = accountFor(row, "to", st);
+    if(to?.type === "credit") continue;
+    if(accountFor(row, "from", st)?.id === account.id) events.push({ date: row.date, amount: -Number(row.amount), what: row.what || "Scheduled transfer", kind: "transfer" });
+    if(to?.id === account.id) events.push({ date: row.date, amount: Number(row.amount), what: row.what || "Scheduled transfer", kind: "transfer" });
+  }
+  for(const row of st.transactions || []){
+    if(!row.date || row.date <= today || row.date > end || row.project || accountOf(row) !== name || !(Number(row.amount) > 0)) continue;
+    events.push({ date: row.date, amount: -Number(row.amount), what: row.what || "Scheduled spending", kind: "spend" });
+  }
   // Bills from the calendar, month by month across the window.
   var billCount = 0;
   const unassignedCards = [], unassignedBills = [];
@@ -159,6 +176,11 @@ export function forecastInputs(st, account, today, days, opts){
       appendCard(p, p.date, payer);
     });
   }
+  // A scheduled transfer that pays a bill the calendar already counts (same day, same amount)
+  // is the same money, not a second debit — and a future transaction on a bill line is that
+  // bill's own payment, counted the same way.
+  var billKeys = new Set(events.filter(function(e){ return e.kind === "bill" || e.kind === "card"; }).map(function(e){ return e.date + "|" + e.amount; }));
+  events = events.filter(function(e){ return (e.kind !== "transfer" && e.kind !== "spend") || !billKeys.has(e.date + "|" + e.amount); });
   // Day-to-day spending: the last 90 days on this account, less what went to bills.
   var byLine = {};
   (st.transactions || []).forEach(function(t){ if(t.linkedExpenseId) (byLine[t.linkedExpenseId] = byLine[t.linkedExpenseId] || []).push(t); });

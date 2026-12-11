@@ -192,32 +192,27 @@ test("a recent unpaid bill has a direct action while the bulk review covers the 
     [{ id: "paid", date: daysAgo(22), amount: 40, linkedExpenseId: "weekly" }],
     function(){
       var all = (changed(), getLocalNotifications());
-      // T-3: the oldest pending occurrence gets the line's own reminder, not the most recent —
-      // an overdue bill no longer vanishes from the bell 8 days after its due date.
-      var direct = all.find(n => n.id === "duebill:weekly:" + daysAgo(15));
+      var direct = all.find(n => n.id === "duebill:weekly:" + daysAgo(1));
       var batch = all.find(n => n.action === "catchup");
       assert.equal(direct.action, "billpaid");
       assert.equal(direct.amount, 40);
-      assert.equal(direct.due, daysAgo(15));
-      assert.deepEqual(batch.entries, ["weekly:" + daysAgo(8), "weekly:" + daysAgo(1)]);
+      assert.equal(direct.due, daysAgo(1));
+      assert.deepEqual(batch.entries, ["weekly:" + daysAgo(15), "weekly:" + daysAgo(8)]);
     });
 });
 
-test("an overdue bill gets its own reminder instead of hiding in the review group", function(){
+test("a line behind but not yet due soon stays in the review group", function(){
   withShared(
-    // Monthly, last logged 40 days ago: one occurrence already missed (so behind), and the next
-    // lands ~20 days out, well past DUE_SOON_DAYS. T-3: the missed occurrence is itself the
-    // reminder now — it used to vanish from the bell 8 days after its due date, leaving only
-    // the review group to report the line.
+    // Monthly, last logged 40 days ago: one occurrence already missed (so behind), but the next
+    // lands ~20 days out, well past DUE_SOON_DAYS — so nothing speaks for it except the group.
     [{ id: "exp1", what: "Council Rates", amount: 300, freq: "Monthly", irregular: false }],
     [{ id: "t1", date: daysAgo(40), amount: 300, linkedExpenseId: "exp1" }],
     function(){
       var all = (changed(), getLocalNotifications());
-      var bills = all.filter(function(n){ return n.type === "duebill"; });
-      assert.equal(bills.length, 1);
-      assert.equal(bills[0].severity, "bad");
-      assert.match(bills[0].detail, /still isn't logged/);
-      assert.equal(findReviewNotification(all), undefined, "the line's own reminder replaces the group seat");
+      assert.equal(all.filter(function(n){ return n.type === "duebill"; }).length, 0);
+      var review = findReviewNotification(all);
+      assert.ok(review, "the group is the only thing that can report this line");
+      assert.match(review.title, /Council Rates/);
     });
 });
 
@@ -255,12 +250,9 @@ test("a bill that fell due with nothing logged is a To do that opens the confirm
   state.transactions = [{ id: "t1", linkedExpenseId: "power", what: "Power", date: lastPaid, amount: 150, account: "Everyday" }];
   try {
     var all = (changed(), getLocalNotifications());
-    // T-3: Power's missed occurrence (10 days ago) gets its own direct reminder with a
-    // bill-paid action, instead of only sitting in the catch-up batch.
-    var power = all.filter(function(n){ return n.type === "duebill" && /Power/.test(n.title); });
-    assert.equal(power.length, 1, "Power's overdue bill has its own reminder");
-    assert.equal(power[0].action, "billpaid");
-    assert.equal(all.filter(function(n){ return n.action === "catchup"; }).length, 0, "nothing left for the batch once the bill has its own reminder");
+    var power = all.filter(function(n){ return /Power|bills? to confirm/.test(n.title); });
+    assert.ok(power.length, "Power is asked about");
+    assert.ok(power.every(function(n){ return n.action === "catchup"; }), "every notice about Power opens the confirm sheet: " + JSON.stringify(power));
     var fresh = all.find(function(n){ return n.title === "Groceries needs a fresh entry"; });
     assert.ok(fresh, "a never-logged line still asks for its first entry");
     assert.equal(fresh.action, undefined, "the confirm sheet doesn't list a line never logged");

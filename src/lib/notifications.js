@@ -123,7 +123,14 @@ function dueBillPairs(lines, today){
   var seen = new Set();
   return upcomingBills(lines, state.transactions, today, 14, state).filter(b => {
     var item = byId.get(b.id);
-    if(!item || b.card || b.days > billLeadDays(item.freq) || seen.has(b.id)) return false;
+    // A per-line reminder covers a bill due within its lead, or overdue by at most a week —
+    // the window it had before T-3 widened upcomingBills to 62 days back. An older
+    // occurrence must not get one: the reminder also strikes it from Catch up
+    // (reviewDueNotifications), and the bulk review is the only place several due payments
+    // are confirmed together (journeys billconfirmation, bills). Older occurrences stay in
+    // the batch — and stay visible in the bell through it, in Needs you and on the badge
+    // through the widened window.
+    if(!item || b.card || b.days > billLeadDays(item.freq) || b.days < -DUE_SOON_DAYS || seen.has(b.id)) return false;
     // The oldest pending occurrence gets the line's reminder. Its date is the action's target.
     seen.add(b.id);
     return true;

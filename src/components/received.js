@@ -1,6 +1,6 @@
 import { state } from "../state.js";
 import { periodsOf } from "../calc/ledger.js";
-import { incomeActuals, incomeTargets, expectedReceived } from "../calc/received.js";
+import { incomeActuals, incomeTargets, expectedReceived, usualPayoutCreditRatio } from "../calc/received.js";
 import { takeHomeDrifts } from "../calc/takehome.js";
 import { getTaxPeople, takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
@@ -44,7 +44,12 @@ export function receivedPanelHtml(monthStr){
   var anyLogged = rows.some(function(r){ return r.rows.length; });
   return takeHomeHtml(localDateStr()) + (anyLogged ? "" : '<p class="ledger-note" style="margin:0 0 10px">Nothing logged yet. Each time pay, rent or a distribution lands, log it here — or assign the money-in rows of a bank import — and this shows it against the plan.</p>') +
     '<div class="rcv-list">' + rows.map(function(r){
-      var pct = r.planned > 0 ? Math.min(100, r.received / r.planned * 100) : (r.received > 0 ? 100 : 0);
+      // MO-15: no plan means no bar and no verdict — a holding with payouts but no per-unit
+      // estimate used to read "$221 of $0" with a full bar and "as planned", which is the
+      // opposite of what happened. Deriving a plan from past payouts would invent an
+      // expectation the holding never promised, so it says plainly that none is set.
+      var hasPlan = r.planned > 0;
+      var pct = hasPlan ? Math.min(100, r.received / r.planned * 100) : 0;
       var diff = r.received - r.planned;
       // v3.151.1: take-home that's a little over by what an after-tax payment comes to — a phone
       // reimbursement paid with the salary — says so, rather than reading as a pay rise.
@@ -52,14 +57,15 @@ export function receivedPanelHtml(monthStr){
       var rounded = r.kind === "net" && Math.abs(diff) >= 1 ? roundTakeHome(String(r.key).slice(4)) : null;
       var status = !r.rows.length ? '<span class="rcv-status muted">nothing logged ' + escapeAttr(r.period) + '</span>'
         : inPay ? '<span class="rcv-status up">+' + fmtCurrency0.format(diff) + ' — ' + escapeAttr(inPay.what || "an after-tax payment") + ' in the same pay</span>'
-        : (r.planned > 0 && Math.abs(diff) >= 1
+        : !hasPlan ? '<span class="rcv-status muted">no estimate set</span>'
+        : (Math.abs(diff) >= 1
           ? '<span class="rcv-status ' + (diff >= 0 ? "up" : "down") + '">' + (diff >= 0 ? "+" : "−") + fmtCurrency0.format(Math.abs(diff)) + (diff >= 0 ? " more" : " short") + '</span>'
           : '<span class="rcv-status up">as planned</span>');
       var open = !!openRows[r.key];
       return '<div class="rcv-row' + (open ? " open" : "") + '" data-rcv-key="' + escapeAttr(r.key) + '">' +
         '<button type="button" class="rcv-summary" data-rcv-toggle="' + escapeAttr(r.key) + '" aria-expanded="' + open + '">' +
           '<span class="rcv-name">' + escapeAttr(r.label) + '<small>' + escapeAttr(r.period) + '</small></span>' +
-          '<span class="rcv-figs"><b>' + fmtCurrency0.format(r.received) + '</b> of ' + fmtCurrency0.format(r.planned) + '</span>' +
+          '<span class="rcv-figs"><b>' + fmtCurrency0.format(r.received) + '</b>' + (hasPlan ? ' of ' + fmtCurrency0.format(r.planned) : ' received') + '</span>' +
           '<span class="rcv-bar"><span style="width:' + pct.toFixed(1) + '%"></span></span>' + status +
           (rounded != null ? '<span class="rcv-hint">Logged as a round ' + fmtCurrency0.format(rounded) + ' most months — what\'s moved across, or the payslip\'s net pay? Reading a payslip (Tax → This year) logs the exact figure.</span>' : '') +
         '</button>' +
@@ -116,6 +122,19 @@ export function receivedSheetHtml(){
   // logging a pay is confirming it. What the figure is comes with it, so a wrong one is
   // obvious; an irregular target has no usual amount, and the sheet says so instead.
   var exp = expectedReceived(receivedSheet.target);
+  // MO-14: a distribution's franking credit, asked for on the sheet instead of silently lost.
+  // The holding's usual ratio (from its past payouts) fills it in once the cash is typed, and
+  // the last payout's figure is named so a different one is obvious — 0 for unfranked income.
+  var creditField = "";
+  if(cur && cur.kind === "payout"){
+    var asset = state.assets[Number(String(receivedSheet.target).slice(7))];
+    var usual = usualPayoutCreditRatio(asset);
+    creditField = '<div class="qlog-amount-row"><span class="qlog-currency" aria-hidden="true">+$</span>' +
+      '<input type="number" step="0.01" min="0" inputmode="decimal" id="rcvCredit" class="qlog-amount" value="" placeholder="0.00"' +
+      (usual ? ' data-credit-ratio="' + usual.ratio.toFixed(4) + '"' : '') + ' aria-label="Franking credit"></div>' +
+      '<p class="qlog-context">Franking credit, from the payment advice — 0 for unfranked or foreign income.' +
+      (usual ? ' Last time: ' + fmtCurrency2.format(usual.lastCredit) + ' on ' + fmtCurrency2.format(usual.lastCash) + ' cash, so it fills in at that rate until you change it.' : '') + '</p>';
+  }
   return '<div class="review-backdrop" data-rcv-backdrop>' +
     '<div class="review-panel qlog-panel" role="dialog" aria-modal="true" aria-label="Log income received">' +
       '<div class="review-head"><h4>Log income received</h4><button type="button" class="icon-btn" data-rcv-close aria-label="Close">✕</button></div>' +
@@ -123,6 +142,7 @@ export function receivedSheetHtml(){
         '<input type="number" step="0.01" inputmode="decimal" id="rcvAmount" class="qlog-amount" value="' + (exp ? exp.amount.toFixed(2) : "") + '" placeholder="' + (exp ? exp.amount.toFixed(2) : "0.00") + '" aria-label="Amount received"></div>' +
       (exp ? '<p class="qlog-context">Expected ' + fmtCurrency2.format(exp.amount) + ' — ' + escapeAttr(exp.why) + '. Change it if this one was different.</p>'
         : '<p class="qlog-context">' + (cur && cur.irregular ? "No usual amount for this one — it varies, so type what arrived." : "No usual amount worked out — type what arrived.") + '</p>') +
+      creditField +
       '<div class="qlog-section-label">What was it?</div>' +
       (targets.length ? '<div class="qlog-chips">' + chips + '</div>' : '<p class="qlog-empty">Add an income row first.</p>') +
       (cur && cur.kind === "net" ? '<p class="qlog-context">The pay that landed in your account — after tax and super.</p>' : '') +

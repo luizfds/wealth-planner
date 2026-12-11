@@ -57,9 +57,16 @@ export function applyTripRefile(trip, transactions, lines, protectedIds){
 // What a trip has cost: every purchase answered as the trip's (t.trip), and — for one logged before trips were asked
 // about (November 2026) — anything on its line inside its dates that isn't another trip's or said not to be this one.
 export function tripSpend(trip, transactions){
+  var byId = {};
+  (transactions || []).forEach(function(t){ if(t && t.id) byId[t.id] = t; });
   return Math.round((transactions || []).reduce(function(s, t){
     if(!t) return s;
     if(t.trip === trip.id) return s + (Number(t.amount) || 0);
+    // MO-23: a refund names the purchase it undoes via refundOf — it nets against the trip
+    // whatever its date (refunds land after the trip ends, outside the legacy window above),
+    // the way event budgets already net refunds. Read live from the original, so refunds
+    // logged before this fix net too.
+    if(Number(t.amount) < 0 && t.refundOf && byId[t.refundOf] && byId[t.refundOf].trip === trip.id) return s + (Number(t.amount) || 0);
     var legacy = !t.project && !t.trip && t.tripNo !== trip.id && trip.from && t.date >= trip.from && t.date <= (trip.to || trip.from) && t.linkedExpenseId === trip.lineId;
     return legacy ? s + (Number(t.amount) || 0) : s;
   }, 0) * 100) / 100;
@@ -102,7 +109,9 @@ export function tripLeft(trip, spent, today){
   var out = { budget: budget, spent: Number(spent) || 0, left: left, over: budget > 0 && left < 0, perDay: null, daysLeft: null };
   if(tripStatus(trip, today) === "away" && budget > 0){
     out.daysLeft = daysInclusive(today, trip.to || trip.from);
-    out.perDay = Math.max(0, Math.floor(left / out.daysLeft));
+    // MO-22: over budget, there is no daily allowance left — flooring the negative remainder
+    // to $0 printed "$0 a day", which reads as a plan rather than a blown one.
+    out.perDay = left < 0 ? null : Math.max(0, Math.floor(left / out.daysLeft));
   }
   return out;
 }

@@ -12,6 +12,7 @@ import { sparklineHtml, sparklinePlaceholderHtml, dateAxisFormat } from "../src/
 import { parseAmountInput, localDateStr } from "../src/lib/format.js";
 import { transactionSummaryText } from "../src/components/expenses-lines.js";
 import { openQuickLog, closeQuickLog, setQuickLogLink, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogRefundChipsHtml, quickLog } from "../src/components/expenses-quicklog.js";
+import { tripPending } from "../src/calc/trips.js";
 import { rangeByKey, rangeLabel, rangeStartDate, withinRange, bestFitRange, timeRangeControlHtml } from "../src/lib/timerange.js";
 import { listToolbarHtml, listActionsHtml } from "../src/lib/listtoolbar.js";
 
@@ -556,6 +557,37 @@ test("submitQuickLog never tags a plain spend, whatever refundOf was last left h
   } finally { state.shared = prevShared; state.transactions = prevTxns; }
 });
 
+// MO-6: only an explicit "No, everyday" may stamp tripNo. A purchase logged on a trip's
+// days with a line picked (the question is never shown) or with the question ignored must
+// surface in the trip's "purchases to confirm" list, not be silently filed away as "not the
+// trip". The No tap is simulated by setting quickLog.tripNo to the trip's id, exactly what
+// the trip question's No button records in cashflowwiring.js.
+test("submitQuickLog leaves an unanswered trip purchase unfiled, and files an explicit No", () => {
+  const prevShared = state.shared, prevTxns = state.transactions, prevTrips = state.trips;
+  state.shared = [
+    { id: "groc", what: "Groceries", classification: "Needs", amount: 260, freq: "Weekly" },
+    { id: "hol", what: "Holidays", classification: "Wants", amount: 5000, freq: "Yearly" }
+  ];
+  state.trips = [{ id: "t1", name: "Test trip", from: "2026-12-05", to: "2026-12-11", lineId: "hol", budget: 1000 }];
+  state.transactions = [];
+  try {
+    openQuickLog();
+    setQuickLogLink("groc");
+    const t = submitQuickLog(50, "Cafe lunch", "2026-12-08", "");
+    assert.equal(t.tripNo, undefined, "no answer given — nothing stamped");
+    assert.equal(t.trip, undefined);
+    assert.equal(tripPending(state.trips[0], state.transactions, state.shared, []).length, 1, "it waits in the trip's to-confirm list");
+    closeQuickLog();
+    openQuickLog();
+    setQuickLogLink("groc");
+    quickLog.tripNo = "t1";
+    const t2 = submitQuickLog(50, "Cafe lunch", "2026-12-08", "");
+    assert.equal(t2.tripNo, "t1", "an explicit No is remembered");
+    assert.equal(tripPending(state.trips[0], state.transactions, state.shared, []).length, 1, "only the unanswered one is still waiting");
+    closeQuickLog();
+  } finally { state.shared = prevShared; state.transactions = prevTxns; state.trips = prevTrips; }
+});
+
 test("setQuickLogRefundOf toggles off on a second tap of the same chip", () => {
   openQuickLog();
   setQuickLogSign(-1);
@@ -921,6 +953,20 @@ test("Received: a row per target with its bar and status; the sheet offers every
     closeReceivedSheet();
     state.income = [];
     assert.match(receivedPanelHtml("2026-10"), /Add an income row/);
+    // MO-15: a holding with payouts but no per-unit estimate reads what arrived, with no
+    // bar and no verdict — not "$221 of $0" with a full bar and "as planned".
+    state.assets = [{ what: "VAS", category: "Shares", quantity: 100, payouts: [{ id: "p1", date: "2026-09-30", cash: 221, credit: 66.3 }] }];
+    var vas = receivedPanelHtml("2026-10");
+    assert.match(vas, /<b>\$221<\/b> received/);
+    assert.match(vas, /width:0\.0%/);
+    assert.match(vas, /no estimate set/);
+    assert.doesNotMatch(vas, /as planned/);
+    // MO-14: the sheet asks for the franking credit on a payout target, offering the last one.
+    openReceivedSheet("payout:0");
+    var sheet2 = receivedSheetHtml();
+    assert.match(sheet2, /id="rcvCredit"/);
+    assert.match(sheet2, /66\.30/);
+    closeReceivedSheet();
   } finally { Object.assign(state, keep); }
 });
 
@@ -3408,10 +3454,11 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   ];
   const inbox = m.inbox.concat(Object.assign({}, card, { id: "c3" }), Object.assign({}, card, { id: "c4", kind: "drift" }));
   const withNotices = budgetSplitHtml(Object.assign({}, m, { inbox, notices }));
-  assert.match(withNotices, /7 to look at<\/b><small>Tidy up · Pip suggests · Checks/);
+  // MO-19: the "Checks" group is retitled "Worth knowing".
+  assert.match(withNotices, /7 to look at<\/b><small>Tidy up · Pip suggests · Worth knowing/);
   assert.match(withNotices, /Tidy up <span>3<\/span>/);
   assert.match(withNotices, /<h3 id="budgetReview-suggestions"><span class="pip-avatar" aria-hidden="true"><\/span>Pip suggests <span>2<\/span>/);
-  assert.match(withNotices, /Checks <span>2<\/span>/);
+  assert.match(withNotices, /Worth knowing <span>2<\/span>/);
   assert.equal((withNotices.match(/data-review-row=/g) || []).length, 7);
   assert.match(withNotices, /Show 1 more tidy item<\/span>/);
   assert.match(withNotices, /Over &lt;b&gt; budget/);

@@ -2,6 +2,7 @@ import { state, genId } from "../state.js";
 import { periodsOf, sumField, householdYearWindow, selectedMonth, monthPhrase } from "./ledger.js";
 import { localDateStr } from "../lib/format.js";
 import { getTaxPeople, computePersonTax, todayTaxFy } from "./tax.js";
+import { fyLabel } from "./property.js";
 
 // ---------------- Income received (v3.46.0) ----------------
 //
@@ -19,7 +20,9 @@ import { getTaxPeople, computePersonTax, todayTaxFy } from "./tax.js";
 //   "income:<id>"    a Net income row, received as-is
 //   "rent:<propId>"  an investment property's rent, as the agent pays it (after their fees)
 //   "oneoff:<rowId>" a bonus after tax (v3.80.0), once a year — split out of "net:<person>"
-//   "refund:<person>" a tax refund (v3.80.0), planned at last finished year's estimate
+//   "refund:<person>" a tax refund (v3.80.0), planned at last finished year's estimate — or,
+//                    when there is none (no income statements), at the current year's synthetic
+//                    refund row (MO-16), labelled with its year so the two are never confused
 //   "payout:<i>"     a distribution on holding state.assets[i] — written to that holding's
 //                    payouts (v3.38.0), where it already counts toward the return and the tax year
 export function incomeTargets(){
@@ -50,6 +53,22 @@ export function incomeTargets(){
     var logged = (state.incomeLog || []).some(function(r){ return r.target === "refund:" + person; });
     if(!(y > 0) && !logged) return;
     out.push({ key: "refund:" + person, label: person + " — tax refund", kind: "refund", monthly: y / 12, yearly: y, irregular: true, estimated: lodgedRefund == null && est != null, lodged: lodgedRefund != null });
+  });
+  // MO-16: the budget plan counts the current year's refund estimate — the synthetic refund row
+  // ($357.74 Alex + $1,487.26 Sam on the demo = $153.75/mo) — but the path above only makes a
+  // target from last finished year's estimate, which needs income statements the demo has none
+  // of, so the refund was planned income with nowhere to log it. A synthetic row yields a
+  // target too, planned at the row's amount and labelled with its year — but only where the
+  // last-year path didn't already make one, since the two are different years' refunds and
+  // share the one "refund:<person>" key.
+  var haveRefund = {};
+  out.forEach(function(t){ if(t.kind === "refund") haveRefund[t.key] = true; });
+  getTaxPeople().forEach(function(person){
+    if(haveRefund["refund:" + person]) return;
+    var row = (state.income || []).find(function(i){ return i.syntheticRefundFor === person && Number(i.amount) > 0; });
+    if(!row) return;
+    var y2 = Math.round(Number(row.amount) * 100) / 100;
+    out.push({ key: "refund:" + person, label: person + " — tax refund (" + fyLabel(todayTaxFy()) + ")", kind: "refund", monthly: y2 / 12, yearly: y2, irregular: true, estimated: true });
   });
   (state.income || []).forEach(function(i){
     if(i.computed || i.syntheticNetFor || i.syntheticRentForProperty || i.incomeType === "Gross" || !i.id) return;
@@ -154,6 +173,19 @@ export function expectedReceived(key){
   return null;
 }
 
+// MO-14: a holding's usual franking-credit ratio, from what its past payouts actually paid —
+// not its frankedPct field, which can say 100 while the payouts run at 30% (the demo VAS does).
+// { ratio, lastCash, lastCredit } or null when no payout with cash exists yet.
+export function usualPayoutCreditRatio(asset){
+  var pays = (asset && Array.isArray(asset.payouts) ? asset.payouts : []).filter(function(p){ return Number(p.cash) > 0; });
+  if(!pays.length) return null;
+  var cash = pays.reduce(function(s, p){ return s + (Number(p.cash) || 0); }, 0);
+  var credit = pays.reduce(function(s, p){ return s + (Number(p.credit) || 0); }, 0);
+  if(!(cash > 0)) return null;
+  var last = pays.slice().sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).pop();
+  return { ratio: credit / cash, lastCash: Number(last.cash) || 0, lastCredit: Number(last.credit) || 0 };
+}
+
 // Records money received. Returns the record (or the payout) so the caller can undo it.
 export function logIncomeReceived(entry){
   var key = String(entry.target || "");
@@ -164,7 +196,10 @@ export function logIncomeReceived(entry){
     var a = state.assets[Number(key.slice(7))];
     if(!a) return null;
     if(!Array.isArray(a.payouts)) a.payouts = [];
-    var p = { id: genId("po"), date: date, cash: amount, credit: 0 };
+    // MO-14: the credit used to be hardcoded 0 — a $221 distribution with a $66.30 credit
+    // logged the cash and silently lost the credit. It arrives with the entry now (the
+    // Received sheet asks for it on payout targets); blank stays 0 for unfranked income.
+    var p = { id: genId("po"), date: date, cash: amount, credit: Math.max(0, Math.round((Number(entry.credit) || 0) * 100) / 100) };
     if(entry.what) p.what = String(entry.what);
     a.payouts.push(p);
     return { id: p.id, payout: true, target: key };

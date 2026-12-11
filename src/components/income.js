@@ -165,7 +165,17 @@ export function patchIncomeGroupTotals(){
         var t = shownAmount(total, everyonesHours(groups));
         summaryEl.innerHTML = "Together: <b>" + (t || "—") + " " + opt.suffix + "</b> — the household's income over everyone's " + everyonesHours(groups) + " hours a week";
       } else {
-        var parts = groups.map(function(g){ return (g.key === "__household" ? "Household" : g.key) + " " + shownAmount(g.monthly); }).join(" + ");
+        // MO-30: each part rounded on its own can sum $1 more (or less) than the rounded total
+        // (7,818.81 + 5,945.94 + 2,556.67 = 16,321.42, but 7,819 + 5,946 + 2,557 = 16,322).
+        // Largest-remainder rounding: round each part, then move the stray dollar(s) to the
+        // parts whose fractions lost (or gained) the most, so the parts add up to the total.
+        var vals = groups.map(function(g){ return fromMonthly(g.monthly, opt.key); });
+        var shown = vals.map(function(v){ return Math.round(v); });
+        var diff = Math.round(vals.reduce(function(s, v){ return s + v; }, 0)) - shown.reduce(function(s, v){ return s + v; }, 0);
+        var order = vals.map(function(v, i){ return { i: i, frac: v - Math.floor(v) }; })
+          .sort(function(a, b){ return diff > 0 ? b.frac - a.frac : a.frac - b.frac; });
+        for(var k = 0; k < Math.abs(diff); k++) shown[order[k % order.length].i] += diff > 0 ? 1 : -1;
+        var parts = groups.map(function(g, i){ return (g.key === "__household" ? "Household" : g.key) + " " + fmtCurrency0.format(shown[i]); }).join(" + ");
         summaryEl.innerHTML = "Adds up: " + parts + " = <b>" + shownAmount(total) + " " + opt.suffix + "</b> total household income";
       }
       summaryEl.style.display = "";
@@ -175,7 +185,7 @@ export function patchIncomeGroupTotals(){
   }
   document.querySelectorAll("#incomeGroups .m-card").forEach(function(card, gi){
     var totalEl = card.querySelector(".m-card-total");
-    if(totalEl && groups[gi]) totalEl.innerHTML = groupTotalHtml(groups[gi]);
+    if(totalEl && groups[gi]) totalEl.innerHTML = groupTotalHtml(groups[gi], groups);
     var barWrap = card.querySelector("[data-comp-bar]");
     if(barWrap && groups[gi]){
       var freshBar = modernIncomeCompBarHtml(incomeGroupRowMeta(groups[gi]));
@@ -227,6 +237,12 @@ export function parseIncomeImportCsv(text){
     var amount = parsedAmount.value;
     var typeRaw = colOf.type !== undefined ? (cells[colOf.type] || "").trim() : "";
     var typeMatch = INCOME_TYPES.find(function(t){ return t.toLowerCase() === typeRaw.toLowerCase(); });
+    // MO-1: Gross pay with no person is counted nowhere (the tax chain only ever taxes a
+    // person's pay), so the row would show its amount while every total counts $0. The add
+    // flow already blocks exactly this state ("Pay belongs to a person") — the import must
+    // too, instead of silently filing a row the page then disagrees with itself about.
+    var personEarly = colOf.person !== undefined ? (cells[colOf.person] || "").trim() : "";
+    if((typeMatch || "Net") === "Gross" && !personEarly){ errors.push({ row: rowNum, reason: 'Gross income needs a person — pay belongs to a person' }); return; }
     var freqRaw = colOf.frequency !== undefined ? (cells[colOf.frequency] || "").trim() : "";
     var freqMatch = FREQS.find(function(f){ return f.toLowerCase() === freqRaw.toLowerCase(); });
     var superRaw = colOf["super"] !== undefined ? (cells[colOf["super"]] || "").trim() : "";
@@ -251,6 +267,16 @@ export function parseIncomeImportCsv(text){
   // was the row after the last one read, so that is the row the error points at.
   if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
   return { valid: valid, errors: errors, headerOk: true, delimiter: delimiter };
+}
+// People the household knows: Tax → People settings plus anyone named on an income row.
+// getTaxPeople() only knows persons from Gross rows, so the editor's Person select needs
+// this wider list — otherwise a Net row's person (or a second earner with no Gross row yet)
+// would be missing from the options.
+function incomePeople(){
+  var seen = {}, out = [];
+  Object.keys((state.tax && state.tax.settings) || {}).forEach(function(p){ if(!seen[p]){ seen[p] = true; out.push(p); } });
+  (state.income || []).forEach(function(i){ if(i.person && !seen[i.person]){ seen[i.person] = true; out.push(i.person); } });
+  return out;
 }
 // Session-only UI state (not persisted app data) — which modern income rows are expanded,
 // keyed by their state.income index. A structural edit (Type, sacrifice mode, Person) forces a
@@ -281,8 +307,13 @@ function incomeGroupRowMeta(g){
 function regularTakeHome(person){
   try { return personTakeHomeParts(person).regularMonthly; } catch(e){ return null; }
 }
-function groupTotalHtml(g){
-  var hours = hoursPerWeekOf(g.key), suffix = showAsOption(incomeShowAs()).suffix;
+// MO-31: one rule for "per hour" — the Household group's income is divided by everyone's
+// hours together, the same rule the header and the summary line already use for the household
+// total. Before, the card asked for the Household group's own hours (it has none) and showed
+// "—" while the header beside it said $49.56/hr.
+function groupTotalHtml(g, allGroups){
+  var hours = g.key === "__household" ? everyonesHours(allGroups || computeIncomeGroups()) : hoursPerWeekOf(g.key);
+  var suffix = showAsOption(incomeShowAs()).suffix;
   var reg = g.key === "__household" ? null : regularTakeHome(g.key);
   var lead = reg == null ? g.monthly : reg;
   var v = shownAmount(lead, hours);
@@ -324,7 +355,7 @@ export function renderIncomeGroups(){
     return '<div class="m-card">' +
       '<div class="m-card-head"><span class="m-avatar ' + avatarClass + '">' + initial + '</span>' +
       '<div class="m-card-name">' + escapeAttr(label) + '</div>' +
-      '<div class="m-card-total">' + groupTotalHtml(g) + '</div></div>' +
+      '<div class="m-card-total">' + groupTotalHtml(g, groups) + '</div></div>' +
       modernIncomeCompBarHtml(rowMeta) +
       '<div class="m-rows">' + rows + '</div>' +
       '<button type="button" class="m-add-row" data-add="income:' + escapeAttr(addValue) + '">+ Add income for ' + (g.key === "__household" ? "the household" : escapeAttr(label)) + '</button>' +
@@ -386,7 +417,7 @@ function payChangeControlsHtml(idx, item, field){
     }) +
     field("pay-change-date", "Effective from", {
       type:"date", value:localDateStr(),
-      help:"Sets the amount from this date; blank uses today. Recorded amounts stay in the history below."
+      help:"Sets the amount from this date; blank uses today. The amount changes when you record it, so a future date can't be recorded in advance. Recorded amounts stay in the history below."
     }) +
     '<button type="button" class="btn btn-sm" data-pay-change="' + idx + '">Record change</button>' +
   '</div></fieldset>';
@@ -479,11 +510,16 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
   var dot = colorIdx != null ? '<span class="m-row-dot series-color-' + colorIdx + '" aria-hidden="true"></span>' : "";
   var trendHtml = isComputed ? "" : historyTrendHtml(item);
   var after = isGrossRef ? afterTaxHtml(item) : "";
+  // MO-1: a Gross row with no person is counted in no total, while the row still shows its
+  // amount — the same page disagreeing with itself by the row's amount. Say so on the row
+  // until it has a person, rather than letting it look like ordinary income.
+  var noPersonWarn = isGrossRef && !item.person ? '<div class="m-row-sub">⚠ Not counted in any total — Gross pay needs a person. Pick one in the editor below.</div>' : "";
   var summary = '<div class="m-row-summary"' + (isComputed ? ' style="cursor:default"' : ' role="button" tabindex="0" data-row-toggle') + '>' +
     (isComputed ? "" : dot) +
     '<div style="flex:1 1 auto; min-width:0">' +
       '<div class="m-row-name">' + escapeAttr(incomeRowLabel(item)) + '</div>' +
       (note ? '<div class="m-row-sub super-note">' + escapeAttr(note) + '</div>' : "") +
+      noPersonWarn +
       (trendHtml ? '<div class="m-row-sub">' + trendHtml + '</div>' : "") +
       (isComputed ? "" : (function(){ var n = nextPayNoteHtml(item); return n ? '<div class="m-row-sub">' + n + '</div>' : ""; })()) +
       (function(){ var e = endDateNoteHtml(item); return e ? '<div class="m-row-sub">' + e + '</div>' : ""; })() +
@@ -512,6 +548,11 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
     '<div class="m-edit-grid">' +
       field("f-what", "Item name", {value:item.what || ""}, {className:"span3"}) +
       field("f-incometype", "Income type", {type:"select",value:item.incomeType || "Net",options:options(INCOME_TYPES)}) +
+      // MO-1: the editor had no Person field, so flipping a row to Gross left it person-less —
+      // counted in no total while the row still showed its amount. The save is wired by
+      // rows.js's f-person branch; a blank person stays the household's, as before.
+      field("f-person", "Person", {type:"select",value:item.person || "",options:[{value:"",label:"Household (no person)"}].concat(options(incomePeople())),
+        help:"Gross pay belongs to a person — without one it isn't counted in any total."}) +
       field("f-amount", "Amount", {type:"number",value:item.amount,attrs:{step:"0.01"},
         help:isGrossRef ? "A negative amount adjusts this person’s combined gross pay. Tax and super are recalculated; no payment is recorded." : "A negative amount reduces planned take-home income. It does not record a payment."}) +
       field("f-freq", "Frequency", {type:"select",value:item.freq,options:options(FREQS)}) +

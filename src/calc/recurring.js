@@ -183,6 +183,21 @@ export function risingLines(lines, transactions){
     if(!cadenceOf(tx.map(function(t){ return t.date; })) && tx.length >= 3) return;
     var recent = median(tx.slice(-3).map(function(t){ return Number(t.amount); }));
     var planned = Number(l.amount) || 0;
+    // MO-4: a median above plan is only a price rise when the recent charges agree with each
+    // other AND sit clear above the line's own history. Variable spending (fuel, electricity)
+    // jitters ±20% per visit, so a 3-sample median routinely lands 10–17% off plan by noise —
+    // calling that "charging more" was wrong, and three close draws prove nothing when the
+    // history spans the same range (Fuel's last three are all ~$77, its history $58–$84).
+    // The ±5% (or $2) steadiness test is the one budgetfromhistory.js already uses; a genuine
+    // step rise (three charges all $45 after $40s) passes both gates, since every recent
+    // charge is above every earlier one.
+    var recentAmounts = tx.slice(-3).map(function(t){ return Number(t.amount); });
+    var steady = recentAmounts.every(function(a){ return Math.abs(a - recent) <= Math.max(2, recent * 0.05); });
+    if(!steady) return;
+    if(tx.length > 3){
+      var earlierMax = Math.max.apply(null, tx.slice(0, -3).map(function(t){ return Number(t.amount); }));
+      if(Math.min.apply(null, recentAmounts) <= earlierMax) return;
+    }
     if(planned > 0 && recent > planned * 1.05 && recent - planned >= 2){
       var earlier = tx.length > 3 ? median(tx.slice(0, -3).map(function(t){ return Number(t.amount); })) : null;
       out.push({ id: l.id, what: l.what || "Budget line", freq: l.freq, planned: round(planned), recent: round(recent), since: tx[tx.length - 1].date,

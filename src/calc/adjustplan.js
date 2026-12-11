@@ -17,12 +17,23 @@ export function typicalMonthly(line, transactions, today, planMonthly){
     return t && t.linkedExpenseId === line.id && t.date && t.date <= today && isActiveOn(line, t.date);
   });
   var from = start;
-  if(line.startDate){
-    var firstFullMonth = addMonths(ymOf(line.startDate), line.startDate.slice(8, 10) === "01" ? 0 : 1);
-    if(firstFullMonth > from) from = firstFullMonth;
+  // MO-5: an infrequent line's first payment month is arbitrary within its cycle, not the
+  // month the line started — pushing `from` forward to it shrinks the denominator below a
+  // full cycle and inflates the typical (a yearly $780 rego first paid in March read as
+  // $780/9 = $87/mo, and "Use $87/mo" would set it to $1,040/yr). For Quarterly,
+  // Half-yearly and Yearly lines the twelve-month window already is one full cycle, so the
+  // window is never shortened for them; the smoothing a yearly bill needs is amount/12
+  // whatever month it first landed in. Monthly and more frequent lines still shorten, since
+  // a subscription that began in September must not be averaged over twelve months.
+  var infrequent = line.freq === "Quarterly" || line.freq === "Half-yearly" || line.freq === "Yearly";
+  if(!infrequent){
+    if(line.startDate){
+      var firstFullMonth = addMonths(ymOf(line.startDate), line.startDate.slice(8, 10) === "01" ? 0 : 1);
+      if(firstFullMonth > from) from = firstFullMonth;
+    }
+    var firstEver = mine.reduce(function(m, t){ return num(t.amount) > 0 && (!m || t.date < m) ? t.date : m; }, "");
+    if(firstEver && ymOf(firstEver) > from) from = ymOf(firstEver);
   }
-  var firstEver = mine.reduce(function(m, t){ return num(t.amount) > 0 && (!m || t.date < m) ? t.date : m; }, "");
-  if(firstEver && ymOf(firstEver) > from) from = ymOf(firstEver);
   var months = 0, k = from;
   while(k <= end && months < 12){ months++; k = addMonths(k, 1); }
   var byMonth = {}, paidMonths = new Set();

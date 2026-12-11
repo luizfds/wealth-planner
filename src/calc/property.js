@@ -671,6 +671,23 @@ export function mortgageBudgetStart(settlementDate){
   return /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(settlementDate || "") ? shiftMonth(settlementDate.slice(0, 7), 1) + "-01" : "";
 }
 
+// MO-9/MO-10: which account a loan is repaid from, so a loan repayment shows under its
+// account in the by-account panel instead of "Unassigned". The linked offset account is the
+// standing arrangement (the bank debits it); failing that, the most recent transfer into the
+// loan's own account names its source. "" when neither exists — sumByAccount then says
+// "Unassigned", which is honest for a loan with no recorded source.
+export function loanRepaymentAccount(loan, st){
+  st = st || state;
+  var accounts = st.accounts || [];
+  var off = accounts.find(function(a){ return a && a.link === "offset:" + loan.id && a.name; });
+  if(off) return off.name;
+  var loanAcct = accounts.find(function(a){ return a && a.link === "loan:" + loan.id; });
+  var dest = loanAcct ? loanAcct.name : loan.what;
+  var latest = null;
+  (st.transfers || []).forEach(function(t){ if(t && t.to === dest && (!latest || t.date >= latest.date)) latest = t; });
+  return latest && latest.from ? latest.from : "";
+}
+
 // A loan is the source for the budget amount. Existing home loans opt in so an
 // existing manual housing line never acquires a second repayment on upgrade.
 export function homeMortgageBudgetRows(st, scenario){
@@ -683,6 +700,7 @@ export function homeMortgageBudgetRows(st, scenario){
     const name = property.what || "Home";
     return [{ id: "mortgage:" + loan.id, what: (property.loans.length > 1 && loan.what ? name + " · " + loan.what : name + " mortgage"), propertyId: property.id,
       amount, freq: "Monthly", classification: "Needs", category: st.categories?.includes("Housing") ? "Housing" : "", computed: true,
+      account: loanRepaymentAccount(loan, st),
       homeCost: true, mortgageBudget: true, startDate: loan.budgetStartsOn || mortgageBudgetStart(loan.settlementDate),
       endDate: Number.isFinite(payout) ? new Date(payout - 86400000).toISOString().slice(0, 10) : "" }];
   }) : []);
@@ -715,7 +733,9 @@ export function ipExpenseItemsForClassification(){
   var items = [];
   ipProperties().forEach(function(p){
     items = items.concat(p.expenses);
-    p.loans.forEach(function(l){ items.push({ what: l.what, classification: "Needs", amount: loanRepaymentMonthly(l), freq: "Monthly" }); });
+    // MO-9: the loan repayment carries its repayment account (offset, or the source of the
+    // latest transfer in) instead of landing in "Unassigned" in the by-account panel.
+    p.loans.forEach(function(l){ items.push({ what: l.what, classification: "Needs", amount: loanRepaymentMonthly(l), freq: "Monthly", account: loanRepaymentAccount(l, state) }); });
   });
   return items;
 }

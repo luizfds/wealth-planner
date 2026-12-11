@@ -1603,6 +1603,16 @@
   .bc-dots i.paid{ background: var(--good); } .bc-dots i.overdue{ background: var(--bad); }
   .bc-list{ list-style:none; margin:12px 0 0; padding:0; }
   .bc-list li{ display:grid; grid-template-columns: 52px minmax(0,1fr) auto auto auto; gap:8px; align-items:baseline; font-size:var(--fs-sm); padding:6px 0; border-bottom:1px dashed var(--border); }
+  /* MO-12: on a phone the row's action button ("Log repayment", "Confirm", "Dismiss")
+     would squeeze the name column to a sliver and wrap its detail one word a line. The
+     buttons drop to a second row instead — Dismiss left, the logging button right — and
+     the name keeps the full width. Desktop is unchanged. */
+  @media (max-width: 480px){
+    .bc-list li{ grid-template-columns: 52px minmax(0,1fr) auto auto; }
+    .bc-list li > .bc-list-paid, .bc-list li > .bc-list-dismiss{ grid-row: 2; }
+    .bc-list li > .bc-list-dismiss{ grid-column: 2; justify-self: start; }
+    .bc-list li > .bc-list-paid{ grid-column: 3 / -1; justify-self: end; }
+  }
   .bc-list-date{ font-size:var(--fs-xs); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   .bc-list-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .bc-list-state{ font-size:var(--fs-xs); color: var(--ink-soft); }

@@ -62,6 +62,18 @@ test("a no is remembered, so the card doesn't come back; its undo brings it back
   assert.equal(applyInboxAction(st, { type: "amount", lineId: "gone", amount: 1 }, { lineOf: () => undefined }), null);
 });
 
+test("MO-17: a merchant split between a household line and a property line is not a stray", async () => {
+  const { strays } = await import("../src/calc/tidy.js");
+  var txs = [1, 2, 3].map(function(i){ return { id: "c" + i, linkedExpenseId: "car", date: "2026-10-0" + i, amount: 90, what: "STEADY INSURANCE", bankWhat: "STEADY INSURANCE" }; })
+    .concat([{ id: "p1", linkedExpenseId: "ipins", date: "2026-10-09", amount: 120, what: "STEADY INSURANCE", bankWhat: "STEADY INSURANCE" }]);
+  var lines = [{ id: "car", what: "Car insurance" }, { id: "ipins", what: "Landlord insurance", propertyId: "ip1" }];
+  assert.deepEqual(strays(txs, lines, { today: "2026-11-01" }), [], "the property line is a legitimate second home for the merchant");
+  var plain = [{ id: "car", what: "Car insurance" }, { id: "ipins", what: "Landlord insurance" }];
+  var flagged = strays(txs, plain, { today: "2026-11-01" });
+  assert.equal(flagged.length, 1, "without the property link it is still a stray");
+  assert.equal(flagged[0].fromLineId, "ipins");
+});
+
 test("a misfiled card says what you called it, when that isn't the bank's shop — and doesn't call it a slip", async () => {
   const { strays } = await import("../src/calc/tidy.js");
   const L = [{ id: "gym", what: "Gym", classification: "Wants" }, { id: "cafe", what: "Cafés", classification: "Wants" }];

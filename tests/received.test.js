@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { incomeTargets, incomeActuals, logIncomeReceived, deleteIncomeReceived, receivedFor, expectedReceived } from "../src/calc/received.js";
+import { incomeTargets, incomeActuals, logIncomeReceived, deleteIncomeReceived, receivedFor, expectedReceived, usualPayoutCreditRatio } from "../src/calc/received.js";
 import { localDateStr } from "../src/lib/format.js";
 
 function daysAgo(n){ var d = new Date(Date.parse(localDateStr() + "T00:00:00Z") - n * 86400000); return d.toISOString().slice(0, 10); }
@@ -72,6 +72,29 @@ test("a distribution is written to the holding's payouts, and deleting it takes 
     assert.equal(state.assets[1].payouts.length, 0);
     restore();
     assert.equal(state.assets[1].payouts.length, 1);
+  });
+});
+
+test("MO-14: a distribution records its franking credit, and the usual ratio comes from past payouts", function(){
+  withState(function(){
+    logIncomeReceived({ target: "payout:1", amount: 72.5, date: "2026-07-16", credit: 21.75 });
+    assert.equal(state.assets[1].payouts[0].credit, 21.75);
+    assert.deepEqual(usualPayoutCreditRatio(state.assets[1]), { ratio: 0.3, lastCash: 72.5, lastCredit: 21.75 });
+    // Blank credit stays 0 for unfranked income.
+    logIncomeReceived({ target: "payout:1", amount: 10, date: "2026-08-16" });
+    assert.equal(state.assets[1].payouts[1].credit, 0);
+  });
+});
+
+test("MO-16: a planned tax refund has a Received target, labelled with its year", function(){
+  withState(function(){
+    state.income.push({ syntheticRefundFor: "Alex", computed: true, what: "Alex — Tax refund", incomeType: "Net", amount: 1200, freq: "Yearly" });
+    var t = incomeTargets().find(function(x){ return x.key === "refund:Alex"; });
+    assert.ok(t);
+    assert.equal(t.kind, "refund");
+    assert.equal(t.yearly, 1200);
+    assert.equal(t.monthly, 100);
+    assert.match(t.label, /Alex — tax refund \(FY\d{2}\/\d{2}\)/);
   });
 });
 

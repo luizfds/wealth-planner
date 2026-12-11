@@ -42,6 +42,19 @@ test("a line whose recent charges run above its budget", function(){
   assert.match(recurringHtml([], r), /Update to \$45\.00/);
 });
 
+test("MO-4: a variable line whose history spans its recent charges is not 'charging more'", function(){
+  var lines = [{ id: "f", what: "Fuel", amount: 60, freq: "Monthly" }];
+  // The last three are close together (~$81) but the history runs $58–$84 — three close
+  // draws prove nothing when the range already covers them.
+  var tx = [
+    { linkedExpenseId: "f", date: "2026-06-02", amount: 58 }, { linkedExpenseId: "f", date: "2026-07-02", amount: 84 },
+    { linkedExpenseId: "f", date: "2026-08-02", amount: 62 }, { linkedExpenseId: "f", date: "2026-09-02", amount: 70 },
+    { linkedExpenseId: "f", date: "2026-10-02", amount: 80 }, { linkedExpenseId: "f", date: "2026-11-02", amount: 82 },
+    { linkedExpenseId: "f", date: "2026-12-02", amount: 81 }
+  ];
+  assert.equal(risingLines(lines, tx).length, 0);
+});
+
 test("calendar month-end cadence handles February in leap and non-leap years", function(){
   assert.equal(cadenceOf(["2024-01-31", "2024-02-29", "2024-03-31", "2024-04-30"]), "Monthly");
   assert.equal(cadenceOf(["2025-01-31", "2025-02-28", "2025-03-31", "2025-04-30"]), "Monthly");

@@ -26,6 +26,16 @@ test("an accounting negative stays negative in an income import", function(){
   assert.equal(r.valid[0].amount, -45.2);
 });
 
+test("MO-1: a Gross income row with no person is rejected — pay belongs to a person", function(){
+  var r = parseIncomeImportCsv(INCOME_HEADER + "Pay,Gross,1000,Monthly,,,\n");
+  assert.equal(r.valid.length, 0);
+  assert.equal(r.errors.length, 1);
+  assert.match(r.errors[0].reason, /needs a person/);
+  var ok = parseIncomeImportCsv(INCOME_HEADER + "Pay,Gross,1000,Monthly,Alex,,\n" + "Other,Net,500,Monthly,,,\n");
+  assert.equal(ok.errors.length, 0);
+  assert.equal(ok.valid.length, 2, "Gross with a person, and Net with no person, both import");
+});
+
 test("a malformed amount is flagged and the row is left out, with the reason", function(){
   var r = parseExpensesImportCsv(BUDGET_HEADER + "Example gym,Wants,,12.3.4,Monthly,,\n" + "Example water,Needs,,90,Quarterly,,\n");
   assert.equal(r.valid.length, 1);

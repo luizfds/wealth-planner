@@ -44,6 +44,17 @@ test("moving a trip's spending: inside the dates, not bills, not already there",
   assert.equal(tripRefilePlan(TRIP, tx, LINES, { rent: true }).length, 0, "nothing left to move");
 });
 
+test("MO-23: a refund dated after the trip's last day still nets against it", function(){
+  var trip = { id: "t1", name: "Coast", from: "2026-12-01", to: "2026-12-07", lineId: "trips", budget: 1000 };
+  var tx = [
+    { id: "a", date: "2026-12-02", amount: 200, linkedExpenseId: "groc", trip: "t1" },
+    { id: "b", date: "2026-12-04", amount: 150, linkedExpenseId: "groc", trip: "t1" },
+    { id: "c", date: "2026-12-20", amount: -80, linkedExpenseId: "groc", refundOf: "a" }
+  ];
+  assert.equal(tripSpend(trip, tx), 270);
+  assert.equal(tripSpend(trip, tx.slice(0, 2)), 350, "without the refund");
+});
+
 test("a trip entered backwards is put the right way round", function(){
   var t = normaliseTrip({ name: "  ", from: "2026-05-04", to: "2026-05-01", lineId: "trips" }, function(){ return "x"; });
   assert.deepEqual(t, { id: "x", name: "Trip", from: "2026-05-01", to: "2026-05-04", lineId: "trips", budget: 0 });
@@ -69,6 +80,9 @@ test("where a trip stands, and what's left a day while away", function(){
   assert.deepEqual([away.left, away.daysLeft, away.perDay, away.over], [614, 3, 204, false]);
   var past = tripLeft(Object.assign({}, TRIP, { budget: 100 }), 150, "2026-03-20");
   assert.deepEqual([past.left, past.perDay, past.over], [-50, null, true]);
+  // MO-22: away but over budget — no daily allowance to quote, not "$0 a day".
+  var overAway = tripLeft(Object.assign({}, TRIP, { budget: 100 }), 150, "2026-03-11");
+  assert.deepEqual([overAway.left, overAway.daysLeft, overAway.perDay, overAway.over], [-50, 3, null, true]);
 });
 
 test("the purchases still to answer: on its days, not bills, not answered, not another trip's", function(){

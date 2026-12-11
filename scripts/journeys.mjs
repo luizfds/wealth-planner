@@ -3817,8 +3817,13 @@ const JOURNEYS = {
         await page.waitForFunction(() => location.pathname === '/settings/preferences');
       } else {
         const side = await page.locator('.app-nav > .nav-item, .nav-group, .nav-group-items .nav-item').allInnerTexts();
-        check(side.map(t => t.trim()).join() === 'Today,Money,Accounts,Plan,MORE,Tax,Reports,Calculators,Settings,Backup & sync' ||
-          side.map(t => t.trim()).join() === 'Today,Money,Accounts,Plan,More,Tax,Reports,Calculators,Settings,Backup & sync', 'the sidebar reads ' + side.join());
+        // MO-7: the Today tab carries a "!" badge when something in Needs you is urgent — the short
+        // card payment now surfaces as not-logged — so its label reads "Today!" (the badge's text
+        // lands on its own line in innerText). The badge is aria-hidden; the navigation itself
+        // is unchanged.
+        const sideText = side.map(t => t.trim().replace(/^Today\s*!$/, 'Today')).join();
+        check(sideText === 'Today,Money,Accounts,Plan,MORE,Tax,Reports,Calculators,Settings,Backup & sync' ||
+          sideText === 'Today,Money,Accounts,Plan,More,Tax,Reports,Calculators,Settings,Backup & sync', 'the sidebar reads ' + side.join());
         await page.locator('.nav-item[data-page="tax"]').click(); await page.waitForFunction(() => location.pathname.indexOf('/tax/') === 0);
         check((await shown()).lit.join() === 'Tax', 'the sidebar does not light Tax');
       }

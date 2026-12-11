@@ -545,7 +545,7 @@ export var liqUi = { stress: 0, compare: "" };
 // #457: Today's "Where you stand" gathers the same inputs (with no rate rise).
 export function liquidityInputs(months, stressPct){
   var loans = [];
-  (state.properties || []).forEach(function(p){ (p.loans || []).forEach(function(l){ if(!l.endedOn) loans.push({ balance: loanBalance(l), rate: Number(l.rate) || 0 }); }); });
+  (state.properties || []).forEach(function(p){ (p.loans || []).forEach(function(l){ if(!l.endedOn) loans.push({ balance: loanBalance(l), offsetBalance: Number(l.offsetBalance) || 0, rate: Number(l.rate) || 0 }); }); });
   var hasCash = (state.assets || []).some(function(a){ return a.category === "Cash"; }) || (state.properties || []).some(function(p){ return (p.loans || []).some(function(l){ return Number(l.offsetBalance) > 0; }); });
   var reserve = null;
   try { reserve = emergencyFund().target; } catch(e){ reserve = null; }

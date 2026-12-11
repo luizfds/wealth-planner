@@ -18,7 +18,7 @@ import { formatMoney } from "../lib/field.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { readXlsx } from "../lib/xlsx.js";
 import { state, persist, commit, genId, normalizeShareAsset } from "../state.js";
-import { purchaseDisplay, patchHoldingRow, patchVehicleRow, patchAssetCategoryTotals, renderNetWorthPanel, renderAssets, renderBenchmark, logAssetSnapshot, logDebtSnapshot, setUsdAudRate, patchSharesGlance, setAssetPersonFilter, renderAssetPersonFilter, renderAssetPersonSheet, assetPersonSheetOpen, setAssetPersonSheetOpen, setSharesGainFilter, setSharesSortMode, setSharesChangeWindow, setAllocationRange, setPortfolioRange, dividendNoteText, recordAssetSale, deleteAssetSale, renderAssetsSummary, patchOffsetsRow, addAssetLot, syncAvgCostFromLots, lotsSectionHtml, lotsNoteText, addAssetStatement, statementsSectionHtml, payoutsSectionHtml, payoutsNoteText, addAssetPayout } from "./assets.js";
+import { purchaseDisplay, patchHoldingRow, patchVehicleRow, patchAssetCategoryTotals, renderNetWorthPanel, renderAssets, renderBenchmark, logAssetSnapshot, logDebtSnapshot, setUsdAudRate, patchSharesGlance, setAssetPersonFilter, renderAssetPersonFilter, renderAssetPersonSheet, assetPersonSheetOpen, setAssetPersonSheetOpen, setSharesGainFilter, setSharesSortMode, setSharesChangeWindow, setAllocationRange, setPortfolioRange, dividendNoteText, recordAssetSale, deleteAssetSale, renderAssetsSummary, assetPersonScopeNote, patchOffsetsRow, addAssetLot, syncAvgCostFromLots, lotsSectionHtml, lotsNoteText, addAssetStatement, statementsSectionHtml, payoutsSectionHtml, payoutsNoteText, addAssetPayout } from "./assets.js";
 import { refreshAutoPrices, autoPricesResultText } from "./autoprices.js";
 import { tradesUi, readTradesText, useParsedTrades, currentTradePlan, beginTradesRead, cancelTradesRead, failTradesRead, reparseTradesWithDateOrder, tradeHoldingKey, tradeReviewSignature } from "./brokertrades.js";
 import { renderCards, renderDashboardStats, renderDetail, setProjectionReference, logNetWorthSnapshot } from "./dashboard.js";
@@ -234,7 +234,7 @@ function afterTradesRead(parsed){
 // cleared field isn't saved as 0, and franking or a target share outside 0–100 is said, not clamped into range.
 var NOT_NEGATIVE = { min: 0 };
 var FIELD_RULES = {
-  "a-amount": { empty: "Enter the value — 0 if there's none." },
+  "a-amount": Object.assign({ empty: "Enter the value — 0 if there's none.", range: "A value can't be negative — money owed lives under Debts." }, NOT_NEGATIVE),
   "a-rate": { min: 0, max: 25, range: "Enter a rate from 0 to 25% a year, or leave it blank." },
   "h-qty": Object.assign({ empty: "Enter how many units — 0 if none are held.", range: "Units can't be negative." }, NOT_NEGATIVE),
   "h-price": Object.assign({ empty: "Enter the price per unit.", range: "A price can't be negative." }, NOT_NEGATIVE),
@@ -796,7 +796,7 @@ export function wireMarket(){  document.addEventListener("click", function(e){
     var b = e.target.closest && e.target.closest("[data-bench]");
     if(!b) return;
     bench.pick = b.getAttribute("data-bench");
-    redrawCard("benchCard", benchmarkCardHtml());
+    redrawCard("benchCard", benchmarkCardHtml(undefined, assetPersonScopeNote()));
     renderBenchmark();
   });
   document.addEventListener("change", function(e){
@@ -809,18 +809,18 @@ export function wireMarket(){  document.addEventListener("click", function(e){
       if(!state.targetMix || typeof state.targetMix !== "object") state.targetMix = {};
       if(share.value == null) delete state.targetMix[c]; else state.targetMix[c] = share.value;
       persist();
-      redrawCard("mixCard", targetMixCardHtml());
+      redrawCard("mixCard", targetMixCardHtml(assetPersonScopeNote()));
       var again = document.querySelector('[data-mix-target="' + c + '"]');
       if(again) again.focus();
     } else if(e.target.matches("[data-mix-next]")){
       bench.nextAmount = Math.max(0, Number(e.target.value) || 0);
-      redrawCard("mixCard", targetMixCardHtml());
+      redrawCard("mixCard", targetMixCardHtml(assetPersonScopeNote()));
     } else if(e.target.matches(".m-asset-rows .h-class")){
       var row = e.target.closest("[data-index]"), a = row && state.assets[Number(row.getAttribute("data-index"))];
       if(!a) return;
       if(e.target.value) a.assetClass = e.target.value; else delete a.assetClass;
       persist();
-      redrawCard("mixCard", targetMixCardHtml());
+      redrawCard("mixCard", targetMixCardHtml(assetPersonScopeNote()));
     }
   });
 }

@@ -102,6 +102,15 @@ export function rowImportPanelHtml(kind, r){
     ? '<ul class="row-import-errors">' + p.errors.slice(0, 10).map(function(e){ return "<li>Row " + e.row + ": " + escapeAttr(e.reason) + "</li>"; }).join("") +
         (p.errors.length > 10 ? "<li>and " + (p.errors.length - 10) + " more</li>" : "") + "</ul>"
     : "";
+  // Defaults the file didn't state outright (IN-7): a blank price read as $0, a blank
+  // depreciation as 15%/yr. Said here, with the row, so the review — not the import — is
+  // where they're spotted. Other kinds' parsers don't produce warnings.
+  var warns = (p.warnings || []);
+  var warnHtml = warns.length
+    ? '<p class="ledger-note row-import-note">Defaults applied — check these before importing:</p><ul class="row-import-errors">' +
+        warns.slice(0, 10).map(function(w){ return "<li>Row " + w.row + ": " + escapeAttr(w.reason) + "</li>"; }).join("") +
+        (warns.length > 10 ? "<li>and " + (warns.length - 10) + " more</li>" : "") + "</ul>"
+    : "";
   var dupHtml = "";
   if(dups.length){
     var existing = dups.filter(function(i){ return i.duplicate === "existing"; }).length;
@@ -116,7 +125,7 @@ export function rowImportPanelHtml(kind, r){
         (dups.length > SHOWN ? "<li>and " + (dups.length - SHOWN) + " more</li>" : "") + "</ul>" +
       '<label class="bank-import-balance"><input type="checkbox" data-rowimport-dups' + (r.includeDups ? " checked" : "") + "><span>Include " + (dups.length === 1 ? "it" : "them") + "</span></label></div>";
   }
-  return lead + note + errors + (chosen.length ? tableHtml(kind, chosen) : "") + dupHtml +
+  return lead + note + errors + warnHtml + (chosen.length ? tableHtml(kind, chosen) : "") + dupHtml +
     actions((chosen.length ? '<button type="button" class="btn btn-sm btn-primary" data-rowimport-confirm>' + (r.status === "unsaved" ? "Try again" : "Import " + plural(chosen.length, k.one, k.many)) + "</button>" : "") + CANCEL);
 }
 

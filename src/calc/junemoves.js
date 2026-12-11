@@ -1,4 +1,5 @@
 import { state } from "../state.js";
+import { MONTH_NAMES } from "../constants.js";
 import { getTaxPeople, computePersonTax, personCapitalGains, personFundStatements, lotsAverageCost, deductionRows, rowDeductionAnnual, todayTaxFy } from "./tax.js";
 import { superTopUp } from "./supertopup.js";
 import { toAudAmount } from "./engine.js";
@@ -23,6 +24,28 @@ import { claimItems } from "./claims.js";
 // the year and the days left.
 var MEDICARE = 0.02;
 function round(n){ return Math.round(n); }
+
+// Months between bills, by how often the line is paid — the prepay move pays the next bill.
+var PREPAY_STEP_MONTHS = { "Quarterly": 3, "Half-yearly": 6, "Yearly": 12 };
+// The next bill after today, on the 1st of its due month (the app keeps a month, not a day):
+// step the due month forward by the billing interval until it's past today. Null when the
+// line has no due month or its frequency doesn't bill in whole months.
+export function nextBillDate(item, today){
+  var due = Number(item && item.dueMonth) || 0;
+  var step = PREPAY_STEP_MONTHS[item && item.freq];
+  if(!due || due < 1 || due > 12 || !step) return null;
+  var t = String(today);
+  var ym = Number(t.slice(0, 4)) * 12 + (due - 1);
+  for(;;){
+    var yy = Math.floor(ym / 12), mm = ym % 12 + 1;
+    var date = yy + "-" + String(mm).padStart(2, "0") + "-01";
+    if(date > t) return date;
+    ym += step;
+  }
+}
+function nextBillLabel(iso){
+  return MONTH_NAMES[Number(String(iso).slice(5, 7)) - 1] + " " + String(iso).slice(0, 4);
+}
 
 export function juneMoves(person, today, items){
   items = items || claimItems();
@@ -66,12 +89,31 @@ export function juneMoves(person, today, items){
 
   deductionRows(items, person).forEach(function(i){
     if(["Weekly", "Fortnightly", "Monthly"].indexOf(i.freq) !== -1) return;
-    var due = Number(i.dueMonth) || 0;
-    if(due && due >= 1 && due <= 6) return;          // already falls in this financial year
-    var amt = rowDeductionAnnual(i, w);
-    if(amt < 100) return;
-    moves.push({ kind: "prepay", title: "Prepay: " + (i.what || "a deductible line"), amount: round(amt), saves: round(amt * rate),
-      detail: "Paying the next one before 30 June brings its $" + round(amt).toLocaleString("en-AU") + " deduction into this year, about $" + round(amt * rate).toLocaleString("en-AU") +
+    // The move pays the NEXT bill, not the year: one period's amount, and only when that bill
+    // falls after this financial year ends. A bill already due this year is this year's
+    // deduction whether it's paid in June or on its due date, so paying it early moves
+    // nothing; a bill whose next occurrence is next year is the one prepaying brings forward.
+    // (The old code did this backwards: it offered every line due July–December and skipped
+    // every line due January–June, although in May/June the January–June bills are the ones
+    // whose next occurrence is next year.) A line with no due month can't be dated, so it's
+    // offered as before — the filter can't tell when its next bill falls.
+    var next = nextBillDate(i, today);
+    if(next && next <= w.end) return;
+    if(rowDeductionAnnual(i, w) <= 0) return;   // ended, or starts after this year: no bill coming
+    var pct = i.deductiblePct == null ? 100 : Math.max(0, Math.min(100, Number(i.deductiblePct) || 0));
+    var onePeriod = Math.round((Number(i.amount) || 0) * (pct / 100) * 100) / 100;
+    if(onePeriod < 100) return;
+    // The $1,000 standard deduction (from 2026–27) already covers the first $1,000 of work
+    // claims: only the part of the bill above what's left of it saves tax this year, and a
+    // bill it absorbs entirely isn't a move at all.
+    var effective = Math.max(0, onePeriod - (r.standardDeduction || 0));
+    if(effective <= 0) return;
+    var saves = Math.round(effective * rate);
+    var absorbed = Math.round((onePeriod - effective) * 100) / 100;
+    moves.push({ kind: "prepay", title: "Prepay: " + (i.what || "a deductible line"), amount: round(onePeriod), saves: saves,
+      detail: "Paying the next one" + (next ? " (due " + nextBillLabel(next) + ")" : "") + " before 30 June brings its $" + round(onePeriod).toLocaleString("en-AU") + " deduction into this year" +
+        (absorbed > 0 ? " — but the $1,000 standard deduction already covers $" + round(absorbed).toLocaleString("en-AU") + " of your work claims, so only $" + round(effective).toLocaleString("en-AU") + " of it saves tax" : "") +
+        ", about $" + saves.toLocaleString("en-AU") +
         " sooner — it covers up to twelve months ahead. The saving is timing, not extra, unless your rate next year is lower." });
   });
 

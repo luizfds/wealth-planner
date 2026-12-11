@@ -17,7 +17,9 @@ export var KNOWN_SCREENS = [
   { key: "plan/goals", label: "Plan → Goals" }, { key: "plan/retirement", label: "Plan → Retirement" },
   { key: "tax/year", label: "Tax → This year" }, { key: "tax/returns", label: "Tax → Returns" },
   { key: "tax/documents", label: "Tax → Documents" }, { key: "tax/people", label: "Tax → People" },
-  { key: "reports", label: "Reports" }, { key: "calc", label: "Calculators" }, { key: "settings/rules", label: "Settings → Import rules" }
+  { key: "reports", label: "Reports" }, { key: "calc", label: "Calculators" }, { key: "settings", label: "Settings" },
+  { key: "settings/categories", label: "Settings → Categories" }, { key: "settings/preferences", label: "Settings → Preferences" },
+  { key: "settings/rules", label: "Settings → Import rules" }, { key: "more", label: "More" }
 ];
 
 export function renderPageUse(){

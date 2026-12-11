@@ -37,8 +37,13 @@ export function netWorthList(st, toAud, adjust){
   (st.purchases || []).forEach(function(p){
     if(!p) return;
     var held = (st.assets || []).find(function(a){ return a && a.id === p.depositAssetId; });
+    var value = held ? toAud(held, Number(held.amount) || 0) + adj("asset:" + held.id) : 0;
+    // IN-5: with no deposit yet the purchase is worth $0 here, and $0 debts/loans/offsets are
+    // all left out of this list — so is this row. The purchase itself still shows on
+    // Properties (and in Plan), just not as a $0 asset in what you own.
+    if(!value) return;
     G.property.push({ kind: "purchase", id: p.id, name: p.what || "A home", buying: true, settles: p.settlementDate || "",
-      sub: held ? "Deposit held" : "No deposit yet", value: held ? toAud(held, Number(held.amount) || 0) + adj("asset:" + held.id) : 0 });
+      sub: "Deposit held", value: value });
   });
   (st.properties || []).forEach(function(p){
     G.property.push({ kind: "property", id: p.id, name: p.what || "Property", sub: p.kind === "IP" ? "Investment" : "Home", value: Number(p.value) || 0 });

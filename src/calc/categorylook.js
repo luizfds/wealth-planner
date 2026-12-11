@@ -64,3 +64,13 @@ export function renameCategoryLook(looks, from, to){
   if(out[from]){ if(to && !out[to]) out[to] = out[from]; delete out[from]; }
   return out;
 }
+
+// Drops names that were added but never given a name (ST-4), in place; returns whether any
+// went, so the caller only saves when something changed.
+export function dropBlankCategories(categories){
+  var dropped = false;
+  for(var i = (categories || []).length - 1; i >= 0; i--){
+    if(typeof categories[i] !== "string" || !categories[i].trim()){ categories.splice(i, 1); dropped = true; }
+  }
+  return dropped;
+}

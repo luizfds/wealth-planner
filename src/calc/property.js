@@ -22,7 +22,11 @@ export function bracketDuty(brackets, price){
 
 export function standardStampDuty(stateCode, price){
   price = Math.max(0, Number(price) || 0);
-  if(stateCode === "NSW") return bracketDuty(STAMP_DUTY_BRACKETS.NSW, price);
+  // CA-6: Revenue NSW's 2026–27 table charges "$1.25 for every $100 (minimum $20)" on the first
+  // $18,000 — the pro-rata figure alone gives $1.25 on a $100 value. The floor is on the standard
+  // duty only: a first-home concession applied on top can still take the duty payable below $20
+  // near the exemption threshold, and a $0 price still pays $0.
+  if(stateCode === "NSW") return price > 0 ? Math.max(20, bracketDuty(STAMP_DUTY_BRACKETS.NSW, price)) : 0;
   if(stateCode === "VIC"){
     if(price <= 960000) return bracketDuty(STAMP_DUTY_BRACKETS.VIC, price);
     if(price <= 2000000) return price * 0.055;
@@ -56,8 +60,10 @@ export function calcStampDuty(stateCode, price, isFHB, isPPR){
   }
   // Victoria's concession (Duties Act 2000 s57JA(3)) tapers the duty itself: duty ×
   // (value − $600,000) ÷ $150,000 — the formula below, unchanged.
+  // CA-7: the SRO rounds the concession down to the dollar (its calculator gives $11,356, not
+  // $11,356.67, at $650,000), so the tapered figure is floored to whole dollars.
   var frac = (price - rule.exemptUpTo) / (rule.concessionUpTo - rule.exemptUpTo);
-  var fhb = standard * frac;
+  var fhb = Math.floor(standard * frac);
   return ppr != null ? Math.min(fhb, ppr) : fhb;
 }
 

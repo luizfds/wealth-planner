@@ -405,7 +405,16 @@ function drawCalcScenario(){
   var el = typeof document !== "undefined" && document.getElementById("calcScenarioBody");
   if(!el) return;
   var key = calcFor.key;
-  if(!key || !state.purchase[key]){ el.innerHTML = ""; return; }
+  if(!key){ el.innerHTML = ""; return; }
+  // CA-9: the pointer survives navigation, and the draft can go away under it (its scenario
+  // deleted or renamed — discarding from the editor clears the pointer itself). Say so instead
+  // of silently emptying the section, then drop the stale pointer: the next visit is just the
+  // standalone tools, as it is when no scenario opened the page.
+  if(!state.purchase[key]){
+    el.innerHTML = calcScenarioHeadHtml() + '<p class="cq-note">That scenario\'s draft is gone — it was deleted or renamed. Open the calculators from the scenario again.</p>';
+    calcFor.key = null; calcFor.name = null;
+    return;
+  }
   el.innerHTML = calcScenarioHeadHtml() + '<div class="cq-scenario">' + renderPurchasePanelHtml(key) +
     '<div class="calc-or-divider" aria-hidden="true"><span>or</span></div>' + renderInvestPanelHtml(key) + '</div>';
 }
@@ -471,7 +480,7 @@ function renderPurchasePanelHtml(scenario){
             '<label class="calc-check-inline calc-follows" title="When the RBA moves the cash rate, both rates here move by the same amount — the rate you type is your lender\'s margin over it."><input type="checkbox" class="calc-rate-follows"' + (cfg.rateFollowsCash ? " checked" : "") + '> Moves with the RBA cash rate' + (state.cashRate && state.cashRate.rate >= 0 ? ' (' + Number(state.cashRate.rate.toFixed(2)) + '%)' : '') + '</label></div>' +
           '<div class="calc-field" title="Interest-only rate — lenders usually price this higher than P&amp;I. Get the actual IO rate quoted by your bank, don\'t assume it matches P&amp;I.">' + calcLabel(scenario, "iorate", "Interest rate % p.a. (IO)") + '<input type="number" step="0.05" min="0" ' + calcAttrs(scenario, "iorate", "calc-iorate") + ' value="' + cfg.ioRate + '"></div>' +
           '<div class="calc-field" title="Which repayment feeds your budget below and the long-term projection. Both are shown for comparison regardless of this choice.">' + calcLabel(scenario, "repayment", "Repayment type used") + '<select ' + calcAttrs(scenario, "repayment", "calc-repaymenttype") + '><option value="PI"' + (cfg.repaymentType !== "IO" ? " selected" : "") + '>Principal &amp; interest</option><option value="IO"' + (cfg.repaymentType === "IO" ? " selected" : "") + '>Interest only</option></select></div>' +
-          '<div class="calc-field"><label>First home buyer <span class="calc-help" title="Applies first-home-buyer stamp duty savings: full exemption below $800k (NSW) / $600k (VIC), tapering down to no discount at $1M (NSW) / $750k (VIC). No effect when State is \'Other\' — stamp duty is entered manually there.">ⓘ</span></label><label class="calc-check-inline"><span class="switch"><input type="checkbox" class="calc-fhb"' + (cfg.firstHomeBuyer ? " checked" : "") + '><span class="switch-track"><span class="switch-thumb"></span></span></span> Yes</label></div>' +
+          '<div class="calc-field"><label>First home buyer <button type="button" class="calc-help" data-calc-help aria-expanded="false" aria-label="About first home buyer stamp duty savings">ⓘ</button></label><label class="calc-check-inline"><span class="switch"><input type="checkbox" class="calc-fhb"' + (cfg.firstHomeBuyer ? " checked" : "") + '><span class="switch-track"><span class="switch-thumb"></span></span></span> Yes</label><p class="calc-help-text field-help" hidden>Applies first-home-buyer stamp duty savings: full exemption below $800k (NSW) / $600k (VIC), tapering down to no discount at $1M (NSW) / $750k (VIC). No effect when State is \'Other\' — stamp duty is entered manually there.</p></div>' +
         '</div>' +
         '<div class="calc-outputs-label">At settlement — one-off</div>' +
         '<div class="calc-outputs">' +
@@ -484,10 +493,14 @@ function renderPurchasePanelHtml(scenario){
             // Item 254: an estimate by LVR and loan size, or the quote a broker or lender gave.
             '<small data-out="lmisrc" class="calc-lmi-src">' + (out.lmi > 0 ? (out.lmiEstimated ? "estimate — by LVR and loan size" : "your quote") : "") + '</small>' +
             '<label class="calc-lmi-quote-wrap">Your quote <input type="number" step="1" min="0" class="calc-lmi-quote field-control field-compact" placeholder="Estimate" value="' + (cfg.lmiQuote != null && cfg.lmiQuote !== "" ? escapeAttr(cfg.lmiQuote) : "") + '" aria-label="LMI quote from a broker or lender"></label>' +
-            '<label class="calc-check-inline" data-out="lmicapwrap" style="margin-top:4px;font-size:var(--fs-xs);padding:3px 6px' + (out.lmi > 0 ? '' : ';display:none') + '"><span class="switch" style="width:26px;height:15px"><input type="checkbox" class="calc-lmi-capitalize"' + (out.lmiCapitalized ? " checked" : "") + '><span class="switch-track"><span class="switch-thumb" style="width:11px;height:11px"></span></span></span> Capitalize into loan <span class="calc-help" title="Add the LMI premium to your loan balance instead of paying it as cash at settlement — increases your loan amount and repayments, but reduces the cash you need on hand. Most lenders default to this.">ⓘ</span></label>' +
+            '<label class="calc-check-inline" data-out="lmicapwrap" style="margin-top:4px;font-size:var(--fs-xs);padding:3px 6px' + (out.lmi > 0 ? '' : ';display:none') + '"><span class="switch" style="width:26px;height:15px"><input type="checkbox" class="calc-lmi-capitalize"' + (out.lmiCapitalized ? " checked" : "") + '><span class="switch-track"><span class="switch-thumb" style="width:11px;height:11px"></span></span></span> Capitalize into loan <button type="button" class="calc-help" data-calc-help aria-expanded="false" aria-label="About capitalizing LMI into the loan">ⓘ</button></label>' +
+            '<p class="calc-help-text field-help" hidden>Add the LMI premium to your loan balance instead of paying it as cash at settlement — increases your loan amount and repayments, but reduces the cash you need on hand. Most lenders default to this.</p>' +
           '</div>' +
           '<div class="calc-out"><span>Other costs</span><b data-out="othercosts">' + fmtCurrency0.format(out.otherTotal) + '</b></div>' +
-          '<div class="calc-out emph" data-out="upfrontwrap" title="Deposit + stamp duty + other costs' + (out.lmiCapitalized ? " — LMI is capitalized into the loan, not paid as cash" : " + LMI") + ' — the cash you need available on settlement day."><span>Total upfront cash</span><b data-out="upfront">' + fmtCurrency0.format(out.upfrontCash) + '</b></div>' +
+          '<div class="calc-out emph" data-out="upfrontwrap" title="Deposit + stamp duty + other costs' + (out.lmiCapitalized ? " — LMI is capitalized into the loan, not paid as cash" : " + LMI") + ' — the cash you need available on settlement day."><span>Total upfront cash</span><b data-out="upfront">' + (out.price > 0 ? fmtCurrency0.format(out.upfrontCash) : "—") + '</b>' +
+            // CA-8: at a $0 price the costs-only total ($3,265 of conveyancing and fees for a home
+            // that costs nothing) reads as a real figure — show a dash until a price is entered.
+            '<small data-out="upfrontnote"' + (out.price > 0 ? ' style="display:none"' : '') + '>Enter a price to work out the cash needed</small></div>' +
         '</div>' +
         '<div class="calc-outputs-label">Ongoing — per month · compare repayment options</div>' +
         '<div class="calc-outputs">' +
@@ -537,7 +550,7 @@ function renderInvestPanelHtml(scenario){
         '<div class="calc-grid">' +
           '<div class="calc-field">' + calcLabel(scenario, "investin", "Invest in") + '<select ' + calcAttrs(scenario, "investin", "invest-assettype") + '>' + typeOptions + '</select></div>' +
           '<div class="calc-field">' + calcLabel(scenario, "initial", "Starting amount") + '<div class="calc-input-wrap"><span class="calc-currency-prefix" aria-hidden="true">$</span><input type="number" step="100" min="0" ' + calcAttrs(scenario, "initial", "invest-initial") + ' value="' + cfg.initialAmount + '"></div></div>' +
-          '<div class="calc-field">' + calcLabel(scenario, "investgrowth", "Growth % p.a.") + '<input type="number" step="0.1" ' + calcAttrs(scenario, "investgrowth", "invest-growth") + ' value="' + cfg.growthRatePct + '"></div>' +
+          '<div class="calc-field">' + calcLabel(scenario, "investgrowth", "Growth % p.a.") + '<input type="number" step="0.1" ' + calcAttrs(scenario, "investgrowth", "invest-growth") + ' value="' + (cfg.growthRatePct != null ? cfg.growthRatePct : '') + '"></div>' +
           '<div class="calc-field">' + calcLabel(scenario, "contribmode", "Monthly contribution") + '<select ' + calcAttrs(scenario, "contribmode", "invest-contribmode") + '><option value="auto"' + (cfg.contributionMode !== "manual" ? " selected" : "") + '>Auto — freed-up cash flow</option><option value="manual"' + (cfg.contributionMode === "manual" ? " selected" : "") + '>Manual amount</option></select></div>' +
           (cfg.contributionMode === "manual" ? '<div class="calc-field">' + calcLabel(scenario, "manual", "Manual amount / mo") + '<div class="calc-input-wrap"><span class="calc-currency-prefix" aria-hidden="true">$</span><input type="number" step="10" min="0" ' + calcAttrs(scenario, "manual", "invest-manual-amount") + ' value="' + cfg.monthlyContribution + '"></div></div>' : "") +
         '</div>' +
@@ -612,7 +625,10 @@ export function patchCalcOutputs(panel, scenario){
   if(out.stampDuty !== null) setOut("stampduty", fmtCurrency0.format(out.stampDuty));
   setOut("lmi", fmtCurrency0.format(out.lmi));
   setOut("othercosts", fmtCurrency0.format(out.otherTotal));
-  setOut("upfront", fmtCurrency0.format(out.upfrontCash));
+  // CA-8: at a $0 price the upfront line is a dash, not the costs-only total.
+  setOut("upfront", out.price > 0 ? fmtCurrency0.format(out.upfrontCash) : "—");
+  var upfrontNote = panel.querySelector('[data-out="upfrontnote"]');
+  if(upfrontNote) upfrontNote.style.display = out.price > 0 ? "none" : "";
   setOut("repaymentpi", fmtCurrency0.format(out.repaymentMonthlyPI) + "/mo");
   setOut("repaymentio", fmtCurrency0.format(out.repaymentMonthlyIO) + "/mo");
   setOut("deposit", fmtCurrency0.format(out.depositAmt));

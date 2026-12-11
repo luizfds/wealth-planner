@@ -18,7 +18,7 @@ import { monthBounds, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { reportChartHtml, fitReportCharts } from "../lib/reportcharts.js";
 import { fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { yearEndHtml } from "./yearend.js";
-import { monthDetailHtml } from "./monthdetail.js";
+import { monthDetailHtml, shownMonth, monthDetailUi } from "./monthdetail.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { categoryIconHtml, categoryColorClass } from "../lib/caticons.js";
@@ -81,15 +81,25 @@ export function reportOpts(today){
   var yearWin = selectedYearWindow(today);
   var range = rangeForReport(reportShown.key, f.range);
   var ym = range === "review" ? (/^\d{4}-(0[1-9]|1[0-2])$/.test(f.reviewMonth) ? f.reviewMonth : reviewMonth(today)) : null;
+  // RP-14: the picker's max blocks a future month in the UI, but a pinned or crafted frame can
+  // still carry one — a month that hasn't happened renders as this month, never as 2030.
+  if(ym && ym > today.slice(0, 7)) ym = today.slice(0, 7);
+  // RP-9: the frame is sticky across reports, but Cash flow has no "The budget" comparison — a
+  // frame that still holds it would leave the Compare select with nothing selected.
+  if(!compareOptionsFor(reportShown.key).some(function(c){ return c.key === f.compare; })) f.compare = "none";
   var rows = spending ? spendingTransactions(state).filter(t =>
     (f.scope === "budget" ? !!t.linkedExpenseId : f.scope !== "oneoff" || !t.linkedExpenseId) &&
     (!f.account || transactionAccount(t) === f.account) && (!f.category || transactionCategory(t) === f.category)) : null;
-  var firstDate = range === "all" ? rows.reduce((first, t) => t.date && t.date < first ? t.date : first, today) : undefined;
+  // RP-13: with no rows in scope (one-offs on a household that has none), "All dates" fell back
+  // to today and the window collapsed to a single month — keep the household's first transaction.
+  var firstDate = range === "all" ? ((rows && rows.length) ? rows.reduce((first, t) => t.date && t.date < first ? t.date : first, today)
+    : spendingTransactions(state).reduce((first, t) => t.date && t.date < first ? t.date : first, today)) : undefined;
   var win = ym ? { ...monthBounds(ym), label: monthLabel(ym) } : rangeWindow(range, today, { yearWin: yearWin, from: f.from, to: f.to, firstDate: firstDate });
   // Grouped by class, a report shows Essential / Lifestyle; the year's own maths (classOf) keeps the stored Needs/Wants.
   var groupOf = f.group === "class" ? (function(raw){ return function(t){ return classWord(raw(t)) || raw(t); }; })(groupFn("class")) : groupFn(f.group);
   var o = { today: today, win: win, categoryOf: transactionCategory, groupOf: groupOf, groupLabel: (GROUPS.find(function(g){ return g.key === f.group; }) || {}).label,
     classOf: groupFn("class"), budgetLines: budgetLineItems(), yearWin: yearWin };
+  if(reportShown.key === "month") o.month = shownMonth();
   if(ym){ o.reviewMonth = ym; return o; }
   if(spending){
     o.spendingRows = rows;
@@ -105,6 +115,10 @@ export function reportOpts(today){
   }
   return o;
 }
+// RP-9: the comparisons a report offers — Cash flow has no budget to compare against, so its
+// list leaves "The budget" out. One rule, used by the select and by the frame normalisation in
+// reportOpts, so the control always shows what the frame holds.
+function compareOptionsFor(key){ return key === "cashflow" ? COMPARES.filter(function(c){ return c.key !== "budget"; }) : COMPARES; }
 function frameControlsHtml(rep, opts){
   var fr = rep.frame || {};
   if(!fr.range) return "";
@@ -117,7 +131,7 @@ function frameControlsHtml(rep, opts){
     '<label class="cf-filter"><span>Report dates</span>' + sel("range", ranges, range) + '</label>' +
     (range === "custom" ? '<label class="cf-filter"><span>From</span><input class="field-control" type="date" data-rf="from" value="' + escapeAttr(reportFrame.from) + '"></label><label class="cf-filter"><span>To</span><input class="field-control" type="date" data-rf="to" value="' + escapeAttr(reportFrame.to) + '"></label>' : '') +
     (rep.reviewMonth ? '<label class="cf-filter"><span>Review month</span><input class="field-control" type="month" data-rf="reviewMonth" pattern="[0-9]{4}-(0[1-9]|1[0-2])" max="' + escapeAttr(opts.today.slice(0,7)) + '" value="' + escapeAttr(rep.reviewMonth) + '"></label>' : '') +
-    (fr.compare ? '<label class="cf-filter"><span>Compare with</span>' + sel("compare", rep.key === "cashflow" ? COMPARES.filter(function(c){ return c.key !== "budget"; }) : COMPARES, reportFrame.compare) + '</label>' : '') +
+    (fr.compare ? '<label class="cf-filter"><span>Compare with</span>' + sel("compare", compareOptionsFor(rep.key), reportFrame.compare) + '</label>' : '') +
     (fr.group ? '<label class="cf-filter"><span>Group by</span>' + sel("group", GROUPS, reportFrame.group) + '</label>' : '') +
     (spending ? '<label class="cf-filter"><span>Include</span>' + sel("scope", SPENDING_SCOPES, reportFrame.scope) + '</label>' : '') +
   '</div>' + (spending ? spendingFilterChips() : '') +
@@ -176,7 +190,7 @@ var SUMMARY_KEYS = {
   networth: ['now','month','year'], nwcheck: ['expected','actual','gap'],
   invest: ['value','total','annual'], dividends: ['cash','credit','total'], cgt: ['gain','taxable'],
   debts: ['balance','monthly','payoff'], super: ['total','room','balance'],
-  taxpack: ['value','source'], review: ['v','prev','chg'], lender: ['year','month']
+  taxpack: ['value','source','logged'], review: ['v','prev','chg'], lender: ['year','month']
 };
 export var reportDisplay = { fullTable: false, entity: {} };
 function reportValue(r, c){
@@ -262,17 +276,21 @@ export function reconcileHtml(r, print){
   var line = function(label, v, cls){ return '<div' + (cls ? ' class="' + cls + '"' : '') + '><dt>' + escapeAttr(label) + '</dt><dd>' + escapeAttr(v) + '</dd></div>'; };
   var spendBits = [["Essentials", r.spending.needs], ["Lifestyle", r.spending.wants], ["Other", r.spending.other]].filter(function(x){ return x[1]; })
     .map(function(x){ return x[0] + " " + fmtCurrency0.format(x[1]); }).join(" · ");
-  var gap = r.unaccounted, big = Math.abs(gap) >= Math.max(500, Math.abs(r.kept) * 0.05);
+  var gap = r.unaccounted, big = gap != null && Math.abs(gap) >= Math.max(500, Math.abs(r.kept) * 0.05);
   var body = '<dl class="yr-recon-lines">' +
       line("Money in", fmtCurrency0.format(r.moneyIn)) +
       line("Spending" + (spendBits ? " (" + spendBits + ")" : ""), "−" + fmtCurrency0.format(r.spending.total)) +
       (r.interest && r.interest.total ? line("Loan interest and fees" + (r.interest.charged && r.interest.modelled ? " (charged, and worked out where no statement was imported)" : r.interest.charged ? " (as the bank charged)" : " (worked out from the loans)"), "−" + fmtCurrency0.format(r.interest.total)) : "") +
       line("Kept", signed(r.kept), "yr-recon-total") +
     '</dl><p class="yr-recon-sub">Where the kept money went, from balances at each end of the year:</p><dl class="yr-recon-lines">' +
-      r.moves.map(function(m){ return line(m.label, signed(m.amount)); }).join("") +
-      line("Unaccounted", signed(gap), "yr-recon-total" + (big ? " yr-recon-gap" : "")) +
+      // RP-15: a move whose balance wasn't recorded at either end reads $0 there — it says so
+      // instead of printing the $0-start figure as a move. The same goes for Unaccounted: with a
+      // move unknown, the kept money can't be traced to balances at all.
+      r.moves.map(function(m){ return line(m.label, m.known === false ? "Not known" : signed(m.amount)); }).join("") +
+      line("Unaccounted", gap == null ? "Not known" : signed(gap), "yr-recon-total" + (big ? " yr-recon-gap" : "")) +
     '</dl>' +
-    '<p class="yr-detail">' + (big ? "Unaccounted is money the recorded balances don't show — usually a balance not recorded near the start or end of the year, a car or property bought, or spending that wasn't logged." : "The recorded balances account for what was kept, within rounding.") +
+    '<p class="yr-detail">' + (gap == null ? "Some balances weren't recorded near the start or end of the year, so the kept money can't be fully traced to balances — the moves above marked “Not known” are the ones missing a balance at one end."
+      : big ? "Unaccounted is money the recorded balances don't show — usually a balance not recorded near the start or end of the year, a car or property bought, or spending that wasn't logged." : "The recorded balances account for what was kept, within rounding.") +
       (r.interest && r.interest.repaymentsAsSpending ? " Loan repayments are logged as spending here, so their interest is already in Spending and isn't taken off again." : "") +
       " Moving money between your own accounts changes none of these totals, so nothing is counted twice. Super (paid before tax), a car's or property's value, and share prices moving aren't money in or out, and are left out.</p>" +
     (r.complete ? '<p class="yr-detail">Every month has something logged, and every balance was recorded near both ends of the year.</p>'
@@ -309,7 +327,8 @@ function storyHtml(rep){ return rep.narrative && rep.narrative.length ? '<ul cla
 function labelOf(list, key){ var x = list.find(function(i){ return i.key === key; }); return x ? x.label : key; }
 export function savedReportName(rep, frame){
   var fr = rep.frame || {}, parts = [rep.title.replace(/ by .*$/, "")];
-  if(rep.reviewMonth) parts.push("Monthly review", rep.subtitle);
+  if(rep.month) parts.push(rep.subtitle);
+  else if(rep.reviewMonth) parts.push("Monthly review", rep.subtitle);
   else if(fr.range) parts.push(frame.range === "custom" ? rangeWindow("custom", localDateStr(), { from: frame.from, to: frame.to }).label : labelOf(RANGES, rangeForReport(rep.key, frame.range)));
   if(fr.group) parts.push("by " + labelOf(GROUPS, frame.group).toLowerCase());
   if(rep.key === "categories"){
@@ -325,6 +344,7 @@ export function pinReport(){
   var frame = Object.fromEntries(Object.keys(defaultFrame).map(key => [key, reportFrame[key]]));
   frame.range = rangeForReport(rep.key, frame.range);
   if(rep.reviewMonth) frame.reviewMonth = rep.reviewMonth;
+  if(rep.month) frame.month = rep.month;
   var name = savedReportName(rep, frame);
   if(state.savedReports.some(function(r){ return r.name === name && r.key === reportShown.key; })) return null;
   var saved = { id: genId("rp"), name: name, key: reportShown.key, frame: frame };
@@ -336,6 +356,7 @@ export function openSavedReport(id){
   if(!r) return false;
   reportShown.key = r.key;
   Object.assign(reportFrame, defaultFrame, r.frame || {}, { open: {} });
+  if(r.key === "month" && r.frame && r.frame.month) monthDetailUi.ym = r.frame.month;
   return true;
 }
 export function unpinReport(id){ state.savedReports = state.savedReports.filter(function(x){ return x.id !== id; }); }
@@ -519,10 +540,11 @@ function spendingHistoryFold(opts){
 export function reportsPageHtml(opts){
   // v3.68.0: the year-end pack is a checklist with hand-off buttons, not a table.
   if(reportShown.key === "yearend") return pickerHtml() + yearEndHtml() + familyViewsHtml();
-  if(reportShown.key === "month") return pickerHtml("Month in detail") + monthDetailHtml() + familyViewsHtml();
+  // RP-6: Month in detail gets the same actions as the other reports — its printout is the
+  // month's detail, its CSV the month's table (calc/reports.js monthDetailReport).
+  if(reportShown.key === "month") return pickerHtml("Month in detail") + monthDetailHtml() + reportActionsHtml({ key: "month" }) + familyViewsHtml();
   var rep = buildReport(reportShown.key, opts);
-  var actions = '<div class="rp-actions"><button type="button" class="btn btn-sm" data-report-pin title="Keep this report with its settings above the list">Pin</button><button type="button" class="btn btn-sm" data-report-print>Print / PDF</button><button type="button" class="btn btn-sm" data-report-csv>Download CSV</button>' + (canShareCsv() ? '<button type="button" class="btn btn-sm" data-report-share>Share CSV</button>' : '') +
-    (rep.key === "categories" ? '<button type="button" class="btn btn-sm" data-ye-tx>Export household-year transactions</button>' : '') + '</div>';
+  var actions = reportActionsHtml(rep);
   return '<section class="rp-sheet" id="reportSheet">' + pickerHtml(rep.title, reportSubtitle(rep, opts)) + frameControlsHtml(rep, opts) +
       (rep.key === "categories" ? spendingHistoryFold(opts) : '') +
       (rep.sections ? yearReviewSectionsHtml(rep.sections, false, nextYearPlanHtml(opts)) + (reportIsEmpty(rep) ? '' : '<details class="yr-figures"><summary>The year in figures</summary>' + storyHtml(rep) + reportPresentationHtml(rep) + '</details>')
@@ -530,6 +552,11 @@ export function reportsPageHtml(opts){
       reportDisclosureHtml(reportDisclosure(state, localDateStr(), reportIsEmpty(rep) ? Object.assign({}, rep, { note: null }) : rep)) +
       (rep.note && !reportIsEmpty(rep) ? '<p class="ledger-note rp-note">' + escapeAttr(rep.note) + '</p>' : '') +
       actions + '</section>' + familyViewsHtml() + planningReadinessHtml(state, localDateStr());
+}
+// The Pin / Print / CSV row under a report — shared by the table reports and Month in detail.
+function reportActionsHtml(rep){
+  return '<div class="rp-actions"><button type="button" class="btn btn-sm" data-report-pin title="Keep this report with its settings above the list">Pin</button><button type="button" class="btn btn-sm" data-report-print>Print / PDF</button><button type="button" class="btn btn-sm" data-report-csv>Download CSV</button>' + (canShareCsv() ? '<button type="button" class="btn btn-sm" data-report-share>Share CSV</button>' : '') +
+    (rep.key === "categories" ? '<button type="button" class="btn btn-sm" data-ye-tx>Export household-year transactions</button>' : '') + '</div>';
 }
 export function renderReports(){
   var el = typeof document !== "undefined" && document.getElementById("reportsBody");
@@ -545,6 +572,9 @@ export function renderReports(){
 export function reportPrintHtml(){
   var opts = reportOpts();
   var rep = buildReport(reportShown.key, opts);
+  // RP-6: Month in detail prints the month's detail, not the cashflow table buildReport used
+  // to fall through to.
+  if(reportShown.key === "month") return '<div class="pr-page pr-report">' + printTitleHtml(rep, opts) + monthDetailHtml() + reportDisclosureHtml(reportDisclosure(state, localDateStr(), rep), true) + (rep.note ? '<p>' + escapeAttr(rep.note) + '</p>' : '') + '</div>';
   return '<div class="pr-page pr-report">' + printTitleHtml(rep, opts) + (rep.sections ? yearReviewSectionsHtml(rep.sections, true) : "") + storyHtml(rep) + reportChartHtml(chartOf(rep)) + reportTableHtml(rep) + drillHtml(rep, opts) + reportDisclosureHtml(reportDisclosure(state, localDateStr(), rep), true) + (rep.note ? '<p>' + escapeAttr(rep.note) + '</p>' : '') + '</div>';
 }
 // The year-end print action combines five reports for the selected financial year.

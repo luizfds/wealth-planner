@@ -19,6 +19,7 @@ import { toAudAmount } from "./engine.js";
 import { monthLabel } from "./monthreview.js";
 import { loanInterestCharged, loanFeesCharged } from "./loancharges.js";
 import { fmtDate } from "../lib/format.js";
+import { spendingTransactions } from "./propertymoney.js";
 
 var STALE_DAYS = 62;  // a balance recorded more than about two months from the date it stands for is called out
 
@@ -43,7 +44,9 @@ export function reconcileYear(w, opts){
   var inWin = function(r){ return r && r.date >= w.start && r.date <= w.end; };
   var moneyIn = (state.incomeLog || []).filter(inWin).reduce(function(s, r){ return s + (Number(r.amount) || 0); }, 0);
   var spend = { Needs: 0, Wants: 0, Other: 0 };
-  (state.transactions || []).filter(inWin).forEach(function(t){ spend[classKey(classOf(t))] += Number(t.amount) || 0; });
+  // RP-1: property money isn't household spending — sum spendingTransactions like every other
+  // report, so an investment's rates or insurance stop counting as "Spending" here.
+  spendingTransactions(state).filter(inWin).forEach(function(t){ spend[classKey(classOf(t))] += Number(t.amount) || 0; });
   var spent = spend.Needs + spend.Wants + spend.Other;
   // Loan interest and fees aren't in Spending: a loan statement's charges go on the loan (item 243), and a repayment is
   // a transfer. Principal shows in the loan's balance below; the interest is money gone, so it's taken off here — what
@@ -78,34 +81,41 @@ export function reconcileYear(w, opts){
     (x.lots || []).filter(inWin).forEach(function(l){ bought += toAudAmount(x, (Number(l.units) || 0) * (Number(l.price) || 0) + (Number(l.brokerage) || 0)); });
     (x.sales || []).filter(inWin).forEach(function(s){ sold += toAudAmount(x, Number(s.proceeds) || 0); });
   });
-  var moves = [
-    { key: "cash", label: "Cash and savings", amount: r2(cash) },
-    { key: "offsets", label: "Offset accounts", amount: r2(offsets) },
-    { key: "loans", label: loans >= 0 ? "Loans paid down" : "Borrowed on loans", amount: r2(loans) },
-    { key: "debts", label: debts >= 0 ? "Cards and other debts paid down" : "Cards and other debts grew", amount: r2(debts) },
-    { key: "shares", label: bought - sold >= 0 ? "Shares bought, less sold" : "Shares sold, less bought", amount: r2(bought - sold) }
-  ];
-  var accounted = moves.reduce(function(s, m){ return s + m.amount; }, 0);
-
-  // What's missing.
+  // What's missing — and which moves it leaves unknown (RP-15): a move whose balance wasn't
+  // recorded at either end reads $0 there, so it isn't a move at all, it's "not known". A stale
+  // balance (recorded, but a while before the date) still stands — only a missing one unknowns it.
   var balances = [];
-  var check = function(name, history, current){
+  var unknown = { cash: false, offsets: false, loans: false, debts: false };
+  var check = function(name, history, current, key){
     var s = lastRecord(history, from), e = lastRecord(history, w.end);
-    if(!(history && history.length)){ if(Number(current)) balances.push(name + " — no balances recorded, so its change isn't known"); return; }
-    if(!s) balances.push(name + " — no balance recorded before " + w.label + " began");
+    var missing = false;
+    if(!(history && history.length)){ if(Number(current)){ balances.push(name + " — no balances recorded, so its change isn't known"); missing = true; } return missing; }
+    if(!s){ balances.push(name + " — no balance recorded before " + w.label + " began"); missing = true; }
     else if(daysBetween(s, from) > STALE_DAYS) balances.push(name + " — the last balance before the year is from " + fmtDate(s, { year: true }));
-    if(!e) balances.push(name + " — no balance recorded by the end of " + w.label);
+    if(!e){ balances.push(name + " — no balance recorded by the end of " + w.label); missing = true; }
     else if(daysBetween(e, w.end) > STALE_DAYS) balances.push(name + " — the last balance in the year is from " + fmtDate(e, { year: true }));
+    if(missing && key) unknown[key] = true;
+    return missing;
   };
-  (state.assets || []).filter(function(x){ return x && x.category === "Cash"; }).forEach(function(x){ check(x.what || "A cash account", x.history, x.amount); });
-  (state.debts || []).forEach(function(d){ check(d.what || "A debt", d.history, d.balance); });
+  (state.assets || []).filter(function(x){ return x && x.category === "Cash"; }).forEach(function(x){ check(x.what || "A cash account", x.history, x.amount, "cash"); });
+  (state.debts || []).forEach(function(d){ check(d.what || "A debt", d.history, d.balance, "debts"); });
   (state.properties || []).forEach(function(p){
     (p.loans || []).forEach(function(l){
       var name = l.what || ((p.what || "A property") + "'s loan");
-      check(name, l.balanceHistory, l.balance);
-      if(Number(l.offsetBalance) || (l.offsetHistory && l.offsetHistory.length)) check(name + "'s offset", l.offsetHistory, l.offsetBalance);
+      check(name, l.balanceHistory, l.balance, "loans");
+      if(Number(l.offsetBalance) || (l.offsetHistory && l.offsetHistory.length)) check(name + "'s offset", l.offsetHistory, l.offsetBalance, "offsets");
     });
   });
+  var moves = [
+    { key: "cash", label: "Cash and savings", amount: r2(cash), known: !unknown.cash },
+    { key: "offsets", label: "Offset accounts", amount: r2(offsets), known: !unknown.offsets },
+    { key: "loans", label: loans >= 0 ? "Loans paid down" : "Borrowed on loans", amount: r2(loans), known: !unknown.loans },
+    { key: "debts", label: debts >= 0 ? "Cards and other debts paid down" : "Cards and other debts grew", amount: r2(debts), known: !unknown.debts },
+    // Shares are read from purchase lots and sales dated in the year, not from balances — always known.
+    { key: "shares", label: bought - sold >= 0 ? "Shares bought, less sold" : "Shares sold, less bought", amount: r2(bought - sold), known: true }
+  ];
+  var anyUnknown = moves.some(function(m){ return !m.known; });
+  var accounted = moves.reduce(function(s, m){ return s + (m.known ? m.amount : 0); }, 0);
   var months = [];
   var logged = {};
   (state.transactions || []).concat(state.incomeLog || []).filter(inWin).forEach(function(r){ logged[r.date.slice(0, 7)] = true; });
@@ -118,7 +128,7 @@ export function reconcileYear(w, opts){
   return {
     moneyIn: r2(moneyIn), spending: { needs: r2(spend.Needs), wants: r2(spend.Wants), other: r2(spend.Other), total: r2(spent) },
     interest: { total: r2(interestTotal), charged: r2(interest.charged), modelled: r2(interest.modelled), fees: r2(interest.fees), repaymentsAsSpending: repaymentsAsSpending },
-    kept: r2(kept), moves: moves, accounted: r2(accounted), unaccounted: r2(kept - accounted),
+    kept: r2(kept), moves: moves, accounted: r2(accounted), unaccounted: anyUnknown ? null : r2(kept - accounted),
     missing: { balances: balances, months: months },
     complete: !balances.length && !months.length
   };

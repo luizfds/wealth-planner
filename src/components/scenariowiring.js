@@ -16,6 +16,7 @@ import { localDateStr } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { commit, genId, state, onPendingWork, defaultHomeBlock, defaultPurchaseConfig, defaultInvestConfig } from "../state.js";
+import { readInput } from "../lib/validate.js";
 import { calcFor, calcQ, calcOutHtml } from "./calculators.js";
 import { mrQ, makeRealSheetHtml } from "./makereal.js";
 import { showPage, showPlanSubpage, setLeaveGuard } from "./nav.js";
@@ -247,17 +248,55 @@ export function wireScenarioEditor(){
     if(e.target.closest("[data-sc-calc]") && editing.key){ calcFor.key = editing.key; calcFor.name = editing.name; showPage("calc"); window.scrollTo(0, 0); return; }
     if(e.target.closest("[data-calc-done]")){ calcFor.key = null; calcFor.name = null; renderCalcScenario(); showPage("scenario"); window.scrollTo(0, 0); }
   });
+  // CA-3: the standalone fields go through the same readInput rules as the purchase panel (#263) —
+  // a cleared or out-of-range figure is said beside the field and the saved figure doesn't move,
+  // instead of silently becoming 0 or printing nonsense (a −$100,000 loan showed $100,000 of
+  // "interest"). The borrowing-power fields are the exception: blank is allowed there (value null),
+  // so a cleared prefilled field is filled again by the prefill on the next render (CA-4).
+  var CQ_RULES = {
+    "sd.price": { empty: "Enter the price.", min: 0, range: "A price can't be negative." },
+    "sd.manualDuty": { min: 0, range: "Stamp duty can't be negative." },
+    "lmi.price": { empty: "Enter the price.", min: 0, range: "A price can't be negative." },
+    "lmi.deposit": { empty: "Enter the deposit, from 0 to 100% of the price.", min: 0, max: 100, range: "Enter the deposit, from 0 to 100% of the price." },
+    "rep.loan": { empty: "Enter the loan.", min: 0, range: "A loan can't be negative." },
+    "rep.rate": { empty: "Enter the rate — 0 if it's interest-free.", min: 0, range: "A rate can't be negative." },
+    "rep.term": { empty: "Enter the loan's term in years.", min: 1, range: "A loan's term is at least 1 year." },
+    "bp.income": { min: 0, range: "Take-home can't be negative." },
+    "bp.living": { min: 0, range: "Living costs can't be negative." },
+    "bp.other": { min: 0, range: "Repayments can't be negative." },
+    "bp.rate": { empty: "Enter the rate — 0 if it's interest-free.", min: 0, range: "A rate can't be negative." },
+    "bp.term": { empty: "Enter the loan's term in years.", min: 1, range: "A loan's term is at least 1 year." },
+    "bp.dependants": { min: 0, whole: true, range: "Dependants can't be negative, and are whole people." }
+  };
+  // CA-10: the stamp-duty card's first-home-buyer switch means nothing for Other, and its
+  // manual-duty input only applies there — show whichever the state calls for.
+  function syncSdCard(){
+    var other = calcQ.sd.state === "Other";
+    var fhb = document.querySelector('[data-cq="sd.fhb"]');
+    if(fhb){ var fw = fhb.closest(".cq-field"); if(fw) fw.style.display = other ? "none" : ""; }
+    var manual = document.querySelector('[data-cq="sd.manualDuty"]');
+    if(manual){ var mw = manual.closest(".cq-field"); if(mw) mw.style.display = other ? "" : "none"; }
+  }
   document.addEventListener("input", function(e){
     var path = e.target.getAttribute && e.target.getAttribute("data-cq");
     if(!path) return;
     var parts = path.split("."), v = e.target.value;
     // A switch says yes or no; a money field may hold "750,000" or "$750,000".
     if(e.target.hasAttribute("data-cq-switch")) v = e.target.checked ? "yes" : "no";
-    calcQ[parts[0]][parts[1]] = e.target.tagName === "SELECT" || e.target.hasAttribute("data-cq-switch") ? v : (v === "" ? 0 : Number(String(v).replace(/[$,\s]/g, "")) || 0);
-    // v3.198.0: the household's dependants are kept — the lender check in Side by side counts them too.
-    if(path === "bp.dependants"){ state.dependants = Math.max(0, Math.floor(Number(v) || 0)); commit(["dependants"]); }
+    if(e.target.tagName === "SELECT" || e.target.hasAttribute("data-cq-switch")) calcQ[parts[0]][parts[1]] = v;
+    else {
+      var r = readInput(e.target, CQ_RULES[path] || { min: 0 });
+      if(!r) return;
+      calcQ[parts[0]][parts[1]] = r.value;
+      v = r.value;
+    }
+    // CA-11: the household's dependants are kept — the lender check in Side by side counts them
+    // too — and the field now says so ("Dependants (saved to your household)"). A cleared field
+    // (null) leaves the household alone instead of zeroing it.
+    if(path === "bp.dependants" && v != null){ state.dependants = Math.max(0, Math.floor(Number(v) || 0)); commit(["dependants"]); }
     var out = document.querySelector('[data-cq-out="' + parts[0] + '"]');
     if(out) out.innerHTML = calcOutHtml(parts[0]);
+    if(parts[0] === "sd") syncSdCard();
   });
   document.addEventListener("change", function(e){
     if(e.target.matches && e.target.matches("select[data-cq]")) e.target.dispatchEvent(new Event("input", { bubbles: true }));

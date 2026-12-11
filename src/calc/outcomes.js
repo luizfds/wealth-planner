@@ -99,6 +99,16 @@ export function ageForOdds(inputs, target, opts){
   return null;
 }
 
+// PL-1: the spendable-cash basis the projection tracks (cash, shares and offsets, less debts;
+// super only once preservation age is reached) — the same basis cashLastsOdds runs on, so the
+// comparison's "Lowest cash" row and its "Cash lasts" odds can't disagree about what counts.
+export function cashSpendable(){
+  var split = fireWealthSplit();
+  var settings = fireSettings();
+  return { debts: split.debts, superValue: split.superValue,
+    currentAge: scenarioPlanningAge(state) ?? settings.currentAge, preservationAge: settings.preservationAge };
+}
+
 // v3.184.0 (item 215): how many of `runs` runs of a scenario keep cash above zero for `horizon` years,
 // with returns that rise and fall as the range on Projections does. The same seed for every scenario, so
 // they're measured on the same luck. { lasted, runs, ofTen } — ofTen rounded to a whole run in ten.
@@ -106,10 +116,7 @@ export function cashLastsOdds(scenario, horizon, opts){
   opts = opts || {};
   var runs = opts.runs || 60, rng = seeded(opts.seed || 20261101), rt = rates(opts.projection || projectionFor(scenario));
   var cache = {}, ratios = projectionRatios(), lasted = 0;
-  var split = fireWealthSplit();
-  var settings = fireSettings();
-  var spendable = { debts: split.debts, superValue: split.superValue,
-    currentAge: scenarioPlanningAge(state) ?? settings.currentAge, preservationAge: settings.preservationAge };
+  var spendable = cashSpendable();
   for(var i = 0; i < runs; i++){
     var pts = computeNetWorthSeries(scenario, horizon, { realTerms: false, cache: cache, ratios: ratios, spendable: spendable,
       investReturns: returnPath(rng, horizon, rt.invest, rt.investVol), propertyReturns: returnPath(rng, horizon, rt.property, rt.propertyVol) });
@@ -119,14 +126,15 @@ export function cashLastsOdds(scenario, horizon, opts){
 }
 // A bad first year — shares down 20%, property down 10% — and steady after: the series to set beside the usual one.
 export var BAD_START = { invest: -0.20, property: -0.10 };
-export function badStartSeries(scenario, horizon){
+export function badStartSeries(scenario, horizon, opts){
   // The engine keeps a year's investment rate until a path says otherwise, so every later year is set
-  // back to the scenario's own rate (its assumptions, v3.177.0).
+  // back to the scenario's own rate (its assumptions, v3.177.0). opts passes through — compare.js
+  // hands in the spendable basis (PL-1) so the bad start's lowest cash is spendable cash too.
   var steady = (Number(projectionFor(scenario).investReturnRate) || 0) / 100;
   var inv = [], prop = [];
   for(var y = 2; y <= horizon; y++) inv[y] = steady;
   inv[1] = BAD_START.invest; prop[1] = BAD_START.property;
-  return computeNetWorthSeries(scenario, horizon, { investReturns: inv, propertyReturns: prop });
+  return computeNetWorthSeries(scenario, horizon, Object.assign({}, opts, { investReturns: inv, propertyReturns: prop }));
 }
 
 // Deterministic, explicitly correlated adverse years. These are illustrative shocks,

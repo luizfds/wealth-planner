@@ -11135,7 +11135,8 @@ const JOURNEYS = {
     check(await row('Super sacrifice') === '−$1,000.00/yr', 'the taxable income calculation did not show salary sacrifice');
     check(await row('Personal deductions') === '−$900.00/yr', 'the taxable income calculation did not show deductions');
     check(await row('Dividends incl. franking credits') === '+$300.00/yr', 'the taxable income calculation did not show grossed-up dividends');
-    check(await row('Taxable income') === '$107,080.00/yr', 'the displayed taxable income does not reconcile');
+    // TX-2: Sam's $900 work-tools claim is topped up to the $1,000 standard deduction, so taxable is $100 lower.
+    check(await row('Taxable income') === '$106,980.00/yr', 'the displayed taxable income does not reconcile');
     check(/twelve months at the current payslip rate/.test(await breakdown.locator('.rb-ip-note').innerText()),
       'the annual take-home note attributed the difference to a property');
     await page.setViewportSize({width:320,height:844});

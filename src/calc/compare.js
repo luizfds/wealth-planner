@@ -10,9 +10,9 @@
 import { state } from "../state.js";
 import { scenarioTotals, computeNetWorthSeries, currentScenario, scenarioLegChanges, scenarioLegContext, isCashTriggered } from "./engine.js";
 import { recalcPurchase, calcRepaymentMonthly, purchaseActiveRate, ipProperties, shockedLoanRepaymentMonthly, loanPaidOut } from "./property.js";
-import { sumField } from "./ledger.js";
+import { sumField, isActiveOn } from "./ledger.js";
 import { ipFigures } from "./scenariolegs.js";
-import { badStartSeries } from "./outcomes.js";
+import { badStartSeries, cashSpendable } from "./outcomes.js";
 import { serviceability, SERVICE_BUFFER, livingFloor, assessedLiving } from "./salecgt.js";
 import { scenarioSharedItems, livesElsewhere } from "./scenariochanges.js";
 import { scenarioIncomeMonthly, getTaxPeople } from "./tax.js";
@@ -57,8 +57,13 @@ export function compareScenario(scenario, opts){
   var base = opts.baseline || currentScenario();
   var horizon = Math.max(20, Number(opts.horizon) || 20);
   var t = scenarioTotals(scenario);
-  var series = computeNetWorthSeries(scenario, horizon);
-  var baseSeries = scenario === base ? series : (opts.baseSeries || computeNetWorthSeries(base, horizon));
+  // PL-1: the series carries the spendable-cash path (cash, shares and offsets, less debts; super
+  // only from preservation age) — the same basis as the "Cash lasts" odds. The old figure read
+  // p.investments, the whole non-property portfolio, so super (~$299k on the demo household) and
+  // the car kept it far above zero and the "cash runs out" verdict could effectively never fire.
+  var spendable = cashSpendable();
+  var series = computeNetWorthSeries(scenario, horizon, { spendable: spendable });
+  var baseSeries = scenario === base ? series : (opts.baseSeries || computeNetWorthSeries(base, horizon, { spendable: spendable }));
   var cfg = state.purchase && state.purchase[scenario], inv = state.invest && state.invest[scenario];
   var buying = !!(cfg && cfg.enabled && !(inv && inv.enabled));
   var investing = !!(inv && inv.enabled);
@@ -71,7 +76,7 @@ export function compareScenario(scenario, opts){
   var upfront = (buying ? (recalcPurchase(scenario) || {}).upfrontCash || 0 : 0) + upfrontNow + (investing ? Number(inv.initialAmount) || 0 : 0);
   var funding = drawFor(upfront);
   var available = funding.available;
-  var lowest = series.reduce(function(m, p){ return Math.min(m, p.investments); }, Infinity);
+  var lowest = series.reduce(function(m, p){ return Math.min(m, p.lowestSpendable); }, Infinity);
   // Ahead from a year means ahead from then to the end: the first year after the last one it was
   // behind. A scenario that pulls ahead for a while and falls back is said to, not called ahead.
   var aheadFrom = null, aheadForAWhile = null;
@@ -87,8 +92,8 @@ export function compareScenario(scenario, opts){
   var stress = stressMonthly(scenario);
   var lender = lenderCheck(scenario, base);
   // v3.184.0 (item 215): a bad first year (shares −20%, property −10%) — net worth at 10 years and the
-  // lowest cash, beside the usual.
-  var bad = badStartSeries(scenario, horizon), ten = Math.min(10, series.length - 1);
+  // lowest cash, beside the usual. The bad start runs on the same spendable basis (PL-1).
+  var bad = badStartSeries(scenario, horizon, { spendable: spendable }), ten = Math.min(10, series.length - 1);
   var monthAfter = t.regularNetMonthly != null ? t.regularNetMonthly : t.netMonthly;
   var monthBefore = monthAfter - (t.changesTaxMonthly || 0);
   var out = {
@@ -100,7 +105,7 @@ export function compareScenario(scenario, opts){
     // The difference of the two figures as shown, so "vs today" always adds up to what's on screen.
     netWorth: COMPARE_YEARS.map(function(yr){ var v = r0(series[Math.min(yr, series.length - 1)].y); return { year: yr, value: v, vsBase: v - r0(baseSeries[Math.min(yr, baseSeries.length - 1)].y) }; }),
     aheadFrom: aheadFrom, aheadForAWhile: aheadForAWhile, lender: lender,
-    badStart: { netWorth10: r0(bad[ten].y), vsUsual: r0(bad[ten].y) - r0(series[ten].y), lowestCash: r0(bad.reduce(function(m, p){ return Math.min(m, p.investments); }, Infinity)) }
+    badStart: { netWorth10: r0(bad[ten].y), vsUsual: r0(bad[ten].y) - r0(series[ten].y), lowestCash: r0(bad.reduce(function(m, p){ return Math.min(m, p.lowestSpendable); }, Infinity)) }
   };
   out.verdict = verdict(out);
   return out;
@@ -135,7 +140,13 @@ export function lenderCheck(scenario, base){
   if(livesElsewhere(scenario, state)) living += sumField((state.home[scenario] || []).filter(function(r){ return r.id !== "homeLoanRow"; }), "monthly");
   // v3.198.0 (item 229): the household's own living costs, or the lenders'-style floor for a household like
   // it where that's higher; a property's running costs come on top either way.
-  var income = scenarioIncomeMonthly({ scenario: base });
+  // PL-3: take-home pay only. scenarioIncomeMonthly also carries the investment properties' rent —
+  // recalcComputedItems syncs one synthetic rent row per property into state.income — and
+  // serviceability() counts that same rent again at 80% through rentMonthly. The old figure counted
+  // the rent at 180% and overstated the surplus by the whole rent (on the demo household, Buy a
+  // house read $2,569 to spare; the rent is $2,557 a month). A new property bought by a scenario
+  // change is not in the base scenario's income, so its rent is counted once, at 80%, as before.
+  var income = scenarioIncomeMonthly({ scenario: base, includeRow: function(row){ return !row.syntheticRentForProperty && isActiveOn(row, localDateStr()); } });
   var lv = assessedLiving(living, livingFloor({ adults: getTaxPeople().length, dependants: state.dependants, incomeMonthly: income }));
   var r = serviceability({ incomeMonthly: income, rentMonthly: rent, livingMonthly: lv.used + propCosts, loans: loans });
   return { ok: r.ok, surplus: Math.round(r.surplus), assessedMonthly: Math.round(r.assessedMonthly), living: Math.round(lv.used), livingSource: lv.source, livingDeclared: Math.round(lv.declared) };
@@ -165,6 +176,8 @@ function cap(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
 export function compareAll(opts){
   opts = Object.assign({}, opts);
   var base = opts.baseline || currentScenario(), horizon = Math.max(20, Number(opts.horizon) || 20);
-  if(!opts.baseSeries) opts.baseSeries = computeNetWorthSeries(base, horizon);
+  // PL-1: the shared baseline series carries the spendable basis too — compareScenario reads
+  // lowestSpendable off it for the baseline's own row.
+  if(!opts.baseSeries) opts.baseSeries = computeNetWorthSeries(base, horizon, { spendable: cashSpendable() });
   return (state.scenarios || []).map(function(s){ return compareScenario(s, opts); });
 }

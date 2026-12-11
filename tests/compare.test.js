@@ -5,6 +5,7 @@ import { state, setState, migrateState } from "../src/state.js";
 import { demoHousehold } from "../src/calc/demo.js";
 import { computeNetWorthSeries, scenarioTotals, recalcComputedItems } from "../src/calc/engine.js";
 import { compareAll, verdict } from "../src/calc/compare.js";
+import { cashSpendable } from "../src/calc/outcomes.js";
 
 test("side by side reads the same figures as the projection and the cards", function(){
   var keep = state;
@@ -19,11 +20,13 @@ test("side by side reads the same figures as the projection and the cards", func
     assert.equal(rows.length, 4);
     var base = rows.find(function(r){ return r.isBaseline; });
     assert.equal(base.scenario, "Renting");
+    var spendable = cashSpendable();
     rows.forEach(function(r){
-      var series = computeNetWorthSeries(r.scenario, 20), t = scenarioTotals(r.scenario);
+      var series = computeNetWorthSeries(r.scenario, 20, { spendable: spendable }), t = scenarioTotals(r.scenario);
       assert.equal(r.netWorth[0].value, Math.round(series[5].y), r.scenario + " in 5 years");
       assert.equal(r.netWorth[2].value, Math.round(series[20].y), r.scenario + " in 20 years");
-      assert.equal(r.lowestCash, Math.round(Math.min.apply(null, series.map(function(p){ return p.investments; }))));
+      // PL-1: lowest cash is the spendable path's lowest point, not the whole non-property portfolio.
+      assert.equal(r.lowestCash, Math.round(Math.min.apply(null, series.map(function(p){ return p.lowestSpendable; }))));
       assert.equal(r.monthAfterTax, Math.round(t.regularNetMonthly));
     });
     var rv = rows.find(function(r){ return r.scenario === "Rentvest"; });

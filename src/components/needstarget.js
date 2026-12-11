@@ -3,6 +3,7 @@
 // One household setting (state.needsTarget, 1–100, default 50) read in two places: Settings → Preferences, and the
 // scenario comparison, where it is changed beside the figures it moves. The calculation is calc/needstarget.js.
 import { needsTargetFor, needsTargetPct } from "../calc/needstarget.js";
+import { scenarioBudgetComposition, currentScenario } from "../calc/engine.js";
 import { fieldHtml } from "../lib/field.js";
 import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -51,9 +52,16 @@ export function needsTargetCompareHtml(a, b, name){
   "</section>";
 }
 
-// Settings → Preferences.
+// Settings → Preferences. ST-9: the bare field said nothing about what it measures, so the
+// same one-line summary the scenario comparison shows beside the same setting is rendered
+// under it — Essentials now, as a share of take-home, and what take-home it would take.
+export function needsTargetPrefHtml(){
+  var r = needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state));
+  return needsTargetFieldHtml("needsTargetPrefInput") + needsTargetLinesHtml(r);
+}
+
 export function renderNeedsTargetPref(){
   var el = typeof document !== "undefined" && document.getElementById("needsTargetPref");
   if(!el) return;
-  keepUi(function(){ el.innerHTML = needsTargetFieldHtml("needsTargetPrefInput"); });
+  keepUi(function(){ el.innerHTML = needsTargetPrefHtml(); });
 }

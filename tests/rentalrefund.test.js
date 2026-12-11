@@ -34,7 +34,9 @@ test("the rental's tax saving comes out of the monthly take-home and lands as a 
     const saving = rentalTaxSaving("Alex");
     assert.equal(saving, 4480);
     var parts = personTakeHomeParts("Alex");
-    assert.ok(parts.refund && Math.abs(parts.refund.amount - saving) <= 0.06);
+    // TX-2: the refund also carries the $1,000 standard deduction's tax saving — $320 at
+    // Alex's 32% marginal rate — which settles at lodgement like the rental saving does.
+    assert.ok(parts.refund && Math.abs(parts.refund.amount - saving - 320) <= 0.06);
     assert.equal(parts.refund.rental, saving);
     assert.equal(parts.refund.dueMonth, REFUND_MONTH_DEFAULT);
     assert.ok(Math.abs(parts.regularMonthly * 12 + parts.refund.amount - tax.netTakeHome) < 0.01, "the year still adds up");
@@ -58,9 +60,16 @@ test("a PAYG withholding variation keeps it in the pay, and the refund row goes"
   withHousehold(function(){ state.tax.settings.Alex.withholdingVariation = true; }, function(){
     assert.equal(rentalRefundFor("Alex"), null);
     recalcComputedItems();
-    assert.equal(state.income.filter(function(i){ return i.syntheticRefundFor; }).length, 0);
+    // TX-2: the rental refund goes, but one settlement row remains — the standard deduction's
+    // $320 tax saving still settles at lodgement, carrying no rental saving.
+    var refundRows = state.income.filter(function(i){ return i.syntheticRefundFor; });
+    assert.equal(refundRows.length, 1);
+    assert.ok(Math.abs(refundRows[0].amount - 320) < 0.06);
     var tax = computePersonTax("Alex");
-    assert.ok(Math.abs(personTakeHomeParts("Alex").regularMonthly * 12 - tax.netTakeHome) < 1);
+    // TX-2: with a variation the rental saving is in the pay, but the standard deduction's
+    // $320 tax saving still settles at lodgement, so the year adds up only with it included.
+    var parts = personTakeHomeParts("Alex");
+    assert.ok(Math.abs(parts.regularMonthly * 12 + (parts.refund ? parts.refund.amount : 0) - tax.netTakeHome) < 1);
   });
 });
 

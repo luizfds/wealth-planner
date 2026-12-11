@@ -273,6 +273,31 @@ function generaliseLatest(rules){
   return rules;
 }
 
+// A category rename retargets the rules filing under it too: a rule's category is a live
+// filing target (suggestFor returns it), and leaving the old name behind orphans the rule
+// exactly the way a renamed budget line used to orphan its rows (ST-1).
+export function retargetRuleCategory(rules, oldName, newName){
+  (rules || []).forEach(function(rule){ if((rule.category || "") === oldName) rule.category = newName; });
+}
+
+// Replaces a rule list's contents in place (ST-1/ST-2 undo): the callers keep the same array
+// identity rather than assigning a new one to state.importRules.
+export function replaceRules(rules, next){
+  rules.splice.apply(rules, [0, rules.length].concat(next || []));
+}
+
+// A deleted category clears off the rules filing under it; a rule left with nothing to file
+// to (no line, category, income target or transfer) is dropped, the way migration step 7
+// already drops one on the next load — keeping it would file next month's spend nowhere (ST-1).
+export function clearRuleCategory(rules, name){
+  if(!name) return;
+  for(var i = (rules || []).length - 1; i >= 0; i--){
+    var rule = rules[i];
+    if((rule.category || "") === name) rule.category = "";
+    if(!rule.linkedExpenseId && !(rule.category || "").trim() && !rule.incomeTarget && !rule.transferAccount) rules.splice(i, 1);
+  }
+}
+
 // Rules pointing at a budget line that no longer exists would silently file next month's spend
 // against nothing. Called after a budget line is deleted; keeps a rule that only carried a
 // category, since that part still works.

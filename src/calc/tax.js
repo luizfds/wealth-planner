@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { MAX_SUPER_BASES, MLS_FAMILY_MULTIPLIER, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES, CONCESSIONAL_CAPS } from "../constants.js";
+import { MAX_SUPER_BASES, MLS_FAMILY_MULTIPLIER, MLS_PER_CHILD_AFTER_FIRST, WFH_FIXED_RATES, TAX_YEARS, MLS_RATES, SUPER_GUARANTEE_RATES, CONCESSIONAL_CAPS } from "../constants.js";
 import { periodsOf, resolveSharedAmount, householdYearWindow, isActiveOn, overlapDaysInclusive, activeShareOfWindow } from "./ledger.js";
 import { ipNetResultAnnual, personIpResultAnnual, ipProperties, propertyOwnershipPct } from "./property.js";
 import { incomeStatementTotals, interestIncome, rentalSchedule, yearDeductions } from "./taxyear.js";
@@ -501,6 +501,29 @@ export function personDividends(person, win, opts){
   }, { cash: 0, credit: 0, grossedUp: 0, actualCount: 0 });
 }
 
+// Shares holdings with no Person set, when there is more than one tax person: the same rule as
+// personDividends/personFundStatements/personCapitalGains leaves them on nobody's return, so
+// the payouts, annual tax statements and sales below are the money the returns miss (TX-6).
+// A holding with nothing in the last twelve months and no statement or sale is not listed —
+// there is nothing to lose yet. `today` is the test seam; live callers pass nothing.
+export function unattributedShareHoldings(today){
+  var people = getTaxPeople();
+  if(people.length <= 1) return [];
+  var t = today || localDateStr();
+  var out = [];
+  (state.assets || []).forEach(function(a){
+    if(!a || a.category !== "Shares" || a.person) return;
+    var p = trailingYearPayouts(a, t);
+    var hasStatements = Array.isArray(a.taxStatements) && a.taxStatements.length > 0;
+    var hasSales = Array.isArray(a.sales) && a.sales.length > 0;
+    if(!p.count && !hasStatements && !hasSales) return;
+    out.push({ what: a.what || a.symbol || "Holding", cash: Math.round(p.cash * 100) / 100,
+      credit: Math.round(p.credit * 100) / 100, payouts: p.count,
+      statements: hasStatements, sales: (a.sales || []).length });
+  });
+  return out;
+}
+
 // ---------------- Work-related deductions ----------------
 //
 // Any budget line can be flagged deductible and attributed to a person — a laptop, a professional
@@ -614,11 +637,14 @@ export function personDeductionsAnnual(person, items, win){
 export function mlsThresholds(family, fy){
   var single = taxTablesFor(fy).mls.single;
   var mult = family ? MLS_FAMILY_MULTIPLIER : 1;
+  // The ATO raises the family thresholds by $1,500 for each dependent child after the first —
+  // the same count the app already keeps for the Medicare levy family threshold.
+  var perChild = family ? MLS_PER_CHILD_AFTER_FIRST * Math.max(0, (Number(state.tax && state.tax.medicareDependentChildren) || 0) - 1) : 0;
   return [
     { from: 0, rate: MLS_RATES[0], label: "Base tier" },
-    { from: single[0] * mult, rate: MLS_RATES[1], label: "Tier 1" },
-    { from: single[1] * mult, rate: MLS_RATES[2], label: "Tier 2" },
-    { from: single[2] * mult, rate: MLS_RATES[3], label: "Tier 3" }
+    { from: single[0] * mult + perChild, rate: MLS_RATES[1], label: "Tier 1" },
+    { from: single[1] * mult + perChild, rate: MLS_RATES[2], label: "Tier 2" },
+    { from: single[2] * mult + perChild, rate: MLS_RATES[3], label: "Tier 3" }
   ];
 }
 // The tables list each tier's top as "$101,000 or less", so a tier starts a dollar above the one
@@ -717,25 +743,65 @@ export function phiLine(){
   var lineId = state.tax && state.tax.phiLineId;
   return lineId ? (claimItems().find(function(i){ return i.id === lineId; }) || null) : null;
 }
+// The adjustment for one income tested against one set of thresholds: the tier it lands in,
+// the rebate that tier entitles it to, and what the insurer already applied at the claimed tier.
+function phiRebateForIncome(income, family, fy, premiums, claimed, ageBand){
+  var actualTier = mlsTierIndex(income, family, fy);
+  var entitled = Math.round(premiums * phiRebateRate(actualTier, fy, ageBand) * 100) / 100;
+  var received = Math.round(premiums * phiRebateRate(claimed, fy, ageBand) * 100) / 100;
+  return {
+    actualTier: actualTier, entitled: entitled, received: received,
+    // Positive = owed back at tax time (claimed too low a tier); negative = paid to you.
+    adjustment: Math.round((received - entitled) * 100) / 100
+  };
+}
 export function phiRebateAdjustment(opts){
   opts = opts || {};
   var premiums = phiPremiumsAnnual(opts.fy);
   if(!premiums) return null;
   var fy = opts.fy;
   var family = !!(state.tax && state.tax.familyThresholds);
-  var income = householdSurchargeIncome(opts);
-  var actualTier = mlsTierIndex(income, family, fy);
   var claimed = state.tax.phiTierClaimed == null ? 0 : Number(state.tax.phiTierClaimed);
   var age = phiAgeBand(fy);
-  var entitled = Math.round(premiums * phiRebateRate(actualTier, fy, age.band) * 100) / 100;
-  var received = Math.round(premiums * phiRebateRate(claimed, fy, age.band) * 100) / 100;
-  return {
-    premiums: premiums, actualTier: actualTier, claimedTier: claimed,
-    entitled: entitled, received: received,
-    // Positive = owed back at tax time (claimed too low a tier); negative = paid to you.
-    adjustment: Math.round((received - entitled) * 100) / 100,
+  // Family thresholds: the ATO tests the couple's combined income against the family
+  // thresholds, and the one household adjustment is split between the returns.
+  // Without them each person is tested on their own income against the single
+  // thresholds and carries their own adjustment in full — testing the combined income
+  // against single thresholds charged the whole household figure to every person.
+  // (The premiums are one household figure, so a person tested alone is tested on the
+  // whole policy; with two people in a rebate tier that double-counts the premiums,
+  // because the app doesn't keep each person's share of them.)
+  if(!family && !opts.person){
+    var people = getTaxPeople();
+    if(people.length === 1) return phiRebateAdjustment(Object.assign({}, opts, { person: people[0] }));
+    if(people.length > 1){
+      // No one person asked for: the household total is the sum of each person's own
+      // adjustment. There is no single household tier to report (actualTier null).
+      var sum = { entitled: 0, received: 0, adjustment: 0 };
+      people.forEach(function(person){
+        var one = phiRebateAdjustment(Object.assign({}, opts, { person: person }));
+        sum.entitled = Math.round((sum.entitled + one.entitled) * 100) / 100;
+        sum.received = Math.round((sum.received + one.received) * 100) / 100;
+        sum.adjustment = Math.round((sum.adjustment + one.adjustment) * 100) / 100;
+      });
+      return {
+        premiums: premiums, actualTier: null, claimedTier: claimed,
+        entitled: sum.entitled, received: sum.received, adjustment: sum.adjustment,
+        income: householdSurchargeIncome(opts), family: false, ageBand: age.band, ageKnown: age.known
+      };
+    }
+  }
+  // With no tax people there is nobody to test alone: the household figure stands.
+  var income = family ? householdSurchargeIncome(opts)
+    : opts.person ? personSurchargeIncome(opts.person, opts) : householdSurchargeIncome(opts);
+  var r = phiRebateForIncome(income, family, fy, premiums, claimed, age.band);
+  var out = {
+    premiums: premiums, actualTier: r.actualTier, claimedTier: claimed,
+    entitled: r.entitled, received: r.received, adjustment: r.adjustment,
     income: income, family: family, ageBand: age.band, ageKnown: age.known
   };
+  if(!family && opts.person) out.person = opts.person;
+  return out;
 }
 
 // One person's income for surcharge purposes, computed WITHOUT calling computePersonTax — which
@@ -1282,6 +1348,18 @@ export function computePersonTax(person, opts){
   var wfh = wfhDeduction(person, taxYearWindow);
   if(wfh.amount > 0) byLabel.D5 = Math.round(((byLabel.D5 || 0) + wfh.amount) * 100) / 100;
   var deductions = lineDeductions + wfh.amount;
+  // The $1,000 standard deduction for work-related expenses (ITAA 1997 s 25-130, from
+  // 2026–27, Treasury Laws Amendment (Tax Reform No. 1) Act 2026): an individual with labour
+  // income gets up to $1,000 for work-related expenses without receipts, reduced dollar for
+  // dollar by the work-related expenses claimed — so the work-related deduction is
+  // max($1,000, itemised work claims), capped at the labour income itself. Only D1–D5 count
+  // against it; gifts, tax affairs and income protection stay itemised-only.
+  var workRelatedItemised = ["D1", "D2", "D3", "D4", "D5"].reduce(function(sum, code){ return sum + (byLabel[code] || 0); }, 0);
+  var standardDeduction = 0;
+  if(fy >= 2026 && gross > 0){
+    standardDeduction = Math.round(Math.max(0, Math.min(1000, gross) - workRelatedItemised) * 100) / 100;
+    deductions = Math.round((deductions + standardDeduction) * 100) / 100;
+  }
   var wfhOverlap = wfh.amount > 0 && deductibleItems ? wfhOverlapRows(person, deductibleItems) : [];
   // Dividends enter taxable income GROSSED UP (cash + franking credit); the credit then comes off
   // the tax bill below. Adding only the cash would understate the income and overstate the benefit.
@@ -1338,10 +1416,11 @@ export function computePersonTax(person, opts){
   // can bring the income tax and levy to zero but not below. Under $1,000 it's claimed in full with
   // no limit calculation — the case for any ordinary ETF holding.
   var fito = Math.min(funds.fito, Math.max(0, incomeTax - litoApplied - excessSuperOffset + medicare));
-  // Private health rebate adjustment: the household's figure, shared evenly between the people
-  // filing (the ATO splits it by each person's share of the premiums, which the app doesn't keep).
+  // Private health rebate adjustment: with family thresholds the household's figure, shared
+  // evenly between the people filing (the ATO splits it by each person's share of the premiums,
+  // which the app doesn't keep); without them each person's own figure, on their own income.
   var phi = opts && opts._inner ? null : phiRebateAdjustment({
-    ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor
+    person: person, ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor
   });
   var phiShare = phi ? Math.round(phi.adjustment / Math.max(1, phi.family ? people.length : 1) * 100) / 100 : 0;
   var totalTax = incomeTax - litoApplied - excessSuperOffset + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;
@@ -1369,6 +1448,7 @@ export function computePersonTax(person, opts){
     gross: gross, packageTotal: inc.packageTotal, ipShare: ipShare, ownershipPct: ownershipPct,
     sacrifice: sacrifice, manualSacrifice: manualSacrifice, autoSacrifice: autoSacrifice, taxable: taxable,
     deductions: deductions, deductionsByLabel: byLabel, wfh: wfh,
+    standardDeduction: standardDeduction, workRelatedItemised: Math.round(workRelatedItemised * 100) / 100,
     wfhOverlap: wfhOverlap.map(function(i){ return i.what; }),
     capitalGains: capitalGains.assessable, capitalGainsRaw: capitalGains.raw,
     capitalGainsDiscount: capitalGains.discounted, capitalGainSales: capitalGains.sales,

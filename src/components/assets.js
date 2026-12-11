@@ -282,9 +282,10 @@ export function syncAvgCostFromLots(item){
 // holding would leave the portfolio claiming units that are gone, which is worse than not
 // recording it at all.
 //
-// The cost base defaults to avgCost x units when left blank, which is right for the common case
-// and wrong for anyone who tracks parcels separately — hence a field rather than only the derived
-// figure.
+// The cost base defaults to the purchase lots (FIFO) when they're kept, else to avgCost x
+// units when left blank — and a sale is refused when neither exists, rather than recorded at
+// a $0 cost base (IN-1). Typing a cost base is an explicit override; typing only an acquired
+// date is not one, since the lots already carry each parcel's own date for the discount.
 export function recordAssetSale(idx, input){
   var item = state.assets[idx];
   if(!item) return null;
@@ -294,23 +295,36 @@ export function recordAssetSale(idx, input){
   var held = Math.max(0, Number(item.quantity) || 0);
   if(units > held) return { error: "You only hold " + fmtQtyDisplay.format(held) + " units." };
   var manualCost = input.costBase !== "" && input.costBase != null;
-  var manualAcquired = !!input.acquired;
   var sale = { date: input.date || localDateStr(), acquired: input.acquired || "", units: units, proceeds: proceeds, costBase: 0 };
-  // With purchase lots kept and neither field typed, the parcels decide both — first-in,
+  // With purchase lots kept and no cost base typed, the parcels decide the cost base — first-in,
   // first-out — and each parcel is discounted on its own date (calc/tax.js fifoParcels). Typing a
-  // cost base or a date is an explicit override and skips the lots, which is why both are optional.
-  if(!manualCost && !manualAcquired && lotsUnitsAvailable(item) > 0){
+  // cost base is an explicit override and skips the lots, which is why it stays optional. Typing
+  // only an acquired date does NOT skip them: the lots are the record of what was paid, and the
+  // old code fell back to avgCost x units here, which is $0 when avgCost is null (IN-1 — the
+  // demo VAS holding has lots but no avg cost, so a date-only sale overstated the gain ~5.7x).
+  // When the lots don't cover the sale, an avg cost that exists still answers it; with neither,
+  // the sale is refused rather than recorded at a $0 cost base.
+  var fifoDone = false;
+  if(!manualCost && lotsUnitsAvailable(item) > 0){
     var fifo = fifoParcels(item, units);
-    if(fifo.error) return { error: fifo.error };
-    sale.parcels = fifo.parcels;
-    sale.costBase = Math.round(fifo.parcels.reduce(function(s, p){ return s + p.costBase; }, 0) * 100) / 100;
-    sale.acquired = fifo.parcels.length ? fifo.parcels[0].acquired : "";
-    fifo.parcels.forEach(function(p){
-      var lot = item.lots.find(function(l){ return l.id === p.lotId; });
-      if(lot) lot.soldUnits = Math.round(((Number(lot.soldUnits) || 0) + p.units) * 1e8) / 1e8;
-    });
-    item.avgCost = lotsAverageCost(item);
-  } else {
+    if(!fifo.error){
+      sale.parcels = fifo.parcels;
+      sale.costBase = Math.round(fifo.parcels.reduce(function(s, p){ return s + p.costBase; }, 0) * 100) / 100;
+      sale.acquired = fifo.parcels.length ? fifo.parcels[0].acquired : "";
+      fifo.parcels.forEach(function(p){
+        var lot = item.lots.find(function(l){ return l.id === p.lotId; });
+        if(lot) lot.soldUnits = Math.round(((Number(lot.soldUnits) || 0) + p.units) * 1e8) / 1e8;
+      });
+      item.avgCost = lotsAverageCost(item);
+      fifoDone = true;
+    } else if(item.avgCost == null){
+      return { error: fifo.error };
+    }
+  }
+  if(!fifoDone){
+    if(!manualCost && item.avgCost == null){
+      return { error: "Set the average cost above, or add purchase lots, before recording a sale — without a cost base the whole sale price would count as gain." };
+    }
     sale.costBase = manualCost
       ? Math.max(0, Number(input.costBase) || 0)
       : Math.round((item.avgCost != null ? item.avgCost : 0) * units * 100) / 100;
@@ -800,7 +814,7 @@ function modernShareRowHtml(item, idx, colorIdx){
       withNoteClass(field("h-price", "Price per " + (item.market === "Crypto" ? "coin" : "share") + " (" + currency + ")", { type: "number", value: price, attrs: { step: "0.01", min: "0" }, help: priceNoteText(item) }), "h-price-note") +
       field("h-market", "Market", { type: "select", value: item.market || "ASX", options: SHARE_MARKETS.map(function(m){ return { value: m, label: m }; }) }) +
       // v3.178.0 (item 203): its kind for the target mix — from the market unless set (an ASX-listed fund of US shares is international).
-      field("h-class", "Kind", { type: "select", value: item.assetClass || "", options: [{ value: "", label: "From its market (" + (classOf(Object.assign({}, item, { assetClass: "" })) || "") + ")" }]
+      field("h-class", "Kind", { type: "select", value: item.assetClass || "", options: [{ value: "", label: "Automatic (" + (classOf(Object.assign({}, item, { assetClass: "" })) || "") + ")" }]
         .concat(MIX_CLASSES.filter(function(c){ return c !== "Cash"; }).map(function(c){ return { value: c, label: c }; })), help: "Its kind in the target mix." }) +
       field("h-avgcost", "Average cost per " + (item.market === "Crypto" ? "coin" : "share"), { type: "number", value: item.avgCost != null ? item.avgCost : "", placeholder: "—", attrs: { step: "0.01", min: "0" } }) +
       field("h-person", "Person", { value: item.person || "", placeholder: "Household", attrs: { list: "personSuggestions" } }) +
@@ -821,8 +835,10 @@ function modernShareRowHtml(item, idx, colorIdx){
         field("h-sale-date", "Sold on", { type: "date", value: localDateStr() }) +
         field("h-sale-acquired", "Acquired on", { type: "date", placeholder: lotsUnitsAvailable(item) > 0 ? "from purchase lots" : "",
           help: "When you bought these units. Held more than 12 months, an individual's gain is halved — and \u201cmore than\u201d is exact: 12 months to the day doesn't qualify." }) +
-        field("h-sale-costbase", "Cost base", { type: "number", placeholder: lotsUnitsAvailable(item) > 0 ? "from purchase lots" : (item.avgCost != null ? "avg cost x units" : "0"), attrs: { step: "0.01", min: "0" },
-          help: "What the units cost you, including brokerage. Left blank, it's worked out from " + (lotsUnitsAvailable(item) > 0 ? "the purchase lots." : "the average cost above.") }, { className: "span2" }) +
+        field("h-sale-costbase", "Cost base", { type: "number", placeholder: lotsUnitsAvailable(item) > 0 ? "from purchase lots" : (item.avgCost != null ? "avg cost x units" : "set avg cost above"), attrs: { step: "0.01", min: "0" },
+          help: lotsUnitsAvailable(item) > 0 || item.avgCost != null
+            ? "What the units cost you, including brokerage. Left blank, it's worked out from " + (lotsUnitsAvailable(item) > 0 ? "the purchase lots." : "the average cost above.")
+            : "What the units cost you, including brokerage. No purchase lots and no average cost on this holding — set the average cost above (or add purchase lots) before recording a sale.", }, { className: "span2" }) +
       '</div>' +
       '<div class="m-edit-actions"><button type="button" class="btn btn-sm btn-primary" data-asset-sale="' + idx + '">Record sale</button></div>' +
       salesListHtml(item, idx) +
@@ -1076,7 +1092,7 @@ function drawSharesSubpage(){
     // v3.61.0: the portfolio's performance and its distributions by year, over the same holdings.
     (allData.items.length ? performanceCardHtml(portfolioPerformance(allData.items.map(function(a){ return a; }), householdYearWindow()), householdYearWindow().label, moneyWeighted(allData.items, localDateStr(), toAudAmount)) +
       // v3.178.0 (item 203): against an index, a target mix, and what's likely to be paid in the year ahead.
-      benchmarkCardHtml() + targetMixCardHtml() + distributionsAheadCardHtml() + distributionsCardHtml(distributionHistory(allData.items)) : "") +
+      benchmarkCardHtml(undefined, assetPersonScopeNote()) + targetMixCardHtml(assetPersonScopeNote()) + distributionsAheadCardHtml(undefined, assetPersonScopeNote()) + distributionsCardHtml(distributionHistory(allData.items)) : "") +
     historyPanel + '</div>';
   if(allData.items.length){ renderSharesHistoryChart(); renderBenchmark(); }
 }
@@ -1086,7 +1102,7 @@ export function renderBenchmark(){
   var host = document.getElementById("benchCard");
   if(!host) return;
   if(bench.status === "idle"){
-    loadBenchmarks(siteJson).then(function(){ var c = document.getElementById("benchCard"); if(c){ c.outerHTML = benchmarkCardHtml(); renderBenchmark(); } });
+    loadBenchmarks(siteJson).then(function(){ var c = document.getElementById("benchCard"); if(c){ c.outerHTML = benchmarkCardHtml(undefined, assetPersonScopeNote()); renderBenchmark(); } });
     return;
   }
   var chart = document.getElementById("benchChart"), data = chart && benchmarkChartSeries();
@@ -1189,9 +1205,19 @@ var ASSET_ALLOC_SEGMENTS = [
   { key: "Deposit held", colorClass: "series-color-1 alloc-deposit", liquid: false }
 ];
 function isDepositHeld(a){ return !!(a && a.depositFor); }
-function assetAllocationValues(){
+// The person filter narrows a category's own list and total — not this allocation, and not
+// the mix below it. Property and offsets have no person to split by, so a filtered allocation
+// would mix one person's cash/shares/super with the whole household's property and still call
+// itself one person's — the two allocation views on Accounts used to disagree exactly that
+// way (AC-1). Whole household here; the filter's scope is said on the page when one is on.
+export function assetPersonScopeNote(context){
+  if(!assetPersonFilter) return "";
+  if(context === "accounts") return "Showing " + assetPersonLabel() + " on Investments — this allocation is the whole household.";
+  return "Showing " + assetPersonLabel() + " on the list above — this card is the whole household.";
+}
+export function assetAllocationValues(){
   var values = {};
-  ASSET_CATEGORIES.forEach(function(cat){ values[cat] = assetCategoryItems(cat).items.filter(function(a){ return !isDepositHeld(a); }).reduce(function(s, a){ return s + toAudAmount(a, a.amount); }, 0); });
+  ASSET_CATEGORIES.forEach(function(cat){ values[cat] = (state.assets || []).filter(function(a){ return (a.category || "Other") === cat && !isDepositHeld(a); }).reduce(function(s, a){ return s + toAudAmount(a, a.amount); }, 0); });
   values["Deposit held"] = (state.assets || []).filter(isDepositHeld).reduce(function(s, a){ return s + toAudAmount(a, a.amount); }, 0);
   values.Property = propertiesIlliquidEquityToday();
   values.Offset = propertiesOffsetTotal();
@@ -1216,7 +1242,10 @@ function renderAssetAllocationHtml(){
   var liquidTotal = liquidSegs.reduce(function(s, seg){ return s + Math.max(0, values[seg.key]); }, 0);
   var illiquidTotal = illiquidSegs.reduce(function(s, seg){ return s + Math.max(0, values[seg.key]); }, 0);
   if(liquidTotal + illiquidTotal <= 0) return '<p class="ledger-note section-empty" style="margin:0">Add some assets or properties to see your allocation.</p>';
-  return '<div class="tax-inputs-label">Liquid — ' + fmtCurrency0.format(liquidTotal) + '</div>' + allocBarHtml(liquidSegs, values) +
+  var scopeNote = assetPersonScopeNote("accounts");
+  var equityNote = '<p class="ledger-note" style="margin:0 0 8px">Property here is equity — value minus loans, with offsets counted separately as liquid — while the list above shows the full value.</p>';
+  return (scopeNote ? '<p class="ledger-note" style="margin:0 0 8px">' + escapeAttr(scopeNote) + '</p>' : '') + equityNote +
+    '<div class="tax-inputs-label">Liquid — ' + fmtCurrency0.format(liquidTotal) + '</div>' + allocBarHtml(liquidSegs, values) +
     '<div class="tax-inputs-label" style="margin-top:16px">Illiquid — ' + fmtCurrency0.format(illiquidTotal) + '</div>' + allocBarHtml(illiquidSegs, values);
 }
 
@@ -1329,7 +1358,7 @@ export function setAllocationRange(value){
 
 // The buckets as they stand today, as {key, colorClass, records}. Shared by both halves of the
 // panel so the bar and the stack can never disagree about what counts as what.
-function allocationBuckets(){
+export function allocationBuckets(){
   // Property equity, not property value: the mortgage is not part of what you own, and a chart that
   // counts the whole house makes a heavily-geared portfolio look far more diversified than it is.
   var propertyRecords = state.properties.map(function(p){
@@ -1388,7 +1417,7 @@ export function todaysMixHtml(buckets, today){
       escapeAttr(r.key) + ' <b>' + fmtCurrency0.format(r.y) + '</b></div>';
   }).join("");
   return '<div class="alloc-today">' +
-    '<div class="cat-chart-title">What you own today — ' + fmtCurrency0.format(whole) + '</div>' +
+    '<div class="cat-chart-title">What you own today, after loans — ' + fmtCurrency0.format(whole) + '</div>' +
     '<div class="rule-bar">' + segs + '</div>' +
     '<div class="rule-legend">' + legend + '</div>' +
   '</div>';
@@ -1400,6 +1429,14 @@ export function renderAllocationChart(){
   var today = localDateStr();
   var buckets = allocationBuckets();
   container.innerHTML = "";
+  var scopeNote = assetPersonScopeNote("accounts");
+  if(scopeNote){
+    var scope = document.createElement("p");
+    scope.className = "ledger-note";
+    scope.style.margin = "0 0 8px";
+    scope.textContent = scopeNote;
+    container.appendChild(scope);
+  }
   if(!buckets.length){
     container.innerHTML = '<p class="section-empty" style="color:var(--ink-soft);font-size:var(--fs-sm);margin:0">Add an asset or a property and the shape of your wealth — how much is super, shares, cash or property — appears here.</p>';
     return;
@@ -1635,10 +1672,10 @@ export function parseAssetsImportCsv(text){
   // the incomplete fragment, not a data row, so it is dropped rather than read as one.
   var unclosedQuote = csvUnclosedQuote(text);
   if(unclosedQuote && rows.length > 1) rows = rows.slice(0, -1);
-  if(!rows.length) return { valid: [], errors: [], headerOk: false };
+  if(!rows.length) return { valid: [], errors: [], warnings: [], headerOk: false };
   var colOf = matchAssetsImportHeader(rows[0]);
-  if(colOf.what === undefined || colOf.category === undefined) return { valid: [], errors: [], headerOk: false };
-  var valid = [], errors = [];
+  if(colOf.what === undefined || colOf.category === undefined) return { valid: [], errors: [], warnings: [], headerOk: false };
+  var valid = [], errors = [], warnings = [];
   rows.slice(1).forEach(function(cells, i){
     var rowNum = i + 2;
     var what = assetsImportCell(cells, colOf, "what");
@@ -1658,14 +1695,25 @@ export function parseAssetsImportCsv(text){
       if(parsedQuantity && parsedQuantity.error){ errors.push({ row: rowNum, reason: parsedQuantity.error }); return; }
       if(!quantityRaw || parsedQuantity == null){ errors.push({ row: rowNum, reason: 'Quantity "' + quantityRaw + '" isn\'t a number' }); return; }
       var quantity = parsedQuantity.value;
+      if(quantity < 0){ errors.push({ row: rowNum, reason: 'Quantity "' + quantityRaw + '" can\'t be negative' }); return; }
       var marketRaw = assetsImportCell(cells, colOf, "market");
       var marketMatch = SHARE_MARKETS.find(function(m){ return m.toLowerCase() === marketRaw.toLowerCase(); });
+      // IN-7: an unrecognised market used to fall through to ASX — "NASDAQ" typed by a
+      // US-holder became ASX, changing its currency and its target-mix class. Like an
+      // unrecognised Category, it's an error now; a blank market still means ASX.
+      if(marketRaw && !marketMatch){ errors.push({ row: rowNum, reason: 'Market "' + marketRaw + '" isn\'t one of ' + SHARE_MARKETS.join("/") }); return; }
       var avgCostRaw = assetsImportCell(cells, colOf, "avg cost");
       var avgCostParsed = avgCostRaw === "" ? null : parseAmount(avgCostRaw);
-      var avgCostNum = avgCostParsed == null || avgCostParsed.error ? NaN : avgCostParsed.value;
+      if(avgCostParsed && avgCostParsed.error){ errors.push({ row: rowNum, reason: avgCostParsed.error }); return; }
+      var avgCostNum = avgCostParsed == null ? NaN : avgCostParsed.value;
+      if(!isNaN(avgCostNum) && avgCostNum < 0){ errors.push({ row: rowNum, reason: 'Avg cost "' + avgCostRaw + '" can\'t be negative' }); return; }
       var priceRaw = assetsImportCell(cells, colOf, "price");
       var priceParsed = priceRaw === "" ? null : parseAmount(priceRaw);
-      var price = priceParsed == null || priceParsed.error ? 0 : (priceParsed.value || 0);
+      if(priceParsed && priceParsed.error){ errors.push({ row: rowNum, reason: priceParsed.error }); return; }
+      var price = priceParsed == null ? 0 : (priceParsed.value || 0);
+      if(price < 0){ errors.push({ row: rowNum, reason: 'Price "' + priceRaw + '" can\'t be negative' }); return; }
+      // A blank price still means $0 — but said in the review, not silently (IN-7).
+      if(priceRaw === "") warnings.push({ row: rowNum, reason: "Price left blank — using $0" });
       item.symbol = symbol.toUpperCase();
       item.market = marketMatch || "ASX";
       item.quantity = quantity;
@@ -1676,16 +1724,27 @@ export function parseAssetsImportCsv(text){
       var purchasePriceRaw = assetsImportCell(cells, colOf, "purchase price");
       var depRaw = assetsImportCell(cells, colOf, "depreciation %/yr");
       var purchaseParsed = purchasePriceRaw === "" ? null : parseAmount(purchasePriceRaw);
-      item.purchasePrice = purchaseParsed == null || purchaseParsed.error ? 0 : (purchaseParsed.value || 0);
+      if(purchaseParsed && purchaseParsed.error){ errors.push({ row: rowNum, reason: purchaseParsed.error }); return; }
+      item.purchasePrice = purchaseParsed == null ? 0 : (purchaseParsed.value || 0);
+      if(item.purchasePrice < 0){ errors.push({ row: rowNum, reason: 'Purchase price "' + purchasePriceRaw + '" can\'t be negative' }); return; }
       item.purchaseDate = assetsImportCell(cells, colOf, "purchase date");
       var depParsed = depRaw === "" ? null : parseAmount(depRaw);
-      item.depreciationRate = depRaw === "" ? 15 : (depParsed == null || depParsed.error ? 0 : (depParsed.value || 0));
+      if(depParsed && depParsed.error){ errors.push({ row: rowNum, reason: depParsed.error }); return; }
+      // IN-7: a blank depreciation rate still defaults to 15%/yr — but said in the review now.
+      if(depRaw === ""){ item.depreciationRate = 15; warnings.push({ row: rowNum, reason: "Depreciation left blank — using 15%/yr" }); }
+      else {
+        item.depreciationRate = depParsed == null ? 0 : (depParsed.value || 0);
+        if(item.depreciationRate < 0){ errors.push({ row: rowNum, reason: 'Depreciation "' + depRaw + '" can\'t be negative' }); return; }
+      }
       item.amount = 0; // auto-recalculated once purchasePrice+purchaseDate land in state — see recalcComputedItems()
     } else {
       var amountRaw = assetsImportCell(cells, colOf, "amount");
       var parsedAmount = parseAmount(amountRaw);
       if(parsedAmount && parsedAmount.error){ errors.push({ row: rowNum, reason: parsedAmount.error }); return; }
       if(!amountRaw || parsedAmount == null){ errors.push({ row: rowNum, reason: 'Amount "' + amountRaw + '" isn\'t a number' }); return; }
+      // IN-4: a negative Cash (or Super/Other) value used to import cleanly. There is no
+      // overdraft concept here — money owed lives under Debts.
+      if(parsedAmount.value < 0){ errors.push({ row: rowNum, reason: 'Amount "' + amountRaw + '" can\'t be negative — money owed lives under Debts' }); return; }
       item.amount = parsedAmount.value;
     }
     valid.push(item);
@@ -1694,7 +1753,7 @@ export function parseAssetsImportCsv(text){
   // say so, rather than letting the import look complete with rows missing. The fragment
   // was the row after the last one read, so that is the row the error points at.
   if(unclosedQuote) errors.push({ row: rows.length + 1, reason: "The file ends inside a quoted cell — a missing closing quote swallowed the rest of the file" });
-  return { valid: valid, errors: errors, headerOk: true, delimiter: delimiter };
+  return { valid: valid, errors: errors, warnings: warnings, headerOk: true, delimiter: delimiter };
 }
 export function renderAssets(){ return keepUi(drawAssets); }
 function drawAssets(){

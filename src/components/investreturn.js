@@ -12,6 +12,10 @@ import { escapeAttr } from "../lib/html.js";
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Number(n) || 0)); }
 function pct(x){ return x == null ? "—" : (x > 0 ? "+" : x < 0 ? "−" : "") + fmtPercent1.format(Math.abs(x)); }
+// The person filter narrows the row list above these cards, not the cards themselves (AC-1):
+// the benchmark, target mix and distributions ahead are whole-household figures, said so on
+// the card when a filter is on. The note arrives from assets.js, which owns the filter.
+function scopeNoteHtml(note){ return note ? '<p class="ledger-note" style="margin:6px 0 0">' + escapeAttr(note) + '</p>' : ''; }
 function card(id, title, total, body){
   return '<details class="ledger" open id="' + id + '"><summary><div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">' + title + '</h2></div>' +
     (total ? '<div class="ledger-total">' + total + '</div>' : '') + '</summary><div class="ledger-body">' + body + '</div></details>';
@@ -47,7 +51,7 @@ export function loadBenchmarks(fetchJson){
   }, function(){ bench.status = "error"; return bench; });
 }
 
-export function benchmarkCardHtml(today){
+export function benchmarkCardHtml(today, scopeNote){
   today = today || localDateStr();
   var mw = moneyWeighted(shareHoldings(), today, toAudAmount);
   if(!mw.flows.length) return "";
@@ -73,7 +77,7 @@ export function benchmarkCardHtml(today){
         'Your line is your holdings\' recorded values, so it\'s only as complete as their price history.' + (mw.uncounted ? ' Holdings without dated purchase lots aren\'t in either figure.' : '') + '</p>';
     }
   }
-  return card("benchCard", "Against the market", "", pick + body);
+  return card("benchCard", "Against the market", "", pick + body + scopeNoteHtml(scopeNote));
 }
 export function benchmarkChartSeries(today){
   today = today || localDateStr();
@@ -91,7 +95,7 @@ export function benchmarkChartSeries(today){
 }
 
 // ---- Target mix ----
-export function targetMixCardHtml(){
+export function targetMixCardHtml(scopeNote){
   var target = state.targetMix || {};
   var mix = mixGaps(state.assets, target, toAudAmount);
   if(!(mix.total > 0)) return "";
@@ -110,19 +114,23 @@ export function targetMixCardHtml(){
       (to.length ? to.map(function(t){ return '<b>' + escapeAttr(t.cls) + ' ' + money(t.amount) + '</b>'; }).join(" · ") : '<span>—</span>') + '</div>';
   }
   return card("mixCard", "Target mix", hasTarget && mix.targetSum !== 100 ? '<span class="down">targets add to ' + mix.targetSum + '%</span>' : "",
-    '<p class="ledger-note" style="margin:0 0 8px">Shares, cash and other investments by kind (super isn\'t in it). ' + (hasTarget ? "" : "Set a target % for each to see the gap and where the next dollars should go — optional.") + ' A holding on another market counts as international; set one\'s own kind on its row.</p>' +
-    '<div class="mix-table">' + rows + '</div>' + next);
+    '<p class="ledger-note" style="margin:0 0 8px">Shares, cash and other investments by kind (super isn\'t in it). ' + (hasTarget ? "" : "Set a target % for each to see the gap and where the next dollars should go — optional.") + ' A holding on another market counts as international, as does a well-known international ETF listed on the ASX (IVV, VGS, VTS, VEU, NDQ…); set one\'s own kind on its row.</p>' +
+    '<div class="mix-table">' + rows + '</div>' + next + scopeNoteHtml(scopeNote));
 }
 
 // ---- Distributions ahead ----
-export function distributionsAheadCardHtml(today){
+export function distributionsAheadCardHtml(today, scopeNote){
   today = today || localDateStr();
   var months = distributionsAhead(shareHoldings(), today, unitsOn, toAudAmount);
   if(!months.length) return "";
-  var total = months.reduce(function(s, m){ return s + m.total; }, 0);
+  // The headline is the cash that arrives — franking credits are a tax offset, not money in
+  // (IN-2): on the demo household the old headline read $1,309, of which $265.20 was credits.
+  var cashTotal = months.reduce(function(s, m){ return s + (m.cash || 0); }, 0);
+  var creditTotal = months.reduce(function(s, m){ return s + (m.credit || 0); }, 0);
+  var grossTotal = months.reduce(function(s, m){ return s + m.total; }, 0);
   var name = function(m){ var d = new Date(m + "-01T00:00:00"); return d.toLocaleDateString("en-AU", { month: "short", year: "numeric" }); };
-  return card("distAheadCard", "Distributions in the year ahead", "about <b>" + money(total) + "</b>",
+  return card("distAheadCard", "Distributions in the year ahead", "about <b>" + money(cashTotal) + "</b> cash" + (creditTotal > 0 ? " + <b>" + money(creditTotal) + "</b> franking credits" : ""),
     '<ul class="dist-ahead">' + months.map(function(m){
-      return '<li><span class="dist-month">' + name(m.month) + '</span><span class="dist-items">' + m.items.map(function(i){ return escapeAttr(i.name) + ' <small>' + escapeAttr(fmtDate(i.date)) + '</small>'; }).join(" · ") + '</span><b>' + money(m.total) + '</b></li>';
-    }).join("") + '</ul><p class="ledger-note" style="margin:6px 0 0">From what each holding paid in the last year, on the same dates, for the units you hold now. Funds change their payments, so treat these as about.</p>');
+      return '<li><span class="dist-month">' + name(m.month) + '</span><span class="dist-items">' + m.items.map(function(i){ return escapeAttr(i.name) + ' <small>' + escapeAttr(fmtDate(i.date)) + '</small>'; }).join(" · ") + '</span><b>' + money(m.cash || 0) + (m.credit ? ' <small>+ ' + money(m.credit) + ' credits</small>' : '') + '</b></li>';
+    }).join("") + '</ul><p class="ledger-note" style="margin:6px 0 0">From what each holding paid in the last year, on the same dates, for the units you hold now. Funds change their payments, so treat these as about. Franking credits aren\'t cash — they come off the tax bill, so the cash figure leaves them out' + (creditTotal > 0 ? ' (with credits, ' + money(grossTotal) + ' grossed up)' : '') + '.</p>' + scopeNoteHtml(scopeNote));
 }

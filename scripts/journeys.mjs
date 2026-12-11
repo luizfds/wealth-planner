@@ -3816,6 +3816,10 @@ const JOURNEYS = {
         await go(page, 'more'); await page.locator('#moreList [data-more-go="backup"]').click();
         await page.waitForFunction(() => location.pathname === '/settings/preferences');
       } else {
+        // The Today badge renders in a "later" pass (renderChecksBadge), so let the
+        // nav settle before reading it: this read raced the badge twice (CI + once
+        // locally in-shard) and passed on re-run both times.
+        await settle(page);
         const side = await page.locator('.app-nav > .nav-item, .nav-group, .nav-group-items .nav-item').allInnerTexts();
         // MO-7: the Today tab carries a "!" badge when something in Needs you is urgent — the short
         // card payment now surfaces as not-logged — so its label reads "Today!" (the badge's text

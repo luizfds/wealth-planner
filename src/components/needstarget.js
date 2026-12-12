@@ -4,6 +4,7 @@
 // scenario comparison, where it is changed beside the figures it moves. The calculation is calc/needstarget.js.
 import { needsTargetFor, needsTargetPct } from "../calc/needstarget.js";
 import { scenarioBudgetComposition, currentScenario } from "../calc/engine.js";
+import { emptyStateHtml } from "../lib/empty.js";
 import { fieldHtml } from "../lib/field.js";
 import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -22,7 +23,7 @@ export function needsTargetFieldHtml(id){
 // One copy's answer, in words: what Needs are now, the take-home the target would take, and how much more.
 export function needsTargetLinesHtml(r){
   var lines = [];
-  if(r.state === "noNeeds") return '<p class="needs-target-line">Nothing is marked Essential here, so there is nothing to measure.</p>';
+  if(r.state === "noNeeds") return emptyStateHtml("Nothing is marked Essential here, so there is nothing to measure.", { done: true, className: "needs-target-line" });
   if(r.state === "noIncome"){
     lines.push("No take-home in a normal month. Essentials of " + money(r.needs) + "/mo at " + pct(r.target) + " would take " + money(r.required) + "/mo of take-home.");
   } else {

@@ -542,9 +542,9 @@ const JOURNEYS = {
     await waited(page, () => document.body.dataset.currentPage === 'networth' && !document.querySelector('#provenanceRoot .prov-panel'), 'Accounts via used-in');
     // Accounts' own head offers the same sheet.
     check(await page.locator('.nw-head [data-why="networth"]').count() === 1, "Accounts' net worth offers no why");
-    // Kept, in Year in review; Ask Pip arrives pre-filled and unsent.
+    // Kept, in Year in review — the hero, not the money section; Ask Pip arrives pre-filled and unsent.
     await go(page, 'reports', 'data-report', 'review');
-    const keptWhy = page.locator('[data-yr-section="money"] [data-why="kept"]');
+    const keptWhy = page.locator('.yr-hero [data-why="kept"]');
     check(await keptWhy.count() === 1, 'kept offers no why');
     await keptWhy.scrollIntoViewIfNeeded(); await keptWhy.click();
     await sheet.waitFor();
@@ -741,10 +741,17 @@ const JOURNEYS = {
     check(await st(page, 'state.savingsGoals.length') === goalsBefore + 1, 'goal was not saved');
     check(await st(page, 'state.savingsGoals[state.savingsGoals.length - 1].target') === seeded.maxLoan,
       'goal target is not the borrowing-power result');
-    await openFold(page, 'planGoalsFold');
-    check(/Biggest levers on/.test(await page.locator('#savingsGoalsBody').innerText()) &&
-      /whole monthly surplus/.test(await page.locator('#savingsGoalsBody').innerText()),
-      'Plan goal card shows no levers with their assumption');
+    // V4 improvements: the levers live once, on Plan → Scenarios' goal hero
+    // — the Goals tab no longer lists them a second time.
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    await settle(page);
+    check(/Biggest levers on/.test(await page.locator('#planGoalHero').innerText()) &&
+      /whole monthly surplus/.test(await page.locator('#planGoalHero').innerText()),
+      'Plan goal hero shows no levers with their assumption');
+    await go(page, 'plan', 'data-plan-sub', 'goals');
+    await settle(page);
+    check(!/Biggest levers on/.test(await page.locator('#savingsGoalsBody').innerText()),
+      'the Goals tab still lists the levers the hero states');
     await page.locator('#toastWrap .toast button').filter({ hasText: 'Undo' }).first().click();
     await settle(page);
     check(await st(page, 'state.savingsGoals.length') === goalsBefore, 'Undo did not remove the goal');
@@ -878,6 +885,202 @@ const JOURNEYS = {
     check((await input.inputValue()).length > 0, 'verdict Ask Pip arrived empty');
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
+  },
+
+  async reporthero(page){
+    // V4 improvements: Year in review leads with the kept hero, and the lender-pack row.
+    await quiet(page);
+    await go(page, 'reports', 'data-report', 'review');
+    const sheet = page.locator('#reportSheet');
+    const hero = sheet.locator('.yr-hero');
+    check(await hero.count() === 1, 'the review has no kept hero');
+    const heroText = await hero.innerText();
+    check(/You kept \$[\d,]+ in FY25\/26/.test(heroText), 'the hero does not name the kept figure: ' + heroText.slice(0, 120));
+    check(/% of the \$[\d,]+ that came in/.test(heroText), 'the hero does not say what share of money in was kept: ' + heroText.slice(0, 120));
+    // The hero figure is the kept figure the figures table states — the same reconciliation.
+    await sheet.locator('details.yr-figures summary').click();
+    const keptCell = await sheet.locator('[data-report-summary-row^="Kept/"] [data-report-field="v"]').innerText();
+    // The figure after the dollar sign — the cell also carries the year label ("FY25/26"), whose 25 is not a figure.
+    const num = t => { const m = t.match(/\$([\d,]+(?:\.\d{2})?)/); return m ? Number(m[1].replace(/,/g, '')) : NaN; };
+    check(num(heroText) === num(keptCell), 'the hero (' + heroText.slice(0, 60) + ') is not the figures table kept (' + keptCell + ')');
+    // Its Why? opens the kept sheet, from the same reconciliation.
+    const why = hero.locator('[data-why="kept"]');
+    check((await why.boundingBox()).height >= 44, 'the hero why is under 44px');
+    await why.click();
+    const prov = page.locator('#provenanceRoot .prov-panel');
+    await prov.waitFor();
+    const pt = await prov.innerText();
+    check(/Kept in FY25\/26/.test(pt) && /Money in/.test(pt), 'the hero why is not the kept sheet: ' + pt.slice(0, 200));
+    await page.keyboard.press('Escape');
+    await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the kept sheet to close on Escape');
+    // The lender-pack row: lenderCheck's verdicts, and the committed purchase it includes.
+    const lender = sheet.locator('.yr-lender');
+    check(await lender.count() === 1, 'the review has no lender-pack row');
+    const expected = await page.evaluate(async () => {
+      const c = await import('/src/calc/compare.js');
+      const e = await import('/src/calc/engine.js');
+      const out = {};
+      for(const name of (await import('/src/state.js')).state.scenarios || []){
+        const l = c.lenderCheck(name, e.currentScenario());
+        if(l) out[name] = l;
+      }
+      return out;
+    });
+    const lt = await lender.innerText();
+    for(const name of Object.keys(expected)){
+      check(new RegExp(name + ': a lender would likely say ' + (expected[name].ok ? 'yes' : 'no') + ' — \\$[\\d,]+ a month ' + (expected[name].ok ? 'to spare' : 'short')).test(lt),
+        'the lender row does not state ' + name + ' lenderCheck (' + JSON.stringify(expected[name]) + '): ' + lt.slice(0, 200));
+      check(lt.includes('$' + Math.abs(expected[name].surplus).toLocaleString('en-AU')), 'the lender row surplus is not lenderCheck for ' + name + ': ' + lt.slice(0, 200));
+    }
+    check(/settles .* — included in the pack/.test(lt), 'the lender row does not name the committed purchase: ' + lt.slice(0, 200));
+    await lender.locator('[data-report-view="lender"]').click();
+    await waited(page, () => !!document.querySelector('[data-current-report="lender"]'), 'the Lender pack, from the row');
+    check(/Committed purchases/.test(await page.locator('#reportSheet').innerText()), 'the Lender pack has no committed purchase');
+    for(const width of [320, 390, 768, 1280]){
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'review overflows at ' + width);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  },
+
+  async ownerlens(page){
+    // V4 improvements batch 3: Mine / Yours / Ours on Accounts.
+    await quiet(page);
+    await go(page, 'accounts');
+    const lens = page.locator('#accountsOwnerLens');
+    check(await lens.count() === 1, 'Accounts offers no owner lens');
+    check((await lens.locator('option').allTextContents()).join('|') === 'Everyone|Alex|Sam|Shared',
+      'the lens options are not Everyone, Alex, Sam, Shared: ' + (await lens.locator('option').allTextContents()).join('|'));
+    const figs = t => (t.match(/\$[\d,]+/g) || []).join('|');
+    const totals = () => page.locator('#accountsTable .acct-totals').innerText();
+    const everyone = figs(await totals());
+    // Identity, not an absolute: Shared holds every demo row, so its figures are Everyone's.
+    await lens.selectOption('shared');
+    await settle(page);
+    check(figs(await totals()) === everyone, 'Shared totals are not the household totals: ' + await totals());
+    // Alex owns nothing in the demo: $0, and the page says so instead of going blank.
+    await lens.selectOption('Alex');
+    await settle(page);
+    check(figs(await totals()) === '$0|$0', 'the Alex lens does not total $0: ' + await totals());
+    check(/Nothing under Alex yet/.test(await page.locator('#accountsTable').innerText()), 'the empty lens says nothing');
+    check(await page.locator('#accountsTable .acct-card').count() === 0, 'the Alex lens still shows rows');
+    // Give Alex the Everyday account: the row and its balance appear, in its group.
+    await page.evaluate(async () => { const m = await import('/src/state.js'); m.state.accounts.find(a => a.name === 'Everyday Account').person = 'Alex'; m.commit(['accounts']); });
+    await settle(page);
+    const row = page.locator('#accountsTable .acct-card').filter({ hasText: 'Everyday Account' });
+    check(await row.count() === 1, 'the Everyday account did not appear under Alex');
+    check(/Bank accounts/i.test(await page.locator('#accountsTable').innerText()), 'the Alex lens lost its groups');
+    // The row's own balance is the lens's held total (identity, not a pinned figure).
+    const rowBal = await row.locator('.acct-bal').first().innerText();
+    check(figs(await totals()) === rowBal + '|$0', 'the Alex lens held total is not the row balance: ' + await totals() + ' vs ' + rowBal);
+    // The owner picker is on the open card, beside Type — and it reads Alex.
+    await row.getByRole('button', { name: 'Details', exact: true }).click();
+    await page.getByText('Account settings', { exact: true }).click();
+    check(await page.getByLabel('Owner of Everyday Account').inputValue() === 'Alex', 'the card owner picker does not read Alex');
+    // Back to Everyone: everything is back, and the lens fits at phone widths.
+    await lens.selectOption('all');
+    await settle(page);
+    check(figs(await totals()) === everyone, 'Everyone totals moved after lensing');
+    for(const width of [320, 390]){
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Accounts lens overflows at ' + width);
+      check((await lens.boundingBox()).height >= 44, 'the lens picker is under 44px at ' + width);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  },
+
+  async subscriptionpause(page){
+    // V4 improvements batch 3: a real Pause on a subscription — the Plan lever's
+    // Pause button, the Subscriptions card, the Bills calendar and the levers.
+    await quiet(page);
+    // The levers first: Streambox is one, with its Pause button.
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    const hero = page.locator('#planGoalHero');
+    check(/Streambox/.test(await hero.innerText()), 'the Plan levers have no Streambox');
+    check(await hero.locator('[data-sub-pause="streambox"]').count() === 1, 'the Streambox lever has no Pause button');
+    // Pause it from the lever: the lever goes, and the toast says what happened.
+    await hero.locator('[data-sub-pause="streambox"]').click();
+    await waited(page, () => !/Streambox/.test(document.getElementById('planGoalHero').textContent), 'the Streambox lever to leave');
+    check(/Peak Fitness/.test(await hero.innerText()), 'pausing Streambox took the other levers with it');
+    check(/Paused/.test(await page.locator('#toastWrap').innerText()), 'pausing showed no toast');
+    // The Subscriptions card: Paused, Resume, and the yearly total down by $348.
+    await go(page, 'expenses', 'data-expenses-sub', 'bills');
+    await page.locator('#subscriptionsCard > summary').click();
+    const subs = page.locator('#subscriptionsBody');
+    await waited(page, () => /Paused — not charging/.test(document.getElementById('subscriptionsBody').textContent), 'the Streambox row to say Paused');
+    check(/About \$832 a year on 1 subscription/.test(await subs.innerText()), 'the yearly total did not drop to $832: ' + (await subs.innerText()).slice(0, 120));
+    // The pause toast (with Undo) sits over the bottom of the page for six
+    // seconds — let it clear before tapping inside the card.
+    await waited(page, () => !document.querySelector('#toastWrap .toast'), 'the pause toast to clear');
+    const streamRow = page.locator('.sub-row', { hasText: 'Streambox' });
+    // The row's actions sit behind its tap: open the fold first.
+    await streamRow.locator('summary').click();
+    check(await streamRow.getByRole('button', { name: 'Resume', exact: true }).count() === 1, 'the paused row offers no Resume');
+    // The Bills calendar: no Streaming occurrence in November — but the line
+    // itself is still listed, under Bill or spending budget?
+    const bills = page.locator('#billsCalendar');
+    await bills.locator('[data-bills-view="calendar"]').click();
+    await waited(page, () => !!document.querySelector('#billsCalendar .bc-grid'), 'the calendar grid');
+    check(!/Streaming/.test(await bills.locator('.bc-grid').innerText()), 'the paused Streaming still shows on the calendar');
+    await bills.locator('.bc-kinds > summary').click();
+    check(/Streaming/.test(await bills.locator('.bc-kinds').innerText()), 'the paused line left the Bills page entirely');
+    // Resume it from the card: the fold closed when the calendar re-rendered
+    // the list, so open it again first.
+    await streamRow.locator('summary').click();
+    await streamRow.getByRole('button', { name: 'Resume', exact: true }).click();
+    await waited(page, () => /About \$1,180 a year on 2 subscriptions/.test(document.getElementById('subscriptionsBody').textContent), 'the yearly total to return to $1,180');
+    await waited(page, () => /Streaming/.test(document.querySelector('#billsCalendar .bc-grid').textContent), 'Streaming to return to the calendar');
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    check(/Streambox/.test(await page.locator('#planGoalHero').innerText()), 'resuming did not bring the Streambox lever back');
+  },
+
+  async tabbar(page){
+    // V4 improvements batch 3: the six-tab bar at phone widths — tap targets,
+    // labels, and the badge dot on the Today tab.
+    await quiet(page);
+    for(const width of [320, 390]){
+      await page.setViewportSize({ width, height: 844 });
+      await settle(page);
+      const m = await page.evaluate(() => {
+        const bar = document.querySelector('.mobile-tabbar');
+        const out = { barVisible: !!bar && getComputedStyle(bar).display !== 'none',
+          scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, tabs: [], badge: null };
+        document.querySelectorAll('.mobile-tab').forEach(function(t){
+          const r = t.getBoundingClientRect();
+          const label = t.querySelector('.mobile-tab-label');
+          out.tabs.push({ name: label.textContent, w: Math.round(r.width), h: Math.round(r.height),
+            truncated: label.scrollWidth > label.clientWidth + 1 });
+        });
+        const badge = document.querySelector('.mobile-tabbar [data-checks-badge]');
+        if(badge){
+          badge.hidden = false; // measure the dot's place even when nothing is urgent
+          const br = badge.getBoundingClientRect();
+          const pill = badge.closest('.mobile-tab-pill').getBoundingClientRect();
+          const icon = badge.closest('.mobile-tab-pill').querySelector('.mobile-tab-icon').getBoundingClientRect();
+          out.badge = { left: Math.round(br.left), top: Math.round(br.top), right: Math.round(br.right), bottom: Math.round(br.bottom),
+            pillLeft: Math.round(pill.left), pillRight: Math.round(pill.right), pillTop: Math.round(pill.top),
+            iconLeft: Math.round(icon.left), iconRight: Math.round(icon.right), iconTop: Math.round(icon.top), iconBottom: Math.round(icon.bottom) };
+        }
+        return out;
+      });
+      check(m.barVisible, 'the tab bar is hidden at ' + width);
+      check(m.tabs.length === 6, 'the tab bar does not have six tabs at ' + width + ': ' + m.tabs.length);
+      check(m.scrollW <= m.innerW + 1, 'the page scrolls sideways at ' + width);
+      for(const t of m.tabs){
+        check(t.w >= 44, t.name + ' tab is ' + t.w + 'px wide at ' + width);
+        check(t.h >= 44, t.name + ' tab is ' + t.h + 'px tall at ' + width);
+        check(!t.truncated, t.name + ' label is truncated at ' + width);
+      }
+      if(m.badge){
+        // The dot sits on the pill, straddling the icon's top-right corner —
+        // not over the label, not off the pill, and not covering the icon.
+        const b = m.badge;
+        check(b.left >= b.pillLeft && b.right <= b.pillRight && b.top >= b.pillTop, 'the badge dot is off its pill at ' + width);
+        check(b.left <= b.iconRight + 2 && b.right >= b.iconRight - 2, 'the badge dot is not on the Today icon corner at ' + width);
+        check(b.bottom <= b.iconTop + 14, 'the badge dot sits below the icon at ' + width);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
   },
 
   async savingsoffset(page){
@@ -8199,7 +8402,9 @@ const JOURNEYS = {
     });
     await go(page, 'expenses', 'data-expenses-sub', 'budget');
     await waited(page, () => !!document.querySelector('#budgetSplitBody .bh-hero'), 'the answer at the top of Budget');
-    check(/Lifestyle/.test(await page.locator('#budgetSplitBody .bh-hero-top').innerText()), 'the headline is not about Lifestyle');
+    // V4 improvements: the hero leads with the Essentials share; Lifestyle is the supporting figure below it.
+    check(/Essentials are/.test(await page.locator('#budgetSplitBody .bh-hero-top').innerText()), 'the headline is not the Essentials share');
+    check(/Left for Lifestyle/.test(await page.locator('#budgetSplitBody .bh-hero').innerText()), 'the headline lost Lifestyle');
     // Open the suggestion directly, including when it is among the extra rows.
     await page.locator('#budgetSplitBody [data-inbox-toggle]').click();
     const fix = page.locator('#budgetSplitBody [data-inbox-yes="hint:setaside-monthly|jsc"]');
@@ -8315,7 +8520,10 @@ const JOURNEYS = {
     });
     await go(page, 'expenses', 'data-expenses-sub', 'budget');
     await waited(page, () => !!document.querySelector('#budgetSplitBody .bh-hero'), 'the answer at the top of Budget');
-    check(/Lifestyle/.test(await page.locator('#budgetSplitBody .bh-hero-top').innerText()), 'the top does not lead with Lifestyle');
+    // V4 improvements: the hero leads with the Essentials share; what's left
+    // for Lifestyle supports it underneath, not as the headline.
+    check(/Essentials are/.test(await page.locator('#budgetSplitBody .bh-hero-top').innerText()), 'the top does not lead with the Essentials share');
+    check(/Left for Lifestyle/.test(await page.locator('#budgetSplitBody .bh-hero').innerText()), 'Lifestyle left the hero');
     check(!(await page.locator('#incomeGroups').isVisible()), 'income is still on Budget');
     const review = page.locator('#budgetSplitBody [data-inbox-toggle]');
     const count = async () => Number((await review.innerText()).match(/(\d+) to look at/)?.[1]);

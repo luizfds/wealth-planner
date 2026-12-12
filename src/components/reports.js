@@ -14,6 +14,7 @@ import { RANGES, COMPARES, GROUPS, rangeWindow, compareWindow } from "../calc/re
 import { classWord } from "../constants.js";
 import { selectedYearWindow, transactionDisplayName, transactionClass, plannedToDateByCategory, resolveSharedAmount } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
+import { lenderCheck } from "../calc/compare.js";
 import { monthBounds, monthLabel, reviewMonth } from "../calc/monthreview.js";
 import { reportChartHtml, fitReportCharts } from "../lib/reportcharts.js";
 import { fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
@@ -260,6 +261,60 @@ export function reportTableHtml(rep){
       }).join("") + '</tr>';
     }).join("") + '</tbody></table></div>';
 }
+// V4 improvements: Year in review leads with the kept figure as a hero — the same kept
+// object every surface renders (0011): the money section's reconciliation, whose kept the
+// figures table's Kept row states too. Whole dollars like the verdict and the table, with
+// cents only when the figure has them, so the hero never rounds away from the kept figure.
+// No hero when the year has nothing logged (the money section's empty state stands).
+export function yearReviewHeroHtml(rep){
+  var money = (rep.sections || []).find(function(x){ return x.key === "money"; });
+  var r = money && money.reconcile;
+  if(!r) return "";
+  var kept = r.kept, label = String(rep.subtitle || "").split(" · ")[0] || "";
+  var inYear = label ? " in " + label : "";
+  var keptText = kept === Math.round(kept) ? fmtCurrency0.format(kept) : fmtCurrency2.format(kept);
+  var moneyInText = fmtCurrency0.format(r.moneyIn);
+  var head, sub;
+  if(kept >= 0){
+    head = "You kept " + keptText + inYear;
+    sub = r.moneyIn > 0 ? Math.round(kept / r.moneyIn * 100) + "% of the " + moneyInText + " that came in." : "";
+  } else {
+    head = "You spent " + keptText.replace(/^-/, "") + " more than came in" + inYear;
+    sub = "Money in " + moneyInText + " · " + fmtCurrency0.format(r.moneyIn - kept) + " went out.";
+  }
+  return '<section class="yr-hero" aria-labelledby="yrHeroTitle"><h2 id="yrHeroTitle">' + escapeAttr(head) + '</h2>' +
+    (sub ? '<p class="yr-hero-sub">' + escapeAttr(sub) + '</p>' : '') +
+    whyButtonHtml("kept", "Kept", "yr-hero-why") + '</section>';
+}
+// V4 improvements: the lender-pack row under the kept hero — the lenderCheck verdicts for
+// the scenarios that borrow (calc/compare.js, the same check Plan's comparison renders),
+// and the committed purchase the Lender pack includes, with its settlement date. Nothing
+// when there's no borrowing anywhere and the pack itself is empty.
+export function yearReviewLenderRowHtml(opts){
+  var base = currentScenario();
+  var checks = (state.scenarios || []).map(function(name){
+    var c = null;
+    try { c = lenderCheck(name, base); } catch(e){ c = null; }
+    return c ? { name: name, ok: c.ok, surplus: c.surplus } : null;
+  }).filter(Boolean);
+  var pack = null;
+  try { pack = buildReport("lender", opts || reportOpts()); } catch(e){ pack = null; }
+  if(!checks.length && (!pack || reportIsEmpty(pack))) return "";
+  var buys = (state.purchases || []).filter(function(p){ return p && (Number(p.price) > 0 || Number(p.loanAmount) > 0 || p.settlementDate); })
+    .sort(function(a, b){ return (a.settlementDate || "9999") < (b.settlementDate || "9999") ? -1 : 1; });
+  var first = buys[0];
+  var checksText = checks.length
+    ? checks.map(function(c){
+        return c.name + ": a lender would likely say " + (c.ok ? "yes" : "no") + " — " +
+          fmtCurrency0.format(Math.abs(c.surplus)) + " a month " + (c.ok ? "to spare" : "short");
+      }).join(" · ")
+    : "No new borrowing in any scenario.";
+  var settleText = first && first.settlementDate
+    ? (first.what || "Purchase") + " settles " + fmtDate(first.settlementDate, { year: true }) + " — included in the pack." : "";
+  return '<section class="yr-lender" aria-label="For your lender"><div class="yr-lender-text"><h3>Lender pack</h3>' +
+    '<p>' + escapeAttr(checksText) + '</p>' + (settleText ? '<p>' + escapeAttr(settleText) + '</p>' : '') + '</div>' +
+    '<button type="button" class="btn btn-sm" data-report-view="lender">Open the Lender pack</button></section>';
+}
 // #396: the guided Year in review — one section per question, its verdict and where it's acted on (calc/yearreview.js).
 // A section without enough data is an empty state that says what fills it. In print, no buttons.
 var TONE = { good: "On track", warn: "Worth acting on", info: "Worth a look" };
@@ -269,7 +324,7 @@ export function yearReviewSectionsHtml(sections, print, extra){
     var body;
     if(x.tone === "empty") body = print ? '<p>' + escapeAttr(x.empty) + '</p>' : emptyStateHtml(x.empty, { go: x.go, label: x.label, className: "yr-empty" });
     else body = '<p class="yr-verdict">' + escapeAttr(x.verdict) + '</p>' + (x.detail ? '<p class="yr-detail">' + escapeAttr(x.detail) + '</p>' : '') +
-      (!print && x.key === "money" && x.reconcile ? whyButtonHtml("kept", "Kept", "yr-why") : '') +
+      // V4 improvements: the kept Why? lives on the hero above, not repeated here.
       reconcileHtml(x.reconcile, print) +
       offsetCompareHtml(x.offsetCompare, print) +
       (x.links ? '<ul class="yr-links">' + x.links.map(function(l){ return '<li><a href="' + escapeAttr(l.url) + '" target="_blank" rel="noopener noreferrer">' + escapeAttr(l.label) + '</a> — ' + escapeAttr(l.detail) + '</li>'; }).join("") + '</ul>' : '') +
@@ -561,7 +616,7 @@ export function reportsPageHtml(opts){
       (frame ? glanceFoldHtml({ id: "reportFrameFold", title: "Dates and grouping", level: 3,
         className: "is-inner", summary: "dates · compare · grouping", body: frame }) : "") +
       (rep.key === "categories" ? spendingHistoryFold(opts) : '') +
-      (rep.sections ? yearReviewSectionsHtml(rep.sections, false, nextYearPlanHtml(opts)) + (reportIsEmpty(rep) ? '' : '<details class="yr-figures"><summary>The year in figures</summary>' + storyHtml(rep) + reportPresentationHtml(rep) + '</details>')
+      (rep.sections ? yearReviewHeroHtml(rep) + yearReviewLenderRowHtml(opts) + yearReviewSectionsHtml(rep.sections, false, nextYearPlanHtml(opts)) + (reportIsEmpty(rep) ? '' : '<details class="yr-figures"><summary>The year in figures</summary>' + storyHtml(rep) + reportPresentationHtml(rep) + '</details>')
         : reportIsEmpty(rep) ? reportEmptyHtml(rep) : storyHtml(rep) + reportChartHtml(chartOf(rep)) + reportPresentationHtml(rep) + drillHtml(rep, opts)) +
       reportDisclosureHtml(reportDisclosure(state, localDateStr(), reportIsEmpty(rep) ? Object.assign({}, rep, { note: null }) : rep)) +
       (rep.note && !reportIsEmpty(rep) ? '<p class="ledger-note rp-note">' + escapeAttr(rep.note) + '</p>' : '') +

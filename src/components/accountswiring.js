@@ -16,7 +16,7 @@ import { readNumberField, markField, readInput } from "../lib/validate.js";
 import { confirmDialog, textDialog } from "../lib/dialogs.js";
 import { redraw } from "../lib/views.js";
 import { state, commit, genId } from "../state.js";
-import { openAccounts, balanceEditing, renderCashHistory } from "./accounts.js";
+import { openAccounts, balanceEditing, renderCashHistory, setAccountsOwnerLens } from "./accounts.js";
 import { renderEmergencyFund, existingEmergencyGoal } from "./emergency.js";
 import { renameAccountEverywhere } from "./expenses-lines.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
@@ -186,9 +186,22 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
       setTimeout(function(){ renderAll(); }, 0);
       return;
     }
+    // V4 improvements: the account's owner — blank is Shared. The lens reads it
+    // on the next render; the rename walk (calc/people.js) moves it with a rename.
+    else if(e.target.classList.contains("acct-mgmt-owner")){
+      if(e.target.value) a.person = e.target.value; else delete a.person;
+    }
     else return;
     renderActualVsPlannedPanel();
     commit(["accounts", "assets", "debts", "properties"]);
+  });
+  // V4 improvements: Mine / Yours / Ours — a per-device view setting, so changing
+  // it only re-renders Accounts (keepUi puts focus back on the picker).
+  document.addEventListener("change", function(e){
+    var sel = e.target.closest && e.target.closest("[data-acct-lens]");
+    if(!sel) return;
+    setAccountsOwnerLens(sel.value);
+    renderAccounts();
   });
   // ---------------- Categories: the spending rollup ----------------
   document.getElementById("planSubnav").addEventListener("click", function(e){

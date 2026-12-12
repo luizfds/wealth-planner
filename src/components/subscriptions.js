@@ -24,20 +24,25 @@ export function subscriptionsHtml(today, st){
   var row = function(s){
     var name = s.name || s.label;
     var when = s.stopped ? '<span class="sub-stopped">Stopped — last charged ' + escapeAttr(fmtDate(s.last)) + '</span>'
+      : s.paused ? '<span class="sub-paused">Paused — not charging</span>'
       : s.next ? 'Next ' + escapeAttr(fmtDate(s.next)) : 'Not charged yet';
-    var sub = escapeAttr(String(s.freq).toLowerCase()) + ' · ' + fmtCurrency2.format(s.amount) + ' · ' + when + (s.cancelBy && !s.stopped ? ' · <span class="sub-remind">cancel by ' + escapeAttr(fmtDate(s.cancelBy)) + '</span>' : '');
+    var sub = escapeAttr(String(s.freq).toLowerCase()) + ' · ' + fmtCurrency2.format(s.amount) + ' · ' + when + (s.cancelBy && !s.stopped && !s.paused ? ' · <span class="sub-remind">cancel by ' + escapeAttr(fmtDate(s.cancelBy)) + '</span>' : '');
     var rise = s.lastRise ? '<small class="sub-rise">Up from ' + fmtCurrency2.format(s.lastRise.from) + ' on ' + escapeAttr(fmtDate(s.lastRise.date)) + '</small>' : '';
     var effect = st === state ? subscriptionEffectLine(s, today) : "";
-    return '<li class="sub-row' + (s.stopped ? " is-stopped" : "") + (s.ignored ? " is-ignored" : "") + '"><details class="sub-fold"><summary>' +
+    return '<li class="sub-row' + (s.stopped ? " is-stopped" : "") + (s.paused ? " is-paused" : "") + (s.ignored ? " is-ignored" : "") + '"><details class="sub-fold"><summary>' +
       '<span class="sub-name"><b>' + escapeAttr(name) + '</b><small>' + sub + '</small>' + rise + (effect ? '<small class="sub-effect">' + escapeAttr(effect) + '</small>' : '') + '</span>' +
       '<span class="sub-year"><b>' + fmtCurrency0.format(s.yearly) + '</b><small>a year</small></span></summary>' +
       '<div class="sub-actions">' +
-        (s.stopped ? '' : '<label class="sub-cancel"><span>Remind me to cancel by</span><input class="field-control" type="date" data-sub-cancel="' + escapeAttr(s.key) + '" value="' + escapeAttr(s.cancelBy) + '" aria-label="Cancel ' + escapeAttr(name) + ' by"></label>') +
-        '<p class="ledger-note" style="margin:0">' + (s.line ? 'On a budget line.' : 'Not in the budget yet.') + (s.count ? ' Charged ' + s.count + ' time' + (s.count === 1 ? '' : 's') + (s.last ? ', last ' + escapeAttr(fmtDate(s.last)) : '') + '.' : '') + '</p>' +
+        (s.stopped || s.paused ? '' : '<label class="sub-cancel"><span>Remind me to cancel by</span><input class="field-control" type="date" data-sub-cancel="' + escapeAttr(s.key) + '" value="' + escapeAttr(s.cancelBy) + '" aria-label="Cancel ' + escapeAttr(name) + ' by"></label>') +
+        '<p class="ledger-note" style="margin:0">' + (s.line ? 'On a budget line.' : 'Not in the budget yet.') + (s.count ? ' Charged ' + s.count + ' time' + (s.count === 1 ? '' : 's') + (s.last ? ', last ' + escapeAttr(fmtDate(s.last)) : '') + '.' : '') +
+        (s.paused ? ' Paused — its next charges are skipped in the Bills calendar, so they never reach Needs you or the forecast. Resume to restart it on its usual rhythm; nothing is back-charged.' : '') + '</p>' +
+        // V4 improvements: a real pause — the charges stop until resumed, and the
+        // Plan lever's Pause button (components/goaleffects.js) uses this same note.
+        (s.stopped ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-sub-pause="' + escapeAttr(s.key) + '">' + (s.paused ? "Resume" : "Pause") + '</button>') +
         '<button type="button" class="btn btn-sm btn-ghost" data-sub-ignore="' + escapeAttr(s.key) + '">' + (s.ignored ? "It is a subscription" : "Not a subscription") + '</button>' +
       '</div></details></li>';
   };
-  var running = list.filter(function(s){ return !s.stopped && !s.ignored; });
+  var running = list.filter(function(s){ return !s.stopped && !s.ignored && !s.paused; });
   return '<p class="sub-total">About <b>' + fmtCurrency0.format(subscriptionsYearly(list)) + '</b> a year on ' + running.length + ' subscription' + (running.length === 1 ? '' : 's') + ', at what each charged last.</p>' +
     '<ul class="sub-list">' + shown.map(row).join("") + '</ul>' +
     (hidden ? '<button type="button" class="link-btn" data-sub-hidden>' + (subsUi.showHidden ? "Hide" : "Show") + ' the ' + hidden + ' marked not a subscription</button>' : '') +

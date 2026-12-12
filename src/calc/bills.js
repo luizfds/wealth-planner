@@ -3,6 +3,7 @@ import { periodsOf, isActiveOn } from "./ledger.js";
 import { daysBetween, freqStepMonths, isoDayNumber, occurrencesBetween, parseCalendarDate } from "../lib/calendar.js";
 import { localDateStr } from "../lib/format.js";
 import { autoPayLineIds } from "./autopay.js";
+import { pausedSubscriptionLineIds } from "./subscriptions.js";
 
 export { occurrencesBetween };
 
@@ -232,6 +233,11 @@ function occurrencePaid(dayNums, due, anchor, freq){
 // opts.accounts and opts.transfers support card repayments. opts.autoPayments supplies the lines managed automatically.
 export function billsForMonth(items, transactions, ym, today, opts){
   opts = opts || {};
+  // A paused subscription's line charges nothing while paused (V4 improvements):
+  // its occurrences leave the calendar, the queue, Catch up and the forecast
+  // together — they all read this month. Its kind row stays, so the Bills page
+  // still lists the line and where it sits.
+  var pausedLines = pausedSubscriptionLineIds(opts.subscriptionNotes || {});
   const confirmed = opts.confirmedCardPayments ?? confirmedCardRepayments(opts.accounts, opts.transfers, opts.monthReviews, today);
   var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
   var start = ym + "-01", end = ym + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
@@ -280,6 +286,7 @@ export function billsForMonth(items, transactions, ym, today, opts){
       spending.push({ id: i.id, what: i.what || "Spending", budget: Math.round(periodsOf(i.amount, i.freq).monthly * 100) / 100, spent: Math.round(spent * 100) / 100, overridden: !!i.billKind });
       return;
     }
+    if(pausedLines[i.id]) return;
     var dates = logged.map(function(t){ return t.date; });
     var dayNums = dates.map(isoDayNumber);   // logged is sorted by date, so these are too
     var lastAcct = logged.length ? logged[logged.length - 1].account : (i.account || "");

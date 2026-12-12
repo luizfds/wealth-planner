@@ -369,9 +369,13 @@ details.ledger > summary{ padding:15px 2px; border-top:1px solid var(--border); 
 .planning-panel, .planning-saved{ background:transparent; border:0; border-radius:0; box-shadow:none; padding-inline:0; }
 .mobile-fold-label{ font-size:var(--fs-md); }
 .bh-plan-rows{ padding-top:4px; }
-.bh-plan-row{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); font-size:var(--fs-md); }
+.bh-plan-row{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); font-size:var(--fs-md); min-height:44px; }
 .bh-plan-row b{ font-family:var(--font-num); font-variant-numeric:tabular-nums; }
 .bh-plan-row small{ color:var(--ink-soft); font-weight:400; }
+/* The Income row is the way to Money → Income: a button that reads as a row. */
+button.bh-plan-row{ width:100%; font:inherit; color:inherit; background:none; border-top:0; border-left:0; border-right:0; text-align:left; cursor:pointer; }
+button.bh-plan-row:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+.bh-row-go{ color:var(--ink-soft); font-weight:400; }
 .plan-goal-hero{ padding:6px 2px 14px; }
 .plan-goal-hero .sgl-name{ font-size:var(--fs-lg); font-weight:600; }
 .sgl, .sgl-levers{ background:transparent; border:0; border-radius:0; padding-inline:0; }

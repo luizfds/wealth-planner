@@ -26,7 +26,13 @@ export function renderAttentionLine(force){
   // Budget shows its notices in its review list (components/budgetsplit.js).
   var onBudget = view.page === "expenses" && (!view.sub || view.sub === "budget");
   try { html = onBudget ? "" : attentionLineHtml(viewItems(view)); } catch(e){ html = ""; }
-  if(el.parentElement !== page){
+  // V4 improvements: on Plan → Scenarios the goal hero leads — the line
+  // goes below it, not above it. Every other view keeps it under the tab
+  // rail, above the content.
+  var hero = view.page === "plan" && (!view.sub || view.sub === "scenarios") ? document.getElementById("planGoalHero") : null;
+  if(hero){
+    if(el.previousElementSibling !== hero) hero.insertAdjacentElement("afterend", el);
+  } else if(el.parentElement !== page){
     var rails = page.querySelectorAll(":scope > .subnav");
     if(rails.length) rails[rails.length - 1].insertAdjacentElement("afterend", el); else page.insertAdjacentElement("afterbegin", el);
   }

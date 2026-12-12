@@ -71,6 +71,49 @@ export function renderPeriodButton(){
   btn.innerHTML = periodButtonHtml(undefined, view);
   btn.classList.toggle("is-past", !isPeriodToday());
   btn.setAttribute("aria-label", "Period: " + periodHeaderLabel(undefined, view) + (isPeriodToday() ? " (today)" : " not today") + ". Change");
+  placePeriodControl();
+}
+
+// ---------------- The period pill on Today (V4 improvements) ----------------
+//
+// The verdict leads Today, so its controls sit below it: on Today's overview
+// the pill moves out of the header into the slot homeSummaryHtml renders
+// under the verdict card, and back into the header everywhere else — one
+// button, one menu, so every wire to #periodBtn keeps working wherever it
+// sits. The menu closes on the move: it is positioned from the button, and
+// a menu left open would land under where the button used to be.
+var periodWrap = null, periodHome = null;
+function closePeriodMenu(){
+  var menu = typeof document !== "undefined" && document.getElementById("periodMenu");
+  var btn = typeof document !== "undefined" && document.getElementById("periodBtn");
+  if(menu) menu.hidden = true;
+  if(btn) btn.setAttribute("aria-expanded", "false");
+}
+export function placePeriodControl(){
+  if(typeof document === "undefined") return;
+  if(!periodWrap) periodWrap = document.querySelector(".period-wrap");
+  if(!periodWrap) return;
+  if(!periodHome) periodHome = { parent: periodWrap.parentElement, next: periodWrap.nextElementSibling };
+  var overview = document.getElementById("dashboardSub-overview");
+  var onOverview = document.body.getAttribute("data-current-page") === "dashboard" && overview && !overview.hidden;
+  var slot = document.getElementById("todayPeriodSlot");
+  if(onOverview && slot){
+    if(periodWrap.parentElement !== slot){ closePeriodMenu(); slot.appendChild(periodWrap); }
+  } else if(periodWrap.parentElement !== periodHome.parent){
+    closePeriodMenu();
+    periodHome.parent.insertBefore(periodWrap, periodHome.next);
+  }
+}
+// Before #homeSummary is wiped by its re-render, lift the pill out of it:
+// innerHTML would destroy the node, and the slot it goes back into is
+// rendered fresh. placePeriodControl() puts it back after the redraw.
+export function detachPeriodControl(){
+  if(typeof document === "undefined") return;
+  if(!periodWrap) periodWrap = document.querySelector(".period-wrap");
+  if(periodWrap && periodWrap.parentElement && periodWrap.parentElement.closest("#homeSummary")){
+    closePeriodMenu();
+    periodWrap.remove();
+  }
 }
 
 export function periodMenuHtml(today, earliest){

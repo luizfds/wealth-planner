@@ -40,6 +40,7 @@ function usesText(ref){
   bits.push(ref.incomeRows + " income row" + (ref.incomeRows === 1 ? "" : "s"));
   ref.properties.forEach(function(p){ bits.push(p.pct + "% of " + escapeAttr(p.what)); });
   if(ref.assets) bits.push(ref.assets + " asset" + (ref.assets === 1 ? "" : "s"));
+  if(ref.accounts) bits.push(ref.accounts + " account" + (ref.accounts === 1 ? "" : "s"));
   if(ref.deductibleLines) bits.push(ref.deductibleLines + " deductible line" + (ref.deductibleLines === 1 ? "" : "s"));
   if(ref.taxYears.length) bits.push("returns for " + ref.taxYears.map(fyLabel).join(", "));
   return bits.join(" · ");

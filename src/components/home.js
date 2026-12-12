@@ -23,6 +23,7 @@ import { fmtCurrency0, fmtCompact, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { upcomingBills as calendarUpcoming, billOccurrenceKey, usualCardSource } from "../calc/bills.js";
 import { applyHomeLayout } from "../lib/homelayout.js";
+import { placePeriodControl, detachPeriodControl } from "./period.js";
 import { weekRecap, showWeekRecap, KEEP_WEEKS } from "../calc/weekrecap.js";
 import { spendingTransactions } from "../calc/propertymoney.js";
 import { transactionDisplayName } from "../calc/ledger.js";
@@ -398,8 +399,13 @@ export function homeSummaryHtml(today, opts){
       (goalsBody ? glanceFoldHtml({ id: "todayGoalsFold", title: "Goals and reviews",
         summary: (state.savingsGoals || []).length ? (state.savingsGoals || []).length + " goal" + ((state.savingsGoals || []).length === 1 ? "" : "s") : "",
         body: goalsBody }) : "");
-  return (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
-    verdictCardHtml(verdict, verdictWhy, modeInfo) +
+  return verdictCardHtml(verdict, verdictWhy, modeInfo) +
+    // V4 improvements: the verdict leads, so Today’s controls sit below it —
+    // the period pill (moved here from the header by period.js) and Arrange,
+    // which help.js used to lift into the header beside the title.
+    '<div class="home-controls"><div class="home-period-slot" id="todayPeriodSlot"></div>' +
+    '<button type="button" class="btn btn-sm btn-ghost" id="homeArrangeBtn" data-ha-open title="Reorder and hide Today\'s cards, or bring Insights panels onto Home">Arrange</button></div>' +
+    (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
     '<div class="home-grid home-grid-queue">' + needsCard + whatsNextCardHtml(today, bills) + '</div>' +
     (opts.lowBalance === false ? '' : cashShortfallCardHtml(today) || lowBalanceCardHtml(today)) +
     below;
@@ -427,8 +433,13 @@ function goalsStripHtml(today){
 }
 export function renderHomeSummary(){
   var el = typeof document !== "undefined" && document.getElementById("homeSummary");
-  if(el) el.innerHTML = homeSummaryHtml();
+  if(!el) return;
+  // The period pill lives in this summary while Today is on screen
+  // (period.js): lift it out before the wipe, back in after.
+  detachPeriodControl();
+  el.innerHTML = homeSummaryHtml();
   applyHomeLayout();
+  placePeriodControl();
 }
 
 // ---------------- Your week (v3.166.0, item 196) — calc/weekrecap.js decides ----------------

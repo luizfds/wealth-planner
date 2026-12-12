@@ -22,10 +22,11 @@ function everyClaimableArray(){
 
 // Where a name is used — what the People tab shows under each person, and what a rename moves.
 export function personReferences(name){
-  var out = { incomeRows: 0, assets: 0, properties: [], deductibleLines: 0, taxYears: [] };
+  var out = { incomeRows: 0, assets: 0, accounts: 0, properties: [], deductibleLines: 0, taxYears: [] };
   if(!name) return out;
   (state.income || []).forEach(function(i){ if(i.person === name) out.incomeRows++; });
   (state.assets || []).forEach(function(a){ if(a.person === name) out.assets++; });
+  (state.accounts || []).forEach(function(a){ if(a.person === name) out.accounts++; });
   (state.properties || []).forEach(function(p){
     var pct = p.ownership && p.ownership[name];
     if(pct != null && Number(pct) > 0) out.properties.push({ id: p.id, what: p.what || "Property", pct: Number(pct) });
@@ -58,6 +59,9 @@ export function renamePersonEverywhere(oldName, newName){
   var changed = 0;
   (state.income || []).forEach(function(i){ if(i.person === oldName){ i.person = newName; changed++; } });
   (state.assets || []).forEach(function(a){ if(a.person === oldName){ a.person = newName; changed++; } });
+  // V4 improvements: an account's owner is a `person` too — a rename that missed it
+  // would split the person in two on the Accounts lens.
+  (state.accounts || []).forEach(function(a){ if(a.person === oldName){ a.person = newName; changed++; } });
   everyClaimableArray().forEach(function(rows){
     rows.forEach(function(r){ if(r.deductiblePerson === oldName){ r.deductiblePerson = newName; changed++; } });
   });

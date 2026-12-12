@@ -3461,20 +3461,30 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   const m = { ym: "2026-11", today: "2026-11-23", lines: 27, split, pace, inbox: [card, Object.assign({}, card, { id: "c2", title: "Second" })],
     upcoming: [{ id: "b", what: "Rent & <co>", due: "2026-11-25", days: 2, amount: 1620 }],
     pots: [{ line: { id: "t", what: "Trips <b>", classification: "Wants" }, pot: { monthly: 1700, balance: 4200, short: false } }, { line: { id: "c", what: "Car upkeep", classification: "Needs" }, pot: { monthly: 200, balance: -120, short: true } }],
-    moneyIn: { planned: 22000, received: 19000 } };
+    summary: { income: 22000, bills: 6800, spending: 2700, savings: 12500, other: 0 },
+    essentials: { share: 6800 / 22000, target: 50, state: "met", more: 0, cover: 0 } };
   budgetSplitUi.inboxOpen = false;
   let h = budgetSplitHtml(m);
   assert.match(h, /Left for Lifestyle/);
   assert.match(h, /<b class="">\$640<\/b><span>≈ \$91 a day for 7 days/);
   assert.match(h, /role="img" aria-label="Lifestyle spending this month: \$2,060 by day 23 of 30/);
   assert.match(h, /bh-pace-words good">Right on pace/);
+  // V4 improvements: the Essentials share leads the hero, and the plan is
+  // Income, Bills, Spending, Savings — the old plan rows and the Money-in
+  // button said the same totals a second time, so they are gone.
+  assert.match(h, /Essentials are <b>30.9%<\/b> of take-home/);
+  assert.match(h, /inside your 50% target/);
+  assert.match(h, /data-go="expenses\/income"[^>]*aria-label="Income, \$22,000 a month take-home\. Open Income"/);
+  assert.match(h, /Bills <small>Essentials<\/small><\/span><b>\$6,800<small>\/mo<\/small><\/b>/);
+  assert.match(h, /Spending <small>Lifestyle<\/small><\/span><b>\$2,700<small>\/mo<\/small><\/b>/);
+  assert.match(h, /Savings <small>what a normal month leaves<\/small><\/span><b>\$12,500<small>\/mo<\/small><\/b>/);
+  assert.doesNotMatch(h, /Money plan|A month leaves|Money in this month/);
   assert.match(h, /Also spent this month on no budget line: <b>\$4,000<\/b>/);
   assert.match(h, /data-inbox-toggle aria-expanded="false"[^>]*>.*2 to look at<\/b><small>Tidy up/);
   assert.doesNotMatch(h, /data-inbox-yes/, "the inbox opens on a tap");
   assert.match(h, /Wed 25<\/span><span class="bh-due-what">Rent &amp; &lt;co&gt;/);
   assert.match(h, /Trips &lt;b&gt;<\/span><b class="">\$4,200<\/b><small>Lifestyle · \$1,700\/mo/);
   assert.match(h, /<b class="over">\$120 short<\/b>/);
-  assert.match(h, /data-go="expenses\/income"[^>]*>.*\$19,000 <small>of \$22,000 received/);
   budgetSplitUi.inboxOpen = true;
   h = budgetSplitHtml(m);
   assert.match(h, /aria-expanded="true"/);

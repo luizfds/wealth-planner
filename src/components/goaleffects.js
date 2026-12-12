@@ -35,9 +35,11 @@ export function effectLine(context, monthlyChange, verb){
   return verb + " " + context.goal.name + (verb === "Delays" ? " by " + text.replace(/ later$/, "") : " " + text) +
     " (" + GOAL_EFFECT_ASSUMPTION + (context.modeName ? " in " + context.modeName : "") + ")";
 }
-// A running subscription's delay: cancelling it frees its monthly cost.
+// A running subscription's delay: cancelling it frees its monthly cost. A paused
+// one delays nothing while paused — its charges are already stopped — so it
+// states no effect and leaves the levers until it resumes.
 export function subscriptionEffectLine(sub, today){
-  if(!sub || sub.stopped || sub.ignored) return "";
+  if(!sub || sub.stopped || sub.ignored || sub.paused) return "";
   var context = goalEffectNow(today);
   if(!context) return "";
   return effectLine(context, -(sub.yearly / 12), "Delays");
@@ -77,9 +79,9 @@ export function goalLeversHtml(today){
   var context = goalEffectNow(today);
   if(!context) return "";
   var levers = householdSubscriptions(state, today)
-    .filter(function(s){ return !s.stopped && !s.ignored && s.yearly > 0; })
+    .filter(function(s){ return !s.stopped && !s.ignored && !s.paused && s.yearly > 0; })
     .map(function(s){ return { label: s.name || s.label, monthly: -(s.yearly / 12),
-      detail: fmtCurrency0.format(s.yearly / 12) + "/mo" }; });
+      detail: fmtCurrency0.format(s.yearly / 12) + "/mo", pauseKey: s.key }; });
   var rate = rateLever(today);
   if(rate) levers.push(rate);
   levers = levers.map(function(l){
@@ -91,7 +93,14 @@ export function goalLeversHtml(today){
   return '<div class="sgl-levers"><h3>Biggest levers on ' + escapeAttr(context.goal.name) + '</h3><ul>' +
     levers.map(function(l){
       return '<li><span><b>' + escapeAttr(l.label) + '</b> <small>' + escapeAttr(l.detail) +
-        '</small></span><span>' + escapeAttr(goalEffectText(l.effect)) + '</span></li>';
+        '</small></span><span>' + escapeAttr(goalEffectText(l.effect)) +
+        // V4 improvements: pausing is the lever's own action — it uses the real
+        // pause (the subscription's note), so the lever, the yearly total and
+        // the queue all move together, and the effect is recomputed from the
+        // same surplus on the next render. The budget line itself is untouched:
+        // pausing stops the charges, it does not rewrite the budget.
+        (l.pauseKey ? '<button type="button" class="btn btn-sm btn-ghost sgl-pause" data-sub-pause="' + escapeAttr(l.pauseKey) + '" aria-label="Pause ' + escapeAttr(l.label) + '">Pause</button>' : '') +
+        '</span></li>';
     }).join("") + '</ul><p class="sgl-levers-note">' +
     escapeAttr(fmtCurrency0.format(context.goal.left) + " to go; a normal month leaves " +
       fmtCurrency0.format(context.surplusMonthly) +

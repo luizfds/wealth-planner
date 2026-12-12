@@ -159,7 +159,7 @@ export function forecastInputs(st, account, today, days, opts){
     if(!payment.paid && !payment.superseded && payment.date <= end) appendCard(payment, payment.date < today ? today : payment.date, payment.from);
   }
   for(var ym = today.slice(0, 7); ym <= end.slice(0, 7); ym = addMonthsYm(ym, 1)){
-    var m = billsForMonth(items, st.transactions, ym, today, { accounts: st.accounts, transfers: st.transfers, monthReviews:st.monthReviews, confirmedCardPayments });
+    var m = billsForMonth(items, st.transactions, ym, today, { accounts: st.accounts, transfers: st.transfers, monthReviews:st.monthReviews, confirmedCardPayments, subscriptionNotes: st.subscriptionNotes });
     Object.keys(m.days).forEach(function(d){
       if(d < today || (d === today && !opts.commitmentsDueToday) || d > end) return;
       m.days[d].forEach(function(b){

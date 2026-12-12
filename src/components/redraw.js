@@ -55,6 +55,7 @@ import { renderSafekeeping } from "./safekeeping.js";
 import { selectScenario, renderHomeBody, renderScenarioEditorSummary } from "./scenarios.js";
 import { renderNeedsTargetPref } from "./needstarget.js";
 import { renderRules } from "./rules.js";
+import { renderSettingsIndex } from "./settingsindex.js";
 import { renderPlanCheckInPref } from "./planprogress.js";
 import { renderTxReviewBanner } from "./reviewqueue.js";
 import { renderTrips } from "./trips.js";
@@ -179,12 +180,15 @@ function defineViews(){
   // #389: the Needs target, in Preferences and under a scenario being edited. ST-9: the
   // Preferences copy now also reads the budget it measures, so it redraws when that moves.
   defineView("needsTarget", ["settings"], renderNeedsTargetPref, ["needsTarget", "shared", "home", "income", "properties"]);
+  // V4 improvements: the Settings index reads the same figures — the target, the rules,
+  // the people — so it redraws when any of them moves.
+  defineView("settingsIndex", ["settings"], renderSettingsIndex, ["needsTarget", "shared", "home", "income", "properties", "importRules", "categories"]);
   defineView("planCheckIn", ["settings"], renderPlanCheckInPref, ["planCheckIn"]);
   defineView("scenarioSummary", ["scenario"], renderScenarioEditorSummary, ["needsTarget"]);
   defineView("transactions", ["expenses"], renderTransactions, ["transactions", "transfers", "incomeLog", "shared", "home", "properties", "accounts", "txViews", "projects", "trips", "eventSharing", "categories", "categoryLooks", "income"]);
   defineView("actualVsPlanned", ["expenses"], renderActualVsPlannedPanel, ["transactions", "shared", "home", "properties", "accounts", "income", "incomeLog", "categories"]);
   // The bills calendar is drawn by the panel above too; a transfer or an automatic payment touches only it.
-  defineView("billsCalendar", ["expenses"], renderBillsCalendar, ["transfers", "autoPayments", "dismissedBillOccurrences", "monthReviews", "accounts"], { tabs: { expenses: ["expensesSub-bills"] } });
+  defineView("billsCalendar", ["expenses"], renderBillsCalendar, ["transfers", "autoPayments", "dismissedBillOccurrences", "monthReviews", "accounts", "subscriptionNotes"], { tabs: { expenses: ["expensesSub-bills"] } });
   defineView("homeBody", ["plan", "scenario", "calc"], renderHomeBody, ["scenarioChanges", "scenarios", "purchase", "invest", "home", "shared", "properties", "scenarioNotes", "income"]);
   defineView("cards", ["plan", "dashboard"], renderCards, ["*"]);
   // Insights' panels, now on Plan and Money (the follow-up review); on Today only when pinned there (Arrange).
@@ -240,7 +244,7 @@ function defineViews(){
   // Drawn after the save, like the bell's badge: it reads every notification and all the advice, and doing that
   // inside each save took saving a transfer from about 225ms to over 400ms on the speed budget's slowed CPU (#267).
   defineView("attentionLine", ["expenses", "tax", "plan", "assets", "properties", "accounts", "networth"], function(){ renderAttentionLine(true); }, ["*"], { later: true });
-  defineView("budgetSplit", ["expenses"], renderBudgetSplit, ["shared", "transactions", "home", "properties", "purchases", "accounts", "transfers", "autoPayments", "income", "incomeLog", "tidyOk", "scenarioChanges", "scenarios", "yearBasis", "noticesDismissed", "parts", "trips", "projects", "eventSharing", "receiptInbox"], { tabs: { expenses: ["expensesSub-budget"] } });
+  defineView("budgetSplit", ["expenses"], renderBudgetSplit, ["shared", "transactions", "home", "properties", "purchases", "accounts", "transfers", "autoPayments", "income", "incomeLog", "tidyOk", "scenarioChanges", "scenarios", "yearBasis", "noticesDismissed", "parts", "trips", "projects", "eventSharing", "receiptInbox", "subscriptionNotes"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("adjustPlan", ["expenses"], renderAdjust, ["shared", "transactions", "home", "properties", "scenarioChanges", "scenarios", "income", "tax"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("tidy", ["expenses"], renderTidy, ["transactions", "shared", "home", "properties", "tidyOk", "trips", "projects", "importRules", "income", "autoPayments", "scenarioChanges"], { tabs: { expenses: ["expensesSub-budget"] } });
   defineView("trim", ["expenses"], renderTrim, ["shared", "transactions", "home", "scenarioChanges", "scenarios"]);

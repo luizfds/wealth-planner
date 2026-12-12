@@ -32,6 +32,7 @@ import { renderCategories, pruneBlankCategories } from "./expenses-categories.js
 import { renderYearBasisPreference } from "./expenses-accounts.js";
 import { renderNeedsTargetPref } from "./needstarget.js";
 import { renderRules } from "./rules.js";
+import { renderSettingsIndex } from "./settingsindex.js";
 
 // #262: a subtab says which one is showing to a screen reader too (aria-current), not only by its colour. The rails are
 // choosers that navigate (each has its own address), not ARIA tabs: buttons in a named group.
@@ -128,9 +129,9 @@ var currentPlanSub = "scenarios";
 // Settings (v3.57.0): the registries and preferences that used to share the Accounts page.
 // v3.129.0: People moved to Tax (they're the facts the tax estimate runs on) and Checks to Home →
 // Review; showAccountsSubpage still answers to both names and takes you there.
-var SETTINGS_SUBS = ["categories", "preferences", "rules"];
+var SETTINGS_SUBS = ["index", "categories", "preferences", "rules"];
 var MOVED_SETTINGS = { people: ["tax", "people"], checks: ["dashboard", "review"] };
-var currentSettingsSub = "categories";
+var currentSettingsSub = "index";
 var currentTaxSub = null;
 var DASHBOARD_SUBS = ["overview", "insights", "benchmarks", "review"];
 var currentDashboardSub = "overview";
@@ -209,7 +210,7 @@ var SUB_TITLES = {
   dashboard: { overview: "Today", insights: "What the app notices", benchmarks: "How you compare", review: "Monthly review" },
   assets: ASSETS_TITLES,
   tax: { year: "Tax", returns: "Tax returns", documents: "Tax documents", people: "People" },
-  settings: { categories: "Settings", preferences: "Settings", rules: "Import rules" }
+  settings: { index: "Settings", categories: "Settings", preferences: "Settings", rules: "Import rules" }
 };
 function entryTitle(pageId){
   var page = PAGES.find(function(p){ return p.id === pageId; });
@@ -755,6 +756,7 @@ export function showAccountsSubpage(id, opts){
   // year-basis note (derived from today's date) go stale otherwise. The rules and
   // needs-target views also redraw on commit (redraw.js), so this is the entry half.
   if(id === "rules") renderRules();
+  if(id === "index") renderSettingsIndex();
   if(id === "categories") renderCategories();
   if(id === "preferences"){ renderYearBasisPreference(); renderNeedsTargetPref(); renderPageUse(); }
   renderShowMore();

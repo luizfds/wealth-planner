@@ -305,9 +305,6 @@
           <div id="planningToday"></div>
           <div class="page-intro-row">
             <p class="page-intro help" style="margin-top:0">Where you stand under the scenario you're looking at — switch scenarios, or compare them, in Plan.</p>
-            <div class="page-intro-actions">
-              <button type="button" class="btn btn-sm btn-ghost" id="homeArrangeBtn" data-ha-open title="Reorder and hide Today's cards, or bring Insights panels onto Home">Arrange</button>
-            </div>
           </div>
           <!-- Plans & insights: the planned figures as one grid, then every way further in as one row (they were a row of
                links above the tiles and two more under them). -->
@@ -742,11 +739,20 @@
 
       <section class="app-page" id="page-settings" hidden>
         <div class="subnav" id="accountsSubnav" role="group" aria-label="Settings sections">
-          <button type="button" class="subnav-item active" aria-current="page" data-accounts-sub="categories">Categories</button>
+          <button type="button" class="subnav-item active" aria-current="page" data-accounts-sub="index">Overview</button>
+          <button type="button" class="subnav-item" data-accounts-sub="categories">Categories</button>
           <button type="button" class="subnav-item" data-accounts-sub="preferences">Preferences</button>
           <button type="button" class="subnav-item" data-accounts-sub="rules" data-level="advanced">Import rules</button>
         </div>
-        <div class="accounts-subpage" id="accountsSub-categories">
+        <div class="accounts-subpage" id="accountsSub-index">
+        <div class="page-intro-row">
+          <p class="page-intro help">Settings beside the figures they move — what each one is doing now, one tap to change it.</p>
+        </div>
+        <div class="ledgers">
+          <div id="settingsIndexBody"></div>
+        </div>
+        </div>
+        <div class="accounts-subpage" id="accountsSub-categories" hidden>
         <div class="page-intro-row">
           <p class="page-intro help">How spending is grouped for the charts — a category should cover several budget lines, not restate one.</p>
         </div>

@@ -79,6 +79,18 @@
      the same explicit [hidden] override as the two above. */
   .accounts-subpage{ display:flex; flex-direction:column; gap:20px; }
   .accounts-subpage[hidden]{ display:none; }
+  /* V4 improvements: the Settings index — one row per thing the page is opened for, the
+     whole row a button (44px floor carried by the rule itself, like .why-btn). */
+  .st-index{ display:grid; gap:8px; list-style:none; margin:0; padding:0; }
+  .st-index-row{ display:flex; align-items:center; gap:12px; width:100%; min-height:56px;
+    padding:10px 14px; text-align:left; border:1px solid var(--border); border-radius:var(--inner-radius);
+    background:var(--paper-raised); color:var(--ink); font:inherit; cursor:pointer; }
+  .st-index-row:hover{ border-color:var(--brass); }
+  .st-index-row:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+  .st-index-text{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .st-index-text strong{ font-size:var(--fs-md); font-weight:600; }
+  .st-index-text span{ font-size:var(--fs-sm); color:var(--ink-soft); line-height:1.45; overflow-wrap:anywhere; }
+  .st-index-chev{ flex:none; font-size:var(--fs-lg); color:var(--ink-soft); }
   /* Tax's three halves (v3.43.0) — This year / Returns / Documents. Same shape and override. */
   .tax-subpage{ display:flex; flex-direction:column; gap:20px; }
   .tax-subpage[hidden]{ display:none; }

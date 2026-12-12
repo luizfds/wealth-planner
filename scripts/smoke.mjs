@@ -55,7 +55,7 @@ const VIEWS = [
   ["calc", null, [null]], // v3.189.0: opened from the avatar menu
   ["reports", "report", ["cashflow", "categories", "income", "flow", "budget", "trends", "month", "networth", "nwcheck", "invest", "dividends", "cgt",
     "propreturns", "property", "debts", "super", "tax", "taxpack", "review", "lender", "yearend"]],
-  ["settings", "accounts-sub", ["categories", "preferences", "rules"]],
+  ["settings", "accounts-sub", ["index", "categories", "preferences", "rules"]],
   ["more", null, [null]]   // #412: a phone's More tab
 ];
 // #267: the regions meant to scroll sideways, and why. Anything else that does is a failure.

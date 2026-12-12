@@ -62,8 +62,21 @@ export function steadyAmounts(charges){
   var top = Object.keys(counts).map(function(k){ return counts[k]; }).sort(function(a, b){ return b - a; });
   return (top[0] || 0) + (top[1] || 0) >= Math.ceil(charges.length * 0.7);
 }
-// [{ key, name, freq, amount (the latest charge), yearly, lastRise, last, next, stopped, cancelBy, line, ignored }]
+// [{ key, name, freq, amount (the latest charge), yearly, lastRise, last, next, stopped, paused, cancelBy, line, ignored }]
 // — running ones first by yearly cost, then the stopped (only those that stopped within the year).
+// A paused subscription charges nothing while paused: `next` is null, it leaves the yearly total,
+// and its budget line's occurrences are skipped by the bills calendar (calc/bills.js reads
+// pausedSubscriptionLineIds) — so the queue, Catch up and the forecast all agree. Resume restores
+// it on its usual rhythm from its last charge: nothing is back-charged, because the charges were
+// skipped, not deferred. The pause lives in the household's subscription notes with the cancel-by
+// dates and "not a subscription" marks (synced, in the backup) — a household fact, not a device's.
+export function pausedSubscriptionLineIds(notes){
+  var out = {};
+  Object.keys(notes || {}).forEach(function(k){
+    if(k.slice(0, 5) === "line:" && notes[k] && notes[k].paused) out[k.slice(5)] = true;
+  });
+  return out;
+}
 // opts.homeLines: ids of the budget lines that are where the household lives (rent, the home loan) —
 // a charge filed to one isn't a subscription; nor is one categorised Housing.
 export function subscriptionList(transactions, today, notes, opts){
@@ -94,7 +107,8 @@ export function subscriptionList(transactions, today, notes, opts){
     var latest = r.charges[r.charges.length - 1].amount, n = (noteKey && notes[noteKey]) || {};
     var lines = r.charges.map(function(c){ return c.line; }).filter(Boolean);
     return { key: r.key, name: r.name, label: r.label, freq: r.freq, amount: round(latest), yearly: round(periodsOf(latest, r.freq).yearly),
-      lastRise: lastRise(r.charges), last: r.last, next: r.stopped ? null : nextCharge(r.last, r.freq, today), stopped: r.stopped,
+      lastRise: lastRise(r.charges), last: r.last, next: r.stopped || n.paused ? null : nextCharge(r.last, r.freq, today), stopped: r.stopped,
+      paused: !!n.paused,
       count: r.count, cancelBy: n.cancelBy || "", ignored: !!n.ignored, line: lines.length ? lines[lines.length - 1] : "", category: r.category };
   });
   // A line you file subscriptions under is one, though its charges aren't steady enough to be found (a price in another
@@ -116,7 +130,8 @@ export function subscriptionList(transactions, today, notes, opts){
       if(stopped && lastT.date < yearAgo) return;
       var key = "line:" + l.id, n = notes[key] || {};
       out.push({ key: key, name: l.what || "Subscription", label: l.what || "Subscription", freq: freq, amount: round(amount), yearly: round(periodsOf(amount, freq).yearly),
-        lastRise: null, last: lastT ? lastT.date : "", next: lastT && !stopped ? nextCharge(lastT.date, freq, today) : null, stopped: stopped,
+        lastRise: null, last: lastT ? lastT.date : "", next: lastT && !stopped && !n.paused ? nextCharge(lastT.date, freq, today) : null, stopped: stopped,
+        paused: !!n.paused,
         count: mine.length, cancelBy: n.cancelBy || "", ignored: !!n.ignored, line: l.id, category: l.category || "" });
     });
   }
@@ -128,10 +143,10 @@ export function householdSubscriptions(st, today){
 }
 export function homeLineIds(st){ return ((st && st.shared) || []).filter(function(l){ return l && l.homeCost && l.id; }).map(function(l){ return l.id; }); }
 export function subscriptionsYearly(list){
-  return round(list.filter(function(s){ return !s.stopped && !s.ignored; }).reduce(function(t, s){ return t + s.yearly; }, 0));
+  return round(list.filter(function(s){ return !s.stopped && !s.ignored && !s.paused; }).reduce(function(t, s){ return t + s.yearly; }, 0));
 }
 // Reminders due: a cancel-by date within `days` (or passed) on a subscription that's still charging.
 export function cancelReminders(list, today, days){
   var horizon = addDays(today, days == null ? 7 : days);
-  return list.filter(function(s){ return s.cancelBy && !s.stopped && !s.ignored && s.cancelBy <= horizon; });
+  return list.filter(function(s){ return s.cancelBy && !s.stopped && !s.ignored && !s.paused && s.cancelBy <= horizon; });
 }

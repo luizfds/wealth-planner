@@ -475,7 +475,20 @@ function submitReceived(){
 }
 // ---------------- Every subscription in one list (v3.179.0, item 205) ----------------
 function subNote(key){ if(!state.subscriptionNotes) state.subscriptionNotes = {}; return (state.subscriptionNotes[key] = state.subscriptionNotes[key] || {}); }
-function tidySubNote(key){ var n = state.subscriptionNotes[key]; if(n && !n.cancelBy && !n.ignored) delete state.subscriptionNotes[key]; }
+function tidySubNote(key){ var n = state.subscriptionNotes[key]; if(n && !n.cancelBy && !n.ignored && !n.paused) delete state.subscriptionNotes[key]; }
+// V4 improvements: pausing a subscription — the household fact, in its note.
+// commit() redraws every view that reads the household (the Plan levers, the
+// queue, the badge); the subscriptions list and the Bills calendar are rendered
+// here, the list because it is no defineView and the calendar because its tab
+// may not be the one showing.
+function setSubscriptionPaused(key, paused){
+  var n = subNote(key);
+  if(paused) n.paused = true; else delete n.paused;
+  tidySubNote(key);
+  commit(["subscriptionNotes"]);
+  renderSubscriptions();
+  renderBillsCalendar();
+}
 // ---------------- Automatic payments (v3.196.0, item 231) ----------------
 // Set up on an account's card; Needs you and the bell open the same confirmation.
 function afterAutoPay(){ commit(["autoPayments", "transfers"]); }
@@ -1044,6 +1057,17 @@ export function wireForecast(){
       var k = ig.getAttribute("data-sub-ignore"), n = subNote(k);
       if(n.ignored) delete n.ignored; else n.ignored = true;
       tidySubNote(k); persist(); renderSubscriptions(); renderNotifBadge();
+      return;
+    }
+    var ps = e.target.closest("[data-sub-pause]");
+    if(ps){
+      var pk = ps.getAttribute("data-sub-pause");
+      var wasPaused = !!(state.subscriptionNotes && state.subscriptionNotes[pk] && state.subscriptionNotes[pk].paused);
+      setSubscriptionPaused(pk, !wasPaused);
+      if(wasPaused) showToast("Resumed — charges restart on their usual rhythm");
+      else showUndoToast("Paused — its next charges are skipped until you resume", function(){
+        setSubscriptionPaused(pk, false);
+      });
       return;
     }
     if(e.target.closest("[data-sub-hidden]")){ subsUi.showHidden = !subsUi.showHidden; renderSubscriptions(); }

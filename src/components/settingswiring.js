@@ -181,6 +181,23 @@ export function wireSettings(){
     // own without anything having changed.
     if(accountsSubId === "preferences") renderYearBasisPreference();
   });
+  // V4 improvements: the Settings index rows — one tap to the tab (or, for People, to Tax →
+  // People), opening the fold the row is about.
+  document.addEventListener("click", function(e){
+    var row = e.target.closest && e.target.closest("[data-settings-go]");
+    if(!row) return;
+    var id = row.getAttribute("data-settings-go");
+    var open = row.getAttribute("data-settings-open");
+    showAccountsSubpage(id);
+    if(open){
+      // The tab switch is a view transition; the fold opens once it's on screen, the way
+      // data-setup-go opens its card.
+      setTimeout(function(){
+        var card = document.getElementById(open);
+        if(card){ card.open = true; card.scrollIntoView({ block: "start" }); }
+      }, 120);
+    }
+  });
   // #389: the Needs target — Preferences' field and the one beside a scenario's comparison are the same setting.
   // Saved only as a number from 1 to 100; anything else is said beside the field and not saved (#263).
   document.addEventListener("change", function(e){

@@ -315,6 +315,22 @@ export function pruneRules(rules, budgetLines){
   });
 }
 
+// Health for the Settings index (V4 improvements): which rules point at a budget line or a
+// category that no longer exists. pruneRules clears these on a line delete, but a rule can
+// still arrive broken — a backup restored after its lines, a sync adoption — and the list
+// itself only says so on the rule's own row ("a deleted line"). { total, broken, matches } —
+// matches are the words to find them by on the rules list.
+export function brokenImportRules(rules, lineIds, categories){
+  var liveLines = {}, liveCats = {};
+  (lineIds || []).forEach(function(id){ if(id) liveLines[id] = true; });
+  (categories || []).forEach(function(c){ if(c) liveCats[String(c).trim()] = true; });
+  var broken = (rules || []).filter(function(r){
+    return (r.linkedExpenseId && !liveLines[r.linkedExpenseId]) ||
+      ((r.category || "").trim() && !liveCats[(r.category || "").trim()]);
+  });
+  return { total: (rules || []).length, broken: broken.length, matches: broken.map(function(r){ return r.match; }) };
+}
+
 // How much of an import the rules can place without being asked — the number that says whether
 // this feature is earning its keep, and what the review screen leads with.
 export function coverageOf(rows){

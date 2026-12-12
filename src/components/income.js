@@ -757,6 +757,29 @@ function ipOwnershipWarningHtml(){
     '-claimed against it. Fix it in that card\'s Ownership section in Accounts → Property.</p>';
 }
 
+// V4 improvements: franking credits beside the refund verdict — the same computePersonTax
+// object each person's Detail renders (0011), summed over the household, with the holdings
+// behind it where the object names them (fund statements) and the holdings no return claims
+// (unattributedShareHoldings, the TX-6 object Tax already renders in Returns). Pure apart
+// from its inputs, so the test reads it without a DOM. Nothing when there's no franking to
+// talk about — no shares, no line.
+export function taxVerdictFrankingHtml(frank){
+  var total = frank.total || 0;
+  var unatt = (frank.unattributed || []).filter(function(h){ return h; });
+  var unattCredit = unatt.reduce(function(s, h){ return s + (h.credit || 0); }, 0);
+  if(!(total > 0) && !(unattCredit > 0)) return "";
+  var out = "Franking credits " + fmtCurrency2.format(total) + " — not cash: grossed up into income, then off the bill.";
+  var funds = (frank.fundNames || []).filter(Boolean);
+  if(funds.length && total > 0) out += " From " + funds.join(", ") + ".";
+  if(unattCredit > 0){
+    var names = unatt.map(function(h){ return h.name; }).join(" + ");
+    out += " " + names + (unatt.length === 1 ? " has" : " have") + " no Person set, so " +
+      (unatt.length === 1 ? "its" : "their") + " last twelve months' " + fmtCurrency2.format(unattCredit) +
+      " in franking credits isn't on either return.";
+  }
+  return out;
+}
+
 // Ownership/sacrifice sits tucked behind a disclosure instead of always-open, so the net
 // take-home number stays the headline — reuses computePersonTax, renderTaxWaterfallHtml, and
 // the existing taxSuperBody click/input handlers below verbatim; patchAllTaxPersonOutputs
@@ -812,11 +835,23 @@ export function renderTaxSuper(){
   }).filter(function(x){ return x.amount != null && Math.abs(x.amount) >= 1; });
   if(lodgement.length){
     var total = lodgement.reduce(function(t, x){ return t + x.amount; }, 0);
+    var frankTotal = 0, frankFunds = [];
+    people.forEach(function(person){
+      var fr = computePersonTax(person);
+      frankTotal += (fr.frankingCredit || 0) + (fr.fundFrankingCredit || 0);
+      ((fr.funds && fr.funds.funds) || []).forEach(function(n){ if(frankFunds.indexOf(n) === -1) frankFunds.push(n); });
+    });
+    var frankUnatt = unattributedShareHoldings().map(function(h){
+      var asset = (state.assets || []).find(function(a){ return a.what === h.what; });
+      return { name: (asset && asset.symbol) || h.what, credit: h.credit || 0 };
+    });
+    var frankText = taxVerdictFrankingHtml({ total: Math.round(frankTotal * 100) / 100, fundNames: frankFunds, unattributed: frankUnatt });
     html += '<section class="tax-verdict" aria-label="At lodgement"><span class="tax-verdict-k">At lodgement</span>' +
       '<b>' + fmtCurrency0.format(Math.abs(total)) + (total >= 0 ? " refund" : " tax to pay") + '</b>' +
       '<span class="tax-verdict-people">' + lodgement.map(function(x){
         return escapeAttr(x.person) + " " + fmtCurrency0.format(Math.abs(x.amount)) + (x.amount >= 0 ? " back" : " to pay");
-      }).join(" · ") + '</span></section>';
+      }).join(" · ") + '</span>' +
+      (frankText ? '<span class="tax-verdict-franking">' + escapeAttr(frankText) + '</span>' : '') + '</section>';
   }
   html += people.map(function(person, pi){
     var r = computePersonTax(person);

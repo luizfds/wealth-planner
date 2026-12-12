@@ -14,9 +14,8 @@ import { propertySuggestions, lineSuggestions, isPropertyMoney, propertyCache } 
 import { trimReport, spendingDrift } from "../calc/trim.js";
 import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurring.js";
 import { upcomingBills, billsForMonth } from "../calc/bills.js";
-import { incomeActuals } from "../calc/received.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
-import { currentScenario, scenarioBudgetComposition, scenarioTotals } from "../calc/engine.js";
+import { currentScenario, scenarioBudgetComposition } from "../calc/engine.js";
 import { needsTargetFor, needsTargetPct } from "../calc/needstarget.js";
 import { whyButtonHtml } from "./provenance.js";
 import { glanceFoldHtml } from "./glancefold.js";
@@ -60,6 +59,13 @@ export function budgetSplitModel(today){
   // legend say the same Lifestyle; the lines you can log against stay the ones the inbox looks at.
   var planLines = budgetLineItems(scen);
   var split = monthSplit(planLines, spending, ym, { monthlyOf: monthlyOf });
+  // The month's plan as one set of rows (V4 drawing): Income, Bills,
+  // Spending, Savings — the same scenarioBudgetComposition figures the
+  // Essentials share is measured against (0011), so the rows add up to the
+  // income and the hero's take-home is the Income row.
+  var comp = scenarioBudgetComposition(scen);
+  var summary = { income: comp.income, bills: comp.needs, spending: comp.wants, savings: comp.buffer, other: comp.other };
+  var essentials = needsTargetFor(comp, needsTargetPct(state));
   var trim = {};
   try { trim = trimReport({ today: today }); } catch(e){ trim = {}; }
   const shared = state.shared.filter(line => line && line.id && !line.computed);
@@ -68,7 +74,7 @@ export function budgetSplitModel(today){
     drift: spendingDrift(trim), recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
     property: propertySuggestions(state, today, state.tidyOk || {}), propLines: lineSuggestions(state, state.tidyOk || {}), lines: lines, ok: state.tidyOk || {} })
     .filter(function(c){ return !budgetSplitUi.later[c.id]; });
-  var income = incomeActuals(ym).filter(function(t){ return !t.irregular; });
+  var upcoming = upcomingBills(lines, state.transactions, today, 7, state).filter(function(b){ return b.days >= 0; });
   // Budget's own notices share the review list with the cards. Other pages keep the strip (attentionline.js).
   var notices = [];
   try {
@@ -77,15 +83,14 @@ export function budgetSplitModel(today){
   } catch(e){ notices = []; }
   return { ym: ym, today: today, lines: lines.length, split: split, notices: notices,
     importReviews: importReviewItems(bankReviewDraftSummary(), reviewCount()),
-    receiptInbox: state.receiptInbox || [],
+    receiptInbox: state.receiptInbox || [], summary: summary, essentials: essentials,
     pace: lifestylePace(planLines, spending, ym, today, { split: split }),
     pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
     sharedCosts: sharedCostsByLine(state, today),
     inbox: cards,
     question,
     savedCosts: shared.filter(line => line.pipCost?.kind),
-    upcoming: upcomingBills(lines, state.transactions, today, 7, state).filter(function(b){ return b.days >= 0; }),
-    moneyIn: { planned: income.reduce(function(s, t){ return s + (Number(t.planned) || 0); }, 0), received: income.reduce(function(s, t){ return s + (Number(t.received) || 0); }, 0) } };
+    upcoming: upcoming };
 }
 
 // The Budget inbox's own work — tidy/suggestion cards, import reviews, receipts — as one
@@ -296,22 +301,51 @@ function costCheckInHtml(question, saved){
 }
 
 
-// The drawing's Money rows: the plan and what a month leaves — the same
-// scenarioTotals figures Plan states (0011). Essentials share follows.
-function planSummaryRowsHtml(){
-  var t = scenarioTotals(currentScenario());
-  var row = function(label, value){ return '<div class="bh-plan-row"><span>' + label + '</span><b>' + value + '</b></div>'; };
+// The drawing's Money rows: the plan as Income, Bills, Spending and
+// Savings — the model's own summary (budgetSplitModel), so the four rows add
+// up to the income. The Income row is the way to Money → Income: the old
+// "Money in this month" button said the same income a second time, as
+// received-so-far against planned, and that figure lives on the Income tab
+// now — stated once, where it's worked out. "Money plan" and "A month
+// leaves" go for the same reason: the plan is Bills + Spending, and what a
+// month leaves is the Savings row.
+function summaryRowsHtml(m){
+  var s = m.summary;
+  if(!s) return "";
+  var row = function(label, sub, value){
+    return '<div class="bh-plan-row"><span>' + label + ' <small>' + sub + '</small></span><b>' + money(value) + '<small>/mo</small></b></div>';
+  };
+  var other = Math.abs(s.other || 0) >= 1
+    ? '<p class="bh-note">The rows leave out ' + money(Math.abs(s.other)) + '/mo that isn\'t classed Essential or Lifestyle.</p>' : '';
   return '<div class="bh-plan-rows">' +
-    row("Money plan", money(t.expensesMonthly) + '<small>/mo</small>') +
-    row("A month leaves", money(t.regularNetMonthly) + '<small>/mo</small>') + '</div>';
+    '<button type="button" class="bh-plan-row" data-go="expenses/income" aria-label="Income, ' + money(s.income) +
+      ' a month take-home. Open Income"><span>Income <small>take-home</small></span><b>' + money(s.income) +
+      '<small>/mo</small> <span class="bh-row-go" aria-hidden="true">›</span></b></button>' +
+    row("Bills", "Essentials", s.bills) +
+    row("Spending", "Lifestyle", s.spending) +
+    row("Savings", "what a normal month leaves", s.savings) + '</div>' + other;
 }
-// V4 declutter: the Essentials share beside the summary it belongs to, with
-// its Why? — the same needsTargetFor figure Settings and Plan show (0011).
-function essentialsShareHtml(){
-  var r = needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state));
-  if(r.share == null) return "";
-  return '<p class="bh-note bh-essentials-share">Essentials are <b>' + fmtPercent1.format(r.share) +
-    '</b> of take-home (target ' + Math.round(r.target * 10) / 10 + '%). ' +
+// V4 drawing: the hero leads with the Essentials share — the same
+// needsTargetFor figure Settings and Plan show (0011) — with its verdict,
+// and the pace and what's left for Lifestyle support it underneath. With
+// nothing classed Essential the hero falls back to the Lifestyle headline,
+// as it always did.
+function essentialsVerdict(r){
+  var target = Math.round(r.target * 10) / 10 + "%";
+  if(r.state === "met") return "inside your " + target + " target";
+  if(r.state === "short") return "just over your " + target + " target — " + money(r.more) + "/mo more take-home would meet it";
+  if(r.state === "over") return "more than your whole take-home — " + money(r.cover) + "/mo short";
+  return "";
+}
+function essentialsHeadHtml(m){
+  var r = m.essentials;
+  if(!r || r.share == null) return "";
+  return '<h2 class="bh-h bh-h-hero">Essentials are <b>' + fmtPercent1.format(r.share) + '</b> of take-home</h2>';
+}
+function essentialsShareHtml(m){
+  var r = m.essentials;
+  if(!r || r.share == null) return "";
+  return '<p class="bh-note bh-essentials-share">' + escapeAttr(essentialsVerdict(r)) + '. ' +
     whyButtonHtml("essentials", "Essentials share", "bh-essentials-why") + '</p>';
 }
 export function budgetSplitHtml(m){
@@ -327,19 +361,27 @@ export function budgetSplitHtml(m){
   var when = isNow ? "day " + p.day + " of " + p.days : MONTHS[Number(m.ym.slice(5, 7)) - 1] + " " + m.ym.slice(0, 4);
   var hasLifestyle = s.lifestyle.planned > 0;
   var words = paceWords(p);
-  // 1. The answer.
-  // November 2026: the answer sits on a band in Money's colour (the colour system); the split under it stays on white.
+  // 1. The answer: the Essentials share leads (item 3); what's left for
+  // Lifestyle and its pace support it underneath. November 2026: the answer
+  // sits on a band in Money's colour (the colour system); the split under it
+  // stays on white.
+  var essHead = essentialsHeadHtml(m);
+  var lifeHead = hasLifestyle ? (p.left < 0 ? "Lifestyle over the plan" : "Left for Lifestyle") : "Spent on Lifestyle";
+  var lifeBlock = hasLifestyle
+    ? (essHead ? '<p class="bh-life-label">' + lifeHead + '</p>' : '') +
+      '<div class="bh-left"><b class="' + (p.left < 0 ? "over" : "") + '">' + money(Math.abs(p.left)) + '</b>' +
+      (isNow && p.left > 0 && p.daysLeft > 0 ? '<span>≈ ' + money(p.perDay) + ' a day for ' + p.daysLeft + ' day' + (p.daysLeft === 1 ? '' : 's') + '</span>' : '') + '</div>' +
+      paceSvgHtml(p) + '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>'
+    : '<p class="ledger-note">No Lifestyle lines are spent every month yet — mark a line Lifestyle to see what\'s left.</p>';
   var hero = '<section class="bh-hero" aria-label="This month"><div class="bh-band">' +
     // The section's heading (h2): the Lines, Coming up and Pots under it are h3, so the page reads in order.
-    '<div class="bh-hero-top"><h2 class="bh-h">' + (hasLifestyle ? (p.left < 0 ? "Lifestyle over the plan" : "Left for Lifestyle") : "Spent on Lifestyle") + (isNow ? "" : " · " + escapeAttr(monthPhrase(m.ym))) + '</h2><span>' + escapeAttr(when) + '</span></div>' +
-    '<div class="bh-left"><b class="' + (hasLifestyle && p.left < 0 ? "over" : "") + '">' + money(hasLifestyle ? Math.abs(p.left) : p.spent) + '</b>' +
-      (hasLifestyle && isNow && p.left > 0 && p.daysLeft > 0 ? '<span>≈ ' + money(p.perDay) + ' a day for ' + p.daysLeft + ' day' + (p.daysLeft === 1 ? '' : 's') + '</span>' : '') + '</div>' +
-    (hasLifestyle ? paceSvgHtml(p) + '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' : '<p class="ledger-note">No Lifestyle lines are spent every month yet — mark a line Lifestyle to see what\'s left.</p>') +
+    '<div class="bh-hero-top">' + (essHead ? essHead : '<h2 class="bh-h">' + lifeHead + (isNow ? "" : " · " + escapeAttr(monthPhrase(m.ym))) + '</h2>') + '<span>' + escapeAttr(when) + '</span></div>' +
+    (essHead ? essentialsShareHtml(m) : '') +
+    lifeBlock +
     '</div>' +
-    // V4 drawing: plan summary rows under the headline, biggest lines below.
-    planSummaryRowsHtml() +
+    // V4 drawing: Income, Bills, Spending, Savings under the headline.
+    summaryRowsHtml(m) +
     (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b> — a one-off isn\'t in these figures. It\'s on Spending.</p>' : '') +
-    essentialsShareHtml() +
   '</section>';
   // 2. What needs you.
   var inbox = costCheckInHtml(m.question, m.savedCosts) + budgetReviewHtml(m.inbox, notices, imports, receipts);
@@ -362,12 +404,11 @@ export function budgetSplitHtml(m){
         (repayments ? '<small class="bh-pot-repayments">' + escapeAttr(repayments) + '</small>' : '') + '</button>';
     }).join("") + '</div>' + (m.pots.length > POTS_SHOWN ? '<button type="button" class="link-btn" data-bs-more="pots">' + (budgetSplitUi.allPots ? "Show fewer" : "Show all " + m.pots.length) + '</button>' : '')
       : emptyStateHtml("No pots yet — trips, clothes or car upkeep fit here: open a line and choose Set aside.", { scroll: "#sharedGroups", label: "Go to the lines ↓" })) + '</section>';
-  // 5. Money in, as one line.
-  var moneyIn = '<button type="button" class="bh-in" data-go="expenses/income"><span><small>Money in ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + '</small><b>' + money(m.moneyIn.received) + ' <small>of ' + money(m.moneyIn.planned) + ' received</small></b></span><span class="bh-in-go">Income →</span></button>';
-  // V4 declutter: what's coming, the pots and money in fold behind one header
+  // V4 declutter: what's coming and the pots fold behind one header
   // stating the next week's bills; the answer and the review list stay out.
-  var rest = glanceFoldHtml({ id: "moneyComingFold", title: "Coming up, pots and money in",
+  // Money in moved up: the Income row above is the way to Income now.
+  var rest = glanceFoldHtml({ id: "moneyComingFold", title: "Coming up and pots",
     summary: m.upcoming.length ? money(dueTotal) + " due in 7 days" : "nothing due in 7 days",
-    body: '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' + coming + potsHtml + moneyIn });
+    body: '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' + coming + potsHtml });
   return '<div class="bh-grid"><div class="bh-col">' + hero + '</div><div class="bh-col">' + inbox + rest + '</div></div>';
 }

@@ -898,6 +898,14 @@
 /* V4 slice 2: the verdict's and the hero's "Why?" — the hero's sits over the tile's
    corner (a sibling of the tile button, never nested in it). */
 .home-verdict-why{ align-self:flex-start; margin-top:2px; }
+
+/* V4 improvements: Today's controls sit below the verdict, not above it —
+   the period pill (moved here from the header by period.js) and Arrange.
+   The slot is empty until the pill is placed, so it takes no space then. */
+.home-controls{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+.home-controls .btn, .home-controls .period-btn{ min-height:44px; }
+.home-period-slot{ display:flex; }
+.home-period-slot:empty{ display:none; }
 .home-glance{ position:relative; }
 .home-glance-why{ position:absolute; right:14px; bottom:14px; z-index:1; margin-top:0; }
 

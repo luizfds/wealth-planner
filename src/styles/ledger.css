@@ -1172,6 +1172,11 @@
   .acct-totals span{ font-size:var(--fs-xs); font-weight:600; text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); }
   .acct-totals b{ font-size:var(--fs-lg); font-variant-numeric: tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .acct-totals small{ font-size:var(--fs-xs); color:var(--ink-soft); }
+/* V4 improvements: Mine / Yours / Ours — the lens picker above the totals. */
+.acct-lens{ display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-bottom:12px; }
+.acct-lens label{ font-size:var(--fs-sm); font-weight:600; }
+.acct-lens select{ max-width:180px; }
+.acct-lens .ledger-note{ flex:1 1 100%; margin:0; }
   .acct-totals b.owed, .acct-bal.owed, .acct-loose-row b.owed{ color: var(--bad-ink); }
   .acct-group{ margin-bottom:14px; }
   .acct-group-title{ font-size:var(--fs-xs); font-weight:600; text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); margin:0 0 6px; }
@@ -1430,6 +1435,17 @@
   .rp-story{ margin:4px 0 16px; padding-left:20px; display:grid; gap:6px; font-size:var(--fs-lg); line-height:1.5; }
   /* #396: the guided Year in review — one section per question, its verdict and where it's acted on. */
   .yr-sections{ display:grid; gap:12px; margin:0 0 16px; }
+  /* V4 improvements: the review leads with the kept figure as a hero, and the lender-pack row under it. */
+  .yr-hero{ margin:0 0 12px; padding:16px; border:1px solid var(--border); border-radius:var(--card-radius); background:var(--tab-wash); min-width:0; }
+  .yr-hero h2{ margin:0; font-size:var(--fs-2xl); font-weight:600; letter-spacing:-.01em; line-height:1.25; color:var(--tab-ink); overflow-wrap:anywhere; }
+  .yr-hero-sub{ margin:6px 0 0; font-size:var(--fs-sm); color:var(--ink-soft); }
+  .yr-hero .why-btn{ margin-top:8px; }
+  .yr-lender{ margin:0 0 12px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--inner-radius); display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; min-width:0; }
+  .yr-lender-text{ flex:1 1 220px; min-width:0; }
+  .yr-lender h3{ margin:0 0 4px; font-size:var(--fs-md); }
+  .yr-lender p{ margin:0; font-size:var(--fs-sm); line-height:1.5; overflow-wrap:anywhere; }
+  .yr-lender p + p{ margin-top:2px; color:var(--ink-soft); }
+  .yr-lender .btn{ flex:none; }
   .yr-section{ border:1px solid var(--border); border-radius:var(--inner-radius); padding:12px 14px; min-width:0; }
   .yr-section h3{ margin:0 0 6px; font-size:var(--fs-md); display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
   .yr-tone{ font-size:var(--fs-xs); font-weight:600; color:var(--ink-soft); }
@@ -1732,6 +1748,8 @@
   .sgl-levers li:first-child{ border-top:0; }
   .sgl-levers small{ color:var(--ink-soft); }
   .sgl-levers-note{ margin:8px 0 0; font-size:var(--fs-xs); color:var(--ink-soft); line-height:1.45; }
+/* V4 improvements: a lever's Pause sits beside its effect, never under the label. */
+.sgl-levers li .sgl-pause{ margin-left:8px; vertical-align:middle; white-space:nowrap; }
   .sgl-edit{ display:grid; grid-template-columns: 2fr 1fr 1fr; gap:8px; align-items:start; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
   .sgl-accts{ grid-column: 1 / -1; border:0; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 14px; font-size:var(--fs-sm); }
   .sgl-accts legend{ font-size:var(--fs-xs); font-weight:600; text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); margin-bottom:4px; }
@@ -1836,6 +1854,13 @@
   .bh-pace-words.good{ color: var(--good-ink); } .bh-pace-words.bad{ color: var(--bad-ink); }
   /* On the band, what the pace means is a chip of its own, in the meaning colours on the card's paper. */
   .bh-band .bh-pace-words{ align-self:flex-start; padding:4px 10px; border-radius:999px; background: var(--paper-raised); color: var(--ink); }
+  /* V4 improvements: the hero leads with the Essentials share (item 3) — a
+     headline, not a note — with the pace and what's left for Lifestyle under
+     it. The Why? pill is white on the band, as on the other gradient heads. */
+  .bh-h-hero{ font-size:var(--fs-xl); font-weight:600; line-height:1.25; color:#fff; }
+  .bh-h-hero b{ font-family:var(--font-num); }
+  .bh-life-label{ margin:0; font-size:var(--fs-sm); color: rgba(255,255,255,.88); }
+  .bh-band .bh-essentials-share{ color: rgba(255,255,255,.88); }
   .bh-minis{ display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:12px; padding-top:6px; }
   .bh-mini{ display:flex; flex-direction:column; gap:4px; min-width:0; }
   .bh-mini-name{ font-size:var(--fs-xs); color: var(--ink-soft); }
@@ -2180,6 +2205,9 @@
 .sub-year{ display:flex; flex-direction:column; text-align:right; }
 .sub-year b{ font-family: var(--font-num); }
 .sub-stopped{ color: var(--ink-soft); font-style:italic; }
+/* V4 improvements: a paused subscription is not charging — same quiet treatment as stopped. */
+.sub-paused{ color: var(--ink-soft); font-style:italic; }
+.sub-row.is-paused .sub-name b{ color: var(--ink-soft); }
 .sub-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:0 0 12px; }
 .sub-cancel{ display:flex; flex-direction:column; gap:4px; font-size:var(--fs-xs); color: var(--ink-soft); }
 .sub-cancel input[type="date"]{ min-width:0; max-width:180px; }
@@ -2720,10 +2748,12 @@
   font:inherit; font-size:var(--fs-sm); font-weight:600; color:var(--brass-strong); cursor:pointer; }
 .why-btn:hover{ border-color:var(--brass); }
 .why-btn:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
-/* On the gradient heads (Accounts, Today's hero) the pill is white on the tint. */
+/* On the gradient heads (Accounts, Today's hero, Money's band) the pill is white on the tint. */
 .nw-head .why-btn, .home-glance .why-btn{ color:#fff; border-color:rgba(255,255,255,.55);
   background:rgba(15,23,42,.22); align-self:flex-start; margin-top:8px; }
-.nw-head .why-btn:hover, .home-glance .why-btn:hover{ border-color:#fff; }
+/* In Money's band the pill sits inline in the verdict sentence, not as a flex item. */
+.bh-band .why-btn{ color:#fff; border-color:rgba(255,255,255,.55); background:rgba(15,23,42,.22); }
+.nw-head .why-btn:hover, .home-glance .why-btn:hover, .bh-band .why-btn:hover{ border-color:#fff; }
 .yr-why, .needs-target-why{ margin:2px 0 8px; }
 .prov-panel{ max-width:440px; }
 .prov-value{ margin:0; font-family:var(--font-num); font-size:var(--fs-3xl); font-weight:600;

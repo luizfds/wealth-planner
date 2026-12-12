@@ -11,6 +11,7 @@ import { currentScenario } from "../calc/engine.js";
 import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { FLEX_LABELS, flexMonth, flexTotals } from "../calc/flexbudget.js";
 import { allBudgetLines, budgetLineItems, everyCategorisableArray, transactionCategory } from "./expenses-lines.js";
+import { showAllFoldHtml } from "./glancefold.js";
 
 // ---------------- Accounts: named money sources, used to group transactions into a credit card's statement cycle ----------------
 // ---------------- Categories: the "where does it go" rollup ----------------
@@ -82,7 +83,13 @@ export function renderCategories(){
     container.innerHTML = '<p class="ledger-note" style="margin:0">No categories yet — add one below to start grouping budget lines for the spending charts.</p>';
     return;
   }
-  container.innerHTML = '<div class="m-rows">' + state.categories.map(categoryRowHtml).join("") + '</div>';
+  // V4 declutter: the first categories lead, the rest fold — unless a blank
+  // new category is being named, which must stay in the open.
+  var cap = state.categories.length > 10 && !state.categories.some(function(c){ return !c; });
+  container.innerHTML = '<div class="m-rows">' +
+    (cap ? state.categories.slice(0, 8) : state.categories).map(categoryRowHtml).join("") + '</div>' +
+    (cap ? showAllFoldHtml('<div class="m-rows">' + state.categories.slice(8).map(function(name, i){
+      return categoryRowHtml(name, i + 8); }).join("") + '</div>', state.categories.length, 8) : '');
 }
 
 export function addCategory(){

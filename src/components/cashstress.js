@@ -10,6 +10,7 @@ import { cashStressResponses, compareCashStress } from "../calc/cashstress.js";
 import { liquidityInputs } from "./dashboard.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
+import { glanceFoldHtml } from "./glancefold.js";
 
 const defaults = { rateRise: 0, incomeChange: 0, incomeStart: "", expense: 0, expenseMonth: "", monthlyImprovement: 0 };
 const draft = { ...defaults };
@@ -63,9 +64,9 @@ export function renderCashStress(){
   if(!root) return;
   const { months, controls, inputs, baseline, trial, difference } = stressComparison();
   const active = hasChanges();
-  root.innerHTML = '<section class="planning-panel" aria-labelledby="cashStressTitle">' +
-    '<h2 class="section-title" id="cashStressTitle" tabindex="-1">What if things change?</h2>' +
-    '<p>See what a rate rise, income change or large expense could do to your household cash over the next year.</p>' +
+  // V4 declutter: the what-if form folds; its header states whether changes
+  // are on. Open by default only while a comparison is active.
+  var body = '<p>See what a rate rise, income change or large expense could do to your household cash over the next year.</p>' +
     '<form class="planning-fields" data-cash-stress>' +
     numberInput("Rate rise (percentage points)", "rateRise", draft.rateRise, 'min="0" max="10" step="0.25"') +
     numberInput("Monthly take-home change ($)", "incomeChange", draft.incomeChange, 'step="0.01"') +
@@ -88,7 +89,13 @@ export function renderCashStress(){
     savedWhatIfs(active) +
     '<p class="planning-note">Income changes apply from the selected month. Rates use the forecast’s interest-cost estimate from this month. This comparison is temporary.</p>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/projections">Compare long-term projections</button>' +
-    '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/retirement">Compare retirement and super</button></section>';
+    '<button type="button" class="btn btn-sm btn-ghost" data-go="plan/retirement">Compare retirement and super</button>';
+  root.innerHTML = '<section class="planning-panel" aria-labelledby="cashStressTitle">' +
+    '<h2 class="section-title visually-hidden" id="cashStressTitle" tabindex="-1">What if things change?</h2>' +
+    glanceFoldHtml({ id: "cashStressFold", title: "What if things change?", level: 2,
+      className: "is-inner", open: active,
+      summary: active ? "changes on" : "rate rise · income · one-off",
+      body: body }) + '</section>';
 }
 
 function savedWhatIfs(active){

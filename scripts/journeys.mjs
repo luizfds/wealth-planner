@@ -368,6 +368,26 @@ async function openBillsToConfirm(page){
 async function openPrefs(page){
   await page.evaluate(() => document.querySelectorAll('#accountsSub-preferences details.ledger').forEach(d => { d.open = true; }));
 }
+// V4 declutter: a glance fold's detail is one tap down — a journey that uses
+// what's inside opens it the way a person does, by its header.
+async function openFold(page, id){
+  const fold = page.locator('#' + id);
+  if(await fold.count() && !(await fold.evaluate(d => d.open))){
+    await fold.locator(':scope > summary').scrollIntoViewIfNeeded();
+    await fold.locator(':scope > summary').click();
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+}
+async function openAllFolds(page, selector){
+  for(let guard = 0; guard < 20; guard++){
+    const folds = page.locator(selector + ':not([open]) > summary');
+    let clicked = false;
+    for(let i = 0, n = await folds.count(); i < n; i++){
+      if(await folds.nth(i).isVisible()){ await folds.nth(i).scrollIntoViewIfNeeded(); await folds.nth(i).click(); clicked = true; break; }
+    }
+    if(!clicked) break;
+  }
+}
 async function go(page, pageId, subAttr, sub){
   if(pageId === 'reports' && subAttr === 'data-report'){
     await go(page, 'reports');
@@ -499,7 +519,9 @@ const JOURNEYS = {
     await page.keyboard.press('Escape');
     await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the sheet to close on Escape');
     check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.why === 'verdict'), 'focus did not return to the verdict why');
-    // Net worth from Today's hero: rows, source tags, and a used-in chip that navigates.
+    // Net worth from Today's hero (inside the Where-you-stand fold since the
+    // declutter): rows, source tags, and a used-in chip that navigates.
+    await openFold(page, 'todayStandingFold');
     const nwWhy = page.locator('.home-glance [data-why="networth"]');
     check(await nwWhy.count() === 1, "Today's net worth offers no why");
     await nwWhy.scrollIntoViewIfNeeded(); await nwWhy.click();
@@ -542,6 +564,59 @@ const JOURNEYS = {
     }
     await page.keyboard.press('Escape');
     await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the Essentials sheet to close');
+  },
+
+  async declutter(page){
+    // V4 declutter: glance-first composition — verdict + queue are Today, the
+    // rest folds; no Ask Pip on rows; long lists show their biggest rows with
+    // Show all; a fold remembers its state on this device.
+    await quiet(page);
+    await go(page, 'dashboard');
+    check(await page.locator('[data-home-card="verdict"]').isVisible(), 'the verdict is not first on Today');
+    check(await page.locator('[data-home-card="needs"]').isVisible(), 'Needs you is not on Today');
+    for(const id of ['todayStandingFold', 'todayPlansFold']){
+      const fold = page.locator('#' + id);
+      check(await fold.count() === 1 && !(await fold.evaluate(d => d.open)), id + ' does not start folded');
+      const box = await fold.locator(':scope > summary').boundingBox();
+      check(box && box.height >= 44, id + ' header is under 44px');
+    }
+    check(await page.locator('.home-glance').isHidden(), 'net-worth glance shows before its fold opens');
+    await openFold(page, 'todayStandingFold');
+    check(await page.locator('.home-glance').isVisible(), 'opening Where you stand did not reveal the glance');
+    // Remembered per device: reload keeps it open.
+    await page.reload();
+    await ready(page, 'Today after reload');
+    check(await page.locator('#todayStandingFold').evaluate(d => d.open), 'the fold did not remember being open');
+    // Ask Pip only where a figure needs explaining: verdict + queue on Today,
+    // nowhere on Accounts rows or in a Money line editor.
+    check(await page.locator('[data-home-card="verdict"] [data-ask-pip]').count() === 1, 'verdict lost its Ask Pip');
+    check(await page.locator('[data-home-card="needs"] [data-ask-pip]').count() === 1, 'queue lost its Ask Pip');
+    await go(page, 'networth');
+    check(await page.locator('#netWorthBody [data-ask-pip]').count() === 0, 'Ask Pip still repeats on account rows');
+    check(await page.locator('.nw-head [data-why="networth"]').count() === 1, 'Accounts lost its Why?');
+    // A group with more than three accounts leads with three and offers the rest.
+    const showAll = page.locator('.nw-group .show-all-fold > summary').first();
+    if(await showAll.count()){
+      check(/Show all \(\d+\)/.test(await showAll.innerText()), 'show-all does not state the count');
+      await showAll.scrollIntoViewIfNeeded(); await showAll.click();
+      check(/Show fewer/.test(await showAll.innerText()), 'show-all does not offer Show fewer once open');
+    }
+    await go(page, 'expenses', 'data-expenses-sub', 'budget');
+    check(await page.locator('#sharedGroups [data-ask-pip]').count() === 0, 'Ask Pip still sits in line editors');
+    check(await page.locator('.bh-essentials-share [data-why="essentials"]').count() === 1, 'Money summary lost the Essentials Why?');
+    // Tax leads with the lodgement verdict; person detail folds.
+    await go(page, 'tax', 'data-tax-sub', 'year');
+    check(await page.locator('.tax-verdict').count() === 1, 'Tax does not lead with the lodgement verdict');
+    check(await page.locator('[id^="taxDetailFold-"]').count() >= 1, 'tax person detail does not fold');
+    // Calculators: borrowing power first and open, the rest folded with results.
+    await go(page, 'calc');
+    check(await page.locator('#calcFold-bp').evaluate(d => d.open), 'borrowing power does not start open');
+    check(!(await page.locator('#calcFold-sd').evaluate(d => d.open)), 'stamp duty does not start folded');
+    check((await page.locator('[data-cq-summary="sd"]').innerText()).trim().length > 0, 'folded stamp duty states no result');
+    for(const width of [320, 390, 1280]){
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'declutter overflows at ' + width);
+    }
   },
 
   async scenariomode(page){
@@ -849,6 +924,7 @@ const JOURNEYS = {
       commit(['assets']);
     });
     await go(page, 'networth');
+    await openAllFolds(page, '.show-all-fold');
     const nav = page.locator('#netWorthBody [data-go-record="cash-card-asset:example-loose-cash"]');
     await nav.click();
     await page.waitForURL('**/accounts');
@@ -953,7 +1029,7 @@ const JOURNEYS = {
     const august = async () => { const c = await fresh(); await c.page.clock.setFixedTime(new Date('2026-08-15T10:00:00')); await c.page.reload(); await ready(c.page, 'the app in August'); await settle(c.page); return c; };
     const a = await august();
     try{
-      const p = a.page; await go(p, 'dashboard');
+      const p = a.page; await go(p, 'dashboard'); await openFold(p, 'todayGoalsFold');
       const card = p.locator('[data-home-card="yearreview"]');
       await card.waitFor();
       check(/Your FY25\/26 in review is ready/.test(await card.textContent()), 'the card does not name the year: ' + await card.textContent());
@@ -966,7 +1042,7 @@ const JOURNEYS = {
     } finally { await a.ctx.close(); }
     const b = await august();
     try{
-      const p = b.page; await go(p, 'dashboard');
+      const p = b.page; await go(p, 'dashboard'); await openFold(p, 'todayGoalsFold');
       await p.locator('[data-home-card="yearreview"] [data-yr-dismiss]').click();
       await waited(p, () => !document.querySelector('[data-home-card="yearreview"]'), 'the card put away');
       check(await p.evaluate(async () => (await import('/src/lib/notifications.js')).getNotifications().find(n => n.type === 'yearreview').read === true), 'putting the card away did not mark the bell\'s item read');
@@ -2407,6 +2483,7 @@ const JOURNEYS = {
   async payslipreview(page){
     await quiet(page);
     await go(page,'tax','data-tax-sub','year');
+    await openAllFolds(page, '[id^="taxDetailFold-"]');
     const root='[data-tax-person="Alex"] .tax-ytd';
     const panel=page.locator(root);
     await panel.evaluate(el=>el.open=true);
@@ -3091,6 +3168,7 @@ const JOURNEYS = {
     await openFilters(); await tx.locator('[data-tx-range="year"]').click();
     check(await heading.textContent() === '2026' && await amount() === 300,'calendar year list does not agree with the header');
     await go(page,'reports','data-report','categories');
+    await openFold(page,'reportFrameFold');
     const range = page.locator('[data-rf="range"]'), subtitle = page.locator('#reportSheet .rp-head > div > span').first();
     const reportTotal = () => page.evaluate(async () => {
       const r = await import('/src/components/reports.js'), c = await import('/src/calc/reports.js');
@@ -3265,6 +3343,7 @@ const JOURNEYS = {
   async homebalance(page){
     await quiet(page);
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openFold(page, 'todayGoalsFold'); await openFold(page, 'todayStandingFold');
     const before = await stored(page, 'JSON.stringify({assets:state.assets,savingsGoals:state.savingsGoals,transactions:state.transactions})');
     for(const scheme of ['light','dark']){
       await page.evaluate(s => { document.documentElement.dataset.theme = s; }, scheme);
@@ -3371,6 +3450,7 @@ const JOURNEYS = {
       (await import('/src/calc/engine.js')).recalcComputedItems();
       (await import('/src/components/income.js')).renderTaxSuper();
     }, person);
+    await openAllFolds(page, '[id^="taxDetailFold-"]');
     const note = page.locator('#taxSuperBody [data-tax-person]').first().locator('.tax-mls-note');
     const wording = await note.textContent();
     check(await note.isVisible() && await note.evaluate(e => e.classList.contains('warn')), 'fixture has no surcharge warning');
@@ -3546,6 +3626,7 @@ const JOURNEYS = {
     await page.evaluate(async n => { const sc = await import("/src/components/scenarios.js"); const m = await import("/src/state.js");
       const other = m.state.scenarios.find(x => x !== m.state.baselineScenario); sc.renameScenarioTo(other, n); m.commit(["scenarios", "home", "purchase", "invest", "activeScenario", "baselineScenario"]); }, longName);
     await go(page, "dashboard", "data-dashboard-sub", "overview");
+    await openFold(page, 'todayPlansFold');
     const tile = '#dashboardStats [data-home-card="scenarios"]';
     await page.locator(tile + " summary").waitFor({ state: "visible" });
     const measure = () => page.evaluate(t => { const el = document.querySelector(t), r = el.getBoundingClientRect(), g = el.parentElement.getBoundingClientRect();
@@ -4074,7 +4155,7 @@ const JOURNEYS = {
     await go(page, 'settings', 'data-accounts-sub', 'categories');
     const counts = await page.evaluate(() => ({ rows: document.querySelectorAll('#categoriesTable .cat-fold').length,
       shown: [...document.querySelectorAll('#categoriesTable button, #categoriesTable input, #categoriesTable summary')].filter(e => e.checkVisibility()).length }));
-    check(counts.rows > 3 && counts.shown === counts.rows, 'Categories is not folded to one control a row: ' + JSON.stringify(counts));
+    check(counts.rows > 3 && counts.shown <= 9 && counts.shown < counts.rows, 'Categories is not folded to the first few plus Show all: ' + JSON.stringify(counts));
     // The count of screens opened: on this device, never in the household, forgotten on request.
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
     await go(page, 'tax', 'data-tax-sub', 'returns');
@@ -4362,6 +4443,7 @@ const JOURNEYS = {
     check(await page.evaluate(() => document.activeElement.matches('[data-report-choose]')), "choosing a report lost focus");
     await page.keyboard.press("Tab");
     check(await page.evaluate(() => document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest("#reportsBody")), "Tab after choosing a report restarted at the page body");
+    await openFold(page,'reportFrameFold');
     const range = '#reportsBody [data-rf="range"]';
     check(await page.locator(range).count() === 1, "the report has no period select to check");
     {
@@ -4945,6 +5027,7 @@ const JOURNEYS = {
       if(section==='shared'){
         const group=r.locator('xpath=ancestor::*[contains(@class,"m-card")][1]').locator('[data-budget-group-toggle]');
         if(await group.getAttribute('aria-expanded')==='false') await group.click();
+        await openAllFolds(page, '.show-all-fold');
       }
       if(!await r.locator('.f-amount').isVisible()){
         await r.locator('[data-row-toggle]').first().focus();await page.keyboard.press('Enter');
@@ -5617,6 +5700,7 @@ const JOURNEYS = {
   },
   async taxhelp(page){
     await go(page, 'tax', 'data-tax-sub', 'year');
+    await openAllFolds(page, '[id^="taxDetailFold-"]');
     const root = page.locator('#taxSub-year');
     const help = root.locator('.ledgers > details:has(#taxSuperBody) > [data-help-toggle]');
     const panel = page.locator('#taxSuperBody [data-tax-person]').first();
@@ -7144,6 +7228,7 @@ const JOURNEYS = {
     });
     const positional=page.locator('.m-row[data-section="shared"][data-index="'+index+'"]');
     await positional.evaluate(el=>{const toggle=el.closest('.m-card').querySelector('[data-budget-group-toggle]');if(toggle?.getAttribute('aria-expanded')!=='true')toggle?.click();});
+    await openAllFolds(page, '.show-all-fold');
     await positional.locator('[data-row-toggle]').first().click();
     await positional.getByRole('button',{name:/Close editor$/}).waitFor();
     await positional.locator('.row-del').click();await page.waitForFunction(()=>!document.querySelector('.m-row.open'));
@@ -7828,10 +7913,12 @@ const JOURNEYS = {
   async assessmentux(page){
     await go(page,'dashboard');
     const home=page.locator('#homeSummary');
-    check(await home.locator('.home-grid').evaluate(e => e.previousElementSibling == null || !e.previousElementSibling.classList.contains('home-week')), 'weekly recap still leads Home');
+    check(await home.locator('.home-grid').first().evaluate(e => e.previousElementSibling == null || !e.previousElementSibling.classList.contains('home-week')), 'weekly recap still leads Home');
     // Today leads with the glance, then what needs you, then the month (the owner's order, November 2026).
-    check(await page.locator('#homeSummary [data-home-card="glance"]').isVisible(), 'Today does not open on the glance');
-    check(JSON.stringify(await home.locator('.home-grid > [data-home-card]').evaluateAll(es => es.slice(0, 2).map(e => e.dataset.homeCard))) === '["needs","month"]', 'what needs you and the month are not first');
+    check(await page.locator('#homeSummary [data-home-card="verdict"]').isVisible(), 'Today does not open on the verdict');
+    await openFold(page, 'todayStandingFold'); await openFold(page, 'todayGoalsFold'); await openFold(page, 'todayPlansFold');
+    check(await page.locator('#homeSummary [data-home-card="glance"]').isVisible(), 'glance is not in Where you stand');
+    check(JSON.stringify(await home.locator('.home-grid-queue > [data-home-card]').evaluateAll(es => es.map(e => e.dataset.homeCard))) === '["needs","next"]', 'what needs you and what is next are not first');
     check(!await home.locator('.wk-details').evaluate(e=>e.open), 'weekly recap is not collapsed by default');
     await home.locator('.wk-details summary').click(); check(await home.locator('.wk-details').evaluate(e=>e.open), 'weekly recap cannot be expanded');
     // Said once, in Plans & insights — planned, not logged.
@@ -8172,6 +8259,7 @@ const JOURNEYS = {
     await page.setViewportSize({ width: 390, height: 844 });
     await go(page, 'expenses', 'data-expenses-sub', 'budget');
     await page.evaluate(() => { const h = document.querySelector('[data-line-id="jrp"]').closest('.m-card').querySelector('[data-budget-group-toggle]'); if(h.getAttribute('aria-expanded') !== 'true') h.click(); });
+    await openAllFolds(page, '.show-all-fold');
     const row = page.locator('[data-line-id="jrp"]');
     check(/1 to check/.test(await row.locator('.tidy-pill').innerText()), 'the line is not marked 1 to check');
     await row.locator('.tidy-pill').click();
@@ -9399,6 +9487,7 @@ const JOURNEYS = {
     await page.locator('[data-spending-report]').click();
     await page.waitForURL('**/reports/categories');
     const report = page.locator('#reportSheet');
+    await openFold(page, 'reportFrameFold');
     await report.getByRole('button', { name: 'Clear filter: Account: Credit Card' }).waitFor();
     await report.getByRole('button', { name: 'Clear filter: Category: Groceries' }).waitFor();
     check(await report.getByLabel('Include').inputValue() === 'budget', 'Spending did not carry the budget-only scope');
@@ -9831,11 +9920,14 @@ const JOURNEYS = {
     check(await forecast.getAttribute('open') === null && /Lowest balance .*\$/.test(await forecast.locator(':scope > summary').innerText()), 'closed forecast did not say the lowest balance');
     check(await page.locator('#cards [role="radio"]').first().isVisible(), 'scenario cards were folded');
     await page.setViewportSize({width:1280,height:844});
+    check(await forecast.locator(':scope > summary').isVisible(), 'the forecast fold heading is missing on desktop');
+    await openFold(page, 'cashFlowForecastFold');
     await chart.waitFor({state:'visible'});
-    check(!await forecast.locator(':scope > summary').isVisible(), 'the phone forecast heading is visible on desktop');
+    await forecast.locator(':scope > summary').click();
     await page.setViewportSize({width:390,height:844});
     await chart.waitFor({state:'hidden'});
     await go(page,'dashboard','data-dashboard-sub','overview');
+    await openFold(page, 'todayStandingFold');
     await page.locator('[data-home-scroll="#cashFlowForecastPanel"]').click();
     await chart.waitFor({state:'visible'});
 
@@ -9901,12 +9993,17 @@ const JOURNEYS = {
       check((await page.locator('.proj-table-reading > h3').textContent()).includes(basis==='real' ? "today's" : 'future'),'projection dollar basis label missing');
     }
     await page.locator('#projHorizon').fill('20');
-    await page.locator('[data-proj-stress-enabled]').check();
+    await page.evaluate(() => { for(let e = document.querySelector('[data-proj-stress-enabled]'); e; e = e.parentElement) if(e.tagName === 'DETAILS') e.open = true;
+      document.querySelector('[data-proj-stress-enabled]').scrollIntoView({block:'center'}); });
+    await page.locator('[data-proj-stress-enabled]').focus(); await page.keyboard.press('Space');
+    check(await page.locator('[data-proj-stress-enabled]').isChecked(), 'stress toggle did not turn on');
     const stress=await picker.locator('option').evaluateAll(os=>os.map(o=>o.value).find(v=>v.includes('illustrative')));
     check(stress,'stress line missing from reading selector');
     await picker.selectOption(stress);await parity();await picker.selectOption(stress);
     check((await page.locator('.proj-reading-scenario:not([hidden])').innerText()).includes('excluded from the saved-plan ranking'),'stress summary lacks qualification');
-    await page.locator('[data-proj-stress-enabled]').uncheck();
+    await page.evaluate(() => document.querySelector('[data-proj-stress-enabled]').scrollIntoView({block:'center'}));
+    await page.locator('[data-proj-stress-enabled]').focus(); await page.keyboard.press('Space');
+    check(!await page.locator('[data-proj-stress-enabled]').isChecked(), 'stress toggle did not turn off');
     check(await picker.inputValue()!==stress,'disabled stress line remains selected');
     check(await page.evaluate(()=>{
       const headline = document.querySelector('#projHeadline').getBoundingClientRect();
@@ -10091,6 +10188,7 @@ const JOURNEYS = {
     await page.locator('.rp-mobile-summary [data-md-open]').first().click();
     check(await page.locator('[data-current-report="month"]').count()===1,'summary month action failed');
     await go(page,'reports','data-report','categories');
+    await openFold(page,'reportFrameFold');
     await page.locator('[data-rf="range"]').selectOption('l12');
     await page.locator('.rp-mobile-summary [data-rf-drill]').first().click();
     check(await page.locator('.rp-drill').count()>0,'summary spending drilldown failed');
@@ -10119,6 +10217,7 @@ const JOURNEYS = {
   async reportchooser(page){
     await go(page, 'reports');
     const opener = page.locator('#reportsBody [data-report-choose]').first();
+    await openFold(page,'reportFrameFold');
     await page.locator('[data-rf="range"]').selectOption('l12');
     await page.locator('[data-rf="compare"]').selectOption('prev');
     const frame = () => page.evaluate(async () => {
@@ -10148,6 +10247,7 @@ const JOURNEYS = {
     await page.waitForFunction(() => !!document.querySelector('[data-current-report="categories"]') && !document.querySelector('.report-chooser'));
     check(await frame() === previous, 'ordinary report selection changed its frame');
     check(await opener.evaluate(e => e === document.activeElement), 'selection did not return focus to Choose report');
+    await openFold(page,'reportFrameFold');
     await page.locator('[data-rf="group"]').selectOption('merchant');
     const pinnedFrame = await frame();
     await page.locator('[data-report-pin]').click();
@@ -10668,6 +10768,7 @@ const JOURNEYS = {
     await page.waitForURL("**/reports/budget");
     const spending = page.locator("#reportSheet");
     check(await spending.getByLabel("Review month",{exact:true}).inputValue() === "2026-11", "the report lost the review month");
+    await openAllFolds(page, '.show-all-fold');
     const total = spending.locator(".rp-summary-total");
     check(await total.locator('[data-report-field="actual"] dd').innerText() === spent, "spending disagrees with the review");
     check(await total.locator('[data-report-field="plan"] dd').innerText() === planned, "the plan disagrees with the review");
@@ -10676,6 +10777,7 @@ const JOURNEYS = {
 
     await spending.getByRole("button",{name:"Pin",exact:true}).click();
     check(await stored(page,'state.savedReports.some(r => r.key==="budget" && r.frame.range==="review" && r.frame.reviewMonth==="2026-11")'), "the pinned report lost its month");
+    await openFold(page, 'reportFrameFold');
     await spending.getByLabel("Review month",{exact:true}).fill("2026-10");
     await spending.getByText(/1 Oct 2026 – 31 Oct 2026/).first().waitFor();
     check(!await spending.locator(".rp-drill").count(), "the previous month's transactions remained open");
@@ -10831,6 +10933,7 @@ const JOURNEYS = {
   },
   async savings(page){
     await go(page, "dashboard", "data-dashboard-sub", "overview");
+    await openFold(page, 'todayPlansFold');
     await click(page, '#dashboardStats [data-savings-why]');
     await page.waitForSelector("#savingsBreakdown:not([hidden])", { timeout: 5000 });
     const r = await page.evaluate(() => {
@@ -11040,6 +11143,7 @@ const JOURNEYS = {
       commit(["trips","shared","eventSharing","transactions","incomeLog"]);
     });
     await go(page,"expenses","data-expenses-sub","budget");
+    await openFold(page, 'moneyComingFold');
     const pot = page.locator('.bh-pot[data-detail-id="demo-travel"]');
     if(!await pot.count()) await page.locator('[data-bs-more="pots"]').click();
     await pot.getByText("$740 left",{exact:true}).waitFor();
@@ -11061,6 +11165,7 @@ const JOURNEYS = {
     await sheet.waitFor({state:"detached"});
     await page.clock.setFixedTime(new Date("2026-12-06T10:00:00"));
     await go(page,"expenses","data-expenses-sub","budget");
+    await openFold(page, 'moneyComingFold');
     await pot.getByText("$740 left",{exact:true}).waitFor();
     await pot.getByText("$240 to collect",{exact:true}).waitFor();
     await go(page,"expenses","data-expenses-sub","trips");
@@ -11814,13 +11919,13 @@ const JOURNEYS = {
     await opener.tap();
     check(!await dialog.getByText("Phone test details",{exact:true}).count(),"the sample URL enabled WebLLM without an opt-in");
     await dialog.locator("[data-money-question-close]").tap();
-    await go(page,"settings","data-accounts-sub","preferences");
+    await go(page,"settings","data-accounts-sub","preferences"); await openFold(page, 'settingsPipFold');
     const toggle = page.getByRole("switch",{name:"Enable WebLLM on this device"});
     check(!await toggle.isChecked(),"WebLLM was enabled by default");
     await toggle.check();
     await page.goto(base+"/index.html");
     await ready(page,"app after enabling WebLLM");
-    await go(page,"settings","data-accounts-sub","preferences");
+    await go(page,"settings","data-accounts-sub","preferences"); await openFold(page, 'settingsPipFold');
     check(await toggle.isChecked(),"the WebLLM preference did not survive a reload");
     await opener.tap();
     const row = dialog.locator(".money-questions-model");
@@ -11973,7 +12078,7 @@ const JOURNEYS = {
     try{
       await other.goto(base+"/index.html");
       await ready(other,"app in the second tab");
-      await go(other,"settings","data-accounts-sub","preferences");
+      await go(other,"settings","data-accounts-sub","preferences"); await openFold(other, 'settingsPipFold');
       const otherToggle = other.getByRole("switch",{name:"Enable WebLLM on this device"});
       check(await otherToggle.isChecked(),"the WebLLM preference was not shared by tabs on this device");
       await otherToggle.uncheck();

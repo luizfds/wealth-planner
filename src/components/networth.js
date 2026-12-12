@@ -10,7 +10,7 @@ import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { whyButtonHtml } from "./provenance.js";
-import { askPipButtonHtml } from "./askpip.js";
+import { showAllFoldHtml } from "./glancefold.js";
 import { MARKET_CURRENCY } from "../constants.js";
 
 // ---------------- Net worth (v3.129.0) ----------------
@@ -62,7 +62,9 @@ export function netWorthPageHtml(){
   // v3.138.0: the bar says what its colours are, under it — not only in each group's dot further down.
   var bar = owned > 0 ? '<div class="nw-bar" role="img" aria-label="' + escapeAttr("What you own before loans: " + parts.map(function(g){ return g.label + " " + pct(g); }).join(", ")) + '">' + parts.map(function(g, i){
     return '<span class="series-color-' + i + '" style="width:' + (g.total / owned * 100).toFixed(2) + '%" title="' + escapeAttr(g.label + " " + money(g.total) + (g.key === "property" ? " before loans" : "")) + '"></span>'; }).join("") + '</div>' +
-    '<ul class="nw-legend" aria-hidden="true">' + parts.map(function(g, i){ return '<li><i class="nw-dot series-color-' + i + '"></i>' + escapeAttr(g.label) + ' <b>' + pct(g) + '</b></li>'; }).join("") + '</ul>' : '';
+    // V4 declutter: no legend under the bar — the filter chips and each group's
+    // own dot/total already say the same thing twice over.
+    '' : '';
   // Each group's dot is its colour in the bar above.
   var shown = l.groups.filter(function(g){ return g.key !== "debts" && g.total > 0; }).map(function(g){ return g.key; });
   // #413: one list, filtered by kind — All, then each group there is. The figures above stay the whole picture.
@@ -86,20 +88,23 @@ export function netWorthPageHtml(){
     // and "Where your wealth sits" below show equity instead, so the heading says which it is.
     var label = g.key === "property" ? g.label + " (before loans)" : g.label;
     var title = '<span>' + (ci !== -1 ? '<i class="nw-dot series-color-' + ci + '" aria-hidden="true"></i>' : '') + escapeAttr(label) + '</span><b>' + money(g.total) + '</b>';
-    // The accessible name is what shows (WCAG 2.5.3), then where it goes.
-    return '<section class="nw-group"><h2>' + (manage ? '<button type="button" class="nw-go" data-go="' + manage + '">' + title +
-        '<span class="visually-hidden">, open</span><span class="nw-go-arrow" aria-hidden="true">›</span></button>' : title) + '</h2>' +
-      '<ul>' + g.rows.map(function(r){
+    // V4 declutter: the biggest few accounts lead; the rest are one tap down.
+    // No per-row Ask Pip — a balance already shown needs no explaining (the
+    // owner, on his real list: the same pill repeated down the page).
+    var rowHtml = function(r){
       // A home being bought: a way to its Buying card, and a word that it's in progress.
       if(r.buying) return '<li class="nw-buying"><span class="nw-name"><button type="button" class="nw-buy-link" data-go="properties">' + escapeAttr(r.name) + '</button>' +
         '<small><span class="nw-wip">Buying</span> ' + escapeAttr(r.sub + (r.settles ? " · settles " + fmtDate(r.settles, { year: r.settles.slice(0, 4) !== today.slice(0, 4) }) : "")) + '</small></span>' +
         '<b>' + money(r.value) + '</b></li>';
       var record = !r.id ? escapeAttr(r.name) : g.key === "cash" ? cashRecordLink(r) : detailLinkHtml(r.kind, r.id, r.name);
-      var ask = (g.key === "cash" || g.key === "debts")
-        ? askPipButtonHtml("What is the balance of " + r.name + "?", r.name, "nw-ask-pip")
-        : askPipButtonHtml("Show my account balances", r.name, "nw-ask-pip");
-      return '<li><span class="nw-name">' + record + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span>' + ask + '<b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
-    }).join("") + '</ul>' + footHtml(g) + '</section>';
+      return '<li><span class="nw-name">' + record + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span><b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
+    };
+    // The accessible name is what shows (WCAG 2.5.3), then where it goes.
+    return '<section class="nw-group"><h2>' + (manage ? '<button type="button" class="nw-go" data-go="' + manage + '">' + title +
+        '<span class="visually-hidden">, open</span><span class="nw-go-arrow" aria-hidden="true">›</span></button>' : title) + '</h2>' +
+      '<ul>' + g.rows.slice(0, 3).map(rowHtml).join("") + '</ul>' +
+      (g.rows.length > 3 ? showAllFoldHtml('<ul>' + g.rows.slice(3).map(rowHtml).join("") + '</ul>', g.rows.length, 3) : '') +
+      footHtml(g) + '</section>';
   }).join("") + "</div>" + hiddenPartsLineHtml();
 }
 // The kind the list shows, for this visit (not saved): "all" or a group's key.

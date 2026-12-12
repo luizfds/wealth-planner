@@ -18,6 +18,7 @@ import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/impor
 import { renderTaxYear } from "./taxyear.js";
 import { SHOW_AS, showAsOption, fromMonthly, DEFAULT_HOURS_PER_WEEK } from "../calc/showas.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { glanceFoldHtml } from "./glancefold.js";
 
 // ---- Show as (v3.138.0): the Income tab read per year, month, fortnight, week or hour ----
 // A way of reading, not data: kept per device, like the ⓘ preference. calc/showas.js converts.
@@ -802,6 +803,21 @@ export function renderTaxSuper(){
       : '') + '</p></details>';
   html += ipOwnershipWarningHtml();
 
+  // V4 declutter: the lodgement verdict first — refund or tax to pay, per
+  // person — from the same take-home parts each card's hero states (0011).
+  var lodgement = people.map(function(person){
+    var parts = null;
+    try { parts = personTakeHomeParts(person); } catch(e){ parts = null; }
+    return { person: person, amount: parts && parts.refund ? parts.refund.amount : null };
+  }).filter(function(x){ return x.amount != null && Math.abs(x.amount) >= 1; });
+  if(lodgement.length){
+    var total = lodgement.reduce(function(t, x){ return t + x.amount; }, 0);
+    html += '<section class="tax-verdict" aria-label="At lodgement"><span class="tax-verdict-k">At lodgement</span>' +
+      '<b>' + fmtCurrency0.format(Math.abs(total)) + (total >= 0 ? " refund" : " tax to pay") + '</b>' +
+      '<span class="tax-verdict-people">' + lodgement.map(function(x){
+        return escapeAttr(x.person) + " " + fmtCurrency0.format(Math.abs(x.amount)) + (x.amount >= 0 ? " back" : " to pay");
+      }).join(" · ") + '</span></section>';
+  }
   html += people.map(function(person, pi){
     var r = computePersonTax(person);
     var pid = escapeAttr(person);
@@ -988,9 +1004,10 @@ function taxPersonFrontBodyHtml(person, r){
   // permanently in the way.
   // November 2026 (one take-home, the owner's choice): what a payslip pays, a month — the figure Money → Income leads
   // with — then the year's take-home with what it adds to pay (the bonus after tax, the refund at lodgement).
-  return '<div class="tax-hero"><span class="tax-hero-label">Take-home pay</span><div class="tax-hero-value"><span data-out="takehomemo">' + fmtCurrency0.format(regularTakeHome(person) || 0) + '</span><small> /mo, as a payslip pays it</small></div>' +
-    '<p class="tax-hero-year" data-out="takehomeyear">' + escapeAttr(takeHomeYearText(person, r)) + '</p></div>' +
-    '<div class="tax-waterfall">' + renderTaxWaterfallHtml(r) + '</div>' +
+  var hero = '<div class="tax-hero"><span class="tax-hero-label">Take-home pay</span><div class="tax-hero-value"><span data-out="takehomemo">' + fmtCurrency0.format(regularTakeHome(person) || 0) + '</span><small> /mo, as a payslip pays it</small></div>' +
+    '<p class="tax-hero-year" data-out="takehomeyear">' + escapeAttr(takeHomeYearText(person, r)) + '</p></div>';
+  // V4 declutter: the waterfall, cap, notes and inputs fold under the hero.
+  var detail = '<div class="tax-waterfall">' + renderTaxWaterfallHtml(r) + '</div>' +
     '<p class="tax-secondary-line">' + baseLabel.replace(" /yr", "") + ' <b data-out="gross">' + fmtCurrency0.format(r.gross) + '</b> · IP share <b data-out="ipshare" class="' + (r.ipShare < 0 ? "neg" : "") + '">' + (r.ipShare >= 0 ? "+" : "") + fmtCurrency0.format(r.ipShare) + '</b> · Taxable <b data-out="taxable">' + fmtCurrency0.format(r.taxable) + '</b></p>' +
     '<div class="tax-inputs-label">Super cap</div><p class="ledger-note help">Estimated from your inputs below — not something you set directly.</p>' +
     '<div class="cap-bar-track"><div class="cap-bar-fill' + (r.capExceeded > 0 ? " over" : "") + '" style="width:' + Math.min(100, capPct) + '%"></div></div>' +
@@ -1033,6 +1050,8 @@ function taxPersonFrontBodyHtml(person, r){
       '<div class="proj-field"><label for="tax-sac-' + personIdKey(person) + '">Manual sacrifice $/yr<span class="visually-hidden"> for ' + pid + '</span></label><input type="text" inputmode="decimal" autocomplete="off" data-money class="tax-sacrifice field-control" id="tax-sac-' + personIdKey(person) + '" aria-describedby="tax-sac-' + personIdKey(person) + '-help" value="' + escapeAttr(formatMoney(settings.superSacrificeAnnual || 0)) + '"><p class="field-help" id="tax-sac-' + personIdKey(person) + '-help">Sacrifice not tied to one pay row — most is set on the pay itself, in Money → Income.</p></div></details>' +
     '</div>' +
     '<p class="ledger-note pp-link-note" style="margin:8px 0 0">' + escapeAttr(person) + '\'s details: <button type="button" class="link-btn" data-goto-people="' + pid + '">Tax → People</button> <span class="help">Date of birth, HELP, super caps, capital losses and home hours</span></p>';
+  return hero + glanceFoldHtml({ id: "taxDetailFold-" + personIdKey(person), title: "Detail",
+    summary: "tax, super cap, payslip check", level: 3, className: "is-inner", body: detail });
 }
 
 // Capital gains for the household's year, netted as a return nets them: losses (this year's, then

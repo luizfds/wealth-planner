@@ -16,10 +16,13 @@ import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurr
 import { upcomingBills, billsForMonth } from "../calc/bills.js";
 import { incomeActuals } from "../calc/received.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
-import { currentScenario } from "../calc/engine.js";
+import { currentScenario, scenarioBudgetComposition } from "../calc/engine.js";
+import { needsTargetFor, needsTargetPct } from "../calc/needstarget.js";
+import { whyButtonHtml } from "./provenance.js";
+import { glanceFoldHtml } from "./glancefold.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { currentStrays } from "./tidy.js";
-import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, fmtPercent1, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { viewItems, attentionIconHtml, canDismiss } from "../lib/attention.js";
@@ -298,6 +301,15 @@ function costCheckInHtml(question, saved){
     }).join("") + '</details>' : '');
 }
 
+// V4 declutter: the Essentials share beside the summary it belongs to, with
+// its Why? — the same needsTargetFor figure Settings and Plan show (0011).
+function essentialsShareHtml(){
+  var r = needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state));
+  if(r.share == null) return "";
+  return '<p class="bh-note bh-essentials-share">Essentials are <b>' + fmtPercent1.format(r.share) +
+    '</b> of take-home (target ' + Math.round(r.target * 10) / 10 + '%). ' +
+    whyButtonHtml("essentials", "Essentials share", "bh-essentials-why") + '</p>';
+}
 export function budgetSplitHtml(m){
   var notices = m.notices || [];
   var imports = m.importReviews || [];
@@ -323,6 +335,7 @@ export function budgetSplitHtml(m){
     '<div class="bh-minis">' + miniBar("Essentials", "needs", s.essential.spent, s.essential.planned) + miniBar("Lifestyle", "wants", s.lifestyle.spent, s.lifestyle.planned) + '</div>' +
     (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b> — a one-off isn\'t in these figures. It\'s on Spending.</p>' : '') +
     '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' +
+    essentialsShareHtml() +
   '</section>';
   // 2. What needs you.
   var inbox = costCheckInHtml(m.question, m.savedCosts) + budgetReviewHtml(m.inbox, notices, imports, receipts);
@@ -347,5 +360,10 @@ export function budgetSplitHtml(m){
       : emptyStateHtml("No pots yet — trips, clothes or car upkeep fit here: open a line and choose Set aside.", { scroll: "#sharedGroups", label: "Go to the lines ↓" })) + '</section>';
   // 5. Money in, as one line.
   var moneyIn = '<button type="button" class="bh-in" data-go="expenses/income"><span><small>Money in ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + '</small><b>' + money(m.moneyIn.received) + ' <small>of ' + money(m.moneyIn.planned) + ' received</small></b></span><span class="bh-in-go">Income →</span></button>';
-  return '<div class="bh-grid"><div class="bh-col">' + hero + '</div><div class="bh-col">' + inbox + coming + potsHtml + moneyIn + '</div></div>';
+  // V4 declutter: what's coming, the pots and money in fold behind one header
+  // stating the next week's bills; the answer and the review list stay out.
+  var rest = glanceFoldHtml({ id: "moneyComingFold", title: "Coming up, pots and money in",
+    summary: m.upcoming.length ? money(dueTotal) + " due in 7 days" : "nothing due in 7 days",
+    body: coming + potsHtml + moneyIn });
+  return '<div class="bh-grid"><div class="bh-col">' + hero + '</div><div class="bh-col">' + inbox + rest + '</div></div>';
 }

@@ -3749,6 +3749,34 @@ test("ask Pip button: context question, named, escaped", async () => {
   assert.ok(!html.includes("<b>"), "a label is text");
 });
 
+// V4 declutter: one glance-fold pattern (header states the figure, detail one
+// tap down, remembered per device), show-all for long lists, and no Ask Pip
+// pill on account rows — a balance already shown needs no explaining.
+test("glance fold and show-all render; account rows carry no Ask Pip", async () => {
+  const { glanceFoldHtml, showAllFoldHtml } = await import("../src/components/glancefold.js");
+  const fold = glanceFoldHtml({ id: "testFold", title: "Where <you> stand", summary: "Net worth $1", body: "<p>detail</p>" });
+  assert.match(fold, /<details class="ledger glance-fold" id="testFold" data-remember-fold data-glance-fold>/);
+  assert.match(fold, /Where &lt;you&gt; stand/);
+  assert.match(fold, /glance-fold-summary">Net worth \$1</);
+  assert.ok(!fold.includes(" open>"), "folded by default");
+  const open = glanceFoldHtml({ id: "testFoldOpen", title: "Goals", body: "x", open: true });
+  assert.match(open, /data-glance-fold open>/);
+  const all = showAllFoldHtml("<ul><li>rest</li></ul>", 9, 3);
+  assert.match(all, /Show all \(9\)/);
+  assert.match(all, /Show fewer/);
+  assert.equal(showAllFoldHtml("", 3, 3), "");
+  const { setState, migrateState } = await import("../src/state.js");
+  const { demoHousehold } = await import("../src/calc/demo.js");
+  const { netWorthPageHtml } = await import("../src/components/networth.js");
+  const keep = state;
+  try {
+    setState(migrateState(demoHousehold("2026-12-12")));
+    const html = netWorthPageHtml();
+    assert.ok(!html.includes("data-ask-pip"), "no Ask Pip on account rows");
+    assert.match(html, /data-why="networth"/, "net worth keeps its Why?");
+  } finally { setState(keep); }
+});
+
 test("scenario mode bar and delta cards render in mode, nothing out of it", async () => {
   const { setState, migrateState } = await import("../src/state.js");
   const { demoHousehold } = await import("../src/calc/demo.js");

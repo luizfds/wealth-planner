@@ -430,8 +430,8 @@ export function wireHomeSummary(){
       if(to) setTimeout(function(){
         var el = document.querySelector(to);
         if(!el) return;
-        var fold = el.closest("[data-mobile-fold]");
-        if(fold) fold.open = true;
+        var fold = el.closest("details");
+        for(var d = fold; d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
         var heading = fold && fold.querySelector("summary");
         (heading && heading.getClientRects().length ? heading : el).scrollIntoView({ behavior: "smooth", block: "start" });
       }, 350);

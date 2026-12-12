@@ -21,7 +21,7 @@ import { showToast } from "../lib/toast.js";
 import { allBudgetGroupsCollapsed, allBudgetLines, classificationSwatchClass, computeSharedGroups, groupLabel, groupNameHtml, isBudgetGroupCollapsed, linePropertyChipHtml, linePropertyFieldHtml, lineStatus, lineView, modernSharedRowOpen, patchSharedGroupTotals, sharedCompositionBarHtml, sortedCategories } from "./expenses-lines.js";
 import { categoryChartHtml, flexSummaryHtml } from "./expenses-categories.js";
 import { renderPropertyExpensesSummary } from "./expenses-bills.js";
-import { askPipButtonHtml } from "./askpip.js";
+import { showAllFoldHtml } from "./glancefold.js";
 
 // "Your month, planned" (v3.59.0) — components/cashflow.js budgetPlanHtml.
 export function renderBudgetPlan(){ return keepUi(drawBudgetPlan); }
@@ -129,6 +129,12 @@ export function renderSharedGroups(){
     // same reasoning, as defaulting a property card's sections closed.
     // A filtered list is short and is the point — its cards are open.
     var collapsed = filter === "all" ? isBudgetGroupCollapsed(g.key) : false;
+    // V4 declutter: an opened group leads with its biggest lines (the default
+    // order); the rest are one tap down. A filtered list is already short and
+    // is the point, so it shows whole. No Ask Pip in the editor — the line's
+    // own figures are on the row already.
+    var rowHtml = function(line){ return line.item.mortgageBudget ? mortgageBudgetLineHtml(line.item) : modernPlainRowHtml(line.item, line.idx, line.section, modernSharedRowOpen, {fieldScope:"budget", amountHelp:"A negative amount reduces planned spending. It does not log a refund.", showClass:true, showDone:true, categories: sortedCategories(), activeScenario: currentScenario(), extraSubLine: (status[line.section + ":" + line.idx] || lineStatus(line.item)).html + tidyMarkerHtml(line.item.id, strayN) + (byProperty ? '' : linePropertyChipHtml(line.item)), leadFieldsHtml: line.item.computed ? '' : tidyStraysForLineHtml(line.item.id, strayList), extraFieldsHtml: line.item.id ? linePropertyFieldHtml(line.item, line.section) + '<div class="m-edit-field span3"><span class="field-label">Receipts</span>' + receiptsFieldHtml("line:" + line.item.id, line.item.receipts, { label: "Attach a receipt or invoice" }) + '</div>' + (line.item.computed ? '' : tidyLinkHtml(line.item.id)) : ''}); };
+    var capLines = filter === "all" && g.members.length > 6;
     return '<div class="m-card' + (collapsed ? " is-collapsed" : "") + '">' +
       '<div class="m-card-head" data-budget-group-toggle="' + escapeAttr(g.key) + '" role="button" tabindex="0" aria-expanded="' + (!collapsed) + '">' +
       '<span class="icon-btn m-card-caret" aria-hidden="true"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg></span>' +
@@ -140,7 +146,8 @@ export function renderSharedGroups(){
       // Each row renders under its own source section, so a housing line's edits, deletes and
       // logs land in state.home[scenario] while a shared line's land in state.shared — no
       // special-casing anywhere downstream, since every handler already keys off data-section.
-      '<div class="m-rows">' + g.members.map(function(line){ return line.item.mortgageBudget ? mortgageBudgetLineHtml(line.item) : modernPlainRowHtml(line.item, line.idx, line.section, modernSharedRowOpen, {fieldScope:"budget", amountHelp:"A negative amount reduces planned spending. It does not log a refund.", showClass:true, showDone:true, categories: sortedCategories(), activeScenario: currentScenario(), extraSubLine: (status[line.section + ":" + line.idx] || lineStatus(line.item)).html + tidyMarkerHtml(line.item.id, strayN) + (byProperty ? '' : linePropertyChipHtml(line.item)), leadFieldsHtml: line.item.computed ? '' : tidyStraysForLineHtml(line.item.id, strayList), extraFieldsHtml: line.item.id ? linePropertyFieldHtml(line.item, line.section) + '<div class="m-edit-field span3"><span class="field-label">Receipts</span>' + receiptsFieldHtml("line:" + line.item.id, line.item.receipts, { label: "Attach a receipt or invoice" }) + '</div>' + (line.item.computed ? '' : tidyLinkHtml(line.item.id)) + '<div class="m-edit-field span3">' + askPipButtonHtml("How much is left for " + line.item.what + " this month?", line.item.what) + '</div>' : ''}); }).join("") + '</div>' +
+      '<div class="m-rows">' + (capLines ? g.members.slice(0, 5) : g.members).map(rowHtml).join("") + '</div>' +
+      (capLines ? showAllFoldHtml('<div class="m-rows">' + g.members.slice(5).map(rowHtml).join("") + '</div>', g.members.length, 5) : '') +
       (g.inactive ? '' : '<button type="button" class="m-add-row" data-add="' + escapeAttr(addValue) + '">+ Add expense</button>') +
     '</div>';
   }).join("") + '</div>';

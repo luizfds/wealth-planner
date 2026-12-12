@@ -2775,8 +2775,36 @@
   font:inherit; font-size:var(--fs-sm); font-weight:600; color:var(--brass-strong); cursor:pointer; }
 .ask-pip-btn:hover{ border-color:var(--brass); }
 .ask-pip-btn:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
-.nw-ask-pip{ flex:none; }
-@media (max-width:480px){ .nw-group li{ gap:8px; } .nw-ask-pip{ padding:6px 8px; } }
+
+/* ---------------- Glance folds (V4 declutter) ----------------
+   One collapsible section everywhere: header states the count/figure, detail
+   one tap down. The summary is the tap target, so it never drops under 52px. */
+details.glance-fold{ margin:0 0 12px; }
+details.glance-fold > summary{ min-height:52px; box-sizing:border-box; }
+details.glance-fold > summary:focus-visible{ outline:2px solid var(--tab-ink); outline-offset:-2px; }
+.glance-fold-summary{ text-align:right; }
+/* Converted mobile folds keep their label markup; it reads as the section title. */
+.glance-fold > summary .mobile-fold-label{ display:grid; gap:3px; font-size:var(--fs-lg); font-weight:600; }
+.glance-fold > summary .mobile-fold-caption{ color:var(--ink-soft); font-size:var(--fs-xs); font-weight:400; }
+.glance-fold > summary .mobile-fold-caption:empty{ display:none; }
+.glance-fold > summary .mobile-fold-caption.is-bad{ color:var(--bad-ink); }
+.glance-fold > summary .mobile-fold-caption.is-warn{ color:var(--warn-ink); }
+.glance-fold .mobile-fold-body{ padding:0 var(--card-px) var(--card-py); }
+.glance-fold.is-inner .mobile-fold-body{ padding-inline:0; }
+.glance-fold-body > :first-child{ margin-top:0; }
+.glance-fold-body > :last-child{ margin-bottom:0; }
+/* A fold inside a card/list (a tax person's detail, a calculator) sits flush. */
+details.glance-fold.is-inner{ border:none; box-shadow:none; background:none; margin:0; }
+details.glance-fold.is-inner > summary{ padding-inline:0; }
+details.glance-fold.is-inner > .glance-fold-body{ padding-inline:0; }
+/* "Show all (n)": the rest of a long list, under its biggest rows. */
+.show-all-fold > summary{ display:flex; align-items:center; min-height:48px; padding:6px 2px;
+  cursor:pointer; list-style:none; font-size:var(--fs-sm); font-weight:600; color:var(--brass-strong); }
+.show-all-fold > summary::-webkit-details-marker{ display:none; }
+.show-all-fold > summary:focus-visible{ outline:none; box-shadow:var(--focus-ring); border-radius:8px; }
+.show-all-fold .show-all-less{ display:none; }
+.show-all-fold[open] .show-all-less{ display:inline; }
+.show-all-fold[open] .show-all-more{ display:none; }
 
 /* V4 slice 4: baseline → scenario delta cards (Money, Tax, Plan, Accounts). */
 .scenario-delta-card{ background:var(--scenario-wash); border:1px solid var(--scenario-line);

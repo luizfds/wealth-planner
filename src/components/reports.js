@@ -26,6 +26,7 @@ import { keepUi } from "../lib/keepui.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { nextYearPlanHtml } from "./nextyearplan.js";
 import { whyButtonHtml } from "./provenance.js";
+import { glanceFoldHtml, showAllFoldHtml } from "./glancefold.js";
 
 // ---------------- Reports (v3.62.0) ----------------
 // One page, five statements (calc/reports.js), each following the header's period, printable
@@ -226,12 +227,19 @@ export function reportSummaryHtml(rep){
   var primary = selected ? [selected] : priorities.map(function(key){ return rep.columns.find(function(c){ return c.key === key; }); }).filter(Boolean).slice(0, 3);
   var remaining = selected ? [] : rep.columns.slice(1).filter(function(c){ return !primary.includes(c); });
   var selector = entities ? '<label class="rp-entity"><span>' + (rep.key === 'tax' ? 'Person' : 'Property') + '</span><select class="field-control" data-report-entity>' + entities.map(function(c){ return '<option value="' + escapeAttr(c.key) + '"' + (selected && selected.key === c.key ? ' selected' : '') + '>' + escapeAttr(c.label) + '</option>'; }).join('') + '</select></label>' : '';
-  return '<div data-report-summary="' + escapeAttr(rep.key) + '">' + selector + '<div class="rp-summary-rows">' + rep.rows.map(function(r, index){
+  var rowHtml = function(r, index){
     var title = reportRowName(rep, r, rep.columns[0]);
     var headingOnly = r.cls === 'head' && rep.columns.slice(1).every(function(c){ return r.cells[c.key] == null || r.cells[c.key] === ''; });
     return '<section data-report-summary-row="' + escapeAttr(String(r.cells[rep.columns[0].key]) + '/' + index) + '" class="rp-summary-row' + (r.cls === 'total' ? ' rp-summary-total' : '') + '"><h3>' + title + '</h3>' + (headingOnly ? '' : summaryFields(r, primary) +
       (remaining.length ? '<details class="rp-row-details"><summary>Details<span class="visually-hidden"> for ' + reportValue(r, rep.columns[0]) + '</span></summary>' + summaryFields(r, remaining) + '</details>' : '')) + '</section>';
-  }).join('') + '</div></div>';
+  };
+  // V4 declutter: a long report leads with its first rows; the rest (totals
+  // included) are one tap down. Print and CSV keep every row.
+  var cap = rep.rows.length > 10;
+  return '<div data-report-summary="' + escapeAttr(rep.key) + '">' + selector + '<div class="rp-summary-rows">' +
+    (cap ? rep.rows.slice(0, 8) : rep.rows).map(rowHtml).join('') + '</div>' +
+    (cap ? showAllFoldHtml('<div class="rp-summary-rows">' + rep.rows.slice(8).map(function(r, i){ return rowHtml(r, i + 8); }).join('') + '</div>', rep.rows.length, 8) : '') +
+    '</div>';
 }
 export function reportPresentationHtml(rep){
   if(!rep.rows.length) return reportTableHtml(rep);
@@ -547,7 +555,11 @@ export function reportsPageHtml(opts){
   if(reportShown.key === "month") return pickerHtml("Month in detail") + monthDetailHtml() + reportActionsHtml({ key: "month" }) + familyViewsHtml();
   var rep = buildReport(reportShown.key, opts);
   var actions = reportActionsHtml(rep);
-  return '<section class="rp-sheet" id="reportSheet">' + pickerHtml(rep.title, reportSubtitle(rep, opts)) + frameControlsHtml(rep, opts) +
+  var frame = frameControlsHtml(rep, opts);
+  return '<section class="rp-sheet" id="reportSheet">' + pickerHtml(rep.title, reportSubtitle(rep, opts)) +
+      // V4 declutter: dates/grouping fold behind the result they shape.
+      (frame ? glanceFoldHtml({ id: "reportFrameFold", title: "Dates and grouping", level: 3,
+        className: "is-inner", summary: "dates · compare · grouping", body: frame }) : "") +
       (rep.key === "categories" ? spendingHistoryFold(opts) : '') +
       (rep.sections ? yearReviewSectionsHtml(rep.sections, false, nextYearPlanHtml(opts)) + (reportIsEmpty(rep) ? '' : '<details class="yr-figures"><summary>The year in figures</summary>' + storyHtml(rep) + reportPresentationHtml(rep) + '</details>')
         : reportIsEmpty(rep) ? reportEmptyHtml(rep) : storyHtml(rep) + reportChartHtml(chartOf(rep)) + reportPresentationHtml(rep) + drillHtml(rep, opts)) +

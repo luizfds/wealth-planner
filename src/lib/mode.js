@@ -57,7 +57,12 @@ export function advancedOnPage(page){
   });
 }
 export function showAdvancedOnPage(page){
-  advancedOnPage(page).forEach(function(el){ el.setAttribute("data-shown", ""); });
+  advancedOnPage(page).forEach(function(el){
+    el.setAttribute("data-shown", "");
+    // V4 declutter: a revealed part inside a glance fold opens the fold too —
+    // "Show more" that leaves the thing folded away shows nothing.
+    for(var d = el.closest && el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+  });
 }
 export function hideShownAgain(){
   if(typeof document === "undefined" || !document.querySelectorAll) return;

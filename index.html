@@ -311,11 +311,18 @@
           </div>
           <!-- Plans & insights: the planned figures as one grid, then every way further in as one row (they were a row of
                links above the tiles and two more under them). -->
-          <h2 class="home-section-title">Plans</h2>
+          <!-- V4 declutter: the planned figures fold behind one header — Today is
+               the verdict and the queue until a tap asks for the tiles. -->
+          <details class="ledger glance-fold" id="todayPlansFold" data-remember-fold data-glance-fold>
+            <summary><div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Plans</h2></div>
+            <div class="ledger-total">surplus, projection, tax</div></summary>
+            <div class="ledger-body glance-fold-body">
           <div class="stat-row" id="dashboardStats"></div>
           <div class="savings-why" id="savingsBreakdown" hidden></div>
           <!-- v3.165.0: Insights panels brought onto Home are moved in here (lib/homelayout.js). -->
           <div class="detail-grid home-pinned" id="homePinned" hidden></div>
+            </div>
+          </details>
           <!-- #412: Today has no tab rail; these open at their own addresses, each with the header's way back. Projection and
                the scenarios side by side are Plan's tabs, one tap away (the app assessment, November 2026). -->
           <nav class="today-more" aria-label="More on Today">
@@ -780,13 +787,13 @@
           <p class="page-intro help">Manage your household and device preferences.</p>
         </div>
         <div class="ledgers">
-          <details class="ledger" open>
+          <details class="ledger glance-fold" id="settingsSafeFold" data-remember-fold data-glance-fold open>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Keeping your data safe</h2></div>
             </summary>
             <div class="ledger-body"><p class="ledger-note" id="dataPrivacyNote">Your data lives in this browser. It only leaves when you choose: sync carries it encrypted, price updates ask only for ticker names, and Ask Claude sends a minimised financial summary (not guaranteed anonymous). Clearing your browser data clears it too, so export a backup now and then.</p><div id="safekeepingBody"></div></div>
           </details>
-          <details class="ledger" open>
+          <details class="ledger glance-fold" id="settingsPipFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Ask Pip</h2></div>
             </summary>
@@ -797,7 +804,7 @@
               </label>
             </div>
           </details>
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsAboutFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">About this app</h2></div>
             </summary>
@@ -813,13 +820,13 @@
             </div>
           </details>
           <!-- v3.171.0 (item 202): who changed what. -->
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsActivityFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Who changed what</h2></div>
             </summary>
             <div class="ledger-body"><div id="activityBody"></div></div>
           </details>
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsYearFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Your year</h2></div>
               <div class="ledger-total" id="yearBasisCurrent"></div>
@@ -834,7 +841,7 @@
             </div>
           </details>
           <!-- #389: one household setting, also changed beside a scenario's comparison on Plan → Scenarios. -->
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsNeedsFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Needs and take-home</h2></div>
             </summary>
@@ -844,7 +851,7 @@
             </div>
           </details>
           <!-- #400: the monthly check-in on next year's plan — opt-in, off by default. -->
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsNextYearFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Next year's plan</h2></div>
             </summary>
@@ -853,7 +860,7 @@
             </div>
           </details>
           <!-- v3.161.0 (item 191): what this household has — a part it doesn't have keeps out of the way. -->
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsHouseholdFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">What this household has</h2></div>
             </summary>
@@ -862,7 +869,7 @@
               <div id="partsSettings"></div>
             </div>
           </details>
-          <details class="ledger">
+          <details class="ledger glance-fold" id="settingsExplainFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Explanations</h2></div>
             </summary>
@@ -874,7 +881,7 @@
             </div>
           </details>
           <!-- #426: which screens get opened, counted on this device only (lib/pageuse.js). -->
-          <details class="ledger" data-level="advanced">
+          <details class="ledger glance-fold" id="settingsRareFold" data-remember-fold data-glance-fold data-level="advanced">
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Screens you rarely open</h2></div>
             </summary>
@@ -1058,27 +1065,27 @@
           <div id="cashDecision"></div>
           <div class="page-intro-row"><p class="page-intro help">What you're saving toward — a safety net, the things on the list, a purchase, and the point where work becomes optional.</p></div>
           <div class="ledgers">
-          <details class="ledger" open>
+          <details class="ledger glance-fold" id="planGoalsFold" data-remember-fold data-glance-fold open>
+            <summary>
+              <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Savings goals</h2></div>
+            </summary>
+            <div class="ledger-body"><div id="savingsGoalsBody"></div></div>
+          </details>
+          <details class="ledger glance-fold" id="planEmergencyFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Emergency fund</h2></div>
               <div class="ledger-total">essentials, 3 to 12 months</div>
             </summary>
             <div class="ledger-body"><div id="emergencyBody"></div></div>
           </details>
-          <details class="ledger" open>
-            <summary>
-              <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Savings goals</h2></div>
-            </summary>
-            <div class="ledger-body"><div id="savingsGoalsBody"></div></div>
-          </details>
-          <details class="ledger" open>
+          <details class="ledger glance-fold" id="planCanBuyFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Can we buy?</h2></div>
               <div class="ledger-total">each purchase scenario</div>
             </summary>
             <div class="ledger-body"><div id="canBuyBody"></div></div>
           </details>
-          <details class="ledger" open>
+          <details class="ledger glance-fold" id="planFireFold" data-remember-fold data-glance-fold>
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Financial independence</h2></div>
             </summary>
@@ -1101,7 +1108,7 @@
         <div class="sc-compare" id="scenarioSavingsStrip" hidden></div>
         <!-- The app assessment (November 2026): the cash month by month through the next 12, a home's settlement in its month,
              moved here from Insights — it's about the plan, and Today's "Lowest cash" opens it. -->
-        <details class="mobile-fold" id="cashFlowForecastFold" data-mobile-fold data-remember-fold open>
+        <details class="ledger glance-fold" id="cashFlowForecastFold" data-remember-fold data-glance-fold>
           <summary><span class="mobile-fold-label">12-month cash flow forecast<small class="mobile-fold-caption" id="cashFlowLowestBalance"></small></span></summary>
           <div class="mobile-fold-body">
             <div class="panel plan-cash-forecast" id="cashFlowForecastPanel"></div>
@@ -1156,13 +1163,13 @@
               <p class="proj-headline" id="projHeadline"></p>
               <div id="projOutputs">
                 <div id="projChart"></div>
-                <details class="mobile-fold mobile-fold-inline" id="projectionWhatIfFold" data-mobile-fold data-remember-fold open>
+                <details class="ledger glance-fold is-inner" id="projectionWhatIfFold" data-remember-fold data-glance-fold>
                   <summary><span class="mobile-fold-label">What if…</span></summary>
                   <div class="mobile-fold-body">
                     <div class="wi-strip" id="whatIfStrip"></div>
                   </div>
                 </details>
-                <details class="mobile-fold mobile-fold-inline" id="projectionDetailsFold" data-mobile-fold data-remember-fold open>
+                <details class="ledger glance-fold is-inner" id="projectionDetailsFold" data-remember-fold data-glance-fold>
                   <summary><span class="mobile-fold-label">Projection details and tools</span></summary>
                   <div class="mobile-fold-body">
                     <div id="projSupportingOutputs"></div>
@@ -1187,7 +1194,7 @@
           </details>
         </div>
         <!-- From Insights (the follow-up review): how the plan has done against what happened. -->
-        <details class="mobile-fold" id="projectionTrackingFold" data-mobile-fold data-remember-fold open>
+        <details class="ledger glance-fold" id="projectionTrackingFold" data-remember-fold data-glance-fold>
           <summary><span class="mobile-fold-label">How the plan is tracking</span></summary>
           <div class="mobile-fold-body">
             <div class="detail-grid plan-reality">

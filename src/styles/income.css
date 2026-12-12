@@ -56,6 +56,11 @@
   .tax-sac-fold > summary{ padding:11px 0; font-weight:600; cursor:pointer; } /* a list-item, so it keeps its marker like Check a payslip */
   .tax-empty{ color: var(--ink-soft); font-size:var(--fs-sm); }
 
+  /* V4 declutter: the lodgement verdict above the per-person cards. */
+  .tax-verdict{ display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 14px; margin:0 0 14px; }
+  .tax-verdict-k{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); font-weight:600; }
+  .tax-verdict b{ font-size:var(--fs-2xl); font-family:var(--font-num); font-variant-numeric:tabular-nums; }
+  .tax-verdict-people{ color:var(--ink-soft); font-size:var(--fs-sm); }
   .tax-hero{ margin-bottom:10px; }
   .tax-hero-label{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); font-weight:600; }
   .tax-hero-value{ font-family:"Inter", system-ui, sans-serif; font-weight:600; font-size:var(--fs-3xl); line-height:1.1; letter-spacing:-0.01em; font-variant-numeric: tabular-nums; color: var(--brass-strong); }

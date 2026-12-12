@@ -4,6 +4,7 @@ import { scenarioModeName, scenarioDeltas, scenarioVerdict } from "../calc/scena
 import { verdictProvenance } from "../calc/provenance.js";
 import { whyButtonHtml } from "./provenance.js";
 import { askPipButtonHtml } from "./askpip.js";
+import { glanceFoldHtml } from "./glancefold.js";
 import { rankQueue, QUEUE_RANK } from "../calc/todayqueue.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
 import { budgetInboxSummary } from "./budgetsplit.js";
@@ -381,20 +382,32 @@ export function homeSummaryHtml(today, opts){
     (nwEmpty ? '' : whyButtonHtml("networth", "Net worth", "home-glance-why")) +
   '</nav>';
 
-  // V4 slice 1: verdict first (glance), then the queue and what's next (act), then
-  // everything that was here — net worth, where you stand, the month — as the
-  // understand/control layer below. Nothing was removed; it moved down.
-  return (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
-    verdictCardHtml(verdict, verdictWhy, modeInfo) +
-    '<div class="home-grid home-grid-queue">' + needsCard + whatsNextCardHtml(today, bills) + '</div>' +
-    // A household with nothing in it has nothing to glance at: its cards below say what to enter, each with where.
-    // The hero and Where you stand side by side on a wide screen (dashboard.css .home-top), stacked on a phone.
+  // V4 slice 1: verdict first (glance), then the queue and what's next (act).
+  // V4 declutter: everything below that — net worth, where you stand, the
+  // month, goals, reviews — folds behind headers stating their headline, so
+  // Today is the verdict and the queue until a tap asks for more. A balance
+  // warning stays out of the fold: it's a warning, not detail. An empty
+  // household's getting-started cards stay unfolded for the same reason.
+  var standingBody =
     '<div class="home-top">' + (opts.glance === false || (nwEmpty && monthEmpty) ? '' : glance) +
     (opts.standing === false || (nwEmpty && monthEmpty) ? '' : standingCardHtml(todos, monthEmpty ? null
       : { left: r.incomeReceived === 0 && r.income.length ? null : saved, spent: r.spent, planned: r.plannedSpend, payStillToCome: r.payStillToCome, label: mp === "this month" ? "this month" : "in " + r.label })) + '</div>' +
+    '<div class="home-grid">' + monthCard + nwCard + '</div>';
+  var goalsBody = goalsStripHtml(today) +
+    (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) +
+    (opts.week === false ? '' : weekCardHtml(today));
+  var below = (nwEmpty && monthEmpty)
+    ? standingBody + goalsBody
+    : glanceFoldHtml({ id: "todayStandingFold", title: "Where you stand",
+        summary: nwEmpty ? "" : "Net worth " + money(nw), body: standingBody }) +
+      (goalsBody ? glanceFoldHtml({ id: "todayGoalsFold", title: "Goals and reviews",
+        summary: (state.savingsGoals || []).length ? (state.savingsGoals || []).length + " goal" + ((state.savingsGoals || []).length === 1 ? "" : "s") : "",
+        body: goalsBody }) : "");
+  return (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
+    verdictCardHtml(verdict, verdictWhy, modeInfo) +
+    '<div class="home-grid home-grid-queue">' + needsCard + whatsNextCardHtml(today, bills) + '</div>' +
     (opts.lowBalance === false ? '' : cashShortfallCardHtml(today) || lowBalanceCardHtml(today)) +
-    '<div class="home-grid">' + monthCard + nwCard + '</div>' +
-    goalsStripHtml(today) + (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) + (opts.week === false ? '' : weekCardHtml(today));
+    below;
 }
 
 // #396: once a household year has finished with something logged in it, a card that opens Reports → Year in review —

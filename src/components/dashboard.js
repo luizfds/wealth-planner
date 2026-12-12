@@ -22,6 +22,7 @@ import { MONTH_NAMES } from "../constants.js";
 import { observationDates, categorySeries, trimUntracked, contributionsVsGrowth } from "../calc/history.js";
 import { fmtCurrency0, fmtCompact, fmtPercent1, fmtRunway, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
+import { glanceFoldHtml } from "./glancefold.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { renderLineChart } from "../lib/charts.js";
 import { proposeHouseholdBudget } from "../calc/budgetfromhistory.js";
@@ -157,10 +158,15 @@ export function renderCards(){
             '<div class="card-sub">' + fmtCurrency0.format(t.netYearly) + ' / year net savings' + (t.oneOffYearly > 0.5 ? ', incl. ' + fmtCurrency0.format(t.oneOffYearly) + ' bonuses' : '') + '</div>' +
           '</div>' +
           (fundingShort ? '<p class="card-funding down">Funding incomplete · ' + fmtCurrency0.format(t.draw.short) + ' short<br><small>Projection assumes this gap is funded.</small></p>' : '') +
-          '<div class="card-bar-track"><div class="card-bar-fill' + (t.rate < 0 ? " neg" : "") + '" style="width:' + Math.min(100, Math.abs(t.rate) / maxAbsRate * 100) + '%"></div></div>' +
-          '<div class="card-stats"><span>Savings rate</span><b>' + fmtPercent1.format(t.rate) + '</b></div>' +
-          '<div class="card-stats"><span>Home cost / mo</span><b>' + fmtCurrency0.format(t.homeMonthly) + '</b></div>' +
-          scenarioSturdinessHtml(scenario, t) +
+          // V4 declutter: rate/home/sturdiness fold under the savings headline;
+          // Edit and the scenario-mode switch stay in the open.
+          glanceFoldHtml({ id: "scenarioDetailFold-" + scenario.replace(/[^A-Za-z0-9_-]+/g, "-"),
+            title: "Detail", level: 3, className: "is-inner",
+            summary: fmtPercent1.format(t.rate) + " saved · home " + fmtCurrency0.format(t.homeMonthly) + "/mo",
+            body: '<div class="card-bar-track"><div class="card-bar-fill' + (t.rate < 0 ? " neg" : "") + '" style="width:' + Math.min(100, Math.abs(t.rate) / maxAbsRate * 100) + '%"></div></div>' +
+            '<div class="card-stats"><span>Savings rate</span><b>' + fmtPercent1.format(t.rate) + '</b></div>' +
+            '<div class="card-stats"><span>Home cost / mo</span><b>' + fmtCurrency0.format(t.homeMonthly) + '</b></div>' +
+            scenarioSturdinessHtml(scenario, t) }) +
           // Item 257: what it changes in a month's spending, opening the breakdown on its page.
           (!isBaseline && baseT && Math.abs(t.expensesMonthly - baseT.expensesMonthly) >= 1 ? '<button type="button" class="card-diff-link" data-edit-scenario="' + escapeAttr(scenario) + '" data-sc-open-diff>' +
             (t.expensesMonthly >= baseT.expensesMonthly ? 'Costs ' + fmtCurrency0.format(t.expensesMonthly - baseT.expensesMonthly) + '/mo more than today' : 'Costs ' + fmtCurrency0.format(baseT.expensesMonthly - t.expensesMonthly) + '/mo less than today') + ' →</button>' : '') +

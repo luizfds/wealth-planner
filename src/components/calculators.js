@@ -26,6 +26,7 @@ import { fmtCurrency0, fmtCurrency2, fmtPercent1, localDateStr } from "../lib/fo
 import { escapeAttr } from "../lib/html.js";
 import { formatMoney, switchHtml } from "../lib/field.js";
 import { whyButtonHtml } from "./provenance.js";
+import { glanceFoldHtml } from "./glancefold.js";
 
 function money(n){ return n == null ? "—" : (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Number(n) || 0)); }
 function money2(n){ return n == null ? "—" : (n < 0 ? "−" : "") + fmtCurrency2.format(Math.abs(Number(n) || 0)); }
@@ -300,10 +301,40 @@ export function calculatorDecision(tool){
   }
   return { goal: null, scenario: null };
 }
+// The result in one figure, for the folded card's header — the same figures
+// calcOutHtml renders, so header and card can't disagree.
+export function calcSummaryText(tool){
+  var q = calcQ[tool];
+  if(tool === "sd"){
+    if(q.price == null && q.state !== "Other") return "";
+    var sd = stampDutyFigures(q.state, q.price, q.fhb === "yes");
+    return money(sd.duty == null ? Number(q.manualDuty) || 0 : sd.duty);
+  }
+  if(tool === "lmi"){
+    if(q.price == null || q.deposit == null) return "";
+    var l = lmiFigures(q.price, q.deposit);
+    return l.lmi > 0 ? money(l.lmi) : "None";
+  }
+  if(tool === "rep"){
+    if(q.loan == null || q.rate == null || q.term == null) return "";
+    return fmtCurrency2.format(repaymentFigures(q.loan, q.rate, q.term, q.type).monthly) + "/mo";
+  }
+  if(tool === "bp"){
+    if(q.income == null || q.living == null) return "";
+    return money(borrowingModel().result.maxLoan);
+  }
+  return "";
+}
+// V4 declutter: each calculator is a glance fold stating its result; borrowing
+// power (the headline sum) leads and starts open, the rest fold. The seeded
+// fields, sources and decision buttons inside are slice 5's, unchanged.
 function card(tool, title, fields, help){
-  return '<section class="cq-card"><h3>' + title + '</h3><div class="cq-fields">' + fields.join("") +
+  var body = '<div class="cq-fields">' + fields.join("") +
     '</div><div class="cq-out" data-cq-out="' + tool + '" aria-live="polite">' + calcOutHtml(tool) + '</div>' +
-    (help ? '<p class="cq-help">' + help + '</p>' : '') + '</section>';
+    (help ? '<p class="cq-help">' + help + '</p>' : '');
+  return glanceFoldHtml({ id: "calcFold-" + tool, title: title, level: 3,
+    className: "cq-card", open: tool === "bp",
+    summary: calcSummaryText(tool), summaryAttrs: 'data-cq-summary="' + tool + '"', body: body });
 }
 export function calcToolsHtml(){
   seedCalculators();
@@ -311,6 +342,15 @@ export function calcToolsHtml(){
   return (mode ? '<p class="cq-mode-note">Seeded from ' + escapeAttr(mode) +
       ' (what-if) — edits here change the calculator, not the scenario or your household.</p>' : '') +
     '<div class="cq-grid">' +
+    card("bp", "What a lender might lend", [field("bp.income", "Take-home a month", "money"),
+      field("bp.living", "Living costs a month", "money"),
+      field("bp.other", "Other repayments a month", "money"),
+      field("bp.adults", "Adults", "select", { options: [["1", "One"], ["2", "Two"]] }),
+      field("bp.dependants", "Dependants (saved to your household)", "number", { step: 1 }),
+      field("bp.rate", "Interest %", "number", { step: 0.05 }), field("bp.term", "Years", "number", { step: 1 }),
+      '<div class="cq-field cq-field-wide"><span class="cq-buffer"><span>Buffer</span><b>' +
+        SERVICE_BUFFER.toFixed(1) + '%</b></span><span class="cq-source">lender standard · added to the rate when assessed</span></div>'],
+      "Starts from your household's take-home (investment rent at 80%, as lenders count it) and budget (loan lines left out), plus the investment property's running costs, with its loan repayments in Other repayments. Assessed at the rate plus 3 points, and at the higher of your living costs and a benchmark like lenders' for the household (an estimate, not their tables); take rent out of living costs if buying would end it.") +
     card("sd", "Stamp duty", [field("sd.state", "State", "select", { options: PURCHASE_STATE_CODES }),
       field("sd.price", "Price", "money"),
       field("sd.fhb", "First home buyer", "switch", { hidden: calcQ.sd.state === "Other" }),
@@ -322,15 +362,6 @@ export function calcToolsHtml(){
     card("rep", "Loan repayments", [field("rep.loan", "Loan", "money"),
       field("rep.rate", "Interest %", "number", { step: 0.05 }), field("rep.term", "Years", "number", { step: 1 }),
       field("rep.type", "Type", "select", { wide: true, options: [["PI", "Principal & interest"], ["IO", "Interest only"]] })]) +
-    card("bp", "What a lender might lend", [field("bp.income", "Take-home a month", "money"),
-      field("bp.living", "Living costs a month", "money"),
-      field("bp.other", "Other repayments a month", "money"),
-      field("bp.adults", "Adults", "select", { options: [["1", "One"], ["2", "Two"]] }),
-      field("bp.dependants", "Dependants (saved to your household)", "number", { step: 1 }),
-      field("bp.rate", "Interest %", "number", { step: 0.05 }), field("bp.term", "Years", "number", { step: 1 }),
-      '<div class="cq-field cq-field-wide"><span class="cq-buffer"><span>Buffer</span><b>' +
-        SERVICE_BUFFER.toFixed(1) + '%</b></span><span class="cq-source">lender standard · added to the rate when assessed</span></div>'],
-      "Starts from your household's take-home (investment rent at 80%, as lenders count it) and budget (loan lines left out), plus the investment property's running costs, with its loan repayments in Other repayments. Assessed at the rate plus 3 points, and at the higher of your living costs and a benchmark like lenders' for the household (an estimate, not their tables); take rent out of living costs if buying would end it.") +
     '</div>';
 }
 // The scenario section at the top of the page, when a scenario opened it. Its panels are drawn by

@@ -4,7 +4,14 @@ export function restoreFolds(root, mobileOnly){
   var narrow = window.matchMedia(phoneQuery).matches;
   root.querySelectorAll(mobileOnly ? "details[data-mobile-fold]" : "details[data-remember-fold]").forEach(function(el){
     var alwaysOpen = el.hasAttribute("data-mobile-fold") && !narrow;
-    try { el.open = alwaysOpen || localStorage.getItem(prefix + el.id) === "open"; } catch(e){ if(alwaysOpen) el.open = true; }
+    try {
+      var saved = localStorage.getItem(prefix + el.id);
+      // A remembered choice wins. With none, the markup's own default stands —
+      // except a mobile fold on a phone, whose open attribute is for the desktop
+      // layout (where its summary is hidden) and starts folded here.
+      el.open = alwaysOpen || saved === "open" ||
+        (saved == null && !el.hasAttribute("data-mobile-fold") && el.hasAttribute("open"));
+    } catch(e){ if(alwaysOpen) el.open = true; }
   });
 }
 export function wireFolds(){

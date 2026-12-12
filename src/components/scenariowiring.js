@@ -17,7 +17,7 @@ import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { commit, genId, state, onPendingWork, defaultHomeBlock, defaultPurchaseConfig, defaultInvestConfig } from "../state.js";
 import { readInput } from "../lib/validate.js";
-import { calcFor, calcQ, calcOutHtml, calcSourceHtml, resetCalculatorField, calculatorDecision, renderCalcTools } from "./calculators.js";
+import { calcFor, calcQ, calcOutHtml, calcSummaryText, calcSourceHtml, resetCalculatorField, calculatorDecision, renderCalcTools } from "./calculators.js";
 import { addSavingsGoal, removeSavingsGoal } from "../calc/savegoals.js";
 import { createScenarioInMode, deleteCreatedScenario, scenarioModeName, enterScenarioMode } from "../calc/scenariomode.js";
 import { goalOpen } from "./savegoals.js";
@@ -299,6 +299,8 @@ export function wireScenarioEditor(){
     if(path === "bp.dependants" && v != null){ state.dependants = Math.max(0, Math.floor(Number(v) || 0)); commit(["dependants"]); }
     var out = document.querySelector('[data-cq-out="' + parts[0] + '"]');
     if(out) out.innerHTML = calcOutHtml(parts[0]);
+    var foldSummary = document.querySelector('[data-cq-summary="' + parts[0] + '"]');
+    if(foldSummary) foldSummary.textContent = calcSummaryText(parts[0]);
     var source = document.querySelector('[data-cq-source="' + path + '"]');
     if(source) source.outerHTML = calcSourceHtml(path);
     if(parts[0] === "sd") syncSdCard();

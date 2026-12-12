@@ -12,7 +12,7 @@
 // Pure: the wiring hands in the household's lines, categories, accounts, income targets,
 // waiting bills and merchant history; this returns an answer-shaped object —
 //   { title, detail, rows, source?, proposal? }
-// proposal: { id, kind: "spend"|"income"|"bill"|"autopay"|"needsTarget", status:"pending",
+// proposal: { id, kind: "spend"|"income"|"bill"|"autopay"|"needsTarget"|"scenario", status:"pending",
 //             confirmLabel, doneLabel, source, …the exact fields the write needs }
 // or null when the text isn't an instruction at all (a question keeps its old path).
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
@@ -422,12 +422,44 @@ export function pipGoalAnswer(question, goals){
     rows: rows, source: { kind: "goals" } };
 }
 
+// "Save scenario called Buy in February" (V4 slice 4): a new what-if starting from
+// today, saved on Confirm and opened in scenario mode. The name is the person's own
+// words; a taken name declines rather than overwriting a scenario that exists.
+function scenarioProposal(raw, ctx){
+  var m = /^(?:save|create|add|start|make)\s+(?:a\s+|the\s+)?(?:new\s+)?scenario\b\s*(?:called|named)?\s*(.*)$/i.exec(raw.trim());
+  if(!m) return null;
+  var name = m[1].replace(/[.!?]+$/, "").trim();
+  if(!name)
+    return decline("What should the scenario be called?",
+      "Say it with a name — “Save scenario called Buy in February” — and I'll set it up for you to confirm.",
+      null, { kind: "scenarios" });
+  if(name.length > 60)
+    return decline("That name is too long", "Scenario names stop at 60 characters. Say it shorter and I'll set it up.");
+  var existing = ctx.scenarios || [];
+  if(existing.some(function(n){ return n.toLowerCase() === name.toLowerCase(); }))
+    return decline("There's already a scenario called " + name,
+      "I won't overwrite it. Pick another name, or open it from Plan → Scenarios.",
+      existing.map(function(n){ return { label: n, value: n === ctx.baseline ? "Current situation" : "Scenario" }; }),
+      { kind: "scenarios" });
+  return proposalAnswer(
+    "Save scenario “" + name + "”?",
+    "It starts from today with no changes, beside your household — never on it. Confirm saves it and opens it in scenario mode; Undo deletes it again.",
+    [{ label: "Scenario", value: name },
+     { label: "Starts from", value: ctx.baseline || "Today" },
+     { label: "Then", value: "Opens in scenario mode" }],
+    { id: nextId(), kind: "scenario", status: "pending", confirmLabel: "Save scenario",
+      name: name, source: { kind: "scenarios" } });
+}
+
 // The instruction reader. ctx: { today, lines, categories, accounts, incomeTargets,
-// bills, merchants, needsTarget }. Returns an answer object, or null for a question.
+// bills, merchants, needsTarget, scenarios, baseline }. Returns an answer object,
+// or null for a question.
 export function pipActionAnswer(question, ctx){
   var raw = String(question || "").trim();
   if(!raw || raw.charAt(0) === "/") return null;
   var text = fold(raw);
+  var scenario = scenarioProposal(raw, ctx);
+  if(scenario) return scenario;
   if(/^(set|change|make|move)\b/.test(text) && /\b(essentials|needs)\b/.test(text))
     return needsTargetProposal(text, ctx);
   if(/^(confirm|mark)\b/.test(text) && !/\$/.test(raw))

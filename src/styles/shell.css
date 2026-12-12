@@ -605,3 +605,22 @@ body:is([data-current-page="tax"], [data-current-page="reports"], [data-current-
 :is(.nav-item, .mobile-tab)[data-page="networth"]{ --own-wash: var(--tab-accounts-wash); --own-ink: var(--tab-accounts-ink); --own-icon: var(--tab-accounts-icon); }
 :is(.nav-item, .mobile-tab)[data-page="plan"]{ --own-wash: var(--tab-plan-wash); --own-ink: var(--tab-plan-ink); --own-icon: var(--tab-plan-icon); }
 :is(.nav-item, .mobile-tab):is([data-page="more"], [data-page="tax"], [data-page="reports"], [data-page="calc"], [data-page="settings"], [data-more-go]){ --own-wash: var(--tab-more-wash); --own-ink: var(--tab-more-ink); --own-icon: var(--tab-more-icon); }
+
+/* V4 slice 4: scenario mode — the violet frame and persistent bar. The frame is an
+   inset shadow, so entering the mode never moves a pixel of layout; the bar sits
+   between the topbar and the page, on every page, until Exit. */
+html[data-scenario-mode] body{ box-shadow: inset 0 0 0 3px var(--scenario-line); }
+#scenarioModeBar{ padding: 10px 28px 0; }
+#scenarioModeBar[hidden]{ display:none; }
+.scenario-mode-bar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  background:var(--scenario-wash); color:var(--scenario-ink);
+  border:1px solid var(--scenario-line); border-radius:var(--card-radius);
+  padding:8px 14px; font-size:var(--fs-md); }
+.scenario-mode-dot{ width:10px; height:10px; border-radius:50%; background:var(--scenario-line); flex:none; }
+.scenario-mode-text{ flex:1 1 auto; min-width:0; }
+.scenario-mode-text small{ opacity:.85; }
+.scenario-mode-edit, .scenario-mode-exit{ min-height:44px; padding:8px 14px; border-radius:999px;
+  border:1px solid var(--scenario-line); background:transparent; color:var(--scenario-ink);
+  font:inherit; font-weight:600; cursor:pointer; }
+.scenario-mode-exit{ background:var(--scenario-line); color:#fff; }
+@media (max-width: 880px){ #scenarioModeBar{ padding:10px 16px 0; } }

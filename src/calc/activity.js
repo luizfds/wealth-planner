@@ -22,7 +22,7 @@ var MAX_UNDO_ROW = 4000;            // a removed row bigger than this is logged 
 
 // Not the household's data: how this device shows it, the app's own bookkeeping, computed rows, and
 // the log itself.
-var SKIP = { activity: 1, savedAt: 1, savedBy: 1, savedByName: 1, activeScenario: 1, showAllPeriods: 1, uiMode: 1,
+var SKIP = { activity: 1, savedAt: 1, savedBy: 1, savedByName: 1, activeScenario: 1, scenarioMode: 1, showAllPeriods: 1, uiMode: 1,
   budgetGroupsCollapsed: 1, budgetGroupBy: 1, incomeCols: 1, expenseCols: 1, homeCols: 1, assetCols: 1, setupDismissed: 1,
   checksDismissed: 1, priceSheet: 1, fx: 1, benchmark: 1, projectionReference: 1, autoPrices: 1, lastBackupDate: 1,
   lastFolderBackup: 1, netWorthLog: 1, weekRecaps: 1, noticesDismissed: 1, dismissedBillOccurrences: 1, offsetPlanning: 1, firstRunDone: 1, firstRunSkipped: 1, rollover: 1, cashRate: 1, tidyOk: 1, receiptInbox: 1 };

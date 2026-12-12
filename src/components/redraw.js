@@ -63,6 +63,8 @@ import { renderTaxYear } from "./taxyear.js";
 import { renderTrim } from "./trim.js";
 import { renderTidy } from "./tidy.js";
 import { renderBudgetSplit } from "./budgetsplit.js";
+import { renderScenarioMode } from "./scenariomode.js";
+import { scenarioModeName } from "../calc/scenariomode.js";
 import { renderAdjust } from "./adjustplan.js";
 import { renderCashRatePanel } from "./cashrate.js";
 
@@ -108,13 +110,17 @@ function renderGlobalMetrics(){
   // v3.102.0: the household as it is (Current situation), not the scenario selected for a look —
   // picking a Buy scenario on Plan used to turn this headline, on every page, into a what-if.
   var cur = currentScenario();
-  var t = scenarioTotals(cur);
+  // V4 slice 4: in scenario mode the header's planned figure is the what-if's, and
+  // its tooltip says so; net worth is recorded balances, the same either way.
+  var mode = scenarioModeName();
+  var t = scenarioTotals(mode || cur);
   // v3.80.0: what a normal month leaves — bonuses arrive in their own month, not a twelfth a month.
   var m = t.regularNetMonthly != null ? t.regularNetMonthly : t.netMonthly;
   cashFlowEl.textContent = (m >= 0 ? "+" : "") + fmtCurrency0.format(m) + "/mo";
   cashFlowEl.classList.toggle("pos", m >= 0);
   cashFlowEl.classList.toggle("neg", m < 0);
-  var tip = "What a normal month leaves in " + cur + ".";
+  var tip = mode ? "What a normal month leaves in " + mode + " (what-if). Exit scenario mode for " + cur + "."
+    : "What a normal month leaves in " + cur + ".";
   if(t.oneOffYearly > 0.5) tip += " Plus " + fmtCurrency0.format(t.oneOffYearly) + " a year in bonuses, which land in their own month.";
   cashFlowEl.title = tip;
 }
@@ -217,6 +223,8 @@ function defineViews(){
   defineView("notifBadge", null, renderNotifBadge, ["*"], { later: true });
   defineView("periodButton", null, renderPeriodButton, ["yearBasis"]);
   defineView("homeSummary", ["dashboard"], renderHomeSummary, ["*"]);
+  // V4 slice 4: the mode bar, frame and delta cards — on every page, from anything.
+  defineView("scenarioMode", null, renderScenarioMode, ["*"]);
   defineView("reports", ["reports"], renderReports, ["*"]);
   defineView("checksBadge", null, renderChecksBadge, ["*"], { later: true });
   defineView("safekeeping", ["settings"], renderSafekeeping, ["*"]);

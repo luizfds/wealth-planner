@@ -1,4 +1,5 @@
 import { hasDraft, draftChanged } from "../calc/scenariodraft.js";
+import { scenarioModeName } from "../calc/scenariomode.js";
 import { state, persist } from "../state.js";
 import { setupProgress, shouldShowSetup } from "../lib/setup.js";
 import { firstRun } from "./firstrun.js";
@@ -167,6 +168,10 @@ export function renderCards(){
           ((state.scenarioNotes || {})[scenario] ? '<p class="card-note">' + escapeAttr(state.scenarioNotes[scenario]) + '</p>' : '') +
           (hasDraft(scenario) && draftChanged(scenario) ? '<span class="card-draft">Unsaved changes</span>' : '') +
           '<button type="button" class="card-edit-link" data-edit-scenario="' + escapeAttr(scenario) + '">' + (isBaseline && !(state.home[scenario] || []).length ? "Where you live today →" : hasDraft(scenario) && draftChanged(scenario) ? "Continue editing →" : "Edit this scenario →") + '</button>' +
+          // V4 slice 4: the what-if switch — view the whole app as this scenario, or exit back.
+          (!isBaseline ? '<button type="button" class="card-mode-toggle" data-scenario-mode-toggle="' + escapeAttr(scenario) +
+            '" aria-pressed="' + (scenarioModeName() === scenario ? "true" : "false") + '">' +
+            (scenarioModeName() === scenario ? "Viewing in scenario mode — Exit" : "View in scenario mode") + '</button>' : '') +
         '</div>' +
       '</div>'
     );

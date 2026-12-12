@@ -199,3 +199,20 @@ test("the Essentials target writes and restores through setNeedsTarget", () => {
   assert.equal(needsTargetPct(state), 50);
   assert.equal(setNeedsTarget(state, 150), false);
 });
+
+test("save scenario is a proposal with the person's own name, never an overwrite", () => {
+  const ctx = { today: "2026-12-12", lines: [], categories: [], accounts: [], incomeTargets: [],
+    bills: [], merchants: [], needsTarget: 50,
+    scenarios: ["Renting", "Buy a house"], baseline: "Renting" };
+  const r = pipActionAnswer("Save scenario called Buy in February", ctx);
+  assert.equal(r.proposal.kind, "scenario");
+  assert.equal(r.proposal.name, "Buy in February");
+  assert.equal(r.proposal.confirmLabel, "Save scenario");
+  assert.equal(r.proposal.status, "pending");
+  const taken = pipActionAnswer("Save scenario called buy a house", ctx);
+  assert.equal(taken.proposal, undefined);
+  assert.match(taken.title, /already a scenario/);
+  const unnamed = pipActionAnswer("Save scenario", ctx);
+  assert.equal(unnamed.proposal, undefined);
+  assert.match(unnamed.title, /called/);
+});

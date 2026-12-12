@@ -50,6 +50,7 @@ export function archiveScenario(st, name, today){
   if(st.scenarioNotes) delete st.scenarioNotes[name];
   discardDraft(name, st);
   if(st.activeScenario === name) st.activeScenario = st.baselineScenario || st.scenarios[0];
+  if(st.scenarioMode === name) st.scenarioMode = null;
   st.scenarioArchive = (st.scenarioArchive || []).concat([entry]);
   return entry;
 }

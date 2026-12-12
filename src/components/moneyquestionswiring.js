@@ -1,5 +1,7 @@
 import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
 import { state, commit, onStateReplaced } from "../state.js";
+import { scenarioModeName, scenarioModeCandidate, createScenarioInMode, deleteCreatedScenario } from "../calc/scenariomode.js";
+import { setScenarioMode } from "./scenariomode.js";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
@@ -28,7 +30,7 @@ import { wirePipCommandMenu } from "./pipcommandmenu.js";
 // V4 slice 3: an answer about a place carries the way there, in the mock-up's words.
 const SOURCE_LABELS = { transactions:"Show me transactions", budget:"Show me the budget", bills:"Show me bills",
   income:"Show me income", accounts:"Show me accounts", purchase:"Show me the purchase check",
-  goals:"Show me goals", settings:"Show me the setting" };
+  goals:"Show me goals", settings:"Show me the setting", scenarios:"Show me scenarios" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -67,6 +69,7 @@ const limitLabel = {
 };
 
 function openSource(source){
+  if(source.kind === "scenarioMode"){ setScenarioMode(source.name); return; }
   if(source.kind === "purchase") return openPurchaseCheck(source);
   if(source.kind === "transactions"){
     return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
@@ -74,6 +77,7 @@ function openSource(source){
   }
   if(source.kind === "accounts") return showPage("accounts");
   if(source.kind === "goals"){ showPage("plan"); return showPlanSubpage("goals", { replace:true }); }
+  if(source.kind === "scenarios"){ showPage("plan"); return showPlanSubpage("scenarios", { replace:true }); }
   if(source.kind === "settings"){ showPage("settings"); return showAccountsSubpage("preferences", { replace:true }); }
   if(source.month) applyPeriod(yearStartOf(householdYearBasis(),source.month),source.month);
   else if(source.kind === "bills") applyPeriod(null,"");
@@ -134,6 +138,7 @@ function pipActionContext(today, scenario){
   return { today:today, lines:budgetLineItems(scenario), categories:state.categories || [],
     accounts:state.accounts || [], incomeTargets:incomeTargets(),
     bills:pipWaitingBills(today, scenario), needsTarget:needsTargetPct(state),
+    scenarios:state.scenarios || [], baseline:state.baselineScenario || scenario,
     merchants:Object.keys(merchantLines).map(function(name){
       var best = Object.keys(merchantLines[name]).sort(function(a, b){
         return merchantLines[name][b] - merchantLines[name][a];
@@ -202,6 +207,17 @@ function executePipProposal(proposal, today, scenario){
         return true;
       } };
   }
+  if(proposal.kind === "scenario"){
+    if(!createScenarioInMode(proposal.name))
+      return { stale:"There's already a scenario called " + proposal.name + " now, so I haven't saved another." };
+    commit(["scenarios", "home", "purchase", "invest", "scenarioMode", "activeScenario"]);
+    return { message:"Saved “" + proposal.name + "” and opened it in scenario mode — Exit in the bar brings your household back.",
+      undo:function(){
+        if(!deleteCreatedScenario(proposal.name)) return false;
+        commit(["scenarios", "home", "purchase", "invest", "scenarioChanges", "scenarioMode", "activeScenario"]);
+        return true;
+      } };
+  }
   return { stale:"I don't know how to do that one yet, so nothing was written." };
 }
 
@@ -212,7 +228,8 @@ function openMoneyQuestions(opener, prefill){
   dialog.setAttribute("aria-labelledby","moneyQuestionsTitle");
   dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle"><span class="pip-avatar" aria-hidden="true"></span>Ask Pip</h2>' +
     '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask Pip">✕</button></div>' +
-    '<p class="money-questions-private">Questions and answers stay on this device. Spending answers use logged spending after refunds.</p>' +
+    '<p class="money-questions-private">Questions and answers stay on this device. Spending answers use logged spending after refunds.' +
+    (scenarioModeName() ? ' You\'re viewing ' + scenarioModeName() + ' (what-if) — answers about logged money are your real household figures, and say so.' : '') + '</p>' +
     '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0">' +
     '<p class="money-question-intro">Hi! What’s on your mind about your money?</p></div>' +
     '<div class="money-questions-model" hidden><button class="link-btn" type="button" data-pip-model>Enable local model</button><small role="status"></small></div>' +
@@ -374,6 +391,21 @@ function openMoneyQuestions(opener, prefill){
     const purchase = !slash && !action && !conversational ? purchaseCheckReply(question,today) : null;
     const budget = !slash && !action && !conversational && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
     const builtIn = action || conversational || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
+    // V4 slice 4: in scenario mode Pip says whose figures these are. Logged-spend
+    // and goal answers are the real household; a log/confirm proposal writes there
+    // too, and says so on the card before Confirm. Affordability and goal answers
+    // gain the way into the what-if when there is one to open.
+    const modeName = scenarioModeName();
+    if(builtIn && modeName){
+      if(builtIn.proposal && ["spend","income","bill","autopay"].indexOf(builtIn.proposal.kind) !== -1)
+        builtIn.detail += " You're viewing " + modeName + " (what-if) — this writes to your real household (" + scenario + "), not the scenario.";
+      else if(!builtIn.proposal)
+        builtIn.detail += " (Viewing " + modeName + " — these are " + scenario + " figures, your household as it is.)";
+    }
+    if(builtIn && !modeName && (purchase || budget || (action && action.source && action.source.kind === "goals"))){
+      const candidate = scenarioModeCandidate();
+      if(candidate) builtIn.scenarioMode = { name: candidate };
+    }
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
     const card = addExchange(question);
     input.value = "";
@@ -484,6 +516,17 @@ function openMoneyQuestions(opener, prefill){
       }
     }
     if(answer.proposal) renderProposal(card,{answer});
+    else if(answer.scenarioMode){
+      const open = append(card,"button","Open in scenario mode — " + answer.scenarioMode.name,"link-btn pip-show-me");
+      open.type = "button";
+      open.setAttribute("data-pip-scenario-mode", answer.scenarioMode.name);
+      open.addEventListener("click",()=>{ nextSource = { kind:"scenarioMode", name:answer.scenarioMode.name }; close(); });
+      if(answer.source){
+        const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn pip-show-me");
+        button.type = "button";
+        button.addEventListener("click",()=>{ nextSource = answer.source; close(); });
+      }
+    }
     else if(answer.source){
       const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn pip-show-me");
       button.type = "button";

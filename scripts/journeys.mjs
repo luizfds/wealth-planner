@@ -89,6 +89,8 @@
 //                 year (calendar too); a Home card once a year has finished, opened or put away; an empty household
 //   provenance  — V4 slice 2: "why this number?" sheets for the verdict, net worth, kept and Essentials;
 //                 used-in navigation, Escape, and Ask Pip arriving pre-filled
+//   scenariomode — V4 slice 4: enter a what-if from its Plan card, deltas on Today/Money/Tax/Plan,
+//                 an in-mode line edit that leaves the baseline untouched, Exit restores it exactly
 //   pipactions  — V4 slice 3: Pip with hands — Show me on an answer, a logged spend confirmed and
 //                 undone in the conversation, an ambiguous instruction declined, the Essentials
 //                 target set and restored, a waiting bill confirmed, Pip centre in the tab bar
@@ -538,6 +540,60 @@ const JOURNEYS = {
     }
     await page.keyboard.press('Escape');
     await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the Essentials sheet to close');
+  },
+
+  async scenariomode(page){
+    // V4 slice 4: scenario mode — bar, deltas, edit isolation, exit exact.
+    await quiet(page);
+    await go(page, 'dashboard');
+    const verdict = page.locator('[data-home-card="verdict"]');
+    const baselineHeadline = await verdict.locator('.home-verdict-head').innerText();
+    check(await page.locator('#scenarioModeBar').isHidden(), 'the mode bar shows out of mode');
+    check(await page.locator('.scenario-delta-card').count() === 0, 'delta cards show out of mode');
+    // Enter from the scenario's Plan card.
+    await go(page, 'plan', 'data-plan-sub', 'scenarios');
+    const toggle = page.locator('[data-scenario-mode-toggle="Buy a house"]');
+    check(await toggle.count() === 1, 'no what-if switch on the Buy a house card');
+    check((await toggle.boundingBox()).height >= 44, 'the what-if switch is under 44px');
+    await toggle.scrollIntoViewIfNeeded(); await toggle.click();
+    await waited(page, () => document.documentElement.hasAttribute('data-scenario-mode'), 'the violet frame');
+    check(/Viewing: Buy a house/.test(await page.locator('#scenarioModeBar').innerText()), 'the bar does not name the what-if');
+    check(await st(page, 'state.scenarioMode') === 'Buy a house', 'mode not saved');
+    // Plan delta, then Today: scenario verdict with the baseline under it.
+    check(/Cash lowest/.test(await page.locator('[data-scenario-delta="plan"] .scenario-delta-card').first().innerText()), 'no Plan delta');
+    await go(page, 'dashboard');
+    check(/viewing Buy a house/i.test(await verdict.innerText()), 'Today verdict is not labelled the what-if');
+    check((await verdict.innerText()).includes(baselineHeadline), 'the baseline verdict is not shown in mode');
+    check(/real household/i.test(await page.locator('[data-home-card="needs"]').innerText()), 'the queue is not labelled real in mode');
+    // Money delta + an in-mode edit that must not touch the baseline row.
+    await go(page, 'expenses', 'data-expenses-sub', 'budget');
+    const moneyCard = page.locator('[data-scenario-delta="money"] .scenario-delta-card');
+    check(/Money plan a month/.test(await moneyCard.innerText()) && /Essentials share/.test(await moneyCard.innerText()), 'no Money delta');
+    const lineId = await moneyCard.locator('[data-scenario-delta-line]').inputValue();
+    const amountBefore = await page.evaluate(id => import('/src/state.js').then(m => m.state.shared.find(l => l.id === id).amount), lineId);
+    await moneyCard.locator('[data-scenario-delta-amount]').fill(String(amountBefore + 100));
+    await moneyCard.locator('[data-scenario-delta-apply]').click();
+    await settle(page);
+    check(await page.evaluate(id => import('/src/state.js').then(m => m.state.shared.find(l => l.id === id).amount), lineId) === amountBefore,
+      'the in-mode edit touched the household row');
+    check(await page.evaluate(id => import('/src/state.js').then(m => (m.state.scenarioChanges['Buy a house'] || []).some(c => c.kind === 'amount' && c.rowId === id)), lineId),
+      'the in-mode edit did not land on the scenario');
+    // Tax delta.
+    await go(page, 'tax');
+    check(/At lodgement/.test(await page.locator('[data-scenario-delta="tax"] .scenario-delta-card').innerText()), 'no Tax delta');
+    // No sideways scroll in mode, phone or desktop.
+    for(const width of [320, 390, 1280]){
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'scenario mode overflows at ' + width);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Exit: baseline exactly as it was.
+    await page.locator('[data-scenario-mode-exit]').click();
+    await waited(page, () => !document.documentElement.hasAttribute('data-scenario-mode'), 'the frame to clear on exit');
+    check(await page.locator('#scenarioModeBar').isHidden(), 'the bar stays after exit');
+    await go(page, 'dashboard');
+    check(await verdict.locator('.home-verdict-head').innerText() === baselineHeadline, 'the baseline verdict did not come back exactly');
+    check(await page.locator('.scenario-delta-card').count() === 0, 'delta cards stay after exit');
   },
 
   async pipactions(page){

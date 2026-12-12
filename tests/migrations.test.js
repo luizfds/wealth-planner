@@ -693,3 +693,12 @@ test("step 65: keeps a saved shortfall reminder and defaults an older backup", (
   assert.equal(run(65,{shortfallPlan:{ ...plan, due:"2026-06-13" }}).shortfallPlan,null);
   assert.equal(run(65,{}).shortfallPlan,null);
 });
+
+test("step 66: scenario mode keeps only a real non-baseline scenario", () => {
+  const base = { scenarios:["Renting","Buy a house"], baselineScenario:"Renting" };
+  assert.equal(run(66,{ ...base, scenarioMode:"Buy a house" }).scenarioMode,"Buy a house");
+  assert.equal(run(66,{ ...base, scenarioMode:"Renting" }).scenarioMode,null);
+  assert.equal(run(66,{ ...base, scenarioMode:"Draft · Buy a house" }).scenarioMode,null);
+  assert.equal(run(66,{ ...base, scenarioMode:"Gone" }).scenarioMode,null);
+  assert.equal(run(66,{ ...base }).scenarioMode,null);
+});

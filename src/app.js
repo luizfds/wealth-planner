@@ -51,6 +51,7 @@ import { wireNavigation, wireSubpages, wirePullToRefresh, wirePeriod, wireShortc
 import { wireAdvice, wireBudgetHistory, wireTidy, wireBudgetSplit, wireAdjust } from "./components/budgettoolswiring.js";
 import { wireMoneyQuestions } from "./components/moneyquestionswiring.js";
 import { wireProvenance } from "./components/provenancewiring.js";
+import { wireScenarioMode } from "./components/scenariomode.js";
 import { wireDevicePasscode, wireSafekeeping, keepNetWorthHistory } from "./components/safekeepingwiring.js";
 import { wireStartupStorageRecovery, wireStorageWriteRecovery } from "./components/storagewiring.js";
 import { wireReports } from "./components/reportswiring.js";
@@ -233,6 +234,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireBudgetSplit();
   wireMoneyQuestions();
   wireProvenance();
+  wireScenarioMode();
   wireReceiptInbox();
   wireAdjust();
   wireTrades();

@@ -5,6 +5,7 @@ import { textDialog } from "../lib/dialogs.js";
 import { renderProjectionsWhenSeen } from "./projections.js";
 import { state, persist, defaultHomeBlock, defaultPurchaseConfig, defaultInvestConfig, deepClone, genId } from "../state.js";
 import { renameScenarioChanges, cloneScenarioChanges, deleteScenarioChanges, setLivesElsewhere, homeRowsFromBudget, livesElsewhere, effectiveChanges } from "../calc/scenariochanges.js";
+import { renameScenarioModePointer, clearScenarioModeIf } from "../calc/scenariomode.js";
 import { scenarioChangesHtml, todaysHomeHtml, todaysHomeMonthly } from "./scenariochanges.js";
 import { renderCompare } from "./compare.js";
 import { compareScenario } from "../calc/compare.js";
@@ -231,6 +232,7 @@ export function renameScenarioTo(oldName, name){
   delete state.invest[oldName];
   if(state.activeScenario === oldName) state.activeScenario = name;
   if(state.baselineScenario === oldName) state.baselineScenario = name;
+  renameScenarioModePointer(oldName, name);
   // Every list whose rows can carry a per-scenario override — shared expenses since v1, income
   // since v2.79.0. Miss one and a rename silently orphans its overrides: the map still holds the
   // old key, resolveSharedAmount stops finding it, and the row quietly reverts to its default
@@ -310,6 +312,7 @@ export function deleteScenario(name){
   discardDraft(name);
   if(state.scenarioNotes) delete state.scenarioNotes[name];
   if(state.activeScenario === name) state.activeScenario = state.scenarios[0];
+  clearScenarioModeIf(name);
   persist();
   refreshScenarioDependentViews();
   renderAssets();

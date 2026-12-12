@@ -17,7 +17,7 @@
 // to get the answer; a conflict with no choice keeps this device's.
 
 // Kept as this device has them: how it shows things, not what's in them.
-var DEVICE_KEYS = { activeScenario: 1, showAllPeriods: 1, uiMode: 1, budgetGroupsCollapsed: 1, budgetGroupBy: 1, incomeCols: 1, expenseCols: 1,
+var DEVICE_KEYS = { activeScenario: 1, scenarioMode: 1, showAllPeriods: 1, uiMode: 1, budgetGroupsCollapsed: 1, budgetGroupBy: 1, incomeCols: 1, expenseCols: 1,
   homeCols: 1, assetCols: 1, setupDismissed: 1, checksDismissed: 1, savedAt: 1, savedBy: 1, savedByName: 1 };
 // The app's own bookkeeping: rebuilt or refreshed by itself, so either side will do.
 var AUTO_KEYS = { priceSheet: 1, fx: 1, benchmark: 1, projectionReference: 1 };

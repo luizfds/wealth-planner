@@ -1,5 +1,6 @@
 import { homeTodoItems, attentionIconHtml, knowItems, canDismiss } from "../lib/attention.js";
 import { todayVerdict } from "../calc/todayverdict.js";
+import { scenarioModeName, scenarioDeltas, scenarioVerdict } from "../calc/scenariomode.js";
 import { verdictProvenance } from "../calc/provenance.js";
 import { whyButtonHtml } from "./provenance.js";
 import { askPipButtonHtml } from "./askpip.js";
@@ -121,7 +122,9 @@ function todoAttrs(n){
 // Today opens with a verdict, then one ranked Needs-you queue over the existing
 // attention sources, then what's dated next. Everything that was on Today stays
 // below as the understand/control layer. The verdict's rules are calc/todayverdict.js;
-// the queue's order is calc/todayqueue.js. Today stays on the baseline scenario (T-5).
+// the queue's order is calc/todayqueue.js. Out of scenario mode Today is the baseline
+// (T-5); in mode (V4 slice 4) the verdict is the scenario's, labelled, with the
+// baseline verdict beside it — and Needs you stays the real household, said so.
 function nextPaydays(today, withinDays){
   var out = [];
   (state.income || []).forEach(function(line){
@@ -182,13 +185,14 @@ export function verdictProvenanceInputs(today){
     .sort(function(a, b){ return a.date.localeCompare(b.date); });
   return verdictInputs(today, bills, purchaseBills, false);
 }
-export function verdictCardHtml(verdict, showWhy){
+export function verdictCardHtml(verdict, showWhy, mode){
   // Ask Pip beside Why: the question Pip can already answer about this verdict —
   // the bills behind a warning, the month behind a clear run — pre-filled, unsent.
   var ask = verdict.tone === "good" ? "How much did I spend this month?" : "What bills are due soon?";
   return '<section class="home-card home-verdict is-' + verdict.tone + '" data-home-card="verdict" aria-label="Today\'s verdict">' +
-    '<span class="home-k">Today</span><p class="home-verdict-head">' + escapeAttr(verdict.headline) + '</p>' +
+    '<span class="home-k">Today' + (mode ? ' · viewing ' + escapeAttr(mode.scenario) : '') + '</span><p class="home-verdict-head">' + escapeAttr(verdict.headline) + '</p>' +
     '<p class="home-note">' + escapeAttr(verdict.detail) + '</p>' +
+    (mode ? '<p class="home-note home-verdict-baseline">' + escapeAttr(mode.baseline) + ' (your household): ' + escapeAttr(mode.baselineHeadline) + '</p>' : '') +
     '<div class="home-verdict-actions">' +
     (showWhy ? whyButtonHtml("verdict", "Today's verdict", "home-verdict-why") : '') +
     askPipButtonHtml(ask, "today's verdict") + '</div></section>';
@@ -331,12 +335,25 @@ export function homeSummaryHtml(today, opts){
   var vInputs = verdictInputs(today, bills, purchaseBills, nwEmpty && monthEmpty);
   var verdict = opts.verdict || todayVerdict(vInputs);
   var verdictWhy = !!verdictProvenance({ verdict: verdict, inputs: vInputs });
+  // V4 slice 4: in scenario mode the verdict is the what-if's — what a month leaves
+  // and where cash gets to there — with the household's own verdict under it. The
+  // queue, the month and the glance stay the real household, labelled below.
+  var modeName = scenarioModeName(), modeInfo = null;
+  if(modeName && !opts.verdict){
+    var deltas = scenarioDeltas(today);
+    var scenVerdict = scenarioVerdict(deltas);
+    if(scenVerdict){
+      modeInfo = { scenario: modeName, baseline: deltas.baseline, baselineHeadline: verdict.headline };
+      verdict = scenVerdict;
+      verdictWhy = true;
+    }
+  }
   // The follow-up review (November 2026): the card is tinted only for a bill that's overdue — money late is the one thing
   // that can't wait. An urgent to-do wears its own red mark (.home-todo-btn.bad); one item no longer turns the whole
   // card red, and a count alone is the badge's to say.
   var needsTone = soon.some(b => b.days < 0) || purchaseBills.some(b => b.severity === "bad") ? " attn-bad" : "";
   var shownTodos = Math.min(purchaseBills.length, HOME_TODO_MAX) + Math.min(auto.length, HOME_TODO_MAX) + Math.min(todos.length, HOME_TODO_MAX);
-  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><div class="home-needs-head"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</h2>' +
+  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><div class="home-needs-head"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + (modeInfo ? ' <span class="home-k-sub">your real household — unchanged by the what-if</span>' : '') + '</h2>' +
     askPipButtonHtml("What bills are due this week?", "what needs you") + '</div>' +
     (queueRows.length ? '<ul class="home-list home-queue">' + queueRows.join("") + '</ul>'
       : emptyStateHtml("Nothing needs you." + (verdict.until ? " You're fine until " + shortDate(verdict.until, today) + "." : " You're up to date."),
@@ -368,7 +385,7 @@ export function homeSummaryHtml(today, opts){
   // everything that was here — net worth, where you stand, the month — as the
   // understand/control layer below. Nothing was removed; it moved down.
   return (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
-    verdictCardHtml(verdict, verdictWhy) +
+    verdictCardHtml(verdict, verdictWhy, modeInfo) +
     '<div class="home-grid home-grid-queue">' + needsCard + whatsNextCardHtml(today, bills) + '</div>' +
     // A household with nothing in it has nothing to glance at: its cards below say what to enter, each with where.
     // The hero and Where you stand side by side on a wide screen (dashboard.css .home-top), stacked on a phone.

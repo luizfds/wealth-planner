@@ -3744,3 +3744,32 @@ test("ask Pip button: context question, named, escaped", async () => {
   assert.match(html, />Ask Pip<\/button>/);
   assert.ok(!html.includes("<b>"), "a label is text");
 });
+
+test("scenario mode bar and delta cards render in mode, nothing out of it", async () => {
+  const { setState, migrateState } = await import("../src/state.js");
+  const { demoHousehold } = await import("../src/calc/demo.js");
+  const { enterScenarioMode, exitScenarioMode } = await import("../src/calc/scenariomode.js");
+  const { scenarioModeBarHtml, scenarioDeltaHtml } = await import("../src/components/scenariomode.js");
+  const keep = state;
+  try {
+    setState(migrateState(demoHousehold("2026-12-12")));
+    assert.equal(scenarioModeBarHtml(), "");
+    assert.equal(scenarioDeltaHtml("money", "2026-12-12"), "");
+    enterScenarioMode("Buy a house");
+    const bar = scenarioModeBarHtml();
+    assert.match(bar, /Viewing: <b>Buy a house<\/b>/);
+    assert.match(bar, /data-scenario-mode-exit/);
+    for (const surface of ["money", "tax", "plan", "accounts"]) {
+      const html = scenarioDeltaHtml(surface, "2026-12-12");
+      assert.match(html, /Renting → Buy a house/, surface);
+      assert.doesNotMatch(html, /NaN|undefined/, surface);
+    }
+    assert.match(scenarioDeltaHtml("money", "2026-12-12"), /Essentials share/);
+    assert.match(scenarioDeltaHtml("money", "2026-12-12"), /data-scenario-delta-apply/);
+    assert.match(scenarioDeltaHtml("tax", "2026-12-12"), /At lodgement/);
+    assert.match(scenarioDeltaHtml("plan", "2026-12-12"), /Cash lowest/);
+    assert.match(scenarioDeltaHtml("accounts", "2026-12-12"), /Net worth in 10 years/);
+    exitScenarioMode();
+    assert.equal(scenarioDeltaHtml("plan", "2026-12-12"), "");
+  } finally { setState(keep); }
+});

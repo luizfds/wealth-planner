@@ -261,6 +261,8 @@
       </div>
     </header>
 
+    <!-- V4 slice 4: scenario mode's persistent bar — hidden out of mode, on every page in it. -->
+    <div id="scenarioModeBar" hidden></div>
     <main class="app-content" id="appContent">
   <section class="storage-conflict empty-state-scroll-target" id="storageWriteRecovery" hidden tabindex="-1" aria-labelledby="storageWriteTitle">
     <b id="storageWriteTitle" role="alert"></b>
@@ -386,6 +388,7 @@
             </summary>
             <div class="ledger-body">
               <p class="ledger-note help" style="margin-left:0">Estimated Australian resident income tax, Medicare levy, and concessional super — a full year at the rates shown, computed from any Income rows marked "Gross". Which twelve months that year is comes from Accounts &rarr; Preferences. A person appears here the moment one of their rows is marked Gross; their details (date of birth, HELP, caps) live on Settings → People. Covers HELP/HECS, the Medicare levy surcharge, work-related deductions, dividends and franking, capital gains and property depreciation. Still an estimate — rates are indexed annually, Division 293 and surcharge income are approximated, and each capital gain is discounted on its own holding period rather than netted against losses first. Confirm real figures with your accountant.</p>
+              <div data-scenario-delta="tax"></div>
               <div id="taxSuperBody"></div>
             </div>
           </details>
@@ -473,6 +476,7 @@
         </div>
         <div class="ledgers">
           <!-- November 2026: one answer first — what's left for Lifestyle, the pace, what needs tidying, what's due, the pots. -->
+          <div data-scenario-delta="money"></div>
           <section class="bh-wrap" id="budgetSplitCard" tabindex="-1" aria-label="This month's budget">
             <div id="budgetSplitBody"></div>
           </section>
@@ -965,6 +969,7 @@
 
       <section class="app-page" id="page-networth" hidden>
         <p class="page-intro help">Everything you own and owe in one list, with your net worth at the top. Open any of it for its history and detail, and Manage from there to update a balance, holdings or a property.</p>
+        <div data-scenario-delta="accounts"></div>
         <div id="netWorthBody" class="nw-page"></div>
         <!-- #413: what Investments → Summary held that the list doesn't say — the mix, and how net worth and its shape
              have moved (what buying would do is on Plan → Scenarios). The repeated totals went with it. Folded, so the list leads. -->
@@ -1049,6 +1054,7 @@
           <button type="button" class="subnav-item" data-plan-sub="retirement" data-level="advanced">Retirement</button>
         </div>
         <div class="plan-subpage" id="planSub-goals" hidden>
+          <div data-scenario-delta="plan"></div>
           <div id="cashDecision"></div>
           <div class="page-intro-row"><p class="page-intro help">What you're saving toward — a safety net, the things on the list, a purchase, and the point where work becomes optional.</p></div>
           <div class="ledgers">
@@ -1089,6 +1095,7 @@
           <div class="panel retire-fire" id="firePanel"></div>
         </div>
         <div class="plan-subpage" id="planSub-scenarios">
+        <div data-scenario-delta="plan"></div>
         <div class="page-intro-row"><p class="page-intro help">Each scenario is your current situation with a list of changes — a purchase, a move, a pay rise. Open one to edit it, pick the one to plan against, or compare them side by side.</p></div>
         <!-- Pictures before words: every scenario's normal month of savings on one scale, before the cards. -->
         <div class="sc-compare" id="scenarioSavingsStrip" hidden></div>

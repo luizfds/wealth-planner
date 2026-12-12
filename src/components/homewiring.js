@@ -40,6 +40,9 @@ function onScenarioControlClick(e){
   // More specific controls first — data-rename/data-delete/data-edit-scenario2 all live
   // *inside* the now-clickable .home-block-head (data-collapse-toggle), so that catch-all has
   // to be checked last or it would swallow clicks meant for the buttons nested inside it.
+  // V4 slice 4: the what-if switch is handled in scenariomode.js; opening the mode
+  // is not also a vote to select the card.
+  if(e.target.closest("[data-scenario-mode-toggle]")) return true;
   var renameBtn = e.target.closest("[data-rename]");
   if(renameBtn){ renameScenario(renameBtn.getAttribute("data-rename")); return true; }
   var cloneBtn = e.target.closest("[data-clone]");

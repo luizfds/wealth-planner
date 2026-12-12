@@ -55,7 +55,8 @@ export function netWorthProvenance(inp){
     usedIn: [{ label: "Today", go: "dashboard" }, { label: "Accounts", go: "networth" },
       { label: "Reports", go: "reports/review" }, { label: "Plan", go: "plan/projections" }],
     pipQuestion: "Why is our net worth " + money(total) + "?",
-    note: "Estimates for values due a fresh recording aren't included — Accounts shows that figure separately." };
+    note: "Estimates for values due a fresh recording aren't included — Accounts shows that figure separately." +
+      (inp.modeName ? " You're viewing " + inp.modeName + " (what-if): today's recorded net worth is the same there — a scenario changes the future, not what you own today." : "") };
 }
 
 // Kept: the Year in review reconciliation (calc/reconcile.js) — money in, less spending by
@@ -87,7 +88,8 @@ export function keptProvenance(inp){
   if(r.missing && r.missing.balances && r.missing.balances.length)
     missing.push("some balances weren't recorded near the start or end of the year");
   return { key: "kept", title: "Kept in " + w.label, value: r2(r.kept), display: money(r.kept),
-    asOf: w.label + " · " + fmtDate(w.start, { year: true }) + " – " + fmtDate(w.end, { year: true }) +
+    asOf: (inp.modeName ? "Your household as it was — kept is history, so " + inp.modeName + " doesn't change it · " : "") +
+      w.label + " · " + fmtDate(w.start, { year: true }) + " – " + fmtDate(w.end, { year: true }) +
       (missing.length ? " · incomplete: " + missing.join("; ") : ""),
     rows: rows,
     usedIn: [{ label: "Reports", go: "reports/review" }, { label: "Tax", go: "tax" },
@@ -117,13 +119,19 @@ export function essentialsProvenance(inp){
     { label: "Your target", note: "The household setting, in Settings → Preferences", value: r.target / 100,
       display: (Math.round(r.target * 10) / 10) + "%", source: "calculated" }
   ];
+  if(inp.baselineResult && inp.baselineResult.share != null)
+    rows.push({ label: "Essentials share in " + (inp.baselineName || "your household"), value: inp.baselineResult.share,
+      display: fmtPercent1.format(inp.baselineResult.share), source: "calculated",
+      note: "The household as it is, for comparison" });
   if(r.state === "met") rows.push({ label: "Take-home it would take", value: r2(r.required),
     display: money(r.required) + "/mo", source: "calculated", note: "Already there — no more take-home needed" });
   else if(r.more > 0) rows.push({ label: "Take-home it would take", value: r2(r.required),
     display: money(r.required) + "/mo", source: "calculated",
     note: money(r.more) + "/mo more than today (" + fmtPercent1.format(r.increase) + " above today's take-home)" });
-  return { key: "essentials", title: "Essentials share", value: r.share, display: fmtPercent1.format(r.share),
-    asOf: "A normal month as planned today · not a record of what was spent", rows: rows,
+  return { key: "essentials", title: "Essentials share" + (inp.scenarioName ? " in " + inp.scenarioName : ""),
+    value: r.share, display: fmtPercent1.format(r.share),
+    asOf: (inp.scenarioName ? "A normal month in " + inp.scenarioName + " (what-if) · not a record of what was spent"
+      : "A normal month as planned today · not a record of what was spent"), rows: rows,
     usedIn: [{ label: "Settings", go: "settings/preferences" }, { label: "Money", go: "expenses/budget" },
       { label: "Plan", go: "plan/scenarios" }],
     pipQuestion: "Why are Essentials " + fmtPercent1.format(r.share) + " of our take-home?",
@@ -200,4 +208,34 @@ export function verdictProvenance(inp){
     pipQuestion: fine ? "Why are we fine until payday on " + fmtDate(v.nextPay.date) + "?"
       : "Why does " + f.account + " dip to " + money(f.lowest.balance) + "?",
     note: "Projected from the recorded balance, scheduled bills and pay, and commitments — a forecast, not a record. Logging pay or a bill moves it." };
+}
+
+// Today's verdict in scenario mode (V4 slice 4): the what-if's month and cash low
+// point, baseline beside each — from the same delta objects Today and the delta
+// cards render (calc/scenariomode.js), so the sheet can't part from the verdict.
+export function scenarioVerdictProvenance(inp){
+  inp = inp || {};
+  var d = inp.deltas, verdict = inp.verdict;
+  if(!d || !verdict) return null;
+  var rows = [
+    { label: "Money plan a month in " + d.baseline, value: r2(d.month.planBase), display: money(d.month.planBase) + "/mo", source: "calculated" },
+    { label: "Money plan a month in " + d.scenario, value: r2(d.month.planScen), display: money(d.month.planScen) + "/mo", source: "calculated" },
+    { label: "A month leaves in " + d.scenario, value: r2(d.month.leavesScen), display: money(d.month.leavesScen) + "/mo",
+      source: "calculated", total: true, note: "After tax, a normal month — " + money(d.month.leavesBase) + "/mo in " + d.baseline },
+    { label: "Cash lowest in " + d.baseline, value: r2(d.plan.cashLowestBase), display: money(d.plan.cashLowestBase), source: "estimated" },
+    { label: "Cash lowest in " + d.scenario, value: r2(d.plan.cashLowestScen), display: money(d.plan.cashLowestScen), source: "estimated",
+      note: d.plan.cashLowestScen < 0 ? "Cash runs out on the projection" : "Still fine on the projection" }
+  ];
+  if(d.essentials.shareBase != null && d.essentials.shareScen != null)
+    rows.push({ label: "Essentials share", value: d.essentials.shareScen,
+      display: fmtPercent1.format(d.essentials.shareBase) + " → " + fmtPercent1.format(d.essentials.shareScen),
+      source: "calculated", note: d.baseline + " → " + d.scenario + ", of take-home" });
+  return { key: "verdict", title: "Today in " + d.scenario, value: r2(d.month.leavesScen),
+    display: money(d.month.leavesScen) + "/mo",
+    asOf: "Viewing " + d.scenario + " (what-if) · " + d.baseline + " is still your household",
+    rows: rows,
+    usedIn: [{ label: "Today", go: "dashboard" }, { label: "Money", go: "expenses/budget" },
+      { label: "Plan", go: "plan/scenarios" }],
+    pipQuestion: "What would a month look like in " + d.scenario + "?",
+    note: "Worked out from the same figures as the delta cards on Money and Plan. Exit scenario mode for the household's own verdict." };
 }

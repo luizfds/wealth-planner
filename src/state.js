@@ -97,6 +97,9 @@ export function normalizeShareAsset(a){
 export function defaultState(){
   return {
     activeScenario: "Current situation",
+    // V4 slice 4: the scenario being viewed as a what-if across the whole app, or null
+    // for the household as it is. This device's view, like activeScenario.
+    scenarioMode: null,
     scenarios: ["Current situation"],
     baselineScenario: "Current situation",
     income: [],
@@ -1253,6 +1256,14 @@ export var MIGRATION_STEPS = [
   } },
   { n: 65, name: "saved cash shortfall reminder", run: function(s){
     if(!validShortfallPlan(s.shortfallPlan)) s.shortfallPlan = null;
+  } },
+  { n: 66, name: "scenario mode being viewed", run: function(s){
+    // V4 slice 4: a what-if being viewed across the app. Only a real, non-baseline
+    // scenario can be viewed; anything else (a draft, a deleted name, the baseline
+    // itself) is no mode at all.
+    var name = s.scenarioMode;
+    if(typeof name !== "string" || !Array.isArray(s.scenarios) || s.scenarios.indexOf(name) === -1 ||
+       name === s.baselineScenario || name.indexOf("Draft · ") === 0) s.scenarioMode = null;
   } }
 ];
 

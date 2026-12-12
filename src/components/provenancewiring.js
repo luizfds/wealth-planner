@@ -8,7 +8,8 @@
 import { state } from "../state.js";
 import { localDateStr } from "../lib/format.js";
 import { pushActiveOverlay, requestCloseActiveOverlay, overlayOpen } from "../lib/overlaystack.js";
-import { netWorthProvenance, keptProvenance, essentialsProvenance, verdictProvenance } from "../calc/provenance.js";
+import { netWorthProvenance, keptProvenance, essentialsProvenance, verdictProvenance, scenarioVerdictProvenance } from "../calc/provenance.js";
+import { scenarioModeName, scenarioDeltas, scenarioVerdict } from "../calc/scenariomode.js";
 import { netWorthList } from "../calc/networthlist.js";
 import { toAudAmount, totalNetWorthValue, scenarioBudgetComposition, currentScenario } from "../calc/engine.js";
 import { loggedSinceRecorded } from "../calc/accounts.js";
@@ -44,7 +45,7 @@ function recordedDates(){
 export function provenanceModel(key, today){
   today = today || localDateStr();
   if(key === "networth")
-    return netWorthProvenance({ today: today, total: totalNetWorthValue(),
+    return netWorthProvenance({ today: today, modeName: scenarioModeName(), total: totalNetWorthValue(),
       list: netWorthList(state, toAudAmount, loggedSinceRecorded(today).byRecord),
       recordedDates: recordedDates() });
   if(key === "kept"){
@@ -52,12 +53,19 @@ export function provenanceModel(key, today){
     // same classOf and budget lines, as the Year in review on screen.
     var opts = reportOpts(today);
     var yr = reviewYear(today, state.yearBasis, opts.yearWin);
-    return keptProvenance({ window: yr.w, today: today,
+    return keptProvenance({ window: yr.w, today: today, modeName: scenarioModeName(),
       reconcile: reconcileYear(yr.w, { today: today, classOf: opts.classOf, budgetLines: opts.budgetLines }) });
   }
-  if(key === "essentials")
-    return essentialsProvenance({ result: needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state)) });
+  if(key === "essentials"){
+    // In scenario mode the share explained is the what-if's, baseline alongside.
+    var mode = scenarioModeName();
+    return essentialsProvenance({ scenarioName: mode, baselineName: currentScenario(),
+      result: needsTargetFor(scenarioBudgetComposition(mode || currentScenario()), needsTargetPct(state)),
+      baselineResult: mode ? needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state)) : null });
+  }
   if(key === "verdict"){
+    var deltas = scenarioDeltas(today);
+    if(deltas) return scenarioVerdictProvenance({ deltas: deltas, verdict: scenarioVerdict(deltas) });
     var inputs = verdictProvenanceInputs(today);
     return verdictProvenance({ verdict: todayVerdict(inputs), inputs: inputs });
   }

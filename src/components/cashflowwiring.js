@@ -32,8 +32,8 @@ import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
 import { loggableBudgetLineItems, budgetLineItems, transactionCategoryOptionsHtml } from "./expenses-lines.js";
-import { openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
-import { openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogPropertyTarget, quickLogContextText, quickLog, quickLogTripHtml } from "./expenses-quicklog.js";
+import { openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, confirmSingleBillPayment, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
+import { openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, withQuickLogSession, quickLogPropertyTarget, quickLogContextText, quickLog, quickLogTripHtml } from "./expenses-quicklog.js";
 import { canSplitQuickLog, quickLogSplitStatus, quickLogSplitLines, quickLogMerchantSuggestion, patchQuickLogSuggestion } from "./expenses-quicklog.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { closeScenarioOverridePanel, renderScenarioOverridePanel, setScenarioOverride, resetScenarioOverride, copyScenarioAmountToAll } from "./expenses-budget.js";
@@ -482,16 +482,18 @@ function afterAutoPay(){ commit(["autoPayments", "transfers"]); }
 function answerAndUndo(p, answer, said){
   var before = p.ap.amount;
   var r = answerAutoPay(state, p.id, p.date, answer, genId);
-  if(!r) return;
+  if(!r) return null;
   var savedAmount = p.ap.amount, savedAnswer = p.ap.answers[p.date];
   afterAutoPay();
-  showUndoToast(said, function(){
+  var undo = function(){
     var latest = state.autoPayments.find(ap => ap.id === p.id);
     if(latest?.answers?.[p.date] !== savedAnswer) return;
     answerAutoPay(state, p.id, p.date, { undo: true });
     if(answer.keep && latest.amount === savedAmount) latest.amount = before;
     afterAutoPay();
-  });
+  };
+  if(said) showUndoToast(said, undo);
+  return undo;
 }
 
 export function openAutoPayConfirmation(id, date, opener){
@@ -535,6 +537,46 @@ export function openAutoPayConfirmation(id, date, opener){
   dialog.querySelector("[data-ap-cancel]").focus();
 }
 
+// ---------------- Pip with hands (V4 slice 3) ----------------
+// The writes behind Pip's proposal cards. Each one is the sheet's own path with the
+// DOM left out — the proposal card has already shown the exact figures and taken the
+// confirming tap — so a Pip-logged spend lands in Transactions, Money's totals and
+// Today's verdict exactly as a sheet-logged one, and Undo is the normal delete.
+export function logSpendFromPip(p){
+  var t = withQuickLogSession(p.lineId, function(){
+    return submitQuickLog(p.amount, p.note || "", p.date, p.category || "", false);
+  });
+  if(!t) return null;
+  if(p.account && t.account !== p.account) setRowAccount(t, "account", p.account);
+  if(t.forProperty) commit(["transactions", "purchases", "accounts", "assets", "properties", "debts"]);
+  refreshAfterLedgerChange("shared");
+  renderTransactions();
+  renderActualVsPlannedPanel();
+  if(t.project || t.trip || t.tripNo) renderTrips();
+  return t;
+}
+export function logReceivedFromPip(p){
+  var rec = logIncomeReceived({ target: p.target, amount: p.amount, date: p.date, what: p.note || "", account: p.account || "" });
+  if(!rec) return null;
+  afterReceivedChange();
+  return rec;
+}
+export function undoReceivedFromPip(id){
+  deleteIncomeReceived(id);
+  afterReceivedChange();
+}
+export function confirmBillFromPip(p){
+  var t = confirmSingleBillPayment({ lineId: p.lineId, due: p.due, amount: p.amount, paidOn: p.paidOn, account: p.account });
+  if(!t) return null;
+  commit(["transactions"]);
+  return t;
+}
+export function confirmAutoPayFromPip(id, date){
+  var p = dueAutoPays(state, localDateStr()).find(function(x){ return x.id === id && x.date === date; });
+  if(!p) return null;
+  var undo = answerAndUndo(p, { paid: true }, null);
+  return undo ? { undo: undo } : null;
+}
 export function wireOverrides(){  document.getElementById("scenarioOverrideRoot").addEventListener("click", function(e){
     if(e.target.closest("[data-override-close]") || e.target === e.target.closest("[data-override-backdrop]")){
       closeScenarioOverridePanel();

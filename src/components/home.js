@@ -2,6 +2,7 @@ import { homeTodoItems, attentionIconHtml, knowItems, canDismiss } from "../lib/
 import { todayVerdict } from "../calc/todayverdict.js";
 import { verdictProvenance } from "../calc/provenance.js";
 import { whyButtonHtml } from "./provenance.js";
+import { askPipButtonHtml } from "./askpip.js";
 import { rankQueue, QUEUE_RANK } from "../calc/todayqueue.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
 import { budgetInboxSummary } from "./budgetsplit.js";
@@ -182,10 +183,15 @@ export function verdictProvenanceInputs(today){
   return verdictInputs(today, bills, purchaseBills, false);
 }
 export function verdictCardHtml(verdict, showWhy){
+  // Ask Pip beside Why: the question Pip can already answer about this verdict —
+  // the bills behind a warning, the month behind a clear run — pre-filled, unsent.
+  var ask = verdict.tone === "good" ? "How much did I spend this month?" : "What bills are due soon?";
   return '<section class="home-card home-verdict is-' + verdict.tone + '" data-home-card="verdict" aria-label="Today\'s verdict">' +
     '<span class="home-k">Today</span><p class="home-verdict-head">' + escapeAttr(verdict.headline) + '</p>' +
     '<p class="home-note">' + escapeAttr(verdict.detail) + '</p>' +
-    (showWhy ? whyButtonHtml("verdict", "Today's verdict", "home-verdict-why") : '') + '</section>';
+    '<div class="home-verdict-actions">' +
+    (showWhy ? whyButtonHtml("verdict", "Today's verdict", "home-verdict-why") : '') +
+    askPipButtonHtml(ask, "today's verdict") + '</div></section>';
 }
 // A worth-knowing row: the observation, a way to where it's about, and its dismiss
 // where it has one (the same data-notice-dismiss the bell and Insights use).
@@ -330,7 +336,8 @@ export function homeSummaryHtml(today, opts){
   // card red, and a count alone is the badge's to say.
   var needsTone = soon.some(b => b.days < 0) || purchaseBills.some(b => b.severity === "bad") ? " attn-bad" : "";
   var shownTodos = Math.min(purchaseBills.length, HOME_TODO_MAX) + Math.min(auto.length, HOME_TODO_MAX) + Math.min(todos.length, HOME_TODO_MAX);
-  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</h2>' +
+  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><div class="home-needs-head"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</h2>' +
+    askPipButtonHtml("What bills are due this week?", "what needs you") + '</div>' +
     (queueRows.length ? '<ul class="home-list home-queue">' + queueRows.join("") + '</ul>'
       : emptyStateHtml("Nothing needs you." + (verdict.until ? " You're fine until " + shortDate(verdict.until, today) + "." : " You're up to date."),
           { done: true, className: "home-note" })) +

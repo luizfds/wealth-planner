@@ -2751,3 +2751,21 @@
 .prov-note{ margin:0 0 14px; font-size:var(--fs-sm); line-height:1.5; color:var(--ink-soft); overflow-wrap:anywhere; }
 .prov-actions{ display:flex; }
 .prov-actions .btn{ flex:1 1 auto; min-height:44px; }
+
+/* ---------------- Pip with hands (V4 slice 3) ---------------- */
+/* The proposal card inside an answer: exact figures above (the answer's rows), one
+   Confirm tap, then Undo and Show me. Buttons keep the 44px target. */
+.pip-proposal{ margin-top:10px; }
+.pip-proposal-status{ margin:0; font-size:var(--fs-sm); font-weight:600; color:var(--ink); }
+.pip-proposal-status:empty{ display:none; }
+.pip-proposal-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
+.pip-proposal-actions .btn{ min-height:44px; }
+.pip-show-me{ display:inline-flex; align-items:center; min-height:44px; padding:6px 2px; }
+/* "Ask about this": the same quiet pill as Why?, beside the figure it is about. */
+.ask-pip-btn{ display:inline-flex; align-items:center; gap:2px; min-height:44px; min-width:44px;
+  padding:6px 10px; margin:0; background:none; border:1px solid var(--border); border-radius:100px;
+  font:inherit; font-size:var(--fs-sm); font-weight:600; color:var(--brass-strong); cursor:pointer; }
+.ask-pip-btn:hover{ border-color:var(--brass); }
+.ask-pip-btn:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+.nw-ask-pip{ flex:none; }
+@media (max-width:480px){ .nw-group li{ gap:8px; } .nw-ask-pip{ padding:6px 8px; } }

@@ -33,7 +33,7 @@ export function pipConversationReply(question, source){
     return { detail:"I’m Pip, your Wealth Planner assistant. Ask me a question about your money or browse the commands to get started.", commands:true };
   }
   if(/^(what can you (do|help( me)? with)|what can i ask( you)?|how can you help( me)?|help)( pip)?$/.test(request)){
-    return { detail:"I can look up your spending, budgets, bills, income and account balances. Ask in your own words or browse the commands.", commands:true };
+    return { detail:"I can look up your spending, budgets, bills, income and account balances — and log a spend, confirm a bill or set your Essentials target when you ask, always for you to confirm first. Ask in your own words or browse the commands.", commands:true };
   }
   if(source && /^(show me( (those|that)( transactions| records)?)?|where did (that|those figures) come from|show (me )?(the )?(source|records|transactions))$/.test(text)){
     return { detail:"Here’s the view behind my last answer.", source };

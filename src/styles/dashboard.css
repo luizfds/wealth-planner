@@ -900,3 +900,10 @@
 .home-verdict-why{ align-self:flex-start; margin-top:2px; }
 .home-glance{ position:relative; }
 .home-glance-why{ position:absolute; right:14px; bottom:14px; z-index:1; margin-top:0; }
+
+/* V4 slice 3: Why? and Ask Pip share the verdict's action row; the queue's head
+   carries its Ask Pip at the right. */
+.home-verdict-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; }
+.home-verdict-actions .home-verdict-why{ margin-top:0; }
+.home-needs-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.home-needs-head .home-k{ margin:0; }

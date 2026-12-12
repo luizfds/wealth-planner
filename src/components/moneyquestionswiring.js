@@ -1,5 +1,5 @@
 import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
-import { state, onStateReplaced } from "../state.js";
+import { state, commit, onStateReplaced } from "../state.js";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../calc/moneyquestions.js";
 import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
@@ -10,13 +10,25 @@ import { createPipModel, interpretPipQuestion, isDeviceLossError, pipModelAvaila
 import { clearPipConversation, loadPipConversation, pipConversationFingerprint, savePipConversation } from "../lib/pipconversation.js";
 import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
-import { budgetLineItems } from "./expenses-lines.js";
-import { showExpensesSubpage, showPage } from "./nav.js";
+import { pipActionAnswer, pipGoalAnswer } from "../calc/pipactions.js";
+import { needsTargetPct, setNeedsTarget } from "../calc/needstarget.js";
+import { billsToConfirm, upcomingBills } from "../calc/bills.js";
+import { dueAutoPays } from "../calc/autopay.js";
+import { goalsOverview } from "../calc/savegoals.js";
+import { fmtCurrency2 } from "../lib/format.js";
+import { budgetLineItems, loggableBudgetLineItems } from "./expenses-lines.js";
+import { billPaymentDefaults } from "./expenses-bills.js";
+import { deleteTransaction } from "./expenses-transactions.js";
+import { logSpendFromPip, logReceivedFromPip, undoReceivedFromPip, confirmBillFromPip, confirmAutoPayFromPip } from "./cashflowwiring.js";
+import { showAccountsSubpage, showExpensesSubpage, showPage, showPlanSubpage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
 import { wirePipCommandMenu } from "./pipcommandmenu.js";
 
-const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check" };
+// V4 slice 3: an answer about a place carries the way there, in the mock-up's words.
+const SOURCE_LABELS = { transactions:"Show me transactions", budget:"Show me the budget", bills:"Show me bills",
+  income:"Show me income", accounts:"Show me accounts", purchase:"Show me the purchase check",
+  goals:"Show me goals", settings:"Show me the setting" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -61,6 +73,8 @@ function openSource(source){
       line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "", merchant:source.merchant || "" });
   }
   if(source.kind === "accounts") return showPage("accounts");
+  if(source.kind === "goals"){ showPage("plan"); return showPlanSubpage("goals", { replace:true }); }
+  if(source.kind === "settings"){ showPage("settings"); return showAccountsSubpage("preferences", { replace:true }); }
   if(source.month) applyPeriod(yearStartOf(householdYearBasis(),source.month),source.month);
   else if(source.kind === "bills") applyPeriod(null,"");
   showExpensesSubpage(source.kind);
@@ -78,6 +92,117 @@ onStateReplaced(() => {
 });
 function newConversation(){
   return { household:state, scenario:currentScenario(), messages:[], context:null, budgetContext:null, clarification:null, lastSource:null };
+}
+
+
+// ---------------- Pip with hands (V4 slice 3) ----------------
+// The household as the instruction parser sees it, gathered fresh at ask time and again
+// at confirm time — a proposal made before an edit elsewhere must not write against a
+// line, bill or target that has since moved.
+function pipWaitingBills(today, scenario){
+  var lines = loggableBudgetLineItems(scenario);
+  var byKey = {};
+  var add = function(b){
+    var key = b.id + ":" + b.due;
+    if(!byKey[key]) byKey[key] = b;
+  };
+  billsToConfirm(lines, state.transactions, today, state).forEach(function(b){
+    add({ kind:"bill", id:b.id, what:b.what, due:b.due, amount:b.amount, card:b.card || "" });
+  });
+  upcomingBills(budgetLineItems(scenario), state.transactions, today, 14, state)
+    .filter(function(b){ return b.days <= 7 && !b.card && !b.agent && !b.computed; })
+    .forEach(function(b){ add({ kind:"bill", id:b.id, what:b.what, due:b.due, amount:b.amount, card:"" }); });
+  var bills = Object.keys(byKey).map(function(key){
+    var b = byKey[key];
+    var item = lines.find(function(l){ return l.id === b.id; });
+    var defaults = item ? billPaymentDefaults(item, b.due, today) : { account:"", paidOn:b.due };
+    return { kind:"bill", id:b.id, what:b.what, due:b.due, amount:b.amount,
+      paidOn:defaults.paidOn, account:b.card || defaults.account };
+  });
+  dueAutoPays(state, today).forEach(function(p){
+    bills.push({ kind:"autopay", id:p.id, what:p.what, due:p.date, amount:p.amount, from:p.from, to:p.to });
+  });
+  return bills.sort(function(a, b){ return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
+}
+function pipActionContext(today, scenario){
+  var merchantLines = {};
+  (state.transactions || []).forEach(function(t){
+    if(!t || !t.what || !t.linkedExpenseId) return;
+    var entry = merchantLines[t.what] || (merchantLines[t.what] = {});
+    entry[t.linkedExpenseId] = (entry[t.linkedExpenseId] || 0) + 1;
+  });
+  return { today:today, lines:budgetLineItems(scenario), categories:state.categories || [],
+    accounts:state.accounts || [], incomeTargets:incomeTargets(),
+    bills:pipWaitingBills(today, scenario), needsTarget:needsTargetPct(state),
+    merchants:Object.keys(merchantLines).map(function(name){
+      var best = Object.keys(merchantLines[name]).sort(function(a, b){
+        return merchantLines[name][b] - merchantLines[name][a];
+      })[0];
+      return { name:name, lineId:best };
+    }) };
+}
+// Undo closures for proposals confirmed this session, by proposal id. They are never
+// saved with the conversation: after a reload a done card says what happened, and the
+// record itself is undone where it lives (Transactions, Income, the setting).
+const pipUndoers = new Map();
+function deleteLoggedTransaction(id){
+  var idx = (state.transactions || []).findIndex(function(t){ return t.id === id; });
+  if(idx === -1) return false;
+  deleteTransaction(idx);
+  return !(state.transactions || []).some(function(t){ return t.id === id; });
+}
+// Runs one confirmed proposal through the sheet's own write path. Returns
+// { message, undo } or { stale } when the household moved under the proposal.
+function executePipProposal(proposal, today, scenario){
+  var ctx = pipActionContext(today, scenario);
+  if(proposal.kind === "spend"){
+    if(proposal.lineId && !ctx.lines.some(function(l){ return l.id === proposal.lineId && !l.computed; }))
+      return { stale:"That budget line isn't there any more, so I haven't logged anything. Ask me again and I'll set it up against what's there now." };
+    var t = logSpendFromPip(proposal);
+    if(!t) return { stale:"That couldn't be logged, so nothing was written." };
+    return { message:"Logged " + fmtCurrency2.format(proposal.amount) +
+        (proposal.lineName ? " to " + proposal.lineName : " as a one-off") + ".",
+      undo:function(){ return deleteLoggedTransaction(t.id); } };
+  }
+  if(proposal.kind === "income"){
+    if(!ctx.incomeTargets.some(function(t){ return t.key === proposal.target; }))
+      return { stale:"That income line isn't there any more, so I haven't logged anything." };
+    var rec = logReceivedFromPip(proposal);
+    if(!rec) return { stale:"That couldn't be logged, so nothing was written." };
+    return { message:"Logged " + fmtCurrency2.format(proposal.amount) + " received — " + proposal.targetLabel + ".",
+      undo:function(){ undoReceivedFromPip(rec.id); return true; } };
+  }
+  if(proposal.kind === "bill"){
+    var still = ctx.bills.some(function(b){
+      return b.kind === "bill" && b.id === proposal.lineId && b.due === proposal.due && b.amount === proposal.amount;
+    });
+    if(!still) return { stale:"That bill isn't waiting any more — it may already be logged — so I haven't logged it again." };
+    var bt = confirmBillFromPip(proposal);
+    if(!bt) return { stale:"That couldn't be logged, so nothing was written." };
+    return { message:"Logged " + proposal.what + " as paid — " + fmtCurrency2.format(proposal.amount) + ".",
+      undo:function(){ return deleteLoggedTransaction(bt.id); } };
+  }
+  if(proposal.kind === "autopay"){
+    var done = confirmAutoPayFromPip(proposal.autoPayId, proposal.date);
+    if(!done) return { stale:"That automatic payment isn't waiting any more, so I haven't recorded anything." };
+    return { message:"Recorded " + proposal.what + " as a transfer — " + fmtCurrency2.format(proposal.amount) + ".",
+      undo:function(){ done.undo(); return true; } };
+  }
+  if(proposal.kind === "needsTarget"){
+    if(needsTargetPct(state) !== proposal.from)
+      return { stale:"The Essentials target has changed since I set this up — it's " + needsTargetPct(state) +
+        "% now — so I haven't touched it. Ask me again with the share you want." };
+    if(!setNeedsTarget(state, proposal.to)) return { stale:"That share couldn't be saved, so nothing changed." };
+    commit(["needsTarget"]);
+    return { message:"Essentials target set to " + proposal.to + "%.",
+      undo:function(){
+        if(needsTargetPct(state) !== proposal.to) return false;
+        setNeedsTarget(state, proposal.from);
+        commit(["needsTarget"]);
+        return true;
+      } };
+  }
+  return { stale:"I don't know how to do that one yet, so nothing was written." };
 }
 
 function openMoneyQuestions(opener, prefill){
@@ -239,10 +364,16 @@ function openMoneyQuestions(opener, prefill){
     const today = localDateStr();
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
-    const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
-    const purchase = !slash && !conversational ? purchaseCheckReply(question,today) : null;
-    const budget = !slash && !conversational && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
-    const builtIn = conversational || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
+    // V4 slice 3: an instruction ("Log $42.50 groceries", "Confirm the water bill") is
+    // read deterministically into a proposal before anything else — never by a model,
+    // and nothing writes until its Confirm is tapped. A goal question is answered from
+    // the same goalStatus figures Plan → Goals shows.
+    const action = !slash ? (pipActionAnswer(question,pipActionContext(today,scenario)) ||
+      pipGoalAnswer(question,goalsOverview(today).goals)) : null;
+    const conversational = slash || action ? null : pipConversationReply(question,thread.lastSource);
+    const purchase = !slash && !action && !conversational ? purchaseCheckReply(question,today) : null;
+    const budget = !slash && !action && !conversational && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
+    const builtIn = action || conversational || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
     const card = addExchange(question);
     input.value = "";
@@ -307,7 +438,9 @@ function openMoneyQuestions(opener, prefill){
       working.remove();
     }
     testDetail?.("Last answer",answerDetail || answerMethod);
-    if(!conversational){
+    if(action){
+      // An instruction doesn't move the question thread's context.
+    } else if(!conversational){
       thread.budgetContext = budget?.budgetContext || null;
       thread.clarification = answer.clarification || null;
       if(!thread.clarification){
@@ -350,8 +483,9 @@ function openMoneyQuestions(opener, prefill){
         append(item,"dd",row.value);
       }
     }
-    if(answer.source){
-      const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn");
+    if(answer.proposal) renderProposal(card,{answer});
+    else if(answer.source){
+      const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn pip-show-me");
       button.type = "button";
       button.addEventListener("click",()=>{ nextSource = answer.source; close(); });
     }
@@ -360,6 +494,71 @@ function openMoneyQuestions(opener, prefill){
       button.type = "button";
       button.addEventListener("click",()=>{ menu.show(); input.focus({preventScroll:true}); });
     }
+  }
+
+  // A proposal card: the exact figures, one Confirm tap, then Undo and Show me.
+  // The proposal's status rides in the saved conversation; its Undo closure doesn't
+  // (pipUndoers), so a restored done card reports what happened without offering an
+  // undo it can't honour.
+  function renderProposal(card,turn){
+    const proposal = turn.answer.proposal;
+    const box = append(card,"div",null,"pip-proposal");
+    const status = append(box,"p",null,"pip-proposal-status");
+    status.setAttribute("role","status");
+    const actions = append(box,"div",null,"pip-proposal-actions");
+    const save = ()=>{
+      if(conversation.household===state && conversation.scenario===currentScenario())
+        savePipConversation(pipSessionStore,conversation,pipConversationFingerprint(state,conversation.scenario));
+    };
+    const button = (label,className,attrs)=>{
+      const b = append(actions,"button",label,className);
+      b.type = "button";
+      for(const key of Object.keys(attrs || {})) b.setAttribute(key,attrs[key]);
+      return b;
+    };
+    function paint(){
+      actions.innerHTML = "";
+      if(proposal.status === "pending"){
+        status.textContent = "";
+        const confirm = button(proposal.confirmLabel || "Confirm","btn btn-primary",{"data-pip-action-confirm":""});
+        const cancel = button("Cancel","btn btn-ghost",{"data-pip-action-cancel":""});
+        confirm.addEventListener("click",()=>{
+          confirm.disabled = true; cancel.disabled = true;
+          const result = executePipProposal(proposal,localDateStr(),currentScenario());
+          if(result.stale){ proposal.status = "stale"; proposal.message = result.stale; }
+          else{
+            proposal.status = "done"; proposal.message = result.message;
+            pipUndoers.set(proposal.id,result.undo);
+          }
+          save(); paint();
+          log.scrollTop = log.scrollHeight;
+        });
+        cancel.addEventListener("click",()=>{
+          proposal.status = "cancelled";
+          proposal.message = "Cancelled — nothing was written.";
+          save(); paint();
+        });
+        return;
+      }
+      status.textContent = proposal.message || (proposal.status === "done" ? "Done." : "");
+      if(proposal.status === "done" && pipUndoers.has(proposal.id)){
+        const undo = button("Undo","btn btn-ghost",{"data-pip-action-undo":""});
+        undo.addEventListener("click",()=>{
+          const ok = pipUndoers.get(proposal.id)();
+          if(ok){
+            pipUndoers.delete(proposal.id);
+            proposal.status = "undone";
+            proposal.message = "Undone — taken back out.";
+          } else proposal.message = "That couldn't be undone from here — remove it where it lives.";
+          save(); paint();
+        });
+      }
+      if(proposal.status === "done" && proposal.source){
+        const show = button(SOURCE_LABELS[proposal.source.kind] || "Show me","link-btn pip-show-me",{"data-pip-action-show":""});
+        show.addEventListener("click",()=>{ nextSource = proposal.source; close(); });
+      }
+    }
+    paint();
   }
 
   for(const turn of conversation.messages) renderAnswer(addExchange(turn.question),turn);
@@ -394,4 +593,15 @@ export function openPipWithQuestion(opener, question){
 export function wireMoneyQuestions(){
   const opener = document.getElementById("askPipBtn");
   opener.addEventListener("click",()=>openMoneyQuestions(opener));
+  // V4 slice 3: Pip in the tab bar, centre — the same dialog, from everywhere. It is
+  // not a page, so it never takes the active-tab mark; closing returns focus to it.
+  const tab = document.getElementById("pipTabBtn");
+  if(tab) tab.addEventListener("click",()=>openMoneyQuestions(tab));
+  // "Ask about this" on a card: the context rides in as a pre-filled, unsent question
+  // through the slice-2 seam.
+  document.addEventListener("click",event=>{
+    const btn = event.target.closest && event.target.closest("[data-ask-pip]");
+    if(!btn) return;
+    openPipWithQuestion(btn,btn.getAttribute("data-ask-pip") || "");
+  });
 }

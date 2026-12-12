@@ -89,6 +89,9 @@
 //                 year (calendar too); a Home card once a year has finished, opened or put away; an empty household
 //   provenance  — V4 slice 2: "why this number?" sheets for the verdict, net worth, kept and Essentials;
 //                 used-in navigation, Escape, and Ask Pip arriving pre-filled
+//   pipactions  — V4 slice 3: Pip with hands — Show me on an answer, a logged spend confirmed and
+//                 undone in the conversation, an ambiguous instruction declined, the Essentials
+//                 target set and restored, a waiting bill confirmed, Pip centre in the tab bar
 //   savingsoffset — #398: Year in review's savings account vs offset — asks for a cash account's rate, which is entered
 //                 on Investments → Cash (0–25%, blank allowed), then compares it with the loan's offset after tax
 //   nextyearplan — #399: Year in review's next year's plan — goals in priority order share one monthly surplus (the
@@ -535,6 +538,98 @@ const JOURNEYS = {
     }
     await page.keyboard.press('Escape');
     await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the Essentials sheet to close');
+  },
+
+  async pipactions(page){
+    // V4 slice 3: Pip proposes, the person confirms, Undo takes it back out.
+    await quiet(page);
+    await go(page, 'dashboard');
+    const tabs = await page.locator('.mobile-tab .mobile-tab-label').allInnerTexts();
+    check(tabs.join() === 'Today,Money,Pip,Accounts,Plan,More', 'the tab bar reads ' + tabs.join());
+    const dialog = page.getByRole('dialog', {name:'Ask Pip'});
+    const input = page.locator('#moneyQuestionInput');
+    const ask = async q => { await input.fill(q); await input.press('Enter'); await settle(page); };
+    const last = () => dialog.locator('.money-question-answer').last();
+    await page.locator('#pipTabBtn').click();
+    await input.waitFor();
+    // An answer about a list carries Show me, landing on the filtered list.
+    await ask('How much did I spend on groceries this month?');
+    await last().getByRole('button', {name:'Show me transactions', exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('#transactionsTable').getByText('$311.01').first().waitFor();
+    // Log a spend: proposal first, nothing written until Confirm.
+    await page.locator('#pipTabBtn').click();
+    await input.waitFor();
+    const spentBefore = await st(page, 'state.transactions.reduce((s,t)=>s+t.amount,0)');
+    await ask('Log $42.50 groceries');
+    check(/Log \$42\.50 to Groceries\?/.test(await last().innerText()), 'no spend proposal: ' + await last().innerText());
+    check(await st(page, 'state.transactions.reduce((s,t)=>s+t.amount,0)') === spentBefore, 'Pip logged before confirmation');
+    await last().locator('[data-pip-action-confirm]').click();
+    await settle(page);
+    check(/Logged \$42\.50 to Groceries/.test(await last().innerText()), 'the spend did not log: ' + await last().innerText());
+    check(Math.round((await st(page, 'state.transactions.reduce((s,t)=>s+t.amount,0)') - spentBefore) * 100) === 4250,
+      'the logged spend moved the total by other than $42.50');
+    await last().locator('[data-pip-action-show]').click();
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('#transactionsTable').getByText('$42.50').first().waitFor();
+    // Undo in the conversation takes it back out, to the cent.
+    await page.locator('#pipTabBtn').click();
+    await input.waitFor();
+    await dialog.locator('[data-pip-action-undo]').last().click();
+    await settle(page);
+    check(/Undone/.test(await dialog.innerText()), 'undo did not report');
+    check(Math.round((await st(page, 'state.transactions.reduce((s,t)=>s+t.amount,0)') - spentBefore) * 100) === 0,
+      'undo did not restore the total');
+    // An ambiguous instruction declines and offers no Confirm.
+    await ask('Log $50');
+    check(/What was it for\?/.test(await last().innerText()), 'ambiguous spend did not decline: ' + await last().innerText());
+    check(await last().locator('[data-pip-action-confirm]').count() === 0, 'an ambiguous spend offered Confirm');
+    // The Essentials target, set and restored.
+    await ask('Set Essentials to 45%');
+    await last().locator('[data-pip-action-confirm]').click();
+    await settle(page);
+    check(await st(page, 'state.needsTarget') === 45, 'Essentials target did not move');
+    await last().locator('[data-pip-action-undo]').click();
+    await settle(page);
+    check(await st(page, 'state.needsTarget') === 50, 'Essentials target did not restore');
+    // A bill Needs you is waiting on, confirmed from Pip and undone.
+    const txBefore = await st(page, 'state.transactions.length');
+    await ask('Confirm the internet bill');
+    check(/Confirm Internet is paid\?/.test(await last().innerText()), 'no bill proposal: ' + await last().innerText());
+    await last().locator('[data-pip-action-confirm]').click();
+    await settle(page);
+    check(await st(page, 'state.transactions.length') === txBefore + 1, 'the bill did not log');
+    await last().locator('[data-pip-action-undo]').click();
+    await settle(page);
+    check(await st(page, 'state.transactions.length') === txBefore, 'bill undo did not remove the payment');
+    // Income, logged and undone the same way — and never into spending.
+    const inBefore = await st(page, 'state.incomeLog.length');
+    await ask('Log $500 bonus');
+    check(/received/.test(await last().innerText()), 'no income proposal: ' + await last().innerText());
+    await last().locator('[data-pip-action-confirm]').click();
+    await settle(page);
+    check(await st(page, 'state.incomeLog.length') === inBefore + 1, 'the income did not log');
+    check(await st(page, 'state.transactions.length') === txBefore, 'income landed in spending');
+    await last().locator('[data-pip-action-undo]').click();
+    await settle(page);
+    check(await st(page, 'state.incomeLog.length') === inBefore, 'income undo did not remove it');
+    // A goal answer carries Show me to Plan → Goals.
+    await ask('How is my house deposit goal going?');
+    check(/House deposit/.test(await last().innerText()), 'no goal answer: ' + await last().innerText());
+    await last().getByRole('button', {name:'Show me goals', exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await waited(page, () => location.pathname === '/plan/goals', 'Plan goals via Show me');
+    await page.locator('#pipTabBtn').click();
+    await input.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    // Ask about this on the verdict arrives pre-filled and unsent.
+    await go(page, 'dashboard');
+    await page.locator('[data-home-card="verdict"] [data-ask-pip]').click();
+    await input.waitFor();
+    check((await input.inputValue()).length > 0, 'verdict Ask Pip arrived empty');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
   },
 
   async savingsoffset(page){
@@ -3867,7 +3962,7 @@ const JOURNEYS = {
       await page.waitForFunction(() => location.pathname === '/dashboard' && !document.getElementById('dashboardSub-overview').hidden);
       if(width < 900){
         const tabs = await page.locator('.mobile-tab .mobile-tab-label').allInnerTexts();
-        check(tabs.join() === 'Today,Money,Accounts,Plan,More', 'the tab bar reads ' + tabs.join());
+        check(tabs.join() === 'Today,Money,Pip,Accounts,Plan,More', 'the tab bar reads ' + tabs.join());
         await page.locator('.mobile-tab[data-page="more"]').click(); await page.waitForFunction(() => location.pathname === '/more');
         const rows = await page.locator('#moreList .more-item-label').allInnerTexts();
         check(rows.map(r => r.split('\n')[0].replace(/Lodge by.*/, '').trim()).join() === 'Tax,Reports,Calculators,Settings,Backup & sync', 'More lists ' + JSON.stringify(rows));
@@ -11374,7 +11469,7 @@ const JOURNEYS = {
     await opener.click();
     await dialog.getByText('$70.00 left · Lifestyle',{exact:true}).waitFor();
     await ask('How much did I spend on groceries last month?');
-    await dialog.locator('.money-question-answer').last().getByRole('button',{name:'See transactions',exact:true}).click();
+    await dialog.locator('.money-question-answer').last().getByRole('button',{name:'Show me transactions',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
     const table = page.locator('#transactionsTable');
     await table.getByText('Example Market',{exact:true}).waitFor();
@@ -11590,7 +11685,7 @@ const JOURNEYS = {
     await inclusion.getByText("$42.00",{exact:true}).waitFor();
     await ask("What if it’s $110?");
     await dialog.getByText("$18.00 left after the purchase · Eating out",{exact:true}).waitFor();
-    await inclusion.getByRole("button",{name:"See transactions"}).tap();
+    await inclusion.getByRole("button",{name:"Show me transactions"}).tap();
     await page.locator("#expensesSub-spending").waitFor();
     await page.locator("#transactionsTable").getByText("Friday’s takeaway",{exact:true}).first().waitFor();
 
@@ -11781,7 +11876,7 @@ const JOURNEYS = {
     await latest().getByText('Rent · 10 Dec 2026',{exact:true}).waitFor();
     await ask('How much did I get paid?');
     await latest().getByText(/Uses logged money received/).waitFor();
-    await latest().getByRole('button',{name:'See transactions',exact:true}).click();
+    await latest().getByRole('button',{name:'Show me transactions',exact:true}).click();
     await page.locator('#transactionsTable').getByRole('button',{name:/^Money in/}).and(page.locator('[aria-pressed=true]')).waitFor();
     // A slipped name still answers, a meal word names the closest line, and
     // two similar shops ask the user to choose before finishing the question.
@@ -11917,7 +12012,7 @@ const JOURNEYS = {
     await latest().getByText('No spending logged · Glimmer Café',{exact:true}).waitFor();
     await ask('Only on the credit card.');
     await latest().getByText('No spending logged · Glimmer Café · Credit Card',{exact:true}).waitFor();
-    await latest().getByRole('button',{name:'See transactions'}).click();
+    await latest().getByRole('button',{name:'Show me transactions'}).click();
     const table = page.locator('#transactionsTable');
     await table.getByRole('button',{name:/Remove filter Account: Credit Card/}).waitFor();
     await table.getByRole('button',{name:/Remove filter Merchant: glimmer cafe/i}).waitFor();
@@ -11935,7 +12030,7 @@ const JOURNEYS = {
     await opener.click();
     await ask('What did I shell out at Fern Grocer on the credit card on 2 November 2026?');
     await latest().getByText('$42.00 spent · Fern Grocer · Credit Card',{exact:true}).waitFor();
-    await latest().getByRole('button',{name:'See transactions'}).click();
+    await latest().getByRole('button',{name:'Show me transactions'}).click();
     await table.getByRole('button',{name:'Remove filter Merchant: Fern Grocer',exact:true}).waitFor();
     const exactRow = table.getByRole('button',{name:/^Fern Grocer One-off.*Credit Card/});
     await exactRow.waitFor();
@@ -11997,7 +12092,7 @@ const JOURNEYS = {
     const latest = ()=>dialog.locator('.money-question-answer').last();
     await ask('What about Monday?');
     await latest().getByText('Which Monday?',{exact:true}).waitFor();
-    check(!await latest().getByRole('button',{name:'See transactions'}).count(),'Pip answered before the date was resolved');
+    check(!await latest().getByRole('button',{name:'Show me transactions'}).count(),'Pip answered before the date was resolved');
     await ask('2026-11-02');
     await latest().getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
     await ask('What about this month?');
@@ -12007,7 +12102,7 @@ const JOURNEYS = {
     await latest().getByText(/Example Credit and Travel Card/).waitFor();
     await ask('Example Credit');
     await latest().getByText('$15.00 spent · Glimmer Café · Example Credit',{exact:true}).waitFor();
-    await latest().getByRole('button',{name:'See transactions'}).waitFor();
+    await latest().getByRole('button',{name:'Show me transactions'}).waitFor();
     await ask('What is the balance in Example Debit?');
     await dialog.getByText('$665.00',{exact:true}).waitFor();
     await ask('How much income did I receive this week?');
@@ -12018,7 +12113,7 @@ const JOURNEYS = {
     check(page.url()===planUrl && await page.locator('#planSub-scenarios').isVisible(),'opening Pip navigated away from Plan');
     check(!await dialog.getByRole('button',{name:'Enable local model'}).isVisible(),'an unsupported browser offered model setup');
     if(folder) await page.screenshot({path:path.join(folder,'pip-conversation-mobile.png'),style:'#toastWrap{visibility:hidden}'});
-    await evidence.getByRole('button',{name:'See transactions',exact:true}).click();
+    await evidence.getByRole('button',{name:'Show me transactions',exact:true}).click();
     await page.locator('#expensesSub-spending').waitFor();
     await page.locator('#transactionsTable .cf-in').getByText('+$200.00',{exact:true}).waitFor();
     check(!await page.locator('#transactionsTable').getByText('Glimmer Café',{exact:true}).count(),'Pip’s income link did not scope Money in');

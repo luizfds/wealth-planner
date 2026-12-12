@@ -10,6 +10,7 @@ import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { whyButtonHtml } from "./provenance.js";
+import { askPipButtonHtml } from "./askpip.js";
 import { MARKET_CURRENCY } from "../constants.js";
 
 // ---------------- Net worth (v3.129.0) ----------------
@@ -94,7 +95,10 @@ export function netWorthPageHtml(){
         '<small><span class="nw-wip">Buying</span> ' + escapeAttr(r.sub + (r.settles ? " · settles " + fmtDate(r.settles, { year: r.settles.slice(0, 4) !== today.slice(0, 4) }) : "")) + '</small></span>' +
         '<b>' + money(r.value) + '</b></li>';
       var record = !r.id ? escapeAttr(r.name) : g.key === "cash" ? cashRecordLink(r) : detailLinkHtml(r.kind, r.id, r.name);
-      return '<li><span class="nw-name">' + record + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span><b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
+      var ask = (g.key === "cash" || g.key === "debts")
+        ? askPipButtonHtml("What is the balance of " + r.name + "?", r.name, "nw-ask-pip")
+        : askPipButtonHtml("Show my account balances", r.name, "nw-ask-pip");
+      return '<li><span class="nw-name">' + record + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span>' + ask + '<b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
     }).join("") + '</ul>' + footHtml(g) + '</section>';
   }).join("") + "</div>" + hiddenPartsLineHtml();
 }

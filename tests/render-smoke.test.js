@@ -1148,7 +1148,7 @@ test("Today gives purchase bills their own actions and counts the bills beyond t
   ]};
   const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
   const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
-  assert.match(html, /home-needs attn-bad[^>]*><h2 class="home-k">Needs you <span class="home-count">5/);
+  assert.match(html, /home-needs attn-bad[^>]*><div class="home-needs-head"><h2 class="home-k">Needs you <span class="home-count">5/);
   // V4 slice 1: one ranked queue, no group headings — the overdue bill first, its action in place.
   assert.doesNotMatch(html, /Property purchase bills/);
   assert.match(html, /home-queue[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
@@ -1239,7 +1239,7 @@ test("V4 slice 1: Today opens with a verdict, one ranked queue, and what's next"
   var empty = homeSummaryHtml("2026-10-14", { netWorth: 105000, items: [], todos: [], know: false,
     verdict: { tone: "good", headline: "You're fine until payday on 15 Oct.", detail: "x", until: "2026-10-15" },
     inbox: { count: 0, titles: [], imports: 0, receipts: 0 } });
-  assert.match(empty, /Needs you<\/h2><p class="ledger-note empty-state home-note" data-empty="done">Nothing needs you\. You&#39;re fine until 15 Oct\.<\/p>/);
+  assert.match(empty, /Needs you<\/h2><button type="button" class="ask-pip-btn" data-ask-pip="What bills are due this week\?" aria-label="Ask Pip about what needs you">Ask Pip<\/button><\/div><p class="ledger-note empty-state home-note" data-empty="done">Nothing needs you\. You&#39;re fine until 15 Oct\.<\/p>/);
   state.transactions = keepTx;
 });
 
@@ -3731,4 +3731,16 @@ test("provenance sheet: figure, tagged rows, used-in chips, Ask Pip", async () =
   assert.match(why, /data-why="kept"/);
   assert.match(why, /aria-label="Why this number\? Kept &lt;b&gt;&quot;x&quot;&lt;\/b&gt;"/);
   assert.ok(!why.includes("<b>"), "a label is text");
+});
+
+// V4 slice 3: "Ask about this" — visible words, an accessible name saying about what,
+// the context question carried in data-ask-pip, user text escaped.
+test("ask Pip button: context question, named, escaped", async () => {
+  const { askPipButtonHtml } = await import("../src/components/askpip.js");
+  const html = askPipButtonHtml('How much is left for Groceries "x" this month?', 'Groceries <b>"x"</b>');
+  assert.match(html, /class="ask-pip-btn"/);
+  assert.match(html, /data-ask-pip="How much is left for Groceries &quot;x&quot; this month\?"/);
+  assert.match(html, /aria-label="Ask Pip about Groceries &lt;b&gt;&quot;x&quot;&lt;\/b&gt;"/);
+  assert.match(html, />Ask Pip<\/button>/);
+  assert.ok(!html.includes("<b>"), "a label is text");
 });

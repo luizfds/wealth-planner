@@ -100,6 +100,17 @@ export function openQuickLog(projectId, itemId, payment, receipt){
   }
 }
 
+// Pip's confirmed spend (V4 slice 3) writes through submitQuickLog itself — the same
+// builder the sheet uses, trip/event filing included — with a session of its own, so a
+// sheet left open underneath keeps its picks. The caller saves/refreshes exactly as
+// performQuickLog does.
+export function withQuickLogSession(linkedId, fn){
+  var prev = quickLog;
+  quickLog = { projectId: null, linkedId: linkedId || null, dateOpen: false, showAllChips: false,
+    chipFilter: "", sign: 1, refundOf: null, tripNo: null };
+  try { return fn(); } finally { quickLog = prev; }
+}
+
 export function closeQuickLog(){
   quickLog = null;
   var root = document.getElementById("quickLogRoot");

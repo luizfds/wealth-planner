@@ -125,16 +125,23 @@ export function openExpenseReview(entries){
 // from — logging a property's council rates was a hunt through Log spend's line picker (the owner, November 2026).
 
 // "Paid" on one bill (Today's Bills card, Money → Bills): the same panel for just that bill, with where it was paid
+// Where a bill payment lands when nobody says otherwise: the account it was last paid
+// from, else the line's own, else the everyday account; paid on its due date when that
+// has passed, else today. One place, so the Paid sheet and Pip's proposal (V4 slice 3)
+// offer the same payment.
+export function billPaymentDefaults(item, due, today){
+  today = today || localDateStr();
+  var last = state.transactions.filter(function(t){ return t.linkedExpenseId === item.id && t.account; }).sort(function(a, b){ return a.date < b.date ? 1 : -1; })[0];
+  var everyday = (state.accounts || []).find(function(a){ return a && a.type === "everyday"; });
+  return { account: (last && last.account) || item.account || (everyday ? everyday.name : ""),
+    paidOn: due && due < today ? due : today };
+}
 export function openBillPaid(lineId, due, amount){
   var item = budgetLineItems(currentScenario()).find(function(i){ return i.id === lineId; });
   if(!item){ showToast("That bill's budget line isn't there any more."); return false; }
-  // For a missed payment, suggest its scheduled date, as in the bulk review. For a payment due
-  // today or later, suggest today. The paid date is editable in either case.
   var today = localDateStr();
-  var last = state.transactions.filter(function(t){ return t.linkedExpenseId === item.id && t.account; }).sort(function(a, b){ return a.date < b.date ? 1 : -1; })[0];
-  var everyday = (state.accounts || []).find(function(a){ return a && a.type === "everyday"; });
-  var from = (last && last.account) || item.account || (everyday ? everyday.name : "");
-  expenseReview = { single: true, account: from, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: due || today, paidOn: due && due < today ? due : today, amount: Number(amount) || Number(item.amount) || 0 }], confirmed: null };
+  var defaults = billPaymentDefaults(item, due, today);
+  expenseReview = { single: true, account: defaults.account, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: due || today, paidOn: defaults.paidOn, amount: Number(amount) || Number(item.amount) || 0 }], confirmed: null };
   expenseReviewOpener = document.activeElement;
   renderExpenseReviewPanel();
   return true;
@@ -170,10 +177,28 @@ export function confirmReviewBills(values){
     // still wins.
     if(b.card && v.account == null) t.account = b.card;
     if(v.account != null) t.account = v.account;
+    (expenseReview.logged = expenseReview.logged || []).push(t);
     n++;
   });
   expenseReview.confirmed = n;
   return n;
+}
+
+// One bill, confirmed without the panel: Pip's proposal card (V4 slice 3) has already
+// shown the amount, date and account and taken the tap, so this runs the same
+// confirmReviewBills the panel's Save runs and hands back the transaction for Undo.
+// The caller commits, as performReviewConfirm does for a single bill.
+export function confirmSingleBillPayment(opts){
+  var item = budgetLineItems(currentScenario()).find(function(i){ return i.id === opts.lineId; });
+  if(!item) return null;
+  var prev = expenseReview;
+  expenseReview = { single: true, account: opts.account || "",
+    bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: opts.due || opts.paidOn,
+      paidOn: opts.paidOn, amount: opts.amount, card: opts.card || "" }], confirmed: null, logged: [] };
+  var n = confirmReviewBills([{ key: 0, checked: true, amount: opts.amount, date: opts.paidOn, account: opts.account }]);
+  var t = expenseReview.logged[0] || null;
+  expenseReview = prev;
+  return n && t ? t : null;
 }
 
 export function reviewBillDismissal(key){

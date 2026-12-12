@@ -258,6 +258,9 @@
     .mobile-tab:active .mobile-tab-pill{ background: var(--paper-sunken); }
     .mobile-tab.active .mobile-tab-pill{ color: var(--own-ink); background: var(--own-wash); }
     .mobile-tab.active .mobile-tab-icon{ color: inherit; }
+    /* V4 slice 3: Pip sits centre in the tab bar — a dialog, not a page, so it never
+       wears the active mark; its avatar is the icon. */
+    .mobile-tab-pip .pip-avatar{ --pip-size:24px; }
     /* .mobile-tab sets its own display, so [hidden] needs saying again. */
     .mobile-tab[hidden]{ display:none; }
     .mobile-more-panel{

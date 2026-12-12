@@ -3708,3 +3708,27 @@ test("Today: Balance ahead counts rent from the home block", async function(){
     assert.match(html, /lowest −\$3,060 on/);
   } finally { setState(keep); }
 });
+
+// V4 slice 2: the provenance sheet and its quiet affordance — figure, as-of, tagged
+// rows, used-in chips, one primary (Ask Pip); user text escaped.
+test("provenance sheet: figure, tagged rows, used-in chips, Ask Pip", async () => {
+  const { provenanceSheetHtml, whyButtonHtml } = await import("../src/components/provenance.js");
+  const { keptProvenance } = await import("../src/calc/provenance.js");
+  const model = keptProvenance({ window: { start: "2025-07-01", end: "2026-06-30", label: "FY25/26" }, today: "2026-12-12",
+    reconcile: { moneyIn: 1000, spending: { needs: 100, wants: 50, other: 0, total: 150 },
+      interest: { total: 0, charged: 0, modelled: 0, fees: 0, repaymentsAsSpending: false },
+      kept: 850, missing: { balances: [], months: [] }, complete: true } });
+  const html = provenanceSheetHtml(model);
+  assert.match(html, /class="review-backdrop" data-prov-backdrop/);
+  assert.match(html, /role="dialog" aria-modal="true" aria-labelledby="provTitle"/);
+  assert.match(html, /<p class="prov-value">\$850<\/p>/);
+  assert.match(html, /prov-tag-logged">logged</);
+  assert.match(html, /data-prov-go="reports\/review">Reports/);
+  assert.equal((html.match(/btn-primary/g) || []).length, 1);
+  assert.match(html, /data-prov-pip>Ask Pip about this/);
+  assert.ok(!/NaN|Infinity|undefined/.test(html), html);
+  const why = whyButtonHtml("kept", 'Kept <b>"x"</b>');
+  assert.match(why, /data-why="kept"/);
+  assert.match(why, /aria-label="Why this number\? Kept &lt;b&gt;&quot;x&quot;&lt;\/b&gt;"/);
+  assert.ok(!why.includes("<b>"), "a label is text");
+});

@@ -10,6 +10,7 @@ import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
+import { whyButtonHtml } from "./provenance.js";
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); }
 function pct(n){ return Math.round(n * 10) / 10 + "%"; }
@@ -58,7 +59,8 @@ export function needsTargetCompareHtml(a, b, name){
 // under it — Essentials now, as a share of take-home, and what take-home it would take.
 export function needsTargetPrefHtml(){
   var r = needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state));
-  return needsTargetFieldHtml("needsTargetPrefInput") + needsTargetLinesHtml(r);
+  return needsTargetFieldHtml("needsTargetPrefInput") + needsTargetLinesHtml(r) +
+    (r.share != null ? whyButtonHtml("essentials", "Essentials share", "needs-target-why") : "");
 }
 
 export function renderNeedsTargetPref(){

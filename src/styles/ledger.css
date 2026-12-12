@@ -2712,3 +2712,42 @@
 .bank-property-payment{ padding-block:10px; border-bottom:1px solid var(--border); }
 .bank-property-payment:last-child{ border-bottom:0; padding-bottom:0; }
 .quick-tx-editor > .m-row:not(.open){ display:none; }
+
+/* ---------------- "Why this number?" provenance (V4 slice 2) ---------------- */
+/* The quiet affordance beside a headline figure: words, a 44px target, the link colour. */
+.why-btn{ display:inline-flex; align-items:center; gap:2px; min-height:44px; min-width:44px;
+  padding:6px 10px; margin:0; background:none; border:1px solid var(--border); border-radius:100px;
+  font:inherit; font-size:var(--fs-sm); font-weight:600; color:var(--brass-strong); cursor:pointer; }
+.why-btn:hover{ border-color:var(--brass); }
+.why-btn:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+/* On the gradient heads (Accounts, Today's hero) the pill is white on the tint. */
+.nw-head .why-btn, .home-glance .why-btn{ color:#fff; border-color:rgba(255,255,255,.55);
+  background:rgba(15,23,42,.22); align-self:flex-start; margin-top:8px; }
+.nw-head .why-btn:hover, .home-glance .why-btn:hover{ border-color:#fff; }
+.yr-why, .needs-target-why{ margin:2px 0 8px; }
+.prov-panel{ max-width:440px; }
+.prov-value{ margin:0; font-family:var(--font-num); font-size:var(--fs-3xl); font-weight:600;
+  letter-spacing:-.02em; color:var(--ink); overflow-wrap:anywhere; }
+.prov-asof{ margin:2px 0 14px; font-size:var(--fs-sm); color:var(--ink-soft); overflow-wrap:anywhere; }
+.prov-rows{ list-style:none; margin:0 0 14px; padding:0; border-top:1px solid var(--border); }
+.prov-row{ display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 10px; align-items:baseline;
+  padding:9px 0; border-bottom:1px solid var(--border); }
+.prov-row-label{ font-size:var(--fs-md); color:var(--ink); overflow-wrap:anywhere; }
+.prov-row-label small{ display:block; font-size:var(--fs-xs); color:var(--ink-soft); line-height:1.4; }
+.prov-row-value{ font-family:var(--font-num); font-size:var(--fs-md); font-weight:600; color:var(--ink);
+  text-align:right; white-space:nowrap; }
+.prov-row.is-total{ border-bottom:0; border-top:2px solid var(--border); }
+.prov-row.is-total .prov-row-label, .prov-row.is-total .prov-row-value{ font-weight:600; }
+.prov-tag{ font-size:var(--fs-xs); font-weight:600; color:var(--ink-soft); background:var(--paper-sunken);
+  border-radius:100px; padding:2px 8px; white-space:nowrap; }
+.prov-used-label{ margin:0 0 6px; font-size:var(--fs-xs); font-weight:600; text-transform:uppercase;
+  letter-spacing:.04em; color:var(--ink-soft); }
+.prov-used{ display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+.prov-chip{ display:inline-flex; align-items:center; min-height:44px; padding:6px 14px; background:none;
+  border:1px solid var(--border); border-radius:100px; font:inherit; font-size:var(--fs-sm);
+  font-weight:600; color:var(--brass-strong); cursor:pointer; }
+.prov-chip:hover{ border-color:var(--brass); }
+.prov-chip:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+.prov-note{ margin:0 0 14px; font-size:var(--fs-sm); line-height:1.5; color:var(--ink-soft); overflow-wrap:anywhere; }
+.prov-actions{ display:flex; }
+.prov-actions .btn{ flex:1 1 auto; min-height:44px; }

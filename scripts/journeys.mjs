@@ -87,6 +87,8 @@
 //                 target share; the target is one setting, changed there or in Preferences, saved only when 1–100
 //   yearreview  — #396: Reports → Year in review as guided sections with a verdict and a way there each; the household's
 //                 year (calendar too); a Home card once a year has finished, opened or put away; an empty household
+//   provenance  — V4 slice 2: "why this number?" sheets for the verdict, net worth, kept and Essentials;
+//                 used-in navigation, Escape, and Ask Pip arriving pre-filled
 //   savingsoffset — #398: Year in review's savings account vs offset — asks for a cash account's rate, which is entered
 //                 on Investments → Cash (0–25%, blank allowed), then compares it with the loan's offset after tax
 //   nextyearplan — #399: Year in review's next year's plan — goals in priority order share one monthly surplus (the
@@ -472,6 +474,69 @@ async function runBackup(page, action, value){
 }
 
 const JOURNEYS = {
+  async provenance(page){
+    // V4 slice 2: every headline figure explains itself, from the same sums.
+    await quiet(page);
+    await go(page, 'dashboard');
+    const sheet = page.locator('#provenanceRoot .prov-panel');
+    // The verdict's why (the demo verdict has a figure behind it at the fixed date).
+    const verdictWhy = page.locator('[data-home-card="verdict"] [data-why="verdict"]');
+    check(await verdictWhy.count() === 1, 'the verdict offers no why');
+    check((await verdictWhy.boundingBox()).height >= 44, 'the verdict why is under 44px');
+    await verdictWhy.click();
+    await sheet.waitFor();
+    let t = await sheet.innerText();
+    check(/As of today/.test(t) && /used in/i.test(t) && /Ask Pip about this/.test(t), 'the verdict sheet is incomplete: ' + t.slice(0, 200));
+    check(!/NaN|Infinity|undefined/.test(t), 'the verdict sheet shows NaN');
+    // Escape closes and focus returns to the why.
+    await page.keyboard.press('Escape');
+    await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the sheet to close on Escape');
+    check(await page.evaluate(() => document.activeElement && document.activeElement.dataset.why === 'verdict'), 'focus did not return to the verdict why');
+    // Net worth from Today's hero: rows, source tags, and a used-in chip that navigates.
+    const nwWhy = page.locator('.home-glance [data-why="networth"]');
+    check(await nwWhy.count() === 1, "Today's net worth offers no why");
+    await nwWhy.scrollIntoViewIfNeeded(); await nwWhy.click();
+    await sheet.waitFor();
+    t = await sheet.innerText();
+    check(/Net worth/.test(t) && /Cash/.test(t) && /Debts/.test(t) && /logged/.test(t) && /estimated/.test(t) && /calculated/.test(t), 'the net-worth sheet is incomplete: ' + t.slice(0, 300));
+    check(!/updated \d/.test(t), 'the net-worth sheet invents an updated time');
+    await sheet.locator('[data-prov-go="networth"]').click();
+    await waited(page, () => document.body.dataset.currentPage === 'networth' && !document.querySelector('#provenanceRoot .prov-panel'), 'Accounts via used-in');
+    // Accounts' own head offers the same sheet.
+    check(await page.locator('.nw-head [data-why="networth"]').count() === 1, "Accounts' net worth offers no why");
+    // Kept, in Year in review; Ask Pip arrives pre-filled and unsent.
+    await go(page, 'reports', 'data-report', 'review');
+    const keptWhy = page.locator('[data-yr-section="money"] [data-why="kept"]');
+    check(await keptWhy.count() === 1, 'kept offers no why');
+    await keptWhy.scrollIntoViewIfNeeded(); await keptWhy.click();
+    await sheet.waitFor();
+    t = await sheet.innerText();
+    check(/Kept in FY/.test(t) && /Money in/.test(t) && /Essentials/.test(t) && /logged/.test(t), 'the kept sheet is incomplete: ' + t.slice(0, 300));
+    await sheet.locator('[data-prov-pip]').click();
+    const pipInput = page.locator('#moneyQuestionInput');
+    await pipInput.waitFor();
+    check(/Why did we keep \$/.test(await pipInput.inputValue()), 'Pip did not arrive pre-filled: ' + await pipInput.inputValue());
+    check(await page.locator('.money-questions-log .money-question-user, .money-questions-log [data-role="user"]').count() === 0, 'the pre-filled question was sent for the person');
+    await page.keyboard.press('Escape');
+    await waited(page, () => !document.querySelector('dialog.money-questions[open]'), 'Pip to close');
+    // Essentials share in Settings → Preferences.
+    await go(page, 'settings', 'data-accounts-sub', 'preferences');
+    await openPrefs(page);
+    const essWhy = page.locator('#needsTargetPref [data-why="essentials"]');
+    check(await essWhy.count() === 1, 'Essentials share offers no why');
+    await essWhy.scrollIntoViewIfNeeded(); await essWhy.click();
+    await sheet.waitFor();
+    t = await sheet.innerText();
+    check(/Essentials share/.test(t) && /Take-home/.test(t) && /Your target/.test(t) && /normal month as planned today/.test(t), 'the Essentials sheet is incomplete: ' + t.slice(0, 300));
+    // No sideways scroll with the sheet open, phone or desktop.
+    for(const width of [320, 390, 1280]){
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'provenance overflows at ' + width);
+    }
+    await page.keyboard.press('Escape');
+    await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'the Essentials sheet to close');
+  },
+
   async savingsoffset(page){
     // Synthetic demo household: cash accounts with no rate yet, and an investment loan with an offset.
     await quiet(page);

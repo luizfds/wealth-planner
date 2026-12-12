@@ -80,7 +80,7 @@ function newConversation(){
   return { household:state, scenario:currentScenario(), messages:[], context:null, budgetContext:null, clarification:null, lastSource:null };
 }
 
-function openMoneyQuestions(opener){
+function openMoneyQuestions(opener, prefill){
   if(overlayOpen() || document.querySelector("dialog[open]")) return;
   const dialog = document.createElement("dialog");
   dialog.className = "app-dialog money-questions";
@@ -382,9 +382,15 @@ function openMoneyQuestions(opener){
   });
   dialog.showModal();
   log.scrollTop = log.scrollHeight;
-  dialog.querySelector("[data-money-question-close]").focus();
+  // V4 slice 2: a figure's "Ask Pip about this" arrives pre-filled, unsent — the
+  // person reads it, edits it, sends it. No Pip actions are built here (slice 3).
+  if(prefill){ input.value = prefill; input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  else dialog.querySelector("[data-money-question-close]").focus();
 }
 
+export function openPipWithQuestion(opener, question){
+  if(opener) openMoneyQuestions(opener, question);
+}
 export function wireMoneyQuestions(){
   const opener = document.getElementById("askPipBtn");
   opener.addEventListener("click",()=>openMoneyQuestions(opener));

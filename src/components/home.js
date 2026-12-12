@@ -1,5 +1,7 @@
 import { homeTodoItems, attentionIconHtml, knowItems, canDismiss } from "../lib/attention.js";
 import { todayVerdict } from "../calc/todayverdict.js";
+import { verdictProvenance } from "../calc/provenance.js";
+import { whyButtonHtml } from "./provenance.js";
 import { rankQueue, QUEUE_RANK } from "../calc/todayqueue.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
 import { budgetInboxSummary } from "./budgetsplit.js";
@@ -162,15 +164,28 @@ function verdictInputs(today, bills, purchaseBills, empty){
   return { today: today, empty: empty, hasIncome: (state.income || []).length > 0,
     overdue: overdue.length ? { count: overdue.length,
       total: overdue.reduce(function(s, b){ return s + b.amount; }, 0),
-      oldestDays: Math.max.apply(null, overdue.map(function(b){ return -b.days; })) } : null,
+      oldestDays: Math.max.apply(null, overdue.map(function(b){ return -b.days; })),
+      // V4 slice 2: each overdue bill, so the verdict's provenance rows sum to its total.
+      bills: overdue.map(function(b){ return { what: b.what, due: b.due, amount: b.amount, daysLate: -b.days }; }) } : null,
     urgentTitle: urgent ? urgent.title : null,
+    urgent: urgent ? { title: urgent.title, detail: urgent.detail || "", date: urgent.date || "" } : null,
     forecast: forecast, nextPay: nextPay,
     nextBill: nextBill ? { what: nextBill.what, date: nextBill.due, amount: nextBill.amount } : null };
 }
-export function verdictCardHtml(verdict){
+// The verdict's inputs gathered the way homeSummaryHtml gathers them, for the
+// provenance sheet (V4 slice 2) — one gathering, so sheet and verdict can't part.
+export function verdictProvenanceInputs(today){
+  today = today || localDateStr();
+  var bills = upcomingBills(budgetLineItems(currentScenario()), state.transactions, today, 14);
+  var purchaseBills = homeTodos().filter(function(t){ return t.type === "purchasebill"; })
+    .sort(function(a, b){ return a.date.localeCompare(b.date); });
+  return verdictInputs(today, bills, purchaseBills, false);
+}
+export function verdictCardHtml(verdict, showWhy){
   return '<section class="home-card home-verdict is-' + verdict.tone + '" data-home-card="verdict" aria-label="Today\'s verdict">' +
     '<span class="home-k">Today</span><p class="home-verdict-head">' + escapeAttr(verdict.headline) + '</p>' +
-    '<p class="home-note">' + escapeAttr(verdict.detail) + '</p></section>';
+    '<p class="home-note">' + escapeAttr(verdict.detail) + '</p>' +
+    (showWhy ? whyButtonHtml("verdict", "Today's verdict", "home-verdict-why") : '') + '</section>';
 }
 // A worth-knowing row: the observation, a way to where it's about, and its dismiss
 // where it has one (the same data-notice-dismiss the bell and Insights use).
@@ -307,7 +322,9 @@ export function homeSummaryHtml(today, opts){
   var needsCount = soon.length + toDoCount + inbox.count;
   var know = [];
   if(opts.know !== false){ try { know = knowItems(today); } catch(e){ know = []; } }
-  var verdict = opts.verdict || todayVerdict(verdictInputs(today, bills, purchaseBills, nwEmpty && monthEmpty));
+  var vInputs = verdictInputs(today, bills, purchaseBills, nwEmpty && monthEmpty);
+  var verdict = opts.verdict || todayVerdict(vInputs);
+  var verdictWhy = !!verdictProvenance({ verdict: verdict, inputs: vInputs });
   // The follow-up review (November 2026): the card is tinted only for a bill that's overdue — money late is the one thing
   // that can't wait. An urgent to-do wears its own red mark (.home-todo-btn.bad); one item no longer turns the whole
   // card red, and a count alone is the badge's to say.
@@ -337,13 +354,14 @@ export function homeSummaryHtml(today, opts){
         // The follow-up review: said here only — the banner under the card that named them went, so the names are its title.
         (stale ? '<span class="home-glance-stale" title="Due a fresh value: ' + escapeAttr(staleAssetNamesList(staleList, 3)) + '">' + stale + ' value' + (stale === 1 ? '' : 's') + ' to update</span>' : '<span class="home-glance-asof">Recorded balances</span>'), trend ? sparkHtml(trend.points) : '')
       ).replace('data-glance-go="nw"', 'data-home-go="networth"') +
+    (nwEmpty ? '' : whyButtonHtml("networth", "Net worth", "home-glance-why")) +
   '</nav>';
 
   // V4 slice 1: verdict first (glance), then the queue and what's next (act), then
   // everything that was here — net worth, where you stand, the month — as the
   // understand/control layer below. Nothing was removed; it moved down.
   return (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
-    verdictCardHtml(verdict) +
+    verdictCardHtml(verdict, verdictWhy) +
     '<div class="home-grid home-grid-queue">' + needsCard + whatsNextCardHtml(today, bills) + '</div>' +
     // A household with nothing in it has nothing to glance at: its cards below say what to enter, each with where.
     // The hero and Where you stand side by side on a wide screen (dashboard.css .home-top), stacked on a phone.

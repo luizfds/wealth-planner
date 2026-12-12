@@ -9,6 +9,7 @@ import { detailLinkHtml } from "./detail.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { whyButtonHtml } from "./provenance.js";
 import { MARKET_CURRENCY } from "../constants.js";
 
 // ---------------- Net worth (v3.129.0) ----------------
@@ -52,7 +53,7 @@ export function netWorthPageHtml(){
   var owned = l.groups.filter(function(g){ return g.key !== "debts"; }).reduce(function(s, g){ return s + g.total; }, 0);
   var owed = l.groups.filter(function(g){ return g.key === "debts"; }).reduce(function(s, g){ return s - g.total; }, 0);
   var nw = totalNetWorthValue();
-  var head = '<div class="nw-head"><div><span>Net worth</span><b>' + money(nw) + '</b>' +
+  var head = '<div class="nw-head"><div><span>Net worth</span><b>' + money(nw) + '</b>' + whyButtonHtml("networth", "Net worth", "nw-why") +
       (est.items.length && Math.abs(est.total) >= 1 ? '<small class="nw-est" title="' + escapeAttr(est.items.map(function(i){ return i.name + ": " + money(i.recorded) + " on record (" + i.from + "), about " + money(i.estimate) + " now"; }).join("\n")) + '">about ' + money(nw + est.total) + ' with estimates for ' + escapeAttr(est.items.map(function(i){ return i.name; }).join(", ")) + '</small>' : '') + '</div>' +
     '<div><span>Owned</span><b>' + money(owned) + '</b></div><div><span>Owed</span><b>' + money(owed) + '</b></div></div>';
   var parts = l.groups.filter(function(g){ return g.key !== "debts" && g.total > 0; });

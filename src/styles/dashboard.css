@@ -894,3 +894,9 @@
 .home-next .home-bill-list .home-bill-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .home-next .home-bill-list b{ font-variant-numeric:tabular-nums; }
 .home-next-pay{ color: var(--good-ink); }
+
+/* V4 slice 2: the verdict's and the hero's "Why?" — the hero's sits over the tile's
+   corner (a sibling of the tile button, never nested in it). */
+.home-verdict-why{ align-self:flex-start; margin-top:2px; }
+.home-glance{ position:relative; }
+.home-glance-why{ position:absolute; right:14px; bottom:14px; z-index:1; margin-top:0; }

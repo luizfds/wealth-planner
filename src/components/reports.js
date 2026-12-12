@@ -25,6 +25,7 @@ import { categoryIconHtml, categoryColorClass } from "../lib/caticons.js";
 import { keepUi } from "../lib/keepui.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { nextYearPlanHtml } from "./nextyearplan.js";
+import { whyButtonHtml } from "./provenance.js";
 
 // ---------------- Reports (v3.62.0) ----------------
 // One page, five statements (calc/reports.js), each following the header's period, printable
@@ -260,6 +261,7 @@ export function yearReviewSectionsHtml(sections, print, extra){
     var body;
     if(x.tone === "empty") body = print ? '<p>' + escapeAttr(x.empty) + '</p>' : emptyStateHtml(x.empty, { go: x.go, label: x.label, className: "yr-empty" });
     else body = '<p class="yr-verdict">' + escapeAttr(x.verdict) + '</p>' + (x.detail ? '<p class="yr-detail">' + escapeAttr(x.detail) + '</p>' : '') +
+      (!print && x.key === "money" && x.reconcile ? whyButtonHtml("kept", "Kept", "yr-why") : '') +
       reconcileHtml(x.reconcile, print) +
       offsetCompareHtml(x.offsetCompare, print) +
       (x.links ? '<ul class="yr-links">' + x.links.map(function(l){ return '<li><a href="' + escapeAttr(l.url) + '" target="_blank" rel="noopener noreferrer">' + escapeAttr(l.label) + '</a> — ' + escapeAttr(l.detail) + '</li>'; }).join("") + '</ul>' : '') +

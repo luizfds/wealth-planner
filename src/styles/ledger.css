@@ -1725,6 +1725,13 @@
   .sgl-hint{ margin:6px 0 0; font-size:var(--fs-xs); color: var(--ink-soft); line-height:1.4; }
   .sgl-cover{ margin:0 0 10px; font-size:var(--fs-sm); }
   .sgl-cover.ok b{ color: var(--good-ink); } .sgl-cover.warn{ color:var(--warn-ink); }
+  .sgl-levers{ margin-top:12px; border:1px solid var(--border); border-radius:var(--inner-radius); padding:10px 12px; background:var(--paper-raised); }
+  .sgl-levers h3{ margin:0 0 8px; font-size:var(--fs-md); }
+  .sgl-levers ul{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+  .sgl-levers li{ display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-top:1px dashed var(--border); font-size:var(--fs-sm); }
+  .sgl-levers li:first-child{ border-top:0; }
+  .sgl-levers small{ color:var(--ink-soft); }
+  .sgl-levers-note{ margin:8px 0 0; font-size:var(--fs-xs); color:var(--ink-soft); line-height:1.45; }
   .sgl-edit{ display:grid; grid-template-columns: 2fr 1fr 1fr; gap:8px; align-items:start; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
   .sgl-accts{ grid-column: 1 / -1; border:0; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 14px; font-size:var(--fs-sm); }
   .sgl-accts legend{ font-size:var(--fs-xs); font-weight:600; text-transform:uppercase; letter-spacing:.04em; color: var(--ink-soft); margin-bottom:4px; }
@@ -2179,6 +2186,7 @@
 .sub-actions .ledger-note{ flex:1 1 100%; }
 .sub-row.is-stopped .sub-name b, .sub-row.is-ignored .sub-name b{ color: var(--ink-soft); }
 .sub-row.is-ignored{ opacity:.6; }
+.sub-effect{ color:var(--ink-soft); }
 /* v3.202.0 (item 233): problems the app hit, in Settings → Keeping your data safe */
 .el-log{ margin-top:12px; }
 .el-log summary{ cursor:pointer; min-height:32px; }

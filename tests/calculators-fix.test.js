@@ -28,9 +28,9 @@ function expectedPrefill(){
   var ipRent = ipProperties().reduce(function(s, p){ return s + sumField(p.income, "monthly"); }, 0);
   var sharedExcl = sumField(scenarioSharedItems(cs, state).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly");
   return {
-    income: Math.round(scenarioIncomeMonthly({ scenario: cs }) - 0.2 * ipRent),
-    living: Math.round(sharedExcl + ipExpensesMonthly()),
-    other: Math.round(ipLoansMonthly()),
+    income: Math.round((scenarioIncomeMonthly({ scenario: cs }) - 0.2 * ipRent) * 100) / 100,
+    living: Math.round((sharedExcl + ipExpensesMonthly()) * 100) / 100,
+    other: Math.round(ipLoansMonthly() * 100) / 100,
     ipRent: ipRent, sharedExcl: sharedExcl
   };
 }
@@ -46,7 +46,7 @@ test("CA-1: borrowing-power prefill counts investment rent at 80% and the IP's c
   assert.ok(want.ipRent > 0 && want.other > 0, "the demo actually has IP rent and an IP loan to count");
   // The corrected loan is far below the old prefill's (rent in full, no IP costs at all).
   var oldMax = borrowingPower(Math.round(scenarioIncomeMonthly({ scenario: currentScenario() })), Math.round(want.sharedExcl), 0, 6, 30).maxLoan;
-  var newMax = borrowingPower(calcQ.bp.income, calcQ.bp.living, calcQ.bp.other, 6, 30).maxLoan;
+  var newMax = borrowingPower(calcQ.bp.income, calcQ.bp.living, calcQ.bp.other, calcQ.bp.rate, calcQ.bp.term).maxLoan;
   assert.ok(newMax <= oldMax - 400000, "corrected max loan " + newMax + " vs old prefill " + oldMax);
   assert.ok(calcOutHtml("bp").includes("$" + new Intl.NumberFormat("en-AU").format(newMax)), "the card shows the corrected loan");
 });

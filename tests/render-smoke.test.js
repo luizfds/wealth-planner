@@ -2590,7 +2590,11 @@ test("the Calculators page's tools, and a scenario's buy-or-invest summary", asy
   var html = m.calcToolsHtml();
   ["Stamp duty", "Lenders mortgage insurance", "Loan repayments", "What a lender might lend"].forEach(function(t){ assert.match(html, new RegExp(t)); });
   assert.match(html, /data-cq="bp.income"/);
+  assert.match(html, /your Money plan|enter yours/, "seeded fields name their source");
+  var repWas = { ...m.calcQ.rep };
+  Object.assign(m.calcQ.rep, { loan: 600000, rate: 6, term: 30, type: "PI" });
   assert.match(m.calcOutHtml("rep"), /\$3,597\.30/);
+  Object.assign(m.calcQ.rep, repWas);
   assert.doesNotMatch(html, /undefined|NaN/);
   var was = { purchase: state.purchase, invest: state.invest };
   state.purchase = Object.assign({}, state.purchase, { "Draft · Buy": { enabled: true, price: 800000, depositPct: 20, rate: 6, ioRate: 6, termYears: 30, state: "VIC", repaymentType: "PI", otherCosts: [] } });

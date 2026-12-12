@@ -12,12 +12,15 @@ import { setAmountChange, removeChange, includeCandidates, changesFor } from "..
 import { openDraft, saveDraft, draftChanged, discardDraft, resetChange, resetBuyInvest } from "../calc/scenariodraft.js";
 import { newChange } from "../calc/scenariolegs.js";
 import { buildScenario } from "../calc/scenariotemplates.js";
-import { localDateStr } from "../lib/format.js";
+import { localDateStr, fmtCurrency0 } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { commit, genId, state, onPendingWork, defaultHomeBlock, defaultPurchaseConfig, defaultInvestConfig } from "../state.js";
 import { readInput } from "../lib/validate.js";
-import { calcFor, calcQ, calcOutHtml } from "./calculators.js";
+import { calcFor, calcQ, calcOutHtml, calcSourceHtml, resetCalculatorField, calculatorDecision, renderCalcTools } from "./calculators.js";
+import { addSavingsGoal, removeSavingsGoal } from "../calc/savegoals.js";
+import { createScenarioInMode, deleteCreatedScenario, scenarioModeName, enterScenarioMode } from "../calc/scenariomode.js";
+import { goalOpen } from "./savegoals.js";
 import { mrQ, makeRealSheetHtml } from "./makereal.js";
 import { showPage, showPlanSubpage, setLeaveGuard } from "./nav.js";
 import { renderProjectionsWhenSeen } from "./projections.js";
@@ -296,7 +299,77 @@ export function wireScenarioEditor(){
     if(path === "bp.dependants" && v != null){ state.dependants = Math.max(0, Math.floor(Number(v) || 0)); commit(["dependants"]); }
     var out = document.querySelector('[data-cq-out="' + parts[0] + '"]');
     if(out) out.innerHTML = calcOutHtml(parts[0]);
+    var source = document.querySelector('[data-cq-source="' + path + '"]');
+    if(source) source.outerHTML = calcSourceHtml(path);
     if(parts[0] === "sd") syncSdCard();
+  });
+
+  // V4 slice 5: a changed field's way back, and results ending in a decision. Both
+  // writes are proposals first (confirmDialog names exactly what will be made), then
+  // Undo takes them back out — slice 3/4's pattern.
+  document.addEventListener("click", async function(e){
+    if(!e.target.closest) return;
+    var reset = e.target.closest("[data-cq-reset]");
+    if(reset){
+      var path = reset.getAttribute("data-cq-reset");
+      if(!resetCalculatorField(path)) return;
+      renderCalcTools();
+      var back = document.querySelector('[data-cq="' + path + '"]');
+      // Dependants save to the household through the field's own handler (CA-11).
+      if(back && path === "bp.dependants") back.dispatchEvent(new Event("input", { bubbles: true }));
+      if(back) back.focus();
+      return;
+    }
+    var action = e.target.closest("[data-cq-action]");
+    if(!action) return;
+    var tool = action.getAttribute("data-cq-tool"), decision = calculatorDecision(tool);
+    if(action.getAttribute("data-cq-action") === "save-goal" && decision.goal){
+      var goal = decision.goal;
+      var accounts = state.accounts.filter(function(a){ return a.type === "savings" || a.type === "offset"; })
+        .map(function(a){ return a.name; });
+      var okGoal = await confirmDialog("Save a goal called \"" + goal.name + "\" for " +
+        fmtCurrency0.format(goal.target) + "?",
+        { title: "Save as goal", accept: "Save goal",
+          details: [goal.detail, accounts.length ? "Counts: " + accounts.join(", ") + "." :
+            "No savings or offset account yet — tick the accounts it counts on Plan → Goals."] });
+      if(!okGoal) return;
+      var made = addSavingsGoal({ name: goal.name, target: goal.target, accounts: accounts });
+      goalOpen[made.id] = true;
+      commit(["savingsGoals"]);
+      showUndoToast("Goal saved — \"" + made.name + "\" is on Plan → Goals", function(){
+        removeSavingsGoal(made.id);
+        commit(["savingsGoals"]);
+      });
+      showPage("plan"); showPlanSubpage("goals", { replace: true });
+      return;
+    }
+    if(action.getAttribute("data-cq-action") === "open-scenario" && decision.scenario){
+      var sc = decision.scenario, name = sc.name, n = 2;
+      while(state.scenarios.some(function(x){ return x.toLowerCase() === name.toLowerCase(); }))
+        name = sc.name + " (" + (n++) + ")";
+      var wasMode = scenarioModeName();
+      var okScenario = await confirmDialog("Open \"" + name + "\" as a scenario?",
+        { title: "Open as scenario", accept: "Open scenario",
+          details: ["Buying at " + fmtCurrency0.format(sc.price) + " with a " + sc.depositPct +
+              "% deposit, " + sc.rate + "% over " + sc.termYears + " years in " + sc.state + ".",
+            "It opens in scenario mode — " + (state.baselineScenario || "your household") +
+              " stays your household, and Exit brings you back."] });
+      if(!okScenario) return;
+      if(!createScenarioInMode(name)){ showToast("That scenario name is taken"); return; }
+      var purchase = state.purchase[name];
+      Object.assign(purchase,
+        defaultPurchaseConfig(sc.price, sc.depositPct, sc.rate, sc.termYears, sc.state, true),
+        { firstHomeBuyer: sc.firstHomeBuyer, repaymentType: sc.repaymentType, ioRate: sc.rate });
+      recalcComputedItems();
+      commit(["scenarios", "home", "purchase", "invest", "scenarioMode", "activeScenario"]);
+      showUndoToast("Opened \"" + name + "\" in scenario mode", function(){
+        deleteCreatedScenario(name);
+        if(wasMode) enterScenarioMode(wasMode);
+        recalcComputedItems();
+        commit(["scenarios", "home", "purchase", "invest", "scenarioChanges", "scenarioMode", "activeScenario"]);
+      });
+      showPage("plan"); showPlanSubpage("scenarios", { replace: true });
+    }
   });
   document.addEventListener("change", function(e){
     if(e.target.matches && e.target.matches("select[data-cq]")) e.target.dispatchEvent(new Event("input", { bubbles: true }));

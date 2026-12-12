@@ -239,3 +239,57 @@ export function scenarioVerdictProvenance(inp){
     pipQuestion: "What would a month look like in " + d.scenario + "?",
     note: "Worked out from the same figures as the delta cards on Money and Plan. Exit scenario mode for the household's own verdict." };
 }
+
+// Borrowing power (V4 slice 5): the calculator's own inputs and result — the same
+// object components/calculators.js renders, seeds and all (0011) — with the stressed
+// rate shown as rate + the lenders' buffer, and the living-cost floor beside the
+// figure typed. Null when the card has no figure to explain (nothing typed or seeded).
+export function borrowingPowerProvenance(inp){
+  inp = inp || {};
+  var q = inp.q, lv = inp.living, b = inp.result;
+  if(!q || !lv || !b || q.income == null) return null;
+  var seeds = inp.seeds || {};
+  var sourceNote = function(path){
+    var s = seeds[path];
+    if(!s) return "";
+    var changed = String(q[path.split(".")[1]]) !== String(s.value);
+    return (changed ? "Changed from " : "") + s.source + (s.detail ? " · " + s.detail : "");
+  };
+  var pct = function(n){ return (Math.round((Number(n) || 0) * 100) / 100) + "%"; };
+  var rows = [
+    { label: "Take-home a month", note: sourceNote("bp.income"), value: r2(q.income),
+      display: money2(q.income) + "/mo", source: "calculated" },
+    { label: "Living costs a month", note: sourceNote("bp.living"), value: r2(lv.declared),
+      display: money2(lv.declared) + "/mo", source: "calculated" },
+    { label: "Lenders' living-cost floor", value: r2(lv.floor), display: money2(lv.floor) + "/mo",
+      source: "estimated",
+      note: "For " + (Number(q.adults) >= 2 ? "two adults" : "one adult") +
+        (Number(q.dependants) > 0 ? " and " + q.dependants + " dependant" + (Number(q.dependants) === 1 ? "" : "s") : "") +
+        " on this income — an estimate, not their tables" },
+    { label: "Living costs counted", value: r2(lv.used), display: money2(lv.used) + "/mo",
+      source: "calculated", note: lv.source === "floor" ? "The floor, because it's higher" : "Yours, because they're above the floor" },
+    { label: "Other repayments a month", note: sourceNote("bp.other"), value: r2(q.other),
+      display: money2(q.other) + "/mo", source: "calculated" },
+    { label: "Spare a month", value: r2(b.spare), display: money2(b.spare) + "/mo",
+      source: "calculated", note: "Take-home, less living costs counted, less other repayments" },
+    { label: "Interest rate", note: sourceNote("bp.rate"), value: Number(q.rate) || 0,
+      display: pct(q.rate), source: "calculated" },
+    { label: "Lender buffer", value: r2(b.assessedRate - (Number(q.rate) || 0)),
+      display: pct(b.assessedRate - (Number(q.rate) || 0)), source: "estimated",
+      note: "Lender standard — assessed above the rate you'd pay" },
+    { label: "Assessed rate", value: r2(b.assessedRate), display: pct(b.assessedRate),
+      source: "calculated", note: "Rate plus buffer, over " + (Number(q.term) || 30) + " years" },
+    { label: "What a lender might lend", value: r2(b.maxLoan), display: money(b.maxLoan),
+      source: "calculated", total: true,
+      note: "The loan whose repayments at the assessed rate take exactly the spare a month, rounded down to the nearest $1,000" }
+  ];
+  return { key: "borrowing", title: "What a lender might lend", value: r2(b.maxLoan),
+    display: money(b.maxLoan),
+    asOf: inp.modeName ? "Seeded from " + inp.modeName + " (what-if) · edits on the card are yours"
+      : "Seeded from your household · edits on the card are yours",
+    rows: rows,
+    usedIn: [{ label: "Calculators", go: "calc" }, { label: "Money", go: "expenses/budget" },
+      { label: "Plan", go: "plan/scenarios" }],
+    pipQuestion: "Why might a lender lend us " + money(b.maxLoan) + "?",
+    note: "Lenders differ — a broker can tell you what yours would do. Take rent out of living costs if buying would end it." };
+}

@@ -9,6 +9,7 @@ import { state, commit } from "../state.js";
 import { renderCanBuy } from "./canbuy.js";
 import { renderEmergencyFund } from "./emergency.js";
 import { goalsFireHtml } from "./retirement.js";
+import { goalLeversHtml } from "./goaleffects.js";
 
 // ---------------- Accounts → Savings goals (v3.65.0) ----------------
 export var goalOpen = {};
@@ -80,7 +81,7 @@ export function goalsSectionHtml(today, surplusMonthly){
   var cover = ov.surplusMonthly == null || !ov.neededMonthly ? '' :
     '<p class="sgl-cover ' + (ov.covered ? "ok" : "warn") + '">Your goals need <b>' + money(ov.neededMonthly) + '/mo</b> together; the plan leaves <b>' + money(ov.surplusMonthly) + '/mo</b>' +
       (ov.covered ? ' — enough.' : ' — ' + money(ov.neededMonthly - ov.surplusMonthly) + '/mo short. Push a date out, lower a target, or find it in the budget.') + '</p>';
-  return cover + '<div class="sgl-list">' + ov.goals.map(function(g, i){ return goalCardHtml(g, i); }).join("") + '</div>' +
+  return cover + '<div class="sgl-list">' + ov.goals.map(function(g, i){ return goalCardHtml(g, i); }).join("") + '</div>' + goalLeversHtml(today) +
     '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-goal-add>+ Add goal</button></div>';
 }
 

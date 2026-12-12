@@ -91,6 +91,8 @@
 //                 used-in navigation, Escape, and Ask Pip arriving pre-filled
 //   scenariomode — V4 slice 4: enter a what-if from its Plan card, deltas on Today/Money/Tax/Plan,
 //                 an in-mode line edit that leaves the baseline untouched, Exit restores it exactly
+//   seededcalculators — V4 slice 5: calculators seeded from the household with sources, edit → changed →
+//                 reset, borrowing-power why-sheet, Save as goal, Open as scenario, goal effects
 //   pipactions  — V4 slice 3: Pip with hands — Show me on an answer, a logged spend confirmed and
 //                 undone in the conversation, an ambiguous instruction declined, the Essentials
 //                 target set and restored, a waiting bill confirmed, Pip centre in the tab bar
@@ -594,6 +596,106 @@ const JOURNEYS = {
     await go(page, 'dashboard');
     check(await verdict.locator('.home-verdict-head').innerText() === baselineHeadline, 'the baseline verdict did not come back exactly');
     check(await page.locator('.scenario-delta-card').count() === 0, 'delta cards stay after exit');
+  },
+
+  async seededcalculators(page){
+    // V4 slice 5: seeded calculators, borrowing-power provenance, goal effects.
+    await quiet(page);
+    await page.evaluate(async () => (await import('/src/components/nav.js')).showPage('calc'));
+    await settle(page);
+    const tools = page.locator('#calcTools');
+    await tools.waitFor();
+    const seeded = await page.evaluate(async () => {
+      const c = await import('/src/components/calculators.js');
+      return { income: c.calcQ.bp.income, living: c.calcQ.bp.living, other: c.calcQ.bp.other,
+        maxLoan: c.borrowingModel().result.maxLoan, price: c.calcQ.sd.price, loan: c.calcQ.rep.loan };
+    });
+    check(seeded.income > 0 && seeded.living > 0 && seeded.other > 0 && seeded.maxLoan > 0,
+      'borrowing power did not seed from the household: ' + JSON.stringify(seeded));
+    check(seeded.price > 0 && seeded.loan > 0, 'stamp duty/repayments did not seed: ' + JSON.stringify(seeded));
+    let text = await tools.innerText();
+    check(/your Money plan/.test(text) && /counted ✓/.test(text) && /from Accounts/.test(text) &&
+      /lender standard/.test(text) && /scenario/.test(text), 'seed sources are not shown: ' + text.slice(0, 300));
+    // Edit → changed marker → one-tap reset back to the household figure.
+    const income = page.locator('[data-cq="bp.income"]');
+    await income.scrollIntoViewIfNeeded();
+    await income.fill('12000');
+    await settle(page);
+    check(/Changed from your Money plan/.test(await page.locator('[data-cq-source="bp.income"]').innerText()),
+      'editing did not mark the field changed');
+    const reset = page.locator('[data-cq-reset="bp.income"]');
+    check((await reset.boundingBox()).height >= 44, 'reset is under 44px');
+    await reset.click();
+    await settle(page);
+    check(await page.evaluate(async () => (await import('/src/components/calculators.js')).calcQ.bp.income) === seeded.income,
+      'reset did not return the household figure');
+    // Why sheet: inputs with sources, buffer and assessed rate.
+    const why = page.locator('[data-why="borrowing"]');
+    await why.scrollIntoViewIfNeeded(); await why.click();
+    const sheet = page.locator('#provenanceRoot .prov-panel');
+    await sheet.waitFor();
+    text = await sheet.innerText();
+    check(/Take-home a month/.test(text) && /Lender buffer/.test(text) && /Assessed rate/.test(text) &&
+      /Spare a month/.test(text) && !/NaN|undefined/.test(text), 'borrowing why-sheet incomplete: ' + text.slice(0, 300));
+    await page.keyboard.press('Escape');
+    await waited(page, () => !document.querySelector('#provenanceRoot .prov-panel'), 'why-sheet to close');
+    // Save as goal: proposal first, then the goal on Plan, Undo takes it out.
+    const goalsBefore = await st(page, 'state.savingsGoals.length');
+    await page.locator('[data-cq-action="save-goal"][data-cq-tool="bp"]').scrollIntoViewIfNeeded();
+    await page.locator('[data-cq-action="save-goal"][data-cq-tool="bp"]').click();
+    const dialog = page.locator('.app-dialog');
+    await dialog.waitFor();
+    check(/not an amount you need to save/.test(await dialog.innerText()), 'goal proposal does not say what the target means');
+    await answerDialog(page, true);
+    await waited(page, () => document.body.dataset.currentPage === 'plan', 'Plan after saving the goal');
+    await settle(page);
+    check(await st(page, 'state.savingsGoals.length') === goalsBefore + 1, 'goal was not saved');
+    check(await st(page, 'state.savingsGoals[state.savingsGoals.length - 1].target') === seeded.maxLoan,
+      'goal target is not the borrowing-power result');
+    check(/Biggest levers on/.test(await page.locator('#savingsGoalsBody').innerText()) &&
+      /whole monthly surplus/.test(await page.locator('#savingsGoalsBody').innerText()),
+      'Plan goal card shows no levers with their assumption');
+    await page.locator('#toastWrap .toast button').filter({ hasText: 'Undo' }).first().click();
+    await settle(page);
+    check(await st(page, 'state.savingsGoals.length') === goalsBefore, 'Undo did not remove the goal');
+    // Goal effects where the levers live: subscriptions and the rate review.
+    await go(page, 'expenses', 'data-expenses-sub', 'bills');
+    await page.locator('#subscriptionsBody').scrollIntoViewIfNeeded();
+    await waited(page, () => /Delays House deposit by/.test(document.getElementById('subscriptionsBody').textContent),
+      'subscription goal effect').catch(() => {});
+    check(/Delays House deposit by/.test(await page.locator('#subscriptionsBody').textContent()),
+      'subscription rows show no goal effect');
+    await page.evaluate(async () => { const n = await import('/src/components/nav.js');
+      n.showPage('assets'); n.showAssetsSubpage('Offsets'); });
+    await settle(page);
+    await page.locator('#mortgageRateReview').scrollIntoViewIfNeeded();
+    await waited(page, () => /Brings House deposit/.test(document.getElementById('mortgageRateReview').textContent),
+      'rate-review goal effect').catch(() => {});
+    check(/Brings House deposit/.test(await page.locator('#mortgageRateReview').textContent()),
+      'rate review shows no goal effect');
+    // Open as scenario: proposal, then scenario mode on the new purchase.
+    await page.evaluate(async () => (await import('/src/components/nav.js')).showPage('calc'));
+    await settle(page);
+    await page.locator('[data-cq-action="open-scenario"][data-cq-tool="bp"]').scrollIntoViewIfNeeded();
+    await page.locator('[data-cq-action="open-scenario"][data-cq-tool="bp"]').click();
+    await page.locator('.app-dialog').waitFor();
+    check(/scenario mode/.test(await page.locator('.app-dialog').innerText()), 'scenario proposal does not say it opens in mode');
+    await answerDialog(page, true);
+    await waited(page, () => document.documentElement.hasAttribute('data-scenario-mode'), 'scenario mode from the calculator');
+    await settle(page);
+    const mode = await st(page, 'state.scenarioMode');
+    check(/^Borrowing power/.test(mode), 'mode is not the borrowing-power scenario: ' + mode);
+    check(await page.evaluate(async () => { const m = await import('/src/state.js');
+      const cfg = m.state.purchase[m.state.scenarioMode]; return !!(cfg && cfg.enabled && cfg.price > 0); }),
+      'the opened scenario has no purchase');
+    for(const width of [320, 390, 768, 1280]){
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        'seeded calculators overflow at ' + width);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-scenario-mode-exit]').click();
+    await waited(page, () => !document.documentElement.hasAttribute('data-scenario-mode'), 'exit scenario mode');
   },
 
   async pipactions(page){

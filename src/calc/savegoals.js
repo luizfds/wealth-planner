@@ -27,6 +27,13 @@ export function addSavingsGoal(g){
   return rec;
 }
 
+export function removeSavingsGoal(id){
+  var at = (state.savingsGoals || []).findIndex(function(g){ return g.id === id; });
+  if(at === -1) return false;
+  state.savingsGoals.splice(at, 1);
+  return true;
+}
+
 // The balance the goal counts: its accounts' balances added up (what a card or loan owes counts
 // against it). Plus the pace — how fast those balances have actually grown, from their history over
 // the last few months — so "on track" is about what's happening, not only what's planned.

@@ -8,6 +8,7 @@ import { householdSubscriptions, subscriptionsYearly } from "../calc/subscriptio
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { subscriptionEffectLine } from "./goaleffects.js";
 
 export var subsUi = { showHidden: false };
 
@@ -26,8 +27,9 @@ export function subscriptionsHtml(today, st){
       : s.next ? 'Next ' + escapeAttr(fmtDate(s.next)) : 'Not charged yet';
     var sub = escapeAttr(String(s.freq).toLowerCase()) + ' · ' + fmtCurrency2.format(s.amount) + ' · ' + when + (s.cancelBy && !s.stopped ? ' · <span class="sub-remind">cancel by ' + escapeAttr(fmtDate(s.cancelBy)) + '</span>' : '');
     var rise = s.lastRise ? '<small class="sub-rise">Up from ' + fmtCurrency2.format(s.lastRise.from) + ' on ' + escapeAttr(fmtDate(s.lastRise.date)) + '</small>' : '';
+    var effect = st === state ? subscriptionEffectLine(s, today) : "";
     return '<li class="sub-row' + (s.stopped ? " is-stopped" : "") + (s.ignored ? " is-ignored" : "") + '"><details class="sub-fold"><summary>' +
-      '<span class="sub-name"><b>' + escapeAttr(name) + '</b><small>' + sub + '</small>' + rise + '</span>' +
+      '<span class="sub-name"><b>' + escapeAttr(name) + '</b><small>' + sub + '</small>' + rise + (effect ? '<small class="sub-effect">' + escapeAttr(effect) + '</small>' : '') + '</span>' +
       '<span class="sub-year"><b>' + fmtCurrency0.format(s.yearly) + '</b><small>a year</small></span></summary>' +
       '<div class="sub-actions">' +
         (s.stopped ? '' : '<label class="sub-cancel"><span>Remind me to cancel by</span><input class="field-control" type="date" data-sub-cancel="' + escapeAttr(s.key) + '" value="' + escapeAttr(s.cancelBy) + '" aria-label="Cancel ' + escapeAttr(name) + ' by"></label>') +

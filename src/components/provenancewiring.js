@@ -8,7 +8,7 @@
 import { state } from "../state.js";
 import { localDateStr } from "../lib/format.js";
 import { pushActiveOverlay, requestCloseActiveOverlay, overlayOpen } from "../lib/overlaystack.js";
-import { netWorthProvenance, keptProvenance, essentialsProvenance, verdictProvenance, scenarioVerdictProvenance } from "../calc/provenance.js";
+import { netWorthProvenance, keptProvenance, essentialsProvenance, verdictProvenance, scenarioVerdictProvenance, borrowingPowerProvenance } from "../calc/provenance.js";
 import { scenarioModeName, scenarioDeltas, scenarioVerdict } from "../calc/scenariomode.js";
 import { netWorthList } from "../calc/networthlist.js";
 import { toAudAmount, totalNetWorthValue, scenarioBudgetComposition, currentScenario } from "../calc/engine.js";
@@ -21,6 +21,7 @@ import { provenanceSheetHtml } from "./provenance.js";
 import { reportOpts, useReportFrame, renderReports } from "./reports.js";
 import { verdictProvenanceInputs } from "./home.js";
 import { openPipWithQuestion } from "./moneyquestionswiring.js";
+import { borrowingModel } from "./calculators.js";
 import { showPage, showExpensesSubpage, showTaxSubpage, showPlanSubpage, showAssetsSubpage,
   showAccountsSubpage, showDashboardSubpage } from "./nav.js";
 
@@ -63,6 +64,7 @@ export function provenanceModel(key, today){
       result: needsTargetFor(scenarioBudgetComposition(mode || currentScenario()), needsTargetPct(state)),
       baselineResult: mode ? needsTargetFor(scenarioBudgetComposition(currentScenario()), needsTargetPct(state)) : null });
   }
+  if(key === "borrowing") return borrowingPowerProvenance(borrowingModel());
   if(key === "verdict"){
     var deltas = scenarioDeltas(today);
     if(deltas) return scenarioVerdictProvenance({ deltas: deltas, verdict: scenarioVerdict(deltas) });

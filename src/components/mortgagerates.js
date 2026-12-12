@@ -6,6 +6,7 @@ import { fmtCurrency0, fmtCurrency2, fmtDate } from "../lib/format.js";
 import { escapeAttr as esc } from "../lib/html.js";
 import { keepUi } from "../lib/keepui.js";
 import { showToast } from "../lib/toast.js";
+import { rateEffectLine } from "./goaleffects.js";
 
 const money = value => fmtCurrency0.format(Math.abs(value));
 const cost = value => value < -0.005 ? "−" + money(value) : money(value);
@@ -45,7 +46,7 @@ export function mortgageRateSuggestion(data, decisions){
   return null;
 }
 
-function benchmarkHtml(row){
+function benchmarkHtml(row, today){
   const { input, benchmark } = row;
   let copy;
   if(input.rate == null) copy = "Add the current rate on the property’s loan to compare.";
@@ -56,10 +57,11 @@ function benchmarkHtml(row){
   else if(benchmark?.afterTax && benchmark.end.taxChange > 0) copy = "At " + rateText(benchmark.rate) + " interest would fall by " +
     money(benchmark.end.interestSaved) + " over " + monthText(benchmark.months) + ", but the estimated tax change would absorb the savings.";
   else copy = "A small rate cut makes little difference with your current offset.";
+  const effect = benchmark && benchmark.end.net >= 1 ? rateEffectLine(benchmark.end.net / benchmark.months, today) : "";
   return '<div class="mortgage-benchmark"><dl><div><dt>Current rate</dt><dd>' + (input.rate == null ? "Add a rate" : rateText(input.rate)) + '</dd></div>' +
     '<div><dt>Loan balance</dt><dd>' + money(input.balance) + '</dd></div>' +
     '<div><dt>Offset balance</dt><dd>' + money(input.offset) + '</dd></div>' +
-    '<div><dt>Offset benefit</dt><dd>' + (Number((input.coverage * 100).toFixed(2)) + "%") + '</dd></div></dl><p>' + esc(copy) + '</p></div>';
+    '<div><dt>Offset benefit</dt><dd>' + (Number((input.coverage * 100).toFixed(2)) + "%") + '</dd></div></dl><p>' + esc(copy) + '</p>' + (effect ? '<p class="mortgage-goal-effect">' + esc(effect) + '.</p>' : '') + '</div>';
 }
 
 function offerTerms(values, loan){
@@ -69,7 +71,7 @@ function offerTerms(values, loan){
       loan.coverage : Number(values.refiOffsetPct) / 100 };
 }
 
-function offerResult(row, offer){
+function offerResult(row, offer, today){
   const result = compareMortgageOffer(row.input, offer, row.tax);
   if(!result) return "";
   const { first, end, months, breakEven, firstMonths, netUpfront, paymentChange } = result;
@@ -89,6 +91,7 @@ function offerResult(row, offer){
       metric(paymentChange <= 0 ? "First scheduled payment lower by" : "First scheduled payment higher by", fmtCurrency2.format(Math.abs(paymentChange))) +
     '</dl><p>' + esc(finding) + '</p>' +
     (row.target.property.kind === "IP" && !result.afterTax ? '<p>For an after-tax estimate, check the loan’s deductible share in Offset terms and the property’s ownership.</p>' : "") +
+    (end.net > 0 && rateEffectLine(end.net / months, today) ? '<p class="mortgage-goal-effect">' + esc(rateEffectLine(end.net / months, today)) + '.</p>' : '') +
     (offer.coverage < row.input.coverage && row.input.offset > 0 ? '<p>This offer shelters less of your offset cash. The estimate assumes the cash earns no interest elsewhere.</p>' : "") + '</div>';
 }
 
@@ -109,7 +112,7 @@ function reviewHtml(data){
     required: name === "refiRate" || name === "refiCosts", help,
     attrs: { name, step: "0.01", inputmode: "decimal", ...attrs } });
   const offer = offerTerms(values, input);
-  const viewResult = offer ? offerResult(row, offer) : "";
+  const viewResult = offer ? offerResult(row, offer, data.today) : "";
   const offerForm = input.rate == null || input.months < 1 ? "" : '<div class="mortgage-offer"><h3>Compare a lender offer</h3>' +
     '<form data-mortgage-offer><div class="mortgage-fields">' +
     number("refiRate", "Offered rate", "%", { min: 0, max: 100 }) +
@@ -121,7 +124,7 @@ function reviewHtml(data){
     (viewResult && !draft ? viewResult : "") + '</div>';
   return '<section class="planning-panel mortgage-review" aria-labelledby="mortgageRateTitle">' +
     '<h2 class="section-title" id="mortgageRateTitle" tabindex="-1">Mortgage rate review</h2>' + selector +
-    benchmarkHtml(row) + offerForm + '<details class="mortgage-assumptions"><summary>How this is estimated</summary>' +
+    benchmarkHtml(row, data.today) + offerForm + '<details class="mortgage-assumptions"><summary>How this is estimated</summary>' +
     '<p>The model holds rates and offset balances at today’s or quoted figures. It keeps your repayment type and remaining term where recorded, and uses scheduled monthly payments. Upfront fees and cashback are applied at the start. Annual fees are spread across the year.</p>' +
     '<p>Investment estimates use today’s income and tax rules for interest. Any tax treatment of fees or cashback is excluded.</p></details></section>';
 }

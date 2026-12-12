@@ -1148,7 +1148,7 @@ test("Today gives purchase bills their own actions and counts the bills beyond t
   ]};
   const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
   const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
-  assert.match(html, /home-needs attn-bad[^>]*><div class="home-needs-head"><h2 class="home-k">Needs you <span class="home-count">5/);
+  assert.match(html, /home-needs attn-bad[^>]*><div class="home-needs-head"><h2 class="home-k">Needs you \(5\)/);
   // V4 slice 1: one ranked queue, no group headings — the overdue bill first, its action in place.
   assert.doesNotMatch(html, /Property purchase bills/);
   assert.match(html, /home-queue[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
@@ -1232,7 +1232,7 @@ test("V4 slice 1: Today opens with a verdict, one ranked queue, and what's next"
   assert.ok(html.indexOf("Budget inbox — 3 to look at") < html.indexOf("2 budget lines suggested"));
   assert.match(html, /data-queue-inbox>[\s\S]*Import: 3 to check[\s\S]*Review<\/span>/);
   // The count is bills + to-dos + inbox items.
-  assert.match(html, /Needs you <span class="home-count">6<\/span>/);
+  assert.match(html, /Needs you \(6\)/);
   // What's next is dated things in order, with the bills calendar a tap away.
   assert.match(html, /data-home-card="next"><h2 class="home-k">What's next<\/h2>[\s\S]*Rent[\s\S]*Bills calendar →/);
   // An empty queue says so, with the verdict's date — an empty queue is a feature.
@@ -3774,6 +3774,11 @@ test("glance fold and show-all render; account rows carry no Ask Pip", async () 
     const html = netWorthPageHtml();
     assert.ok(!html.includes("data-ask-pip"), "no Ask Pip on account rows");
     assert.match(html, /data-why="networth"/, "net worth keeps its Why?");
+    // V4 declutter 2: one compact filter select, groups as index-row folds
+    // closed by default — no chip rows, no peeking account lists.
+    assert.match(html, /data-nw-filter-select/, "one compact filter control");
+    assert.ok(!html.includes("nw-chip"), "no filter chips");
+    assert.match(html, /<details class="nw-group" id="nwGroup-cash" data-remember-fold>/, "group fold closed by default");
   } finally { setState(keep); }
 });
 

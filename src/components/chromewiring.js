@@ -420,9 +420,9 @@ export function wireNavigation(){
       showUndoToast("Removed " + fmtDate(gone.entry.date) + " from the history", function(){ putBackHistoryDay(state.netWorthLog, gone); commit(["netWorthLog"]); });
     });
   }
-  document.getElementById("netWorthBody").addEventListener("click", function(e){
-    var chip = e.target.closest("[data-nw-filter]");
-    if(chip){ setNetWorthFilter(chip.getAttribute("data-nw-filter")); var again = document.querySelector('#netWorthBody [data-nw-filter="' + chip.getAttribute("data-nw-filter") + '"]'); if(again) again.focus(); }
+  document.getElementById("netWorthBody").addEventListener("change", function(e){
+    var sel = e.target.closest("[data-nw-filter-select]");
+    if(sel){ setNetWorthFilter(sel.value); var again = document.querySelector('#netWorthBody [data-nw-filter-select]'); if(again) again.focus(); }
   });
   // #412: More's rows, a phone's way to Tax, Reports, Calculators, Settings and Backup.
   document.getElementById("moreList").addEventListener("click", function(e){

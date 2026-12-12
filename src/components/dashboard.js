@@ -31,6 +31,9 @@ import { scenarioSharedItems, effectiveChanges } from "../calc/scenariochanges.j
 import { rateStress, breakEvenGrowthCached } from "../calc/scenariostress.js";
 import { keepUi } from "../lib/keepui.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { goalsOverview } from "../calc/savegoals.js";
+import { goalCardHtml } from "./savegoals.js";
+import { goalLeversHtml } from "./goaleffects.js";
 
 // What a normal month leaves: bonuses land in their own month, so they're in the year, not each month.
 // Items 252, 253: on each card, a normal month if rates rise, and — for a scenario that buys its home — the price
@@ -113,7 +116,16 @@ export function archivedScenariosHtml(list){
     }).join("") + '</ul></div></details>';
 }
 
+// V4 drawing: Plan leads with the goal — progress and its levers — then scenarios.
+function renderPlanGoalHero(){
+  var el = document.getElementById("planGoalHero");
+  if(!el) return;
+  var ov = goalsOverview(localDateStr());
+  var g = ov.goals.find(function(x){ return x.status !== "done"; }) || ov.goals[0];
+  el.innerHTML = g ? '<section class="plan-goal-hero" aria-label="Your goal">' + goalCardHtml(g, ov.goals.indexOf(g), { compact: true }) + goalLeversHtml(localDateStr()) + '</section>' : "";
+}
 export function renderCards(){
+  renderPlanGoalHero();
   var el = document.getElementById("cards");
   var allRates = state.scenarios.map(function(s){ return scenarioTotals(s).rate; });
   var maxAbsRate = Math.max.apply(null, allRates.map(Math.abs).concat([0.01]));

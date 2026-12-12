@@ -373,7 +373,7 @@ if(!SHOTS && EXTRAS){
     for(const p of ["dashboard", "expenses", "tax", "plan"]){ await go(p); checkPage(p); }
     await go("networth"); checkPage("networth");
     // #428: no rail — Accounts' list offers a Property chip only once there is a property.
-    if(available('#netWorthBody [data-nw-filter="property"]')) out.push("the Property chip shows with no property");
+    if(available('#netWorthBody [data-nw-filter-select] option[value="property"]')) out.push("the Property filter shows with no property");
     // Accounts' chips are the one switcher: no Investments group (nor its heading to that page) without shares.
     if(available('#netWorthBody [data-go="assets/Shares"]')) out.push("Investments shows with no shares");
     await go("reports"); checkPage("reports");

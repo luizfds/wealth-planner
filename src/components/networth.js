@@ -10,17 +10,14 @@ import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { whyButtonHtml } from "./provenance.js";
-import { showAllFoldHtml } from "./glancefold.js";
+import { showAllFoldHtml, glanceFoldOpen } from "./glancefold.js";
 import { MARKET_CURRENCY } from "../constants.js";
 
 // ---------------- Net worth (v3.129.0) ----------------
 // The overview the rail above Accounts, Investments and Property opens on: everything owned and
 // owed in one list, each row to its own page.
 function money(v){ return (v < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(v)); }
-// Where each kind is managed: its page behind the list (#428), opened by the group's heading — Shares with its winners
-// and losers, Super, Bank accounts, Property. The chips above are the one switcher: the page behind has none, and is
-// titled with the group's name (ASSET_PAGE_TITLES; "Other things" is Vehicle and Other together).
-var MANAGE = { cash: "accounts", invest: "assets/Shares", super: "assets/Super", property: "properties", other: "assets/Other", debts: "accounts" };
+// Where each kind is managed is named by the foot row inside its fold (FOOT below).
 // What each card ends with: a row in the link colour naming what its page holds, so the way there reads as one — the
 // heading's › alone didn't (the owner, after #438).
 var FOOT = {
@@ -69,10 +66,11 @@ export function netWorthPageHtml(){
   var shown = l.groups.filter(function(g){ return g.key !== "debts" && g.total > 0; }).map(function(g){ return g.key; });
   // #413: one list, filtered by kind — All, then each group there is. The figures above stay the whole picture.
   if(nwFilter !== "all" && !l.groups.some(function(g){ return g.key === nwFilter; })) nwFilter = "all";
-  var chips = l.groups.length > 1 ? '<div class="nw-chips" role="group" aria-label="Show">' + [{ key: "all", label: "All" }].concat(l.groups).map(function(g){
-    var on = nwFilter === g.key;
-    return '<button type="button" class="nw-chip' + (on ? ' is-on' : '') + '" data-nw-filter="' + escapeAttr(g.key) + '" aria-pressed="' + on + '">' + escapeAttr(g.label) + '</button>';
-  }).join("") + '</div>' : '';
+  // V4 declutter 2: one compact filter control, not two rows of chips.
+  var chips = l.groups.length > 1 ? '<div class="nw-filter-row"><label class="visually-hidden" for="nwFilterSelect">Show</label>' +
+    '<select class="nw-filter field-control" id="nwFilterSelect" data-nw-filter-select>' + [{ key: "all", label: "All groups" }].concat(l.groups).map(function(g){
+    return '<option value="' + escapeAttr(g.key) + '"' + (nwFilter === g.key ? ' selected' : '') + '>' + escapeAttr(g.label) + '</option>';
+  }).join("") + '</select></div>' : '';
   var groups = nwFilter === "all" ? l.groups : l.groups.filter(function(g){ return g.key === nwFilter; });
   // IN-6: the Shares page warns when US$ holdings are counted as A$ with no rate set — Accounts
   // feeds the same figures into net worth, Owned and both allocation bars, and said nothing.
@@ -83,11 +81,9 @@ export function netWorthPageHtml(){
     : '';
   return head + bar + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
     var ci = shown.indexOf(g.key);
-    var manage = MANAGE[g.key];
     // AC-2: this group's Property total is the full value, before loans — the Allocation fold
     // and "Where your wealth sits" below show equity instead, so the heading says which it is.
     var label = g.key === "property" ? g.label + " (before loans)" : g.label;
-    var title = '<span>' + (ci !== -1 ? '<i class="nw-dot series-color-' + ci + '" aria-hidden="true"></i>' : '') + escapeAttr(label) + '</span><b>' + money(g.total) + '</b>';
     // V4 declutter: the biggest few accounts lead; the rest are one tap down.
     // No per-row Ask Pip — a balance already shown needs no explaining (the
     // owner, on his real list: the same pill repeated down the page).
@@ -100,11 +96,16 @@ export function netWorthPageHtml(){
       return '<li><span class="nw-name">' + record + (r.sub ? '<small>' + escapeAttr(r.sub) + '</small>' : '') + '</span><b class="' + (r.value < 0 ? "neg" : "") + '">' + money(r.value) + '</b></li>';
     };
     // The accessible name is what shows (WCAG 2.5.3), then where it goes.
-    return '<section class="nw-group"><h2>' + (manage ? '<button type="button" class="nw-go" data-go="' + manage + '">' + title +
-        '<span class="visually-hidden">, open</span><span class="nw-go-arrow" aria-hidden="true">›</span></button>' : title) + '</h2>' +
-      '<ul>' + g.rows.slice(0, 3).map(rowHtml).join("") + '</ul>' +
+    // V4 declutter 2: each group is a quiet index row — label + total,
+    // accounts one tap inside. The manage-page link lives in the foot.
+    var foldId = "nwGroup-" + g.key;
+    return '<details class="nw-group" id="' + foldId + '" data-remember-fold' +
+      (glanceFoldOpen(foldId, groups.length === 1) ? ' open' : '') + '><summary>' +
+      '<span class="nw-group-title">' + (ci !== -1 ? '<i class="nw-dot series-color-' + ci + '" aria-hidden="true"></i>' : '') +
+      escapeAttr(label) + '</span><span class="nw-group-total">' + money(g.total) + '</span></summary>' +
+      '<div class="nw-group-body"><ul>' + g.rows.slice(0, 3).map(rowHtml).join("") + '</ul>' +
       (g.rows.length > 3 ? showAllFoldHtml('<ul>' + g.rows.slice(3).map(rowHtml).join("") + '</ul>', g.rows.length, 3) : '') +
-      footHtml(g) + '</section>';
+      footHtml(g) + '</div></details>';
   }).join("") + "</div>" + hiddenPartsLineHtml();
 }
 // The kind the list shows, for this visit (not saved): "all" or a group's key.

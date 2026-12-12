@@ -85,11 +85,11 @@ export function renderCategories(){
   }
   // V4 declutter: the first categories lead, the rest fold — unless a blank
   // new category is being named, which must stay in the open.
-  var cap = state.categories.length > 10 && !state.categories.some(function(c){ return !c; });
+  var cap = state.categories.length > 7 && !state.categories.some(function(c){ return !c; });
   container.innerHTML = '<div class="m-rows">' +
-    (cap ? state.categories.slice(0, 8) : state.categories).map(categoryRowHtml).join("") + '</div>' +
-    (cap ? showAllFoldHtml('<div class="m-rows">' + state.categories.slice(8).map(function(name, i){
-      return categoryRowHtml(name, i + 8); }).join("") + '</div>', state.categories.length, 8) : '');
+    (cap ? state.categories.slice(0, 5) : state.categories).map(categoryRowHtml).join("") + '</div>' +
+    (cap ? showAllFoldHtml('<div class="m-rows">' + state.categories.slice(5).map(function(name, i){
+      return categoryRowHtml(name, i + 5); }).join("") + '</div>', state.categories.length, 5) : '');
 }
 
 export function addCategory(){

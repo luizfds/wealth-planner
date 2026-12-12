@@ -16,7 +16,7 @@ import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurr
 import { upcomingBills, billsForMonth } from "../calc/bills.js";
 import { incomeActuals } from "../calc/received.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
-import { currentScenario, scenarioBudgetComposition } from "../calc/engine.js";
+import { currentScenario, scenarioBudgetComposition, scenarioTotals } from "../calc/engine.js";
 import { needsTargetFor, needsTargetPct } from "../calc/needstarget.js";
 import { whyButtonHtml } from "./provenance.js";
 import { glanceFoldHtml } from "./glancefold.js";
@@ -35,7 +35,6 @@ var POTS_SHOWN = 4;
 var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Math.round(Number(n) || 0))); }
-function pct(a, b){ return b > 0 ? Math.max(0, Math.min(100, Math.round(a / b * 100))) : (a > 0 ? 100 : 0); }
 var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function dayLabel(iso){ var d = new Date(iso + "T00:00:00"); return WEEKDAYS[d.getDay()] + " " + d.getDate(); }
 function ordinal(n){ var s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
@@ -155,11 +154,6 @@ function paceWords(p){
   return { cls: "bad", text: "At this pace, about " + money(-p.diff) + " over by the " + ordinal(p.days) };
 }
 
-function miniBar(label, swatch, spent, planned){
-  var over = spent > planned + 0.5;
-  return '<div class="bh-mini"><span class="bh-mini-name">' + escapeAttr(label) + '</span><b class="bh-mini-fig' + (over ? ' over' : '') + '">' + money(spent) + ' <small>of ' + money(planned) + '</small></b>' +
-    '<span class="bh-track"><span class="bh-fill ' + swatch + (over ? ' over' : '') + '" style="width:' + pct(spent, planned) + '%"></span></span></div>';
-}
 
 function reviewCardBody(c){
   var id = escapeAttr(c.id);
@@ -301,6 +295,16 @@ function costCheckInHtml(question, saved){
     }).join("") + '</details>' : '');
 }
 
+
+// The drawing's Money rows: the plan and what a month leaves — the same
+// scenarioTotals figures Plan states (0011). Essentials share follows.
+function planSummaryRowsHtml(){
+  var t = scenarioTotals(currentScenario());
+  var row = function(label, value){ return '<div class="bh-plan-row"><span>' + label + '</span><b>' + value + '</b></div>'; };
+  return '<div class="bh-plan-rows">' +
+    row("Money plan", money(t.expensesMonthly) + '<small>/mo</small>') +
+    row("A month leaves", money(t.regularNetMonthly) + '<small>/mo</small>') + '</div>';
+}
 // V4 declutter: the Essentials share beside the summary it belongs to, with
 // its Why? — the same needsTargetFor figure Settings and Plan show (0011).
 function essentialsShareHtml(){
@@ -332,9 +336,9 @@ export function budgetSplitHtml(m){
       (hasLifestyle && isNow && p.left > 0 && p.daysLeft > 0 ? '<span>≈ ' + money(p.perDay) + ' a day for ' + p.daysLeft + ' day' + (p.daysLeft === 1 ? '' : 's') + '</span>' : '') + '</div>' +
     (hasLifestyle ? paceSvgHtml(p) + '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' : '<p class="ledger-note">No Lifestyle lines are spent every month yet — mark a line Lifestyle to see what\'s left.</p>') +
     '</div>' +
-    '<div class="bh-minis">' + miniBar("Essentials", "needs", s.essential.spent, s.essential.planned) + miniBar("Lifestyle", "wants", s.lifestyle.spent, s.lifestyle.planned) + '</div>' +
+    // V4 drawing: plan summary rows under the headline, biggest lines below.
+    planSummaryRowsHtml() +
     (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b> — a one-off isn\'t in these figures. It\'s on Spending.</p>' : '') +
-    '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' +
     essentialsShareHtml() +
   '</section>';
   // 2. What needs you.
@@ -364,6 +368,6 @@ export function budgetSplitHtml(m){
   // stating the next week's bills; the answer and the review list stay out.
   var rest = glanceFoldHtml({ id: "moneyComingFold", title: "Coming up, pots and money in",
     summary: m.upcoming.length ? money(dueTotal) + " due in 7 days" : "nothing due in 7 days",
-    body: coming + potsHtml + moneyIn });
+    body: '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' + coming + potsHtml + moneyIn });
   return '<div class="bh-grid"><div class="bh-col">' + hero + '</div><div class="bh-col">' + inbox + rest + '</div></div>';
 }

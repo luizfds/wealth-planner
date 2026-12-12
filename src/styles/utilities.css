@@ -287,6 +287,94 @@ html[data-mode="simple"] [data-level="advanced"]:not([data-shown]){ display:none
    Transactions' filters, a property's sections, Accounts' groups, the investment chips, the period menu, a report's
    views. It was black on some, a brass wash on others; now the page's tab colour (docs/design/colour.md), the same wash
    and ink as its period chip and tabs. Segmented controls (a period's thumb) stay their own kind. */
-:is(.bl-chip.is-on, .prop-chip.active, .nw-chip.is-on, .chip.active, .period-chip.active, .rp-view-chip.active){
+:is(.bl-chip.is-on, .prop-chip.active, .chip.active, .period-chip.active, .rp-view-chip.active){
   background: var(--tab-wash); border-color: color-mix(in srgb, var(--tab-icon) 45%, transparent); color: var(--tab-ink); font-weight:600;
 }
+
+/* ---------------- V4 declutter 2: minimal first screens ----------------
+   Pass 1 folded sections but kept v3's card density. This layer strips the
+   chrome: one hero per page keeps its colour; everything under it is plain
+   sections and quiet index rows separated by whitespace and hairlines, not
+   stacked bordered cards. Composition only — no figure changes. */
+/* Sections, not cards. */
+.panel, details.ledger, .mobile-fold, .nw-group, .bh-sec, .bh-in, .tax-person, .m-card, .m-rows, .rp-sheet, .ty-person, .m-taxp-flipface{
+  background:transparent; border:0; border-radius:0; box-shadow:none;
+}
+.panel, .bh-sec, .rp-sheet{ padding-inline:0; }
+details.ledger{ overflow:visible; }
+.ledgers{ gap:0; }
+details.ledger > summary{ padding:15px 2px; border-top:1px solid var(--border); }
+.ledger-body{ padding:2px 2px 20px; }
+.ledger-note{ margin-inline:2px; }
+.section-title{ font-size:var(--fs-md); }
+.glance-fold-summary{ font-size:var(--fs-sm); }
+.show-all-fold > summary{ padding:12px 2px; color:var(--ink-soft); font-size:var(--fs-sm); font-weight:600; cursor:pointer; list-style:none; }
+.show-all-fold > summary::-webkit-details-marker{ display:none; }
+/* Page intros: one quiet line, not a paragraph competing with the hero. */
+.page-intro{ font-size:var(--fs-sm); color:var(--ink-soft); max-height:2.9em; overflow:hidden; }
+/* Why? / Ask Pip: quiet text actions, not pills. */
+.why-btn, .ask-pip-btn{ border-color:transparent; background:transparent; padding-inline:6px; font-weight:600; }
+.why-btn:hover, .ask-pip-btn:hover{ border-color:transparent; text-decoration:underline; }
+.nw-head .why-btn{ border-color:transparent; }
+/* Today: verdict is the hero; queue and what's-next are plain sections. */
+.home-card{ background:transparent; border:0; border-radius:0; box-shadow:none; padding:14px 2px; }
+.home-verdict{ border-radius:var(--card-radius); padding:18px; }
+.home-verdict.is-good{ background:color-mix(in srgb, var(--good) 9%, var(--paper-raised)); }
+.home-verdict.is-warn{ background:color-mix(in srgb, var(--warn-ink) 9%, var(--paper-raised)); }
+.home-verdict.is-bad{ background:color-mix(in srgb, var(--bad) 8%, var(--paper-raised)); }
+.home-verdict-head{ font-size:var(--fs-2xl); }
+.home-k{ font-size:var(--fs-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft); }
+.home-needs, .home-next{ border-top:1px solid var(--border); }
+.home-glance-tile{ background:transparent; border:0; box-shadow:none; }
+.home-todo-btn{ border:0; background:transparent; box-shadow:none; }
+/* Money: hero band stays; the split under it is plain. */
+.bh-hero{ background:transparent; border:0; box-shadow:none; }
+.bh-hero > :not(.bh-band){ margin-inline:2px; }
+.bh-band{ border-radius:var(--card-radius); }
+.bh-note{ line-height:1.4; }
+/* Accounts: hero stays; groups are index rows (folds), accounts inside. */
+.nw-bar{ height:6px; margin-bottom:4px; }
+.nw-head div:not(:first-child) b{ font-size:var(--fs-lg); font-weight:600; }
+.nw-filter-row{ display:flex; justify-content:flex-end; margin:6px 0 2px; }
+.nw-filter{ min-height:44px; font:inherit; font-size:var(--fs-sm); color:var(--ink-soft);
+  background:transparent; border:1px solid var(--border); border-radius:100px; padding:0 12px; }
+.nw-group{ margin:0; }
+.nw-group > summary{ padding:15px 2px; border-top:1px solid var(--border); cursor:pointer; list-style:none;
+  display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.nw-group > summary::-webkit-details-marker{ display:none; }
+.nw-group-title{ display:flex; align-items:center; gap:8px; font-size:var(--fs-md); font-weight:600; }
+.nw-group-total{ font-family:var(--font-num); font-variant-numeric:tabular-nums; font-weight:600; }
+.nw-group-body{ padding:0 2px 16px; }
+.nw-foot-link{ border:0; background:transparent; padding-inline:0; }
+/* Plan / Tax / Reports / Calculators: quiet rows, smaller metadata. */
+.sc-compare{ box-shadow:none; } /* Plan's hero band keeps its colour */
+.bh-review{ background:transparent; border:0; border-radius:0; border-top:1px solid var(--border); }
+.bh-review-toggle{ padding-inline:2px; }
+.tax-person{ padding:14px 2px; border-top:1px solid var(--border); margin-bottom:0; }
+.cq-source{ font-size:var(--fs-xs); color:var(--ink-soft); line-height:1.35; }
+.attention-strip, .home-period-note{ font-size:var(--fs-sm); }
+/* The + capture button must not sit on figures: smaller, and every page
+   scrolls clear of it (bottom clearance + scroll padding for anchors). */
+@media (min-height:500px){ html{ scroll-padding-bottom:160px; } }
+@media (max-width:880px){
+  .app-content{ padding-bottom:calc(150px + env(safe-area-inset-bottom, 0px)); }
+  .quick-fab{ width:48px; height:48px; }
+  .quick-fab-wrap{ right:12px; }
+}
+/* Plan scenario cards become plain rows; the compare band is the hero. */
+.card, .add-card{ background:transparent; border:0; border-radius:0; box-shadow:none; padding:14px 2px; border-top:1px solid var(--border); }
+.card.is-active{ box-shadow:none; }
+.home-baseline-badge{ background:transparent; border:0; color:var(--ink-soft); text-transform:none; letter-spacing:0; }
+.card-mode-toggle, .card-edit-link, .card-diff-link{ border-color:transparent; background:transparent; padding-inline:0; }
+.planning-panel, .planning-saved{ background:transparent; border:0; border-radius:0; box-shadow:none; padding-inline:0; }
+.mobile-fold-label{ font-size:var(--fs-md); }
+.bh-plan-rows{ padding-top:4px; }
+.bh-plan-row{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); font-size:var(--fs-md); }
+.bh-plan-row b{ font-family:var(--font-num); font-variant-numeric:tabular-nums; }
+.bh-plan-row small{ color:var(--ink-soft); font-weight:400; }
+.plan-goal-hero{ padding:6px 2px 14px; }
+.plan-goal-hero .sgl-name{ font-size:var(--fs-lg); font-weight:600; }
+.sgl, .sgl-levers{ background:transparent; border:0; border-radius:0; padding-inline:0; }
+.attn-line{ background:transparent; border:0; border-left:3px solid var(--border); border-radius:0; padding-inline:10px; }
+.attn-line.loud{ border-left-color:var(--bad); }
+.shares-change-summary{ margin-inline:0; }

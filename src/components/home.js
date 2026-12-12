@@ -1,10 +1,10 @@
-import { homeTodoItems, attentionIconHtml, knowItems, canDismiss } from "../lib/attention.js";
+import { homeTodoItems, attentionIconHtml, knowItems } from "../lib/attention.js";
 import { todayVerdict } from "../calc/todayverdict.js";
 import { scenarioModeName, scenarioDeltas, scenarioVerdict } from "../calc/scenariomode.js";
 import { verdictProvenance } from "../calc/provenance.js";
 import { whyButtonHtml } from "./provenance.js";
 import { askPipButtonHtml } from "./askpip.js";
-import { glanceFoldHtml } from "./glancefold.js";
+import { glanceFoldHtml, showAllFoldHtml } from "./glancefold.js";
 import { rankQueue, QUEUE_RANK } from "../calc/todayqueue.js";
 import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
 import { budgetInboxSummary } from "./budgetsplit.js";
@@ -198,16 +198,8 @@ export function verdictCardHtml(verdict, showWhy, mode){
     (showWhy ? whyButtonHtml("verdict", "Today's verdict", "home-verdict-why") : '') +
     askPipButtonHtml(ask, "today's verdict") + '</div></section>';
 }
-// A worth-knowing row: the observation, a way to where it's about, and its dismiss
-// where it has one (the same data-notice-dismiss the bell and Insights use).
-function knowRow(a){
-  var go = a.go ? ' data-adv-go="' + escapeAttr(a.go.page) + '"' + (a.go.sub ? ' data-adv-sub="' + escapeAttr(a.go.sub) + '"' : '') : ' data-open-bell';
-  return '<li class="home-know-row"><button type="button" class="home-todo-btn"' + go + '>' + attentionIconHtml(a) +
-    '<span class="home-todo-title">' + escapeAttr(a.title) +
-    '<small class="home-todo-detail">' + escapeAttr(a.label) + '</small></span><span aria-hidden="true">›</span></button>' +
-    (canDismiss(a) ? '<button type="button" class="icon-btn home-know-dismiss" data-notice-dismiss="' + escapeAttr(a.id) +
-      '" aria-label="' + escapeAttr("Dismiss: " + a.title) + '" title="Dismiss — it comes back if its figures change">✕</button>' : '') + '</li>';
-}
+// V4 declutter 2: worth-knowing observations are a link under the queue
+// (the bell holds them), not rows competing with Needs you.
 // What's dated next: bills and paydays in the next fortnight, in date order.
 function whatsNextCardHtml(today, bills){
   var dated = bills.filter(function(b){ return b.days >= 0; }).map(function(b){
@@ -354,16 +346,19 @@ export function homeSummaryHtml(today, opts){
   // card red, and a count alone is the badge's to say.
   var needsTone = soon.some(b => b.days < 0) || purchaseBills.some(b => b.severity === "bad") ? " attn-bad" : "";
   var shownTodos = Math.min(purchaseBills.length, HOME_TODO_MAX) + Math.min(auto.length, HOME_TODO_MAX) + Math.min(todos.length, HOME_TODO_MAX);
-  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><div class="home-needs-head"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + (modeInfo ? ' <span class="home-k-sub">your real household — unchanged by the what-if</span>' : '') + '</h2>' +
+  var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><div class="home-needs-head"><h2 class="home-k">Needs you' + (needsCount ? ' (' + needsCount + ')' : '') + (modeInfo ? ' <span class="home-k-sub">your real household — unchanged by the what-if</span>' : '') + '</h2>' +
     askPipButtonHtml("What bills are due this week?", "what needs you") + '</div>' +
-    (queueRows.length ? '<ul class="home-list home-queue">' + queueRows.join("") + '</ul>'
+    // V4 declutter 2: the four most urgent rows are the first screen; the
+    // rest of the queue is one tap down, actions intact inside.
+    (queueRows.length ? '<ul class="home-list home-queue">' + queueRows.slice(0, 4).join("") + '</ul>' +
+      (queueRows.length > 4 ? showAllFoldHtml('<ul class="home-list home-queue">' + queueRows.slice(4).join("") + '</ul>', queueRows.length, 4) : '')
       : emptyStateHtml("Nothing needs you." + (verdict.until ? " You're fine until " + shortDate(verdict.until, today) + "." : " You're up to date."),
           { done: true, className: "home-note" })) +
     // Worth knowing sits under the queue, ranked last and not counted in it: the first
     // two observations, each dismissible where it can be, the rest in the bell.
-    (know.length ? '<div class="home-sub">Worth knowing</div><ul class="home-list">' + know.slice(0, 2).map(knowRow).join("") + '</ul>' : '') +
+
     '<div class="home-needs-links">' + (shownTodos < toDoCount ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All ' + toDoCount + ' to-dos →</button>' : '') +
-      (know.length > 2 ? '<button type="button" class="link-btn home-know" data-open-bell>' + know.length + ' worth knowing →</button>' : '') +
+      (know.length ? '<button type="button" class="link-btn home-know" data-open-bell>' + know.length + ' worth knowing →</button>' : '') +
       '<button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="bills">' + (later > 0 ? later + ' more bill' + (later === 1 ? '' : 's') + ' in the next fortnight →' : 'Bills calendar →') + '</button></div></div>';
 
   // The glance: net worth as the page's one hero, in Today's colour (the app assessment, November 2026: the three tiles

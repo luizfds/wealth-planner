@@ -378,6 +378,15 @@ async function openFold(page, id){
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   }
 }
+// V4 declutter 2: Today's queue leads with four rows; Accounts groups are
+// index rows. A journey that uses what's inside opens them first.
+async function openQueue(page){
+  const f = page.locator('[data-home-card="needs"] .show-all-fold > summary');
+  if(await f.count() && await f.isVisible()) await f.click();
+}
+async function openGroups(page){
+  await page.evaluate(() => document.querySelectorAll('#netWorthBody .nw-group').forEach(d => { d.open = true; }));
+}
 async function openAllFolds(page, selector){
   for(let guard = 0; guard < 20; guard++){
     const folds = page.locator(selector + ':not([open]) > summary');
@@ -594,9 +603,14 @@ const JOURNEYS = {
     await go(page, 'networth');
     check(await page.locator('#netWorthBody [data-ask-pip]').count() === 0, 'Ask Pip still repeats on account rows');
     check(await page.locator('.nw-head [data-why="networth"]').count() === 1, 'Accounts lost its Why?');
+    // V4 declutter 2: groups are index rows, folded; one compact filter.
+    check(await page.locator('#netWorthBody [data-nw-filter-select]').count() === 1, 'Accounts filter is not one compact control');
+    check(await page.locator('.nw-group').evaluateAll(ds => ds.every(d => !d.open)), 'account groups do not start as index rows');
+    await page.locator('.nw-group > summary').first().click();
     // A group with more than three accounts leads with three and offers the rest.
     const showAll = page.locator('.nw-group .show-all-fold > summary').first();
     if(await showAll.count()){
+      await showAll.evaluate(el => { const g = el.closest('.nw-group'); if(g) g.open = true; });
       check(/Show all \(\d+\)/.test(await showAll.innerText()), 'show-all does not state the count');
       await showAll.scrollIntoViewIfNeeded(); await showAll.click();
       check(/Show fewer/.test(await showAll.innerText()), 'show-all does not offer Show fewer once open');
@@ -727,6 +741,7 @@ const JOURNEYS = {
     check(await st(page, 'state.savingsGoals.length') === goalsBefore + 1, 'goal was not saved');
     check(await st(page, 'state.savingsGoals[state.savingsGoals.length - 1].target') === seeded.maxLoan,
       'goal target is not the borrowing-power result');
+    await openFold(page, 'planGoalsFold');
     check(/Biggest levers on/.test(await page.locator('#savingsGoalsBody').innerText()) &&
       /whole monthly surplus/.test(await page.locator('#savingsGoalsBody').innerText()),
       'Plan goal card shows no levers with their assumption');
@@ -924,6 +939,7 @@ const JOURNEYS = {
       commit(['assets']);
     });
     await go(page, 'networth');
+    await openGroups(page);
     await openAllFolds(page, '.show-all-fold');
     const nav = page.locator('#netWorthBody [data-go-record="cash-card-asset:example-loose-cash"]');
     await nav.click();
@@ -3838,6 +3854,7 @@ const JOURNEYS = {
     await page.waitForFunction(() => document.body.dataset.currentPage === "networth");
     const enter = async () => {
       await settle(page);
+      await openGroups(page);
       // #428: Investments is behind Accounts' list — a holding's Details → Manage on Investments.
       await page.locator('#netWorthBody [data-detail="asset"]').first().tap();
       await page.waitForFunction(() => document.body.dataset.currentPage === "detail");
@@ -3854,19 +3871,14 @@ const JOURNEYS = {
     await page.waitForFunction(() => document.body.dataset.currentPage === "networth");
     // Each group's heading opens its kind's page, named as the group is; Other things is vehicles and the rest together.
     for(const [go_, title, shown] of [['assets/Shares', 'Investments', ['Shares']], ['assets/Super', 'Super', ['Super']], ['assets/Other', 'Other things', ['Vehicle', 'Other']]]){
-      const heading = page.locator('#netWorthBody .nw-go[data-go="' + go_ + '"]');
-      await heading.scrollIntoViewIfNeeded(); await heading.tap();
-      await page.waitForFunction(() => document.body.dataset.currentPage === "assets");
-      check(await page.locator('#pageTitle').innerText() === title, go_ + ' is titled ' + await page.locator('#pageTitle').innerText() + ', not ' + title);
-      check(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.assets-subpage')].filter(e => !e.hidden).map(e => e.id.replace('assetsSub-', '')))) === JSON.stringify(shown), go_ + ' shows the wrong sections');
+      // V4 declutter 2: the group is an index row; its foot row opens the kind's page.
+      await openGroups(page);
       check(!await page.locator('.nw-manage').count(), 'a "Manage on" link is still on Accounts');
-      await page.locator('#pageBack').tap();
-      await page.waitForFunction(() => document.body.dataset.currentPage === "networth");
-      // Each card ends with a row naming what its page holds, going to the same page as its heading.
       const foot = page.locator('#netWorthBody .nw-foot-link[data-go="' + go_ + '"]');
       check(await foot.count() === 1 && (await foot.boundingBox()).height >= 44, go_ + ' card has no row saying what is behind it');
       await foot.scrollIntoViewIfNeeded(); await foot.tap();
       await page.waitForFunction(t => document.body.dataset.currentPage === "assets" && document.getElementById('pageTitle').textContent === t, title);
+      check(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.assets-subpage')].filter(e => !e.hidden).map(e => e.id.replace('assetsSub-', '')))) === JSON.stringify(shown), go_ + ' shows the wrong sections');
       await page.locator('#pageBack').tap();
       await page.waitForFunction(() => document.body.dataset.currentPage === "networth");
     }
@@ -4042,14 +4054,15 @@ const JOURNEYS = {
     for(const width of [390, 1280]){
       await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
       await go(page, 'networth');
-      const chips = await page.locator('#netWorthBody .nw-chip').allInnerTexts();
-      check(chips[0] === 'All' && chips.length === 1 + await page.locator('#netWorthBody .nw-group').count(), 'chips do not match the groups: ' + chips.join());
+      // V4 declutter 2: one compact filter select; groups are index-row folds.
+      const options = await page.locator('#netWorthBody [data-nw-filter-select] option').allInnerTexts();
+      check(options[0] === 'All groups' && options.length === 1 + await page.locator('#netWorthBody .nw-group').count(), 'filter options do not match the groups: ' + options.join());
       const all = await page.locator('#netWorthBody .nw-group').count();
-      await page.locator('#netWorthBody .nw-chip', { hasText: 'Super' }).click();
-      check(await page.locator('#netWorthBody .nw-group').count() === 1 && (await page.locator('#netWorthBody .nw-group h2').innerText()).startsWith('SUPER') || (await page.locator('#netWorthBody .nw-group h2').innerText()).startsWith('Super'), 'the Super chip does not show Super alone');
-      check(await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-nw-filter') === 'super' || document.activeElement.textContent === 'Super'), 'the chip lost focus');
-      check(await page.locator('#netWorthBody .nw-chip[aria-pressed="true"]').innerText() === 'Super', 'the chip does not say it is on');
-      await page.locator('#netWorthBody .nw-chip', { hasText: 'All' }).click();
+      await page.locator('#netWorthBody [data-nw-filter-select]').selectOption('super');
+      check(await page.locator('#netWorthBody .nw-group').count() === 1 && (await page.locator('#netWorthBody .nw-group-title').innerText()).startsWith('Super'), 'the Super filter does not show Super alone');
+      check(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-nw-filter-select')), 'the filter lost focus');
+      check(await page.locator('#netWorthBody [data-nw-filter-select]').inputValue() === 'super', 'the filter does not say it is on');
+      await page.locator('#netWorthBody [data-nw-filter-select]').selectOption('all');
       check(await page.locator('#netWorthBody .nw-group').count() === all, 'All does not bring the list back');
       const folded = await page.locator('#netWorthMore > details').evaluateAll(ds => ds.map(d => d.open));
       check(folded.length === 4 && folded.every(o => !o), 'the moved blocks are not folded: ' + JSON.stringify(folded));
@@ -4096,8 +4109,8 @@ const JOURNEYS = {
       // A desktop window short enough that one kind's list scrolls (each group lost its "Manage on" row to its heading).
       await page.setViewportSize({ width, height: width > 900 ? 600 : 844 });
       await go(page, 'networth');
-      await page.locator('#netWorthBody [data-nw-filter="cash"]').click();
-      const filter = await page.locator('#netWorthBody .nw-chip.is-on').textContent();
+      await page.locator('#netWorthBody [data-nw-filter-select]').selectOption('cash');
+      const filter = await page.locator('#netWorthBody [data-nw-filter-select]').inputValue();
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       const link = page.locator('#netWorthBody [data-go-record]').last();
       const card = await link.getAttribute('data-go-record');
@@ -4111,7 +4124,7 @@ const JOURNEYS = {
       await page.waitForFunction(id => document.body.dataset.currentPage === 'accounts' && document.activeElement.id === id, card);
       await page.goBack(); await page.waitForFunction(() => document.body.dataset.currentPage === 'networth');
       await page.waitForFunction(want => Math.abs(scrollY - want) < 30, y, { timeout: 5000 }).catch(() => {});
-      const back = await page.evaluate(() => ({ y: scrollY, filter: document.querySelector('#netWorthBody .nw-chip.is-on').textContent }));
+      const back = await page.evaluate(() => ({ y: scrollY, filter: document.querySelector('#netWorthBody [data-nw-filter-select]').value }));
       check(Math.abs(back.y - y) < 30 && back.filter === filter, width + ': Back did not return to the same place in the list: ' + JSON.stringify({ was: { y, filter }, now: back }));
     }
   },
@@ -4327,6 +4340,7 @@ const JOURNEYS = {
       await page.locator('.report-chooser [data-report="' + second + '"]').click(); await at('/reports/' + second);
       check(await backLabel() === firstLabel, 'the second report does not name the first: ' + await backLabel());
       await go(page, 'networth'); await at('/networth');
+      await openGroups(page);
       await page.locator('#page-networth [data-detail]:visible').first().click();
       await page.waitForFunction(() => location.pathname.indexOf('/detail/') === 0); await settle(page);
       check(await page.locator('#detailBody .dt-back').count() === 0, 'Details shows two back links');
@@ -6759,6 +6773,7 @@ const JOURNEYS = {
   async goals(page){
     await quiet(page);
     await go(page, "plan", "data-plan-sub", "goals");
+    await openFold(page, 'planGoalsFold');
     const toggle = "#savingsGoalsBody [data-goal-toggle]";
     const focusIs = sel => page.evaluate(s => !!document.activeElement && document.activeElement.matches(s), sel);
     // Opened from the keyboard: the redraw keeps focus on the toggle.
@@ -8056,6 +8071,7 @@ const JOURNEYS = {
     let followed = 0;
     for(let i = 0; i < n; i++){
       await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+      await openQueue(page);
       const t = page.locator('#homeSummary .home-needs .home-todo-btn').nth(i);
       const action = await t.getAttribute('data-notif-action');
       const before = await page.evaluate(() => location.pathname);
@@ -8791,6 +8807,7 @@ const JOURNEYS = {
     const cash = card.locator('.buy-tile').filter({ hasText:'Cash at settlement' }).locator('b');
     check(await cash.innerText() === '$101,200', 'Buying left an unpaid deposit out of the settlement total');
     await go(page, 'networth');
+    await openGroups(page);
     const heldRow = page.locator('.nw-buying').filter({ hasText:'4 Example Lane' });
     check(/Deposit held.*\$10,000/s.test(await heldRow.innerText()), 'Net worth did not show the linked deposit');
     await go(page, 'plan', 'data-plan-sub', 'scenarios');
@@ -9162,6 +9179,9 @@ const JOURNEYS = {
     await shot('01-instalments-in-buying', schedule.locator(':scope > summary'));
 
     await go(page,'dashboard','data-dashboard-sub','overview');
+    // V4 declutter 2: the queue leads with four rows; the rest is Show all.
+    const queueShowAll = page.locator('[data-home-card="needs"] .show-all-fold > summary');
+    if(await queueShowAll.count() && await queueShowAll.isVisible()) await queueShowAll.click();
     const notice = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Conveyancing'});
     await notice.getByText(/\$600 remaining on this instalment/).waitFor();
     await shot('02-today-instalment',notice);
@@ -9259,6 +9279,7 @@ const JOURNEYS = {
     await planned.getByText(/Due 6 Nov.*900/).waitFor();
     await shot('02-cash-forecast',planned);
     await go(page,'dashboard','data-dashboard-sub','overview');
+    await openQueue(page);
     const reminder = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Conveyancing'});
     await reminder.getByText(/Due 6 Nov.*\$900 remaining/).waitFor();
     await shot('03-today-reminder',reminder);
@@ -9275,6 +9296,7 @@ const JOURNEYS = {
     await planned.getByText(/Due 6 Nov.*650/).waitFor();
 
     await go(page,'dashboard','data-dashboard-sub','overview');
+    await openQueue(page);
     const pending = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Title searches'});
     await pending.click();
     const invoiceAmount = card.locator('[data-buy-cost="due-search"]').getByLabel('Amount',{exact:true});
@@ -9319,6 +9341,7 @@ const JOURNEYS = {
       return account.id;
     });
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openQueue(page);
     const needs = page.locator('[data-home-card="needs"]');
     const todayBills = needs.locator('[data-notif-action="purchasebill"]');
     const legal = todayBills.filter({hasText:'Conveyancing'});
@@ -9549,6 +9572,7 @@ const JOURNEYS = {
     await page.locator('#expenseReviewRoot [role="dialog"][aria-label="Log a payment"]').waitFor({ state: 'visible' });
     await page.locator('#expenseReviewRoot [data-review-close]').first().click();
     await page.waitForFunction(() => !document.querySelector('#expenseReviewRoot [role="dialog"]'));
+    await openQueue(page);
     const paid = page.locator('#homeSummary [data-bill-paid="example-rates"]');
     await paid.waitFor({ state: 'visible' });
     check((await paid.getAttribute('aria-label')) === 'Log Council rates as paid', 'the Paid button is not named for its bill');
@@ -12848,6 +12872,7 @@ const JOURNEYS = {
       check((await sync(other.page)).status === 'same' && await other.page.evaluate(async () => !!(await (await import('/src/lib/receipts.js')).getReceiptFile('rc-example-other'))?.blob),
         'Sync now did not recover a missing device file from the same Dropbox revision');
       await go(other.page,'settings','data-accounts-sub','preferences');
+      await openPrefs(other.page);
       const status = other.page.locator('#safekeepingBody').getByText('Receipts and invoices sync separately as encrypted files.',{exact:false});
       await status.waitFor();
       if(process.env.DROPBOX_ATTACHMENT_SHOTS){
@@ -13463,6 +13488,7 @@ const JOURNEYS = {
         current:localStorage.getItem('wealthPlanner.v1') };
     },{passphrase,documents});
     await go(page,'settings','data-accounts-sub','preferences');
+    await openPrefs(page);
     const panel = page.locator('#attachmentCheck');
     const checkOld = () => page.evaluate(() => localStorage.getItem('wealthPlanner.v1'));
     await panel.getByText('1 of 3 available on this device · 1 KB',{exact:true}).waitFor();

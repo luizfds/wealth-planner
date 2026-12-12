@@ -235,10 +235,10 @@ export function reportSummaryHtml(rep){
   };
   // V4 declutter: a long report leads with its first rows; the rest (totals
   // included) are one tap down. Print and CSV keep every row.
-  var cap = rep.rows.length > 10;
+  var cap = rep.rows.length > 7;
   return '<div data-report-summary="' + escapeAttr(rep.key) + '">' + selector + '<div class="rp-summary-rows">' +
-    (cap ? rep.rows.slice(0, 8) : rep.rows).map(rowHtml).join('') + '</div>' +
-    (cap ? showAllFoldHtml('<div class="rp-summary-rows">' + rep.rows.slice(8).map(function(r, i){ return rowHtml(r, i + 8); }).join('') + '</div>', rep.rows.length, 8) : '') +
+    (cap ? rep.rows.slice(0, 5) : rep.rows).map(rowHtml).join('') + '</div>' +
+    (cap ? showAllFoldHtml('<div class="rp-summary-rows">' + rep.rows.slice(5).map(function(r, i){ return rowHtml(r, i + 5); }).join('') + '</div>', rep.rows.length, 5) : '') +
     '</div>';
 }
 export function reportPresentationHtml(rep){

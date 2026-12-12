@@ -1,9 +1,13 @@
-import { homeTodoItems, attentionIconHtml, knowItems } from "../lib/attention.js";
+import { homeTodoItems, attentionIconHtml, knowItems, canDismiss } from "../lib/attention.js";
+import { todayVerdict } from "../calc/todayverdict.js";
+import { rankQueue, QUEUE_RANK } from "../calc/todayqueue.js";
+import { accountForecast, supportsDailyForecast } from "../calc/dailyforecast.js";
+import { budgetInboxSummary } from "./budgetsplit.js";
 import { getNotifications, staleAssetNamesList } from "../lib/notifications.js";
 import { lowBalanceCardHtml } from "./dailyforecast.js";
 import { cashShortfallCardHtml } from "./cashshortfall.js";
 import { state } from "../state.js";
-import { selectedMonth, monthPhrase, isPeriodToday } from "../calc/ledger.js";
+import { selectedMonth, monthPhrase, isPeriodToday, nextPayDate, isActiveOn } from "../calc/ledger.js";
 import { totalNetWorthValue, scenarioTotals, currentScenario, staleAssets } from "../calc/engine.js";
 import { goalsOverview } from "../calc/savegoals.js";
 import { goalCardHtml } from "./savegoals.js";
@@ -12,7 +16,7 @@ import { budgetLineItems, loggableBudgetLineItems, transactionAccount, transacti
 import { trendToToday } from "../calc/history.js";
 import { fmtCurrency0, fmtCompact, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
-import { upcomingBills as calendarUpcoming, billOccurrenceKey } from "../calc/bills.js";
+import { upcomingBills as calendarUpcoming, billOccurrenceKey, usualCardSource } from "../calc/bills.js";
 import { applyHomeLayout } from "../lib/homelayout.js";
 import { weekRecap, showWeekRecap, KEEP_WEEKS } from "../calc/weekrecap.js";
 import { spendingTransactions } from "../calc/propertymoney.js";
@@ -110,6 +114,92 @@ function todoAttrs(n){
     (n.line ? ' data-notif-line="' + escapeAttr(n.line) + '" data-notif-due="' + escapeAttr(n.due || "") + '"' : '');
 }
 
+// ---------------- V4 slice 1: verdict, queue, what's next (docs/design/v4-vision.md Move 2) ----------------
+// Today opens with a verdict, then one ranked Needs-you queue over the existing
+// attention sources, then what's dated next. Everything that was on Today stays
+// below as the understand/control layer. The verdict's rules are calc/todayverdict.js;
+// the queue's order is calc/todayqueue.js. Today stays on the baseline scenario (T-5).
+function nextPaydays(today, withinDays){
+  var out = [];
+  (state.income || []).forEach(function(line){
+    if(!line || line.computed || line.irregular || !isActiveOn(line, today)) return;
+    var date = nextPayDate(line, state.transactions, today);
+    if(!date || date < today) return;
+    if(withinDays != null && (Date.parse(date) - Date.parse(today)) / 86400000 > withinDays) return;
+    out.push({ date: date, what: line.person ? line.person + "'s pay" : (line.what || "Pay") });
+  });
+  return out.sort(function(a, b){ return a.date.localeCompare(b.date); });
+}
+function verdictInputs(today, bills, purchaseBills, empty){
+  var overdue = bills.filter(function(b){ return b.days < 0; });
+  var paydays = nextPaydays(today);
+  var nextPay = paydays[0] || null;
+  var forecast = null;
+  try {
+    var items = budgetLineItems(currentScenario());
+    var forecasts = (state.accounts || []).filter(supportsDailyForecast).map(function(a){
+      var f = accountForecast(state, a, today, 90,
+        { accountOf: transactionAccount, items: items, usePaySchedules: true, commitmentsDueToday: true });
+      if(!f) return null;
+      var negative = f.points.find(function(p){ return p.balance < 0; });
+      var before = nextPay ? f.points.filter(function(p){ return p.date < nextPay.date; }) : [];
+      var lowestBeforePay = before.length && f.payFound
+        ? before.reduce(function(m, p){ return p.balance < m.balance ? p : m; }, before[0]) : null;
+      return { account: a.name, buffer: f.buffer, below: f.below, lowest: f.lowest,
+        negativeDate: negative ? negative.date : null, payFound: f.payFound,
+        lowestBeforePay: lowestBeforePay ? { date: lowestBeforePay.date, balance: lowestBeforePay.balance } : null };
+    }).filter(Boolean);
+    // The account that gets into trouble first is the one the verdict is about.
+    forecasts.sort(function(a, b){
+      var ka = a.negativeDate || (a.below && a.below.date) || "9999-12-31";
+      var kb = b.negativeDate || (b.below && b.below.date) || "9999-12-31";
+      return ka.localeCompare(kb) || a.lowest.balance - b.lowest.balance;
+    });
+    forecast = forecasts[0] || null;
+  } catch(e){ forecast = null; }
+  var nextBill = bills.filter(function(b){ return b.days >= 0; })[0] || null;
+  var urgent = purchaseBills.filter(function(t){ return t.severity === "bad"; })[0];
+  return { today: today, empty: empty, hasIncome: (state.income || []).length > 0,
+    overdue: overdue.length ? { count: overdue.length,
+      total: overdue.reduce(function(s, b){ return s + b.amount; }, 0),
+      oldestDays: Math.max.apply(null, overdue.map(function(b){ return -b.days; })) } : null,
+    urgentTitle: urgent ? urgent.title : null,
+    forecast: forecast, nextPay: nextPay,
+    nextBill: nextBill ? { what: nextBill.what, date: nextBill.due, amount: nextBill.amount } : null };
+}
+export function verdictCardHtml(verdict){
+  return '<section class="home-card home-verdict is-' + verdict.tone + '" data-home-card="verdict" aria-label="Today\'s verdict">' +
+    '<span class="home-k">Today</span><p class="home-verdict-head">' + escapeAttr(verdict.headline) + '</p>' +
+    '<p class="home-note">' + escapeAttr(verdict.detail) + '</p></section>';
+}
+// A worth-knowing row: the observation, a way to where it's about, and its dismiss
+// where it has one (the same data-notice-dismiss the bell and Insights use).
+function knowRow(a){
+  var go = a.go ? ' data-adv-go="' + escapeAttr(a.go.page) + '"' + (a.go.sub ? ' data-adv-sub="' + escapeAttr(a.go.sub) + '"' : '') : ' data-open-bell';
+  return '<li class="home-know-row"><button type="button" class="home-todo-btn"' + go + '>' + attentionIconHtml(a) +
+    '<span class="home-todo-title">' + escapeAttr(a.title) +
+    '<small class="home-todo-detail">' + escapeAttr(a.label) + '</small></span><span aria-hidden="true">›</span></button>' +
+    (canDismiss(a) ? '<button type="button" class="icon-btn home-know-dismiss" data-notice-dismiss="' + escapeAttr(a.id) +
+      '" aria-label="' + escapeAttr("Dismiss: " + a.title) + '" title="Dismiss — it comes back if its figures change">✕</button>' : '') + '</li>';
+}
+// What's dated next: bills and paydays in the next fortnight, in date order.
+function whatsNextCardHtml(today, bills){
+  var dated = bills.filter(function(b){ return b.days >= 0; }).map(function(b){
+      return { date: b.due, what: b.what, amount: b.amount, kind: "bill" }; })
+    .concat(nextPaydays(today, 14).map(function(p){ return { date: p.date, what: "Payday — " + p.what, kind: "pay" }; }))
+    .sort(function(a, b){ return a.date.localeCompare(b.date); }).slice(0, 4);
+  var rows = dated.map(function(d){
+    var chip = '<b>' + Number(d.date.slice(8, 10)) + '</b><small>' + MONTHS[Number(d.date.slice(5, 7)) - 1] + '</small>';
+    return '<li><span class="home-date" aria-hidden="true">' + chip + '</span><span class="home-bill-name" title="' + escapeAttr(d.what) + '">' +
+      escapeAttr(d.what) + '</span><em>' + shortDate(d.date, today) + '</em>' +
+      (d.kind === "bill" ? '<b>' + money(d.amount) + '</b>' : '<b class="home-next-pay">in</b>') + '</li>';
+  });
+  return '<div class="home-card home-next" data-home-card="next"><h2 class="home-k">What\'s next</h2>' +
+    (rows.length ? '<ul class="home-list home-bill-list">' + rows.join("") + '</ul>'
+      : emptyStateHtml("Nothing dated in the next fortnight — no bills due and no payday scheduled.", { done: true, className: "home-note" })) +
+    '<div class="home-needs-links"><button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="bills">Bills calendar →</button></div></div>';
+}
+
 export function homeSummaryHtml(today, opts){
   today = today || localDateStr();
   opts = opts || {};
@@ -161,41 +251,77 @@ export function homeSummaryHtml(today, opts){
   var purchaseBills = tasks.filter(t => t.type === "purchasebill").sort((a, b) => a.date.localeCompare(b.date));
   var todos = tasks.filter(t => t.action !== "autopay" && t.type !== "purchasebill");
   var grouped = groupedBillKeys(todos);
-  // Needs you (the owner: Today as the place to know where you stand — what needs you first): the bills due this week,
-  // each with Paid, and the to-dos, in one list. Bills further out are a link to the Bills calendar.
+  // V4 slice 1: Needs you is one ranked queue over the existing sources — bills due
+  // this week (each with its action in place), purchase bills, automatic payments to
+  // confirm, the attention to-dos, and the Budget inbox's own work as one row. The
+  // order is calc/todayqueue.js; resolving a row resolves the same underlying item in
+  // the bell, the badge and the inbox, because they all read the same state.
   var soon = bills.filter(b => b.days <= 7 && !grouped.has(billOccurrenceKey(b)));
   var later = bills.filter(b => b.days > 7).length;
-  var billRows = soon.slice(0, 5).map(function(b){
+  var seq = 0, queue = [];
+  soon.slice(0, 5).forEach(function(b){
     var when = b.days < 0 ? "overdue " + Math.abs(b.days) + "d" : b.days === 0 ? "today" : b.days === 1 ? "tomorrow" : shortDate(b.due, today);
-    // A date chip, tinted by how soon: overdue, within three days, later.
     var tone = b.days < 0 ? "bad" : b.days <= 3 ? "warn" : "";
     var chip = b.days < 0 ? '<b>' + Math.abs(b.days) + 'd</b><small>late</small>' : b.days === 0 ? '<b>Today</b>' : b.days === 1 ? '<b>Tmrw</b>' : '<b>' + Number(b.due.slice(8, 10)) + '</b><small>' + MONTHS[Number(b.due.slice(5, 7)) - 1] + '</small>';
-    // Paid: log it from here, pre-filled (a card's repayment and what the property manager pays come with their statements;
-    // a computed mortgage is a bank debit, with nothing to log against it).
-    var paid = b.card || b.agent || b.computed ? '' : '<button type="button" class="home-bill-paid" data-bill-paid="' + escapeAttr(b.id) + '" data-bill-due="' + escapeAttr(b.due) + '" data-bill-amount="' + escapeAttr(String(b.amount)) + '" aria-label="Log ' + escapeAttr(b.what) + ' as paid">Paid</button>';
-    return '<li><span class="home-date ' + tone + '" aria-hidden="true">' + chip + '</span><span class="home-bill-name" title="' + escapeAttr(b.what) + '">' + escapeAttr(b.what) + '</span><em class="' + tone + '">' + when + '</em><b>' + money(b.amount) + '</b>' + paid + '</li>';
+    // The action in place: Paid logs the bill pre-filled; a card's repayment opens the
+    // transfer form pre-filled with the amount still owed (MO-12's flow, from Today);
+    // what the property manager pays and a computed mortgage have nothing to log.
+    var action = '';
+    if(b.card && String(b.id).indexOf("card:") === 0){
+      var cardName = String(b.id).slice(5);
+      var cardAcct = (state.accounts || []).find(function(a){ return a.name === cardName; });
+      var from = cardAcct ? usualCardSource(cardAcct, state.accounts, state.transfers) : "";
+      action = '<button type="button" class="home-bill-paid" data-log-card-repayment="' + escapeAttr(cardName) +
+        '" data-repay-amount="' + escapeAttr(String(b.amount)) + '" data-repay-date="' + escapeAttr(b.due) +
+        '" data-repay-from="' + escapeAttr(from || "") + '" aria-label="Log ' + escapeAttr(cardName) + ' repayment">Log</button>';
+    } else if(!b.card && !b.agent && !b.computed){
+      action = '<button type="button" class="home-bill-paid" data-bill-paid="' + escapeAttr(b.id) + '" data-bill-due="' + escapeAttr(b.due) + '" data-bill-amount="' + escapeAttr(String(b.amount)) + '" aria-label="Log ' + escapeAttr(b.what) + ' as paid">Paid</button>';
+    }
+    queue.push({ rank: b.days < 0 ? QUEUE_RANK.overdue : b.days <= 1 ? QUEUE_RANK.dueNow : QUEUE_RANK.dueSoon,
+      date: b.due, seq: seq++,
+      html: '<li class="home-queue-bill"><span class="home-date ' + tone + '" aria-hidden="true">' + chip + '</span><span class="home-bill-name" title="' + escapeAttr(b.what) + '">' + escapeAttr(b.what) + '</span><em class="' + tone + '">' + when + '</em><b>' + money(b.amount) + '</b>' + action + '</li>' });
   });
-  var purchaseRows = purchaseBills.slice(0, HOME_TODO_MAX).map(todoRow);
-  var autoRows = auto.slice(0, HOME_TODO_MAX).map(todoRow);
-  var todoRows = todos.slice(0, HOME_TODO_MAX).map(todoRow);
+  var todoRank = function(t){
+    if(t.severity === "bad") return QUEUE_RANK.overdue;
+    if(t.action === "autopay" || t.action === "catchup") return QUEUE_RANK.dueNow;
+    return t.severity === "warn" ? QUEUE_RANK.dueSoon : QUEUE_RANK.later;
+  };
+  purchaseBills.slice(0, HOME_TODO_MAX).concat(auto.slice(0, HOME_TODO_MAX), todos.slice(0, HOME_TODO_MAX))
+    .forEach(function(t){ queue.push({ rank: todoRank(t), date: t.date, seq: seq++, html: todoRow(t) }); });
+  // The Budget inbox's own work (tidy/suggestion cards, import reviews, receipts) as
+  // one row opening the inbox. Its notices are attention items, already in the queue
+  // above or in Worth knowing below — budgetInboxSummary leaves them out.
+  var inbox = opts.inbox !== undefined ? opts.inbox
+    : opts.todos !== undefined ? { count: 0, titles: [], imports: 0, receipts: 0 }
+    : budgetInboxSummary(today);
+  if(inbox.count > 0){
+    queue.push({ rank: inbox.imports || inbox.receipts ? QUEUE_RANK.dueSoon : QUEUE_RANK.later, seq: seq++,
+      html: '<li><button type="button" class="home-todo-btn" data-queue-inbox>' +
+        attentionIconHtml({ type: "budgetsuggest" }) +
+        '<span class="home-todo-title">Budget inbox — ' + inbox.count + ' to look at' +
+        '<small class="home-todo-detail">' + escapeAttr(inbox.titles.slice(0, 2).join(" · ")) + '</small></span>' +
+        '<span class="home-todo-action">Review</span></button></li>' });
+  }
+  var queueRows = rankQueue(queue).map(function(e){ return e.html; });
   var toDoCount = purchaseBills.length + auto.length + todos.length;
-  var needsCount = soon.length + toDoCount;
+  var needsCount = soon.length + toDoCount + inbox.count;
   var know = [];
   if(opts.know !== false){ try { know = knowItems(today); } catch(e){ know = []; } }
+  var verdict = opts.verdict || todayVerdict(verdictInputs(today, bills, purchaseBills, nwEmpty && monthEmpty));
   // The follow-up review (November 2026): the card is tinted only for a bill that's overdue — money late is the one thing
   // that can't wait. An urgent to-do wears its own red mark (.home-todo-btn.bad); one item no longer turns the whole
   // card red, and a count alone is the badge's to say.
   var needsTone = soon.some(b => b.days < 0) || purchaseBills.some(b => b.severity === "bad") ? " attn-bad" : "";
+  var shownTodos = Math.min(purchaseBills.length, HOME_TODO_MAX) + Math.min(auto.length, HOME_TODO_MAX) + Math.min(todos.length, HOME_TODO_MAX);
   var needsCard = '<div class="home-card home-needs' + needsTone + '" data-home-card="needs"><h2 class="home-k">Needs you' + (needsCount ? ' <span class="home-count">' + needsCount + '</span>' : '') + '</h2>' +
-    (billRows.length ? '<div class="home-sub">Bills this week</div><ul class="home-list home-bill-list">' + billRows.join("") + '</ul>' : '') +
-    (purchaseRows.length ? '<div class="home-sub">Property purchase bills</div><ul class="home-list">' + purchaseRows.join("") + '</ul>' : '') +
-    (autoRows.length ? '<div class="home-sub">Automatic payments</div><ul class="home-list">' + autoRows.join("") + '</ul>' : '') +
-    (todoRows.length ? (billRows.length || purchaseRows.length || autoRows.length ? '<div class="home-sub">To do</div>' : '') + '<ul class="home-list">' + todoRows.join("") + '</ul>' : '') +
-    (needsCount === 0 ? emptyStateHtml("Nothing due this week and nothing to do — you're up to date.", { done: true, className: "home-note" }) : '') +
-    // The app assessment (November 2026): Insights' tips (what the app notices — an opportunity, something worth knowing)
-    // are said here too, as one line opening them in the bell, so a household without Insights on screen sees them.
-    (know.length ? '<button type="button" class="link-btn home-know" data-open-bell>' + know.length + ' worth knowing — ' + escapeAttr(know[0].title) + ' →</button>' : '') +
-    '<div class="home-needs-links">' + (purchaseRows.length + todoRows.length + autoRows.length < toDoCount ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All ' + toDoCount + ' to-dos →</button>' : '') +
+    (queueRows.length ? '<ul class="home-list home-queue">' + queueRows.join("") + '</ul>'
+      : emptyStateHtml("Nothing needs you." + (verdict.until ? " You're fine until " + shortDate(verdict.until, today) + "." : " You're up to date."),
+          { done: true, className: "home-note" })) +
+    // Worth knowing sits under the queue, ranked last and not counted in it: the first
+    // two observations, each dismissible where it can be, the rest in the bell.
+    (know.length ? '<div class="home-sub">Worth knowing</div><ul class="home-list">' + know.slice(0, 2).map(knowRow).join("") + '</ul>' : '') +
+    '<div class="home-needs-links">' + (shownTodos < toDoCount ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All ' + toDoCount + ' to-dos →</button>' : '') +
+      (know.length > 2 ? '<button type="button" class="link-btn home-know" data-open-bell>' + know.length + ' worth knowing →</button>' : '') +
       '<button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="bills">' + (later > 0 ? later + ' more bill' + (later === 1 ? '' : 's') + ' in the next fortnight →' : 'Bills calendar →') + '</button></div></div>';
 
   // The glance: net worth as the page's one hero, in Today's colour (the app assessment, November 2026: the three tiles
@@ -213,15 +339,19 @@ export function homeSummaryHtml(today, opts){
       ).replace('data-glance-go="nw"', 'data-home-go="networth"') +
   '</nav>';
 
-  // Glance, then what needs you, then the month and net worth; goals, the year in review and the week's recap after.
+  // V4 slice 1: verdict first (glance), then the queue and what's next (act), then
+  // everything that was here — net worth, where you stand, the month — as the
+  // understand/control layer below. Nothing was removed; it moved down.
   return (isPeriodToday() ? '' : '<p class="home-period-note">Showing ' + escapeAttr(r.label) + ' — net worth, bills and to-dos are always as of today.</p>') +
+    verdictCardHtml(verdict) +
+    '<div class="home-grid home-grid-queue">' + needsCard + whatsNextCardHtml(today, bills) + '</div>' +
     // A household with nothing in it has nothing to glance at: its cards below say what to enter, each with where.
     // The hero and Where you stand side by side on a wide screen (dashboard.css .home-top), stacked on a phone.
     '<div class="home-top">' + (opts.glance === false || (nwEmpty && monthEmpty) ? '' : glance) +
     (opts.standing === false || (nwEmpty && monthEmpty) ? '' : standingCardHtml(todos, monthEmpty ? null
       : { left: r.incomeReceived === 0 && r.income.length ? null : saved, spent: r.spent, planned: r.plannedSpend, payStillToCome: r.payStillToCome, label: mp === "this month" ? "this month" : "in " + r.label })) + '</div>' +
     (opts.lowBalance === false ? '' : cashShortfallCardHtml(today) || lowBalanceCardHtml(today)) +
-    '<div class="home-grid">' + needsCard + monthCard + nwCard + '</div>' +
+    '<div class="home-grid">' + monthCard + nwCard + '</div>' +
     goalsStripHtml(today) + (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) + (opts.week === false ? '' : weekCardHtml(today));
 }
 

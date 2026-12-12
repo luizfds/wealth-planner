@@ -6,7 +6,7 @@ import { repaymentSummaryText } from "./eventsplits.js";
 // mostly bills. Then Essentials and Lifestyle spent of their plan, the review list, bills due in the next seven days,
 // the pots, and money in (Money → Income has the rest). Set-aside spending comes out of its pot, and purchases with
 // no line are shown separately from the month's figures.
-import { state } from "../state.js";
+import { state, stateVersion } from "../state.js";
 import { monthSplit, pots, budgetHints, lifestylePace, classWord, ESSENTIAL_MEANS } from "../calc/budgetsplit.js";
 import { COST_ANSWERS, costCheckIn } from "../calc/costcheckin.js";
 import { inboxCards } from "../calc/tidyinbox.js";
@@ -84,6 +84,31 @@ export function budgetSplitModel(today){
     savedCosts: shared.filter(line => line.pipCost?.kind),
     upcoming: upcomingBills(lines, state.transactions, today, 7, state).filter(function(b){ return b.days >= 0; }),
     moneyIn: { planned: income.reduce(function(s, t){ return s + (Number(t.planned) || 0); }, 0), received: income.reduce(function(s, t){ return s + (Number(t.received) || 0); }, 0) } };
+}
+
+// The Budget inbox's own work — tidy/suggestion cards, import reviews, receipts — as one
+// count for Today's Needs-you queue (V4 slice 1). The inbox's notices are left out: they
+// are attention items, and the queue already carries those from lib/attention.js, so
+// counting them here would say the same thing twice. Kept while the household is
+// unchanged (stateVersion), like lib/attention.js's advice memo: the model behind it is
+// the expensive part, and Today redraws often.
+var inboxMemo = null;
+export function budgetInboxSummary(today){
+  today = today || localDateStr();
+  var later = Object.keys(budgetSplitUi.later).sort().join(",");
+  if(inboxMemo && inboxMemo.day === today && inboxMemo.version === stateVersion &&
+     inboxMemo.state === state && inboxMemo.later === later) return inboxMemo.summary;
+  var summary;
+  try {
+    var m = budgetSplitModel(today);
+    var titles = m.inbox.map(function(c){ return c.title; })
+      .concat(m.importReviews.map(function(i){ return i.title; }))
+      .concat(m.receiptInbox.map(function(r){ return r.name; }));
+    summary = { count: titles.length, titles: titles,
+      imports: m.importReviews.length, receipts: m.receiptInbox.length };
+  } catch(e){ summary = { count: 0, titles: [], imports: 0, receipts: 0 }; }
+  inboxMemo = { day: today, version: stateVersion, state: state, later: later, summary: summary };
+  return summary;
 }
 
 export function renderBudgetSplit(){

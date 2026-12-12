@@ -1149,7 +1149,9 @@ test("Today gives purchase bills their own actions and counts the bills beyond t
   const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
   const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
   assert.match(html, /home-needs attn-bad[^>]*><h2 class="home-k">Needs you <span class="home-count">5/);
-  assert.match(html, /Property purchase bills[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
+  // V4 slice 1: one ranked queue, no group headings — the overdue bill first, its action in place.
+  assert.doesNotMatch(html, /Property purchase bills/);
+  assert.match(html, /home-queue[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
   assert.equal((html.match(/data-notif-action="purchasebill"/g) || []).length, 4);
   assert.match(html, /data-open-bell>All 5 to-dos/);
 });
@@ -1205,6 +1207,40 @@ test("Home summary for an empty household: the month and net worth say what's mi
     state.assets = [{ id: "a1", what: "Bank One savings", category: "Cash", amount: 500 }];
     assert.match(homeSummaryHtml("2026-10-14", { netWorth: 500, items: [], todos: [] }), /data-home-go="networth">[\s\S]*?<b>\$500<\/b>/);
   } finally { Object.assign(state, keep); }
+});
+
+test("V4 slice 1: Today opens with a verdict, one ranked queue, and what's next", async function(){
+  const { homeSummaryHtml } = await import("../src/components/home.js");
+  var items = [{ id: "rent", what: "Rent", amount: 620, freq: "Monthly", dueDay: 16, billKind: "bill" }];
+  var keepTx = state.transactions;
+  state.transactions = [{ id: "tx-rent", date: "2026-09-16", what: "Rent", amount: 620, category: "Housing", linkedExpenseId: "rent" }];
+  var todos = [
+    { id: "suggest:1", title: "2 budget lines suggested", page: "expenses", sub: "budget", severity: "info", type: "budgetsuggest" },
+    { id: "review:2026-09", title: "Review September 2026", page: "dashboard", sub: "review", severity: "warn", type: "review" }
+  ];
+  var html = homeSummaryHtml("2026-10-14", { netWorth: 105000, items: items, todos: todos, know: false,
+    verdict: { tone: "good", headline: "You're fine until payday on 15 Oct.", detail: "Lowest projected balance before then: $900 on 14 Oct.", until: "2026-10-15" },
+    inbox: { count: 3, titles: ["Import: 3 to check"], imports: 3, receipts: 0 } });
+  // Verdict first, then the queue, then what's next, then the glance below.
+  assert.ok(html.indexOf('data-home-card="verdict"') < html.indexOf('data-home-card="needs"'));
+  assert.ok(html.indexOf('data-home-card="needs"') < html.indexOf('data-home-card="next"'));
+  assert.ok(html.indexOf('data-home-card="next"') < html.indexOf('data-home-card="glance"'));
+  assert.match(html, /home-verdict is-good[\s\S]*You&#39;re fine until payday on 15 Oct\./);
+  // One ranked list, no group headings: the warn to-do and the inbox before the suggestion.
+  assert.doesNotMatch(html, /Bills this week|Automatic payments|Property purchase bills/);
+  assert.ok(html.indexOf("Review September 2026") < html.indexOf("Budget inbox — 3 to look at"));
+  assert.ok(html.indexOf("Budget inbox — 3 to look at") < html.indexOf("2 budget lines suggested"));
+  assert.match(html, /data-queue-inbox>[\s\S]*Import: 3 to check[\s\S]*Review<\/span>/);
+  // The count is bills + to-dos + inbox items.
+  assert.match(html, /Needs you <span class="home-count">6<\/span>/);
+  // What's next is dated things in order, with the bills calendar a tap away.
+  assert.match(html, /data-home-card="next"><h2 class="home-k">What's next<\/h2>[\s\S]*Rent[\s\S]*Bills calendar →/);
+  // An empty queue says so, with the verdict's date — an empty queue is a feature.
+  var empty = homeSummaryHtml("2026-10-14", { netWorth: 105000, items: [], todos: [], know: false,
+    verdict: { tone: "good", headline: "You're fine until payday on 15 Oct.", detail: "x", until: "2026-10-15" },
+    inbox: { count: 0, titles: [], imports: 0, receipts: 0 } });
+  assert.match(empty, /Needs you<\/h2><p class="ledger-note empty-state home-note" data-empty="done">Nothing needs you\. You&#39;re fine until 15 Oct\.<\/p>/);
+  state.transactions = keepTx;
 });
 
 test("an empty state names its next step as a control, or says there's nothing to do (#255 step 3)", async function(){

@@ -11,11 +11,14 @@
 var KEY = "wealthPlanner.homeLayout";
 
 export var HOME_CARDS = [
+  // V4 slice 1: the verdict heads Today; What's next sits beside Needs you.
+  { key: "verdict", label: "Today's verdict (the line at the top)", group: "strip" },
   { key: "glance", label: "Net worth (the card at the top)", group: "strip" },
   { key: "standing", label: "Where you stand (left this month, cash low point, runway, rates)", group: "strip" },
   { key: "lowbal", label: "Balance ahead (when an account nears its buffer)", group: "strip" },
   // Needs you is the bills due this week and the to-dos in one card (it was "Bills — next 2 weeks" and "To do").
   { key: "needs", label: "Needs you — bills, automatic payments and to-dos", group: "cards" },
+  { key: "next", label: "What's next — bills and paydays coming up", group: "cards" },
   { key: "month", label: "This month", group: "cards" },
   { key: "nw", label: "Net worth — where to start (until something is entered)", group: "cards" },
   { key: "goals", label: "Goals (under the cards)", group: "strip" },
@@ -89,7 +92,9 @@ export function moveCard(l, key, dir){
 export function applyHomeLayout(){
   if(typeof document === "undefined") return;
   var l = loadHomeLayout();
-  [document.querySelector("#homeSummary .home-grid"), document.getElementById("dashboardStats")].forEach(function(box){
+  // V4 slice 1: Today has two card grids (queue + what's next, then the month) — arrange both.
+  Array.prototype.concat.apply(Array.prototype.slice.call(document.querySelectorAll("#homeSummary .home-grid")),
+    [document.getElementById("dashboardStats")]).forEach(function(box){
     if(!box) return;
     // Only when the order differs, and focus put back after: re-appending a card takes it out of the page for a moment,
     // which drops focus from anything inside it — after every redraw of Home, an open "Compare monthly trade-offs"

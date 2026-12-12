@@ -22,6 +22,7 @@ import { openReceivedSheetFor } from "./cashflowwiring.js";
 import { renderHealth } from "./health.js";
 import { renderDashboardStats, savingsWhyOpen, setSavingsWhyOpen } from "./dashboard.js";
 import { renderHomeSummary, weekView } from "./home.js";
+import { budgetSplitUi, renderBudgetSplit } from "./budgetsplit.js";
 import { renderMonthReview, stepReviewMonth, reviewMonthShown, setReviewMonth, setReviewStep, dismissReviewIntro } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage, currentPageId } from "./nav.js";
 import { renderGoalsTab, goalOpen } from "./savegoals.js";
@@ -396,6 +397,15 @@ export function wireHomeSummary(){
     // (.home-todo-btn), not inside a .home-todo card — the old selector matched nothing and every to-do went nowhere.
     var todo = e.target.closest(".home-todo-btn[data-notif-id], .home-todo [data-notif-id]");
     if(todo){ followNotification(todo); return; }
+    // V4 slice 1: the queue's Budget inbox row opens the inbox itself, expanded.
+    if(e.target.closest("[data-queue-inbox]")){
+      showPage("expenses"); showExpensesSubpage("budget", { replace: true });
+      budgetSplitUi.inboxOpen = true;
+      renderBudgetSplit();
+      var inbox = document.getElementById("moneyReviewInbox");
+      if(inbox){ inbox.scrollIntoView({ block: "center" }); inbox.focus({ preventScroll: true }); }
+      return;
+    }
     var b = e.target.closest("[data-home-go]");
     if(!b) return;
     var go = b.getAttribute("data-home-go"), sub = b.getAttribute("data-home-sub"), fy = b.getAttribute("data-home-fy");

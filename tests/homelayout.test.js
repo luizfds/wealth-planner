@@ -25,13 +25,15 @@ test("an order saved before Needs you: its bills and to-dos become Needs you, in
   assert.equal(l.order.indexOf("bills"), -1); assert.equal(l.order.indexOf("todo"), -1);
   assert.deepEqual(l.hidden, {}, "only one of the two was hidden: Needs you shows");
   assert.deepEqual(normaliseLayout({ hidden: { bills: true, todo: true } }).hidden, { needs: true });
-  // The glance, new, goes first — before the first card the default order has after it — not at the end.
-  assert.equal(normaliseLayout({ order: ["month", "nw", "goals"] }).order[0], "glance");
+  // The verdict, new in V4 slice 1, goes first — before the first card the default order has after it — not at the end.
+  assert.equal(normaliseLayout({ order: ["month", "nw", "goals"] }).order[0], "verdict");
 });
 
 test("moving a card swaps it with its neighbour in its own group, and stops at the ends", function(){
   var l = moveCard(normaliseLayout({}), "month", -1);
   assert.ok(l.order.indexOf("month") < l.order.indexOf("nw"));
+  // Month can still move up past What's next and Needs you, then stops at the cards' start.
+  l = moveCard(moveCard(l, "month", -1), "month", -1);
   assert.deepEqual(moveCard(l, "month", -1).order, l.order);
   // The first figure moving up doesn't jump into the cards.
   var f = moveCard(normaliseLayout({}), "savings", -1);

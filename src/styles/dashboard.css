@@ -867,3 +867,30 @@
 
 /* Needs you's line for what the app notices (Insights' tips): one line, ellipsed, opening them in the bell. */
 .home-needs .home-know{ display:block; width:100%; margin:8px 0 0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* V4 slice 1: the verdict heads Today — one honest line, tinted by tone, words unchanged.
+   The queue is one ranked list; bill rows keep their date chip inside it. */
+.home-verdict{ margin:0 0 12px; gap:4px; }
+.home-verdict.is-good{ background: color-mix(in srgb, var(--good) 9%, var(--paper-raised)); border-color: color-mix(in srgb, var(--good) 40%, var(--border)); }
+.home-verdict.is-warn{ background: color-mix(in srgb, var(--warn-ink) 9%, var(--paper-raised)); border-color: color-mix(in srgb, var(--warn-ink) 40%, var(--border)); }
+.home-verdict.is-bad{ background: color-mix(in srgb, var(--bad) 8%, var(--paper-raised)); border-color: color-mix(in srgb, var(--bad) 42%, var(--border)); }
+.home-verdict-head{ margin:0; font-size:var(--fs-xl); font-weight:600; letter-spacing:-.01em; line-height:1.25; overflow-wrap:anywhere; }
+.home-verdict.is-good .home-verdict-head{ color: var(--good-ink); }
+.home-verdict.is-warn .home-verdict-head{ color: var(--warn-ink); }
+.home-verdict.is-bad .home-verdict-head{ color: var(--bad-ink); }
+.home-queue > li{ min-width:0; }
+.home-queue .home-queue-bill{ display:grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap:8px; align-items:center;
+  font-size:var(--fs-sm); padding:5px 0; border-bottom:1px dashed var(--border); }
+.home-queue .home-queue-bill > em{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.home-queue .home-queue-bill .home-bill-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.home-queue .home-queue-bill b{ font-variant-numeric:tabular-nums; }
+.home-know-row{ display:flex; align-items:stretch; gap:4px; }
+.home-know-row .home-todo-btn{ flex:1 1 auto; min-width:0; }
+.home-know-dismiss{ flex:none; align-self:center; }
+.home-next .home-bill-list li{ display:grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap:8px; align-items:center;
+  font-size:var(--fs-sm); padding:5px 0; border-bottom:1px dashed var(--border); }
+.home-next .home-bill-list li:last-child{ border-bottom:0; }
+.home-next .home-bill-list li > em{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.home-next .home-bill-list .home-bill-name{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.home-next .home-bill-list b{ font-variant-numeric:tabular-nums; }
+.home-next-pay{ color: var(--good-ink); }

@@ -105,11 +105,22 @@ export function benchmark(flows, series, today, opts){
 
 // ---- A target mix ----
 export var MIX_CLASSES = ["Australian shares", "International shares", "Cash", "Crypto", "Other"];
-// A holding's class: its own (a.assetClass) if set, else from where it trades.
+// ASX-listed funds that hold overseas shares: an S&P 500 or world ETF bought on the ASX is
+// still international — its market is where it trades, not what it holds (IN-3: IVV used to
+// land in Australian shares). A holding's own Kind always wins over this list, and so does a
+// non-ASX market; anything here the list misses is one Kind tap away on the holding's row.
+export var ASX_INTERNATIONAL_SYMBOLS = ["IVV", "VGS", "VTS", "VEU", "NDQ", "VGAD", "VEA", "VWO", "IJR", "IJH", "QUAL", "VGE"];
+// A holding's class: its own (a.assetClass) if set, else from where it trades — or, on the ASX,
+// from what the fund holds when it's a known international ETF.
 export function classOf(a){
   if(a.assetClass && MIX_CLASSES.indexOf(a.assetClass) !== -1) return a.assetClass;
   if(a.category === "Cash") return "Cash";
-  if(a.category === "Shares") return a.market === "Crypto" ? "Crypto" : (a.market && a.market !== "ASX" ? "International shares" : "Australian shares");
+  if(a.category === "Shares"){
+    if(a.market === "Crypto") return "Crypto";
+    if(a.market && a.market !== "ASX") return "International shares";
+    if(a.symbol && ASX_INTERNATIONAL_SYMBOLS.indexOf(String(a.symbol).toUpperCase()) !== -1) return "International shares";
+    return "Australian shares";
+  }
   if(a.category === "Super") return null; // not something you move money into at will
   return "Other";
 }
@@ -150,7 +161,10 @@ export function nextGoesTo(mix, amount){
 
 // ---- Distributions in the year ahead ----
 // Each payment a holding made in the year to today, a year on — if it still holds units — scaled by
-// the units now against the units then. [{ month: "2027-02", total, items: [{ name, date, amount }] }].
+// the units now against the units then. [{ month: "2027-02", cash, credit, total, items: [{ name, date, cash, credit, amount }] }].
+// A franking credit is a tax offset, not cash in (IN-2): `total` is the grossed-up figure (cash +
+// credit, what goes on the return), while `cash` is the money that actually arrives. Callers that
+// show money coming in must use `cash`, never `total`.
 export function distributionsAhead(assets, today, unitsOn, toAud){
   var aud = toAud || function(_, n){ return n; };
   var t = dayNum(today), months = {};
@@ -163,13 +177,17 @@ export function distributionsAhead(assets, today, unitsOn, toAud){
       var dt = new Date(Date.UTC(Number(p.date.slice(0, 4)) + 1, Number(p.date.slice(5, 7)) - 1, Number(p.date.slice(8, 10))));
       var next = dt.toISOString().slice(0, 10); // a 29 February pays on 1 March
       var then = unitsOn ? unitsOn(a, p.date) : 0, now = Number(a.quantity) || 0;
-      var amount = aud(a, ((Number(p.cash) || 0) + (Number(p.credit) || 0)) * (then > 0 ? now / then : 1));
+      var scale = then > 0 ? now / then : 1;
+      var cash = round(aud(a, (Number(p.cash) || 0) * scale));
+      var credit = round(aud(a, (Number(p.credit) || 0) * scale));
       var m = next.slice(0, 7);
-      (months[m] = months[m] || []).push({ name: a.what || a.symbol || "Holding", date: next, amount: round(amount) });
+      (months[m] = months[m] || []).push({ name: a.what || a.symbol || "Holding", date: next, cash: cash, credit: credit, amount: round(cash + credit) });
     });
   });
   return Object.keys(months).sort().map(function(m){
     var items = months[m].sort(function(a, b){ return a.date < b.date ? -1 : 1; });
-    return { month: m, total: round(items.reduce(function(s, i){ return s + i.amount; }, 0)), items: items };
+    var cash = round(items.reduce(function(s, i){ return s + i.cash; }, 0));
+    var credit = round(items.reduce(function(s, i){ return s + i.credit; }, 0));
+    return { month: m, cash: cash, credit: credit, total: round(cash + credit), items: items };
   });
 }

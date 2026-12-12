@@ -65,13 +65,18 @@ export function propertyReturns(props, opts){
         if(v != null) years.push({ fy: fy, label: fyLabel(fy), date: at, value: r2(v) });
       }
     }
+    // RP-7: the totals are worked out from the rounded figures the page prints, not the
+    // unrounded ones behind them — so the printed rows add up to the printed total, to the cent.
+    var beforeRepayR = beforeRepay == null ? null : r2(beforeRepay), afterRepayR = afterRepay == null ? null : r2(afterRepay),
+      taxEffectR = taxEffect == null ? null : r2(taxEffect), growthR = growth == null ? null : r2(growth);
     return { id: p.id, name: p.what || "Property", ip: ip, value: r2(value), cost: cost == null ? null : r2(cost), loans: r2(loans), equity: r2(value - loans + offset),
       lvr: value > 0 ? loans / value : null, rent: r2(rent), expenses: r2(expenses),
       grossYield: ip && value > 0 ? rent / value : null, netYield: ip && value > 0 ? (rent - expenses) / value : null,
-      beforeRepay: beforeRepay == null ? null : r2(beforeRepay), afterRepay: afterRepay == null ? null : r2(afterRepay),
-      taxEffect: taxEffect == null ? null : r2(taxEffect), afterTax: afterRepay == null ? null : r2(afterRepay + taxEffect),
-      growth: growth == null ? null : r2(growth), equityGrowth: valueThen == null ? null : r2((value - loans) - (valueThen - loansThen)),
-      totalReturn: growth == null ? null : r2(growth + (beforeRepay || 0) + (taxEffect || 0)),
+      beforeRepay: beforeRepayR, afterRepay: afterRepayR,
+      taxEffect: taxEffectR, afterTax: afterRepayR == null ? null : r2(afterRepayR + taxEffectR),
+      rate: Math.round(rate * 10000) / 10000,
+      growth: growthR, equityGrowth: valueThen == null ? null : r2((value - loans) - (valueThen - loansThen)),
+      totalReturn: growthR == null ? null : r2(growthR + (beforeRepayR || 0) + (taxEffectR || 0)),
       growthPa: since != null && since >= 1 && value > 0 ? Math.pow(value / Number(p.purchasePrice), 1 / since) - 1 : null,
       years: years };
   });

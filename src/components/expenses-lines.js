@@ -16,6 +16,7 @@ import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/impor
 import { budgetTransactions } from "../calc/eventsplits.js";
 import { renameCategoryLook } from "../calc/categorylook.js";
 import { renameAccount } from "../calc/accountlinks.js";
+import { retargetRuleCategory } from "../calc/import-rules.js";
 
 // Which axis the Budget list is grouped by, and the value a given line sits under on it. The two
 // axes are deliberately different in kind: classification is a fixed four-value scale every line
@@ -715,6 +716,10 @@ export function renameCategoryEverywhere(oldName, newName){
   everyCategorisableArray().forEach(function(items){
     items.forEach(function(item){ if((item.category || "") === oldName) item.category = newName; });
   });
+  // And the import rules filing under it (ST-1): a rule's category is a filing target, not a
+  // label — renaming the category without retargeting the rule leaves the next import filing
+  // under a name no chart or registry knows any more.
+  retargetRuleCategory(state.importRules, oldName, newName);
   // Its colour and icon go with it.
   state.categoryLooks = renameCategoryLook(state.categoryLooks, oldName, newName);
 }
@@ -737,6 +742,17 @@ export function everyCategorisableArray(){
 // the actual-vs-planned panel totals exactly what the list shows, rather than the two disagreeing
 export function budgetLineItems(scenario){
   return budgetLineSources(state, scenario || currentScenario()).flatMap(function(source){ return source.items; });
+}
+// Every budget line in the household, in every scenario — wider than budgetLineItems()
+// (only the current scenario's housing). Pruning import rules after a delete must use this:
+// a rule pointing at another scenario's rent line is live, and pruning against the current
+// scenario's list alone would wrongly downgrade it (ST-2).
+export function budgetLineItemsEverywhere(){
+  var lines = budgetLineItems();
+  Object.keys(state.home || {}).forEach(function(name){
+    (state.home[name] || []).forEach(function(item){ if(lines.indexOf(item) === -1) lines.push(item); });
+  });
+  return lines;
 }
 // reason.
 

@@ -10,7 +10,8 @@ import { stampDutyFigures, lmiFigures, repaymentFigures, borrowingPower } from "
 import { recalcPurchase } from "../calc/property.js";
 import { currentScenario } from "../calc/engine.js";
 import { scenarioIncomeMonthly, getTaxPeople } from "../calc/tax.js";
-import { livingFloor, assessedLiving } from "../calc/salecgt.js";
+import { livingFloor, assessedLiving, RENT_COUNTED } from "../calc/salecgt.js";
+import { ipProperties, ipExpensesMonthly, ipLoansMonthly } from "../calc/property.js";
 import { scenarioSharedItems } from "../calc/scenariochanges.js";
 import { sumField } from "../calc/ledger.js";
 import { PURCHASE_STATE_CODES } from "../constants.js";
@@ -22,25 +23,51 @@ function money(n){ return n == null ? "—" : (n < 0 ? "−" : "") + fmtCurrency
 
 // Which scenario (its draft key, and its name) the page is working on, if a scenario's page opened it.
 export var calcFor = { key: null, name: null };
-// Session only: what's typed into the standalone calculators.
-export var calcQ = { sd: { state: "NSW", price: 750000, fhb: "no" }, lmi: { price: 750000, deposit: 10 },
-  rep: { loan: 600000, rate: 6, term: 30, type: "PI" }, bp: { income: null, living: null, other: 0, rate: 6, term: 30, adults: null, dependants: null } };
+// Session only: what's typed into the standalone calculators. `other` starts null (not 0) so the
+// prefill below can fill it — see householdDefaults.
+export var calcQ = { sd: { state: "NSW", price: 750000, fhb: "no", manualDuty: null }, lmi: { price: 750000, deposit: 10 },
+  rep: { loan: 600000, rate: 6, term: 30, type: "PI" }, bp: { income: null, living: null, other: null, rate: 6, term: 30, adults: null, dependants: null } };
 
+// What the borrowing-power card prefills from the household (CA-1, CA-4). `prev` is what the
+// prefill was last time it was worked out: a field that still holds its prefilled value is
+// refreshed when the household changes, and a cleared one (null) is filled again; one the user
+// typed over is left alone. That keeps the card honest within the session instead of frozen at
+// whatever the household looked like the first time the page rendered — and a cleared income
+// field comes back on the next render instead of stranding the card at $0 until reload.
 function householdDefaults(){
-  if(calcQ.bp.income != null) return;
   var cs = currentScenario();
-  try { calcQ.bp.income = Math.round(scenarioIncomeMonthly({ scenario: cs })); } catch(e){ calcQ.bp.income = 0; }
-  calcQ.bp.adults = Math.min(2, Math.max(1, getTaxPeople().length));
-  calcQ.bp.dependants = Number(state.dependants) || 0;
-  calcQ.bp.living = Math.round(sumField(scenarioSharedItems(cs, state).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly"));
+  var fresh = { income: 0, living: 0, other: 0, adults: 2, dependants: 0 };
+  var ipRent = ipProperties().reduce(function(s, p){ return s + sumField(p.income, "monthly"); }, 0);
+  try {
+    // Take-home pay, with investment rent counted at 80% the way lenders count it
+    // (serviceability's RENT_COUNTED) instead of in full.
+    fresh.income = Math.round(scenarioIncomeMonthly({ scenario: cs }) - (1 - RENT_COUNTED) * ipRent);
+  } catch(e){ fresh.income = 0; }
+  // The budget, loan/mortgage lines left out — today's home lines (rent, water…) already live
+  // in the shared lines with homeCost (scenariochanges.js), so they are in here already and
+  // adding state.home would count them twice — plus the investment property's running costs.
+  fresh.living = Math.round(sumField(scenarioSharedItems(cs, state).filter(function(l){ return !/\b(loan|mortgage)\b/i.test(String(l.what || "")); }), "monthly") + ipExpensesMonthly());
+  // The investment property's loan repayments are repayments, not living costs — they belong in
+  // the card's own Other repayments field, where a lender would count them.
+  fresh.other = Math.round(ipLoansMonthly());
+  fresh.adults = Math.min(2, Math.max(1, getTaxPeople().length));
+  fresh.dependants = Number(state.dependants) || 0;
+  var prev = calcQ.bp._prefill || null;
+  ["income", "living", "other", "adults", "dependants"].forEach(function(k){
+    if(calcQ.bp[k] == null) calcQ.bp[k] = fresh[k];
+    else if(prev && calcQ.bp[k] === prev[k]) calcQ.bp[k] = fresh[k];
+  });
+  calcQ.bp._prefill = fresh;
 }
 function field(path, label, type, opts){
   opts = opts || {};
   var parts = path.split("."), v = calcQ[parts[0]][parts[1]];
   // November 2026 (the Property, Tax and Settings review): amounts in the app's money field ("750,000"), a yes/no as
   // its switch — they were bare number boxes and a No/Yes select.
-  if(type === "switch") return '<div class="cq-field cq-field-wide">' + switchHtml({ id: "cq-" + path.replace(".", "-"), label: label, checked: v === "yes", attrs: { "data-cq": path, "data-cq-switch": "" } }) + '</div>';
-  if(type === "money") return '<label class="cq-field' + (opts.wide ? ' cq-field-wide' : '') + '"><span>' + label + '</span><span class="cq-money"><span aria-hidden="true">$</span><input class="field-control" type="text" inputmode="decimal" autocomplete="off" data-money data-cq="' + path + '" value="' + escapeAttr(v == null ? "" : formatMoney(v)) + '"></span></label>';
+  // CA-10: `hidden` starts a field out of sight (the stamp-duty card's manual-duty input, and its
+  // first-home-buyer switch when the state is Other) — the wiring toggles it when the state changes.
+  if(type === "switch") return '<div class="cq-field cq-field-wide"' + (opts.hidden ? ' style="display:none"' : '') + '>' + switchHtml({ id: "cq-" + path.replace(".", "-"), label: label, checked: v === "yes", attrs: { "data-cq": path, "data-cq-switch": "" } }) + '</div>';
+  if(type === "money") return '<label class="cq-field' + (opts.wide ? ' cq-field-wide' : '') + '"' + (opts.hidden ? ' style="display:none"' : '') + '><span>' + label + '</span><span class="cq-money"><span aria-hidden="true">$</span><input class="field-control" type="text" inputmode="decimal" autocomplete="off" data-money data-cq="' + path + '" value="' + escapeAttr(v == null ? "" : formatMoney(v)) + '"></span></label>';
   var input = type === "select"
     ? '<select class="field-control" data-cq="' + path + '">' + opts.options.map(function(o){ var val = Array.isArray(o) ? o[0] : o, lab = Array.isArray(o) ? o[1] : o; return '<option value="' + escapeAttr(val) + '"' + (String(val) === String(v) ? " selected" : "") + '>' + escapeAttr(lab) + '</option>'; }).join("") + '</select>'
     : '<input class="field-control" type="number" inputmode="decimal" step="' + (opts.step || "any") + '" data-cq="' + path + '" value="' + escapeAttr(v == null ? "" : v) + '">';
@@ -50,8 +77,14 @@ export function calcOutHtml(tool){
   var q = calcQ[tool];
   if(tool === "sd"){
     var sd = stampDutyFigures(q.state, q.price, q.fhb === "yes");
-    return sd.duty == null ? '<p>Not worked out for ' + escapeAttr(q.state) + ' — enter it by hand in a purchase.</p>'
-      : '<p class="cq-big">' + money(sd.duty) + '</p>' + (sd.saving > 0 ? '<p class="cq-note">' + money(sd.saving) + ' less as a first home buyer.</p>' : '');
+    // CA-10: no modelled scale for Other — the duty is typed in above (the purchase calculator
+    // has the same manual input), and the first-home-buyer switch is hidden for Other since it
+    // has nothing to apply to.
+    if(sd.duty == null){
+      var manual = Number(q.manualDuty) || 0;
+      return (manual > 0 ? '<p class="cq-big">' + money(manual) + '</p>' : '') + '<p>Not worked out for ' + escapeAttr(q.state) + ' — enter the duty above' + (manual > 0 ? ', as typed' : '') + '.</p>';
+    }
+    return '<p class="cq-big">' + money(sd.duty) + '</p>' + (sd.saving > 0 ? '<p class="cq-note">' + money(sd.saving) + ' less as a first home buyer.</p>' : '');
   }
   if(tool === "lmi"){
     var l = lmiFigures(q.price, q.deposit);
@@ -79,15 +112,16 @@ function card(tool, title, fields, help){
 export function calcToolsHtml(){
   householdDefaults();
   return '<div class="cq-grid">' +
-    card("sd", "Stamp duty", [field("sd.state", "State", "select", { options: PURCHASE_STATE_CODES }), field("sd.price", "Price", "money"), field("sd.fhb", "First home buyer", "switch")],
+    card("sd", "Stamp duty", [field("sd.state", "State", "select", { options: PURCHASE_STATE_CODES }), field("sd.price", "Price", "money"),
+      field("sd.fhb", "First home buyer", "switch", { hidden: calcQ.sd.state === "Other" }), field("sd.manualDuty", "Stamp duty — enter it", "money", { hidden: calcQ.sd.state !== "Other" })],
       "The same figures a purchase in a scenario uses. Concessions have conditions — check your state's revenue office.") +
     card("lmi", "Lenders mortgage insurance", [field("lmi.price", "Price", "money"), field("lmi.deposit", "Deposit %", "number", { step: 1 })],
       "Typical premiums by how much of the price is borrowed; lenders and insurers differ.") +
     card("rep", "Loan repayments", [field("rep.loan", "Loan", "money"), field("rep.rate", "Interest %", "number", { step: 0.05 }), field("rep.term", "Years", "number", { step: 1 }),
       field("rep.type", "Type", "select", { wide: true, options: [["PI", "Principal & interest"], ["IO", "Interest only"]] })]) +
     card("bp", "What a lender might lend", [field("bp.income", "Take-home a month", "money"), field("bp.living", "Living costs a month", "money"),
-      field("bp.other", "Other repayments a month", "money"), field("bp.adults", "Adults", "select", { options: [["1", "One"], ["2", "Two"]] }), field("bp.dependants", "Dependants", "number", { step: 1 }), field("bp.rate", "Interest %", "number", { step: 0.05 }), field("bp.term", "Years", "number", { step: 1 })],
-      "Starts from your household's take-home and budget (loan lines left out). Assessed at the rate plus 3 points, and at the higher of your living costs and a benchmark like lenders' for the household (an estimate, not their tables); take rent out of living costs if buying would end it.") +
+      field("bp.other", "Other repayments a month", "money"), field("bp.adults", "Adults", "select", { options: [["1", "One"], ["2", "Two"]] }), field("bp.dependants", "Dependants (saved to your household)", "number", { step: 1 }), field("bp.rate", "Interest %", "number", { step: 0.05 }), field("bp.term", "Years", "number", { step: 1 })],
+      "Starts from your household's take-home (investment rent at 80%, as lenders count it) and budget (loan lines left out), plus the investment property's running costs, with its loan repayments in Other repayments. Assessed at the rate plus 3 points, and at the higher of your living costs and a benchmark like lenders' for the household (an estimate, not their tables); take rent out of living costs if buying would end it.") +
     '</div>';
 }
 // The scenario section at the top of the page, when a scenario opened it. Its panels are drawn by
@@ -109,7 +143,7 @@ export function buyInvestSummaryHtml(key){
     var o = recalcPurchase(key) || {};
     body = '<div class="bis-head"><b>Buying a home to live in</b></div><div class="bis-figs">' +
       line("Price", money(o.price != null ? o.price : cfg.price)) + line("Deposit", money(o.depositAmt) + ' (' + (Number(cfg.depositPct) || 0) + '%)') + line("Loan", money(o.loanBalance)) +
-      line("Repayments", money(o.repaymentMonthly) + '/mo') + line("Stamp duty", money(o.stampDutyForTotal != null ? o.stampDutyForTotal : o.stampDuty)) + (o.lmi ? line("LMI", money(o.lmi)) : '') + line("At settlement", money(o.upfrontCash)) + '</div>';
+      line("Repayments", money(o.repaymentMonthly) + '/mo') + line("Stamp duty", money(o.stampDutyForTotal != null ? o.stampDutyForTotal : o.stampDuty)) + (o.lmi ? line("LMI", money(o.lmi)) : '') + line("At settlement", (o.price > 0 ? money(o.upfrontCash) : "—")) + '</div>';
   } else if(investing){
     body = '<div class="bis-head"><b>Investing instead</b></div><div class="bis-figs">' +
       line("Now", money(Number(inv.initialAmount) || 0)) + line("Each month", inv.contributionMode === "manual" ? money(Number(inv.monthlyContribution) || 0) : "what's left over") +

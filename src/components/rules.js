@@ -4,6 +4,7 @@ import { normaliseDescription } from "../calc/bank-import.js";
 import { incomeTargets } from "../calc/received.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { budgetLineItems } from "./expenses-lines.js";
 
 // ---------------- Settings → Import rules (v3.60.0) ----------------
 // The bank import learns a rule every time a row is confirmed ("FERN CAFE" → Coffee), and until
@@ -41,6 +42,18 @@ function optionList(values, current, blank){
   }).join("") + (current && !values.some(function(v){ return v.value === current; }) ? '<option value="' + escapeAttr(current) + '" selected>' + escapeAttr(current) + ' (gone)</option>' : '');
 }
 
+// ST-3: the list's own render, here (rather than in settingswiring) so the redraw registry
+// can own it as a view — settingswiring imports the redraw registry, so defining the view
+// there would be a cycle. redraw.js registers defineView("rules", ["settings"], renderRules,
+// ["importRules"]); showAccountsSubpage also calls it on entry, so Back, deep links and
+// rules adopted by sync all show fresh data.
+export function renderRules(){
+  var el = document.getElementById("rulesBody");
+  if(el) el.innerHTML = rulesPageHtml(budgetLineItems());
+  var c = document.getElementById("rulesCount");
+  if(c) c.textContent = (state.importRules || []).length + " rule" + ((state.importRules || []).length === 1 ? "" : "s");
+}
+
 export function rulesPageHtml(lines){
   var rules = state.importRules || [];
   var lineOpts = (lines || []).filter(function(l){ return l.id && !l.computed; }).map(function(l){ return { value: l.id, label: l.what || "Budget line" }; })
@@ -55,9 +68,21 @@ export function rulesPageHtml(lines){
       : hit ? 'Matched by <b>“' + escapeAttr(hit.match) + '”</b> → ' + escapeAttr(hit.transferAccount ? "transfer with " + hit.transferAccount : hit.incomeTarget ? (incomeOpts.find(function(o){ return o.value === hit.incomeTarget; }) || { label: hit.incomeTarget }).label
         : hit.linkedExpenseId ? (lineOpts.find(function(o){ return o.value === hit.linkedExpenseId; }) || { label: "a deleted line" }).label : (hit.category || "nothing")) + '.'
       : 'No rule matches “' + escapeAttr(normaliseDescription(test)) + '” — the import would fall back to matching budget line names.') + '</p></div>';
+  // ST-8: the add form used to offer only a budget line, although a category-only rule, an
+  // income rule and a transfer rule are all first-class kinds the page renders and edits.
+  // The kind picks which target select shows (settingswiring toggles data-rl-new-target);
+  // the target selects are all rendered so the choice needs no re-render (which would lose
+  // the words just typed).
   var addHtml = '<div class="rl-add"><b>Add a rule</b><div class="rl-add-grid">' +
     '<label class="cf-filter"><span>When the description has</span><input class="field-control" type="text" data-rl-new="match" placeholder="e.g. fern cafe"></label>' +
-    '<label class="cf-filter"><span>File under line</span><select class="field-control" data-rl-new="line">' + optionList(lineOpts, "", "— pick a line —") + '</select></label>' +
+    '<label class="cf-filter"><span>File under</span><select class="field-control" data-rl-new="kind">' +
+      '<option value="line">a budget line</option><option value="category">a category</option>' +
+      '<option value="income">money in</option><option value="transfer">a transfer</option></select></label>' +
+    '<label class="cf-filter" data-rl-new-target="line"><span>Budget line</span><select class="field-control" data-rl-new="line">' + optionList(lineOpts, "", "— pick a line —") + '</select></label>' +
+    '<label class="cf-filter" data-rl-new-target="category" hidden><span>Category</span><select class="field-control" data-rl-new="category">' + optionList(catOpts, "", "— pick a category —") + '</select></label>' +
+    '<label class="cf-filter" data-rl-new-target="income" hidden><span>Money in, for</span><select class="field-control" data-rl-new="income">' + optionList(incomeOpts, "", "— pick where it goes —") + '</select></label>' +
+    '<label class="cf-filter" data-rl-new-target="transfer" hidden><span>Transfer account</span><select class="field-control" data-rl-new="transfer">' + optionList(acctOpts, "", "— pick an account —") + '</select></label>' +
+    '<label class="cf-filter" data-rl-new-target="transfer" hidden><span>Direction</span><select class="field-control" data-rl-new="direction"><option value="debit">To (money out)</option><option value="credit">From (money in)</option></select></label>' +
     '<button type="button" class="btn btn-sm" data-rl-add>+ Add rule</button></div></div>';
   if(!rules.length){
     return testHtml + emptyStateHtml("No rules yet. Every row you confirm in a bank import teaches one, or add one here before your first import.", { beside: true }) + addHtml;

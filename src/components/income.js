@@ -3,7 +3,7 @@ import { FREQS, INCOME_TYPES, SUPER_MODES, SACRIFICE_MODES, MONTH_NAMES, sacrifi
 import { formatMoney } from "../lib/field.js";
 import { periodsOf, sumField, nextPayDate, payScheduleKindFor, daysUntil, WEEKDAY_NAMES, householdYearWindow, isActiveOn } from "../calc/ledger.js";
 import { ipNetResultAnnual, ipDepreciationAnnual, ipOwnershipMismatches, propertyOwnershipTotal, fyLabel } from "../calc/property.js";
-import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts, statutorySuperGuaranteeRate, maximumSuperBase } from "../calc/tax.js";
+import { getTaxPeople, incomeRowSuperNote, personTaxSettings, computePersonTax, personSuperRows, phiRebateAdjustment, taxTablesFor, currentTaxFy, phiPremiumsAnnual, phiLine, personRowsAfterTax, personTakeHomeParts, statutorySuperGuaranteeRate, maximumSuperBase, unattributedShareHoldings } from "../calc/tax.js";
 import { claimItems } from "../calc/claims.js";
 import { projectWithholding } from "../calc/withholding.js";
 import { renderJuneMoves } from "./junemoves.js";
@@ -78,11 +78,15 @@ export function personBreakdownHtml(person){
       (rounding ? " " + breakdownAdjustment(rounding) + " rounding" : "") + ' = <b>' + breakdownMoney(packageCents) + '</b></p>';
   }
   const taxableRows = [
-    ["Super sacrifice", -r.sacrifice], ["IP share", r.ipShare], ["Personal deductions", -r.deductions],
+    ["Super sacrifice", -r.sacrifice], ["IP share", r.ipShare],
+    ["Personal deductions", -(r.deductions - (r.standardDeduction || 0))],
     ["Dividends incl. franking credits", r.dividendGrossedUp], ["Managed fund income", r.fundIncome],
     ["Net capital gains", r.capitalGains], ["Interest", r.interestIncome],
     ["Excess concessional super contributions", r.capExceeded]
   ];
+  // The standard deduction is part of the deductions total above, but it isn't a claim the
+  // person made — showing it on its own line says where the extra $1,000 came from.
+  if(r.standardDeduction > 0) taxableRows.push(["Standard deduction (work-related)", -r.standardDeduction]);
   const beforeFloor = taxableRows.reduce((sum, entry) => sum + entry[1], r.gross);
   if(beforeFloor < 0) taxableRows.push(["Adjustment to $0 minimum", -beforeFloor]);
   const grossCents = breakdownCents(r.gross);
@@ -96,11 +100,39 @@ export function personBreakdownHtml(person){
     if(amount) html += row(label, breakdownAdjustment(amount) + "/yr", amount < 0 ? "neg" : "");
   });
   html += row("Taxable income", breakdownMoney(taxableCents) + "/yr");
-  html += row("Income tax", "−" + fmtCurrency0.format(r.incomeTax) + "/yr", "neg");
-  if(r.litoApplied) html += row("Low income tax offset", "+" + fmtCurrency0.format(r.litoApplied) + "/yr", "");
-  if(r.excessSuperOffset) html += row("Excess super contributions offset", "+" + fmtCurrency0.format(r.excessSuperOffset) + "/yr", "");
-  html += row("Medicare levy", "−" + fmtCurrency0.format(r.medicare) + "/yr", "neg");
-  html += row("Net take-home", fmtCurrency0.format(r.netTakeHome) + "/yr", "rb-total");
+  // Take-home starts from gross pay, not taxable income — so this section bridges the two: the
+  // tax bill first, then everything taxable income counts that pay doesn't (an IP result, the
+  // deductions, gains and interest, the grossed-up part of dividends and fund income) and the
+  // dividend and fund cash that pay does include. Every component of netTakeHome appears, so
+  // the rows sum to the headline — the old version showed only income tax and the Medicare
+  // levy, and the rows fell $3,458 short of the take-home on the demo household. Values are
+  // exact to the cent, like the taxable-income section above; a rounding row absorbs the
+  // cents the underlying figures carry past two decimals.
+  var fundCash = (r.funds && r.funds.cash) || 0;
+  var takeHomeRows = [
+    ["Income tax", -r.incomeTax],
+    ["Low income tax offset", r.litoApplied],
+    ["Excess super contributions offset", r.excessSuperOffset],
+    ["Medicare levy", -r.medicare],
+    ["Medicare levy surcharge", -r.medicareSurcharge],
+    ["HELP/HECS repayment", -r.helpRepayment],
+    ["Franking credits", r.frankingCredit + r.fundFrankingCredit],
+    ["Foreign income tax offset", r.fito],
+    ["Private health rebate adjustment", -r.phiAdjustment],
+    ["IP share (not in pay)", -r.ipShare],
+    ["Personal deductions added back", r.deductions],
+    ["Capital gains, interest & excess super (not in pay)", -(r.capitalGains + r.interestIncome + r.capExceeded)],
+    ["Dividends & fund income above the cash received", -(r.dividendGrossedUp + r.fundIncome - r.dividendCash - fundCash)]
+  ];
+  var takeHomeCents = takeHomeRows.map(function(entry){ return [entry[0], breakdownCents(entry[1])]; })
+    .filter(function(entry){ return entry[1] !== 0; });
+  var netCents = breakdownCents(r.netTakeHome);
+  var takeHomeRounding = netCents - (taxableCents + takeHomeCents.reduce(function(sum, entry){ return sum + entry[1]; }, 0));
+  if(takeHomeRounding) takeHomeCents.push(["Rounding", takeHomeRounding]);
+  takeHomeCents.forEach(function(entry){
+    html += row(entry[0], breakdownAdjustment(entry[1]) + "/yr", entry[1] < 0 ? "neg" : "");
+  });
+  html += row("Net take-home", breakdownMoney(netCents) + "/yr", "rb-total");
   if(Math.abs(annualDifference) > 0.5) html += row("Payslip take-home", fmtCurrency2.format(pay.regularMonthly) + "/mo", "rb-secondary");
   html += '</div>';
   if(packageCents !== grossCents){
@@ -663,11 +695,17 @@ export function taxWaterfallValues(r){
     sacrifice: Math.max(0, r.sacrifice)
   };
 }
-// What the segments sum to: the salary package plus any dividend money, since net take-home
-// carries the dividend cash and the franking credit is settled through the tax bill. Stated rather
-// than implied, because "where did it go" is only meaningful against a named total.
+// What the segments sum to: the salary package plus any dividend money, plus what the funds
+// add (their cash, their franking credit and the foreign income tax offset — all three land in
+// take-home through the tax bill or as cash), less the private health rebate adjustment when
+// one is owed back. Stated rather than implied, because "where did it go" is only meaningful
+// against a named total. The fund and PHI pieces live inside the take-home segment — the cash
+// arrives and the credits settle through the bill — so they belong in the total, not as
+// segments of their own, or the take-home would be counted twice.
 export function taxWaterfallTotal(r){
-  return Math.max(0, r.gross) + Math.max(0, r.dividendCash || 0) + Math.max(0, r.frankingCredit || 0);
+  return Math.max(0, r.gross) + Math.max(0, r.dividendCash || 0) + Math.max(0, r.frankingCredit || 0)
+    + Math.max(0, (r.funds && r.funds.cash) || 0) + Math.max(0, r.fundFrankingCredit || 0)
+    + Math.max(0, r.fito || 0) - (r.phiAdjustment || 0);
 }
 function waterfallWhole(values){
   return TAX_WATERFALL_SEGMENTS.reduce(function(sum, seg){ return sum + values[seg.key]; }, 0);
@@ -750,7 +788,7 @@ export function renderTaxSuper(){
       [["0", "Base tier"], ["1", "Tier 1"], ["2", "Tier 2"], ["3", "Tier 3"], ["-1", "No rebate taken"]].map(function(o){ return '<option value="' + o[0] + '"' + (String(state.tax.phiTierClaimed == null ? 0 : state.tax.phiTierClaimed) === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("") +
     '</select><p class="field-help help" id="taxPhiTierHelp">The income tier you told your insurer — it sets the rebate taken off your premiums. Your return works out the right tier and adjusts the difference.</p></div>' +
     '<div class="proj-field"><label class="m-checkbox-field"><input type="checkbox" aria-describedby="taxFamilyThresholdsHelp" id="taxFamilyThresholds"' + (state.tax.familyThresholds ? " checked" : "") + '> Family thresholds</label><p class="field-help help" id="taxFamilyThresholdsHelp">Use family thresholds for a couple or an eligible single parent. The levy estimate uses up to two tax profiles.</p></div>' +
-    '<div class="proj-field"><label for="taxMedicareDependentChildren">Eligible dependent children</label><input type="number" min="0" step="1" class="field-control" id="taxMedicareDependentChildren" value="' + (Number(state.tax.medicareDependentChildren) || 0) + '" aria-describedby="taxMedicareDependentChildrenHelp"><p class="field-help" id="taxMedicareDependentChildrenHelp">Each eligible child increases the family Medicare levy threshold.' +
+    '<div class="proj-field"><label for="taxMedicareDependentChildren">Eligible dependent children</label><input type="number" min="0" step="1" class="field-control" id="taxMedicareDependentChildren" value="' + (Number(state.tax.medicareDependentChildren) || 0) + '" aria-describedby="taxMedicareDependentChildrenHelp"><p class="field-help" id="taxMedicareDependentChildrenHelp">Each eligible child increases the family Medicare levy threshold, and each child after the first lifts the family surcharge and rebate thresholds by $1,500.' +
       (taxTablesFor(fy).medicare.assumed ? ' The estimate uses the latest published levy thresholds.' : '') + '</p></div>' +
     '</div>' +
     '<p class="ledger-note tax-phi-note" style="margin:0 0 8px">' + phiNoteText() + '</p>';
@@ -975,6 +1013,10 @@ function taxPersonFrontBodyHtml(person, r){
     '<div class="tax-cap-note tax-cgt-note"' + (hasCapitalGainsActivity(r) ? '' : ' hidden') + '>' + capitalGainsNoteText(r) + '</div>' + taxNoteHelpHtml("cgt", hasCapitalGainsActivity(r)) +
     '<div class="tax-cap-note tax-fund-note"' + (r.funds && r.funds.funds.length ? '' : ' hidden') + '>' + fundsNoteText(r) + '</div>' + taxNoteHelpHtml("fund", r.funds && r.funds.funds.length) +
     '<div class="tax-cap-note tax-div-note"' + (r.dividendGrossedUp > 0 ? '' : ' hidden') + '>' + dividendNoteText(r) + '</div>' + taxNoteHelpHtml("div", r.dividendGrossedUp > 0) +
+    // A share holding with no Person set belongs to nobody when there are two tax people
+    // (TX-6) — the same note the Investments editor shows for a holding with a statement,
+    // here on the card that loses the money, with the amounts at stake.
+    unattributedHoldingsNoteHtml() +
     '<div class="tax-cap-note tax-deduct-note"' + (r.deductions > 0 ? '' : ' hidden') + '>' + deductionsNoteText(r) + '</div>' + taxNoteHelpHtml("deduct", r.deductions > 0) +
     '<div class="tax-cap-note tax-mls-note' + (r.medicareSurcharge > 0 ? " warn" : "") + '"' + (r.mlsIfUncovered > 0 ? '' : ' hidden') + '>' + mlsNoteText(r) + '</div>' + taxNoteHelpHtml("mls", r.mlsIfUncovered > 0) +
     '<div class="tax-cap-note tax-help-note"' + (r.helpBalance > 0 ? '' : ' hidden') + '>' + helpNoteText(r) + '</div>' + taxNoteHelpHtml("help", r.helpBalance > 0) +
@@ -1040,6 +1082,26 @@ function dividendNoteText(r){
      r.marginalRate < 0.30 ? " Below the 30% company rate, so the credit is refunded to you." : "");
 }
 
+// Holdings with no Person set that no return claims (TX-6): names them with what the last
+// twelve months paid, so the gap is a figure, not a suspicion. Empty string when there is
+// nothing unattributed — the caller renders nothing then.
+export function unattributedHoldingsNoteHtml(){
+  var list = unattributedShareHoldings();
+  if(!list.length) return "";
+  var cash = list.reduce(function(s, h){ return s + (h.cash || 0); }, 0);
+  var credit = list.reduce(function(s, h){ return s + (h.credit || 0); }, 0);
+  var names = list.map(function(h){ return h.what; }).join(", ");
+  var extra = [];
+  if(list.some(function(h){ return h.statements; })) extra.push("annual tax statements");
+  if(list.some(function(h){ return h.sales > 0; })) extra.push("recorded sales");
+  return '<div class="tax-cap-note warn">Set a Person on ' + escapeAttr(names) +
+    ' (Investments → Shares) — with two of you and none set, ' +
+    (list.length === 1 ? "its" : "their") + ' last twelve months\u2019 ' + fmtCurrency2.format(cash) + ' cash' +
+    (credit > 0 ? ' + ' + fmtCurrency2.format(credit) + ' franking credits' : '') +
+    (extra.length ? ' (and ' + extra.join(" and ") + ')' : '') +
+    ' aren\u2019t on either tax return.</div>';
+}
+
 // What the deductions are worth, not what they cost. "I claimed $2,000" and "I got $2,000 back"
 // is the most common confusion about deductions, so the note leads with the refund figure.
 function deductionsNoteText(r){
@@ -1049,6 +1111,7 @@ function deductionsNoteText(r){
     (labels.length ? " (" + labels.map(function(k){ return deductionName(k) + " " + fmtCurrency0.format(r.deductionsByLabel[k]); }).join(", ") + ")" : "") +
     ", worth about " + fmtCurrency0.format(r.deductionsWorth) + " back at your " + fmtPercent1.format(r.marginalRate) +
     " marginal rate." +
+    (r.standardDeduction > 0 ? " Includes the $1,000 standard deduction for work-related expenses (from 2026–27): your itemised work claims of " + fmtCurrency0.format(r.workRelatedItemised || 0) + " are below it, so it tops them up by " + fmtCurrency0.format(r.standardDeduction) + " — work claims under $1,000 add nothing on top of it." : "") +
     (r.wfh && r.wfh.amount > 0 ? " Includes working from home: " + Math.round(r.wfh.hours).toLocaleString("en-AU") + " hours x the fixed rate = " + fmtCurrency0.format(r.wfh.amount) + (r.wfh.assumed ? " (rate not yet published for this year — last year's used)" : "") + "." : "") +
     (r.wfhOverlap && r.wfhOverlap.length ? " Check: " + r.wfhOverlap.join(", ") + (r.wfhOverlap.length === 1 ? " is" : " are") + " also flagged, but the fixed rate already covers energy, internet, phone and stationery." : "") +
     "";
@@ -1115,6 +1178,19 @@ function phiNoteText(){
   var ageNote = a.ageKnown
     ? (a.ageBand === "u65" ? "" : " Rates for the oldest person being " + (a.ageBand === "a70" ? "70 or over" : "65-69") + ".")
     : " Assumes everyone on the policy is under 65 — add dates of birth (Tax → People) if not.";
+  if(!a.family && getTaxPeople().length > 1){
+    // No family thresholds: each person is tested on their own income, so there is no one
+    // household tier to report — say what each person's own tier does at tax time.
+    return "Private health rebate, tested per person (no family thresholds): " + getTaxPeople().map(function(person){
+      var one = phiRebateAdjustment({ person: person });
+      if(!one) return "";
+      if(Math.abs(one.adjustment) < 1) return escapeAttr(person) + " — income " + fmtCurrency0.format(one.income) + " is " + names[one.actualTier] + ", the tier the insurer applies, nothing to adjust";
+      return escapeAttr(person) + " — income " + fmtCurrency0.format(one.income) + " is " + names[one.actualTier] +
+        (one.adjustment > 0
+          ? ", about " + fmtCurrency0.format(one.adjustment) + " comes back off the refund at tax time"
+          : ", about " + fmtCurrency0.format(-one.adjustment) + " more comes back at tax time");
+    }).filter(Boolean).join("; ") + "." + ageNote;
+  }
   return phiNoteCore(a, names, claimed) + ageNote;
 }
 function phiNoteCore(a, names, claimed){

@@ -28,6 +28,10 @@ import { state } from "../state.js";
 import { parentOf, ancestorsOf, sectionOf } from "../lib/parents.js";
 import { recordView } from "../lib/pageuse.js";
 import { renderPageUse } from "./pageuse.js";
+import { renderCategories, pruneBlankCategories } from "./expenses-categories.js";
+import { renderYearBasisPreference } from "./expenses-accounts.js";
+import { renderNeedsTargetPref } from "./needstarget.js";
+import { renderRules } from "./rules.js";
 
 // #262: a subtab says which one is showing to a screen reader too (aria-current), not only by its colour. The rails are
 // choosers that navigate (each has its own address), not ARIA tabs: buttons in a named group.
@@ -743,7 +747,16 @@ export function showAccountsSubpage(id, opts){
   scrollActiveSubnavIntoView("accountsSubnav");
   updateQuickFab("settings");
   if(!opts.skipUrl) syncUrl("settings", !!opts.replace, true);
-  if(id === "preferences") renderPageUse();
+  // ST-4: a category added but never named is unsaved UI, not a category — drop it on
+  // leaving the tab rather than letting it sit in the list.
+  if(id !== "categories") pruneBlankCategories();
+  // ST-3/ST-5: the tab's content is rendered on entry, not only on the subnav tap — the
+  // Back button, deep links and sync adoption all arrive here, and the rules list and the
+  // year-basis note (derived from today's date) go stale otherwise. The rules and
+  // needs-target views also redraw on commit (redraw.js), so this is the entry half.
+  if(id === "rules") renderRules();
+  if(id === "categories") renderCategories();
+  if(id === "preferences"){ renderYearBasisPreference(); renderNeedsTargetPref(); renderPageUse(); }
   renderShowMore();
   return true;
 }

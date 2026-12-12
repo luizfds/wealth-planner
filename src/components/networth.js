@@ -9,6 +9,7 @@ import { detailLinkHtml } from "./detail.js";
 import { fmtCurrency0 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { MARKET_CURRENCY } from "../constants.js";
 
 // ---------------- Net worth (v3.129.0) ----------------
 // The overview the rail above Accounts, Investments and Property opens on: everything owned and
@@ -57,8 +58,8 @@ export function netWorthPageHtml(){
   var parts = l.groups.filter(function(g){ return g.key !== "debts" && g.total > 0; });
   var pct = function(g){ var p = g.total / owned * 100; return p >= 1 ? Math.round(p) + "%" : "<1%"; };
   // v3.138.0: the bar says what its colours are, under it — not only in each group's dot further down.
-  var bar = owned > 0 ? '<div class="nw-bar" role="img" aria-label="' + escapeAttr("What you own: " + parts.map(function(g){ return g.label + " " + pct(g); }).join(", ")) + '">' + parts.map(function(g, i){
-    return '<span class="series-color-' + i + '" style="width:' + (g.total / owned * 100).toFixed(2) + '%" title="' + escapeAttr(g.label + " " + money(g.total)) + '"></span>'; }).join("") + '</div>' +
+  var bar = owned > 0 ? '<div class="nw-bar" role="img" aria-label="' + escapeAttr("What you own before loans: " + parts.map(function(g){ return g.label + " " + pct(g); }).join(", ")) + '">' + parts.map(function(g, i){
+    return '<span class="series-color-' + i + '" style="width:' + (g.total / owned * 100).toFixed(2) + '%" title="' + escapeAttr(g.label + " " + money(g.total) + (g.key === "property" ? " before loans" : "")) + '"></span>'; }).join("") + '</div>' +
     '<ul class="nw-legend" aria-hidden="true">' + parts.map(function(g, i){ return '<li><i class="nw-dot series-color-' + i + '"></i>' + escapeAttr(g.label) + ' <b>' + pct(g) + '</b></li>'; }).join("") + '</ul>' : '';
   // Each group's dot is its colour in the bar above.
   var shown = l.groups.filter(function(g){ return g.key !== "debts" && g.total > 0; }).map(function(g){ return g.key; });
@@ -69,10 +70,20 @@ export function netWorthPageHtml(){
     return '<button type="button" class="nw-chip' + (on ? ' is-on' : '') + '" data-nw-filter="' + escapeAttr(g.key) + '" aria-pressed="' + on + '">' + escapeAttr(g.label) + '</button>';
   }).join("") + '</div>' : '';
   var groups = nwFilter === "all" ? l.groups : l.groups.filter(function(g){ return g.key === nwFilter; });
-  return head + bar + chips + '<div class="nw-groups">' + groups.map(function(g){
+  // IN-6: the Shares page warns when US$ holdings are counted as A$ with no rate set — Accounts
+  // feeds the same figures into net worth, Owned and both allocation bars, and said nothing.
+  var hasUsdHoldings = (state.assets || []).some(function(a){ return a && a.category === "Shares" && (MARKET_CURRENCY[a.market] || "AUD") !== "AUD"; });
+  var fxWarn = hasUsdHoldings && !(state.fx && state.fx.usdAud)
+    ? '<div class="fx-warn" role="note"><p><b>US$ holdings are being counted as A$.</b> No exchange rate is set, so net worth and the figures below add US dollars as if they were Australian.</p>' +
+      '<p><button type="button" class="nw-foot-link" data-go="assets/Shares">Set the rate on Investments → Shares<span aria-hidden="true">›</span></button></p></div>'
+    : '';
+  return head + bar + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
     var ci = shown.indexOf(g.key);
     var manage = MANAGE[g.key];
-    var title = '<span>' + (ci !== -1 ? '<i class="nw-dot series-color-' + ci + '" aria-hidden="true"></i>' : '') + escapeAttr(g.label) + '</span><b>' + money(g.total) + '</b>';
+    // AC-2: this group's Property total is the full value, before loans — the Allocation fold
+    // and "Where your wealth sits" below show equity instead, so the heading says which it is.
+    var label = g.key === "property" ? g.label + " (before loans)" : g.label;
+    var title = '<span>' + (ci !== -1 ? '<i class="nw-dot series-color-' + ci + '" aria-hidden="true"></i>' : '') + escapeAttr(label) + '</span><b>' + money(g.total) + '</b>';
     // The accessible name is what shows (WCAG 2.5.3), then where it goes.
     return '<section class="nw-group"><h2>' + (manage ? '<button type="button" class="nw-go" data-go="' + manage + '">' + title +
         '<span class="visually-hidden">, open</span><span class="nw-go-arrow" aria-hidden="true">›</span></button>' : title) + '</h2>' +

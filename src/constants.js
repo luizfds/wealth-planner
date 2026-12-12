@@ -168,8 +168,11 @@ export var MLS_TIERS = [
   { from: 113000, rate: 0.0125, label: "Tier 2" },
   { from: 151000, rate: 0.015, label: "Tier 3" }
 ];
-// The family thresholds are the singles ones doubled, which is how the ATO sets them.
+// The family thresholds are the singles ones doubled, which is how the ATO sets them — plus
+// $1,500 for each dependent child after the first (ATO, "Medicare levy surcharge income,
+// thresholds and rates").
 export var MLS_FAMILY_MULTIPLIER = 2;
+export var MLS_PER_CHILD_AFTER_FIRST = 1500;
 
 // Standard general (non-concession) transfer-duty marginal brackets.
 // Estimates only: state revenue offices update these periodically — confirm before settlement.
@@ -339,9 +342,10 @@ export function deductionName(code){
 }
 // The ATO working-from-home fixed rate, per hour, by the year the financial year starts in. It
 // covers energy, internet, phone and stationery — those can't also be claimed separately. 67c for
-// FY22/23-FY23/24, 70c from FY24/25 (confirmed for FY25/26 on ato.gov.au). A year past the table
-// uses the latest rate, labelled as such where it's shown.
-export var WFH_FIXED_RATES = { 2022: 0.67, 2023: 0.67, 2024: 0.70, 2025: 0.70 };
+// FY22/23-FY23/24, 70c from FY24/25 as an ongoing rate under PCG 2023/1 (confirmed for FY25/26 on
+// ato.gov.au, and applying to FY26/27 unless the ATO amends the guideline — no different rate
+// announced). A year past the table uses the latest rate, labelled as such where it's shown.
+export var WFH_FIXED_RATES = { 2022: 0.67, 2023: 0.67, 2024: 0.70, 2025: 0.70, 2026: 0.70 };
 
 // Low Income Tax Offset (ATO, "Low income tax offset", ato.gov.au): $700 at taxable income
 // $37,500 or less, $700 less 5c per $1 over $37,500 to $45,000, then $325 less 1.5c per $1

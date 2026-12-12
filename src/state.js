@@ -405,6 +405,35 @@ export var MIGRATION_STEPS = [
     if(!Array.isArray(s.transactions)) s.transactions = [];
     // The tax-year record (v3.26.0) — actuals per financial year, see calc/taxyear.js.
     if(!s.taxYears || typeof s.taxYears !== "object" || Array.isArray(s.taxYears)) s.taxYears = {};
+    // Tax-year statement rows carry a stable id (see components/taxyear.js evidenceItems):
+    // a checklist tick keyed by row index moves to another document when a row is deleted,
+    // so rows saved before ids existed get one here — and any tick or attached receipt
+    // stored under the old index key moves to the id key with it.
+    Object.keys(s.taxYears).forEach(function(fy){
+      var rec = s.taxYears[fy];
+      if(!rec || typeof rec !== "object" || !rec.people || typeof rec.people !== "object") return;
+      var moveKey = function(store, oldKey, newKey){
+        if(!store || typeof store !== "object" || oldKey === newKey) return;
+        if(store[oldKey] && !store[newKey]) store[newKey] = store[oldKey];
+        delete store[oldKey];
+      };
+      Object.keys(rec.people).forEach(function(person){
+        var p = rec.people[person];
+        if(!p || typeof p !== "object") return;
+        [["incomeStatements", "is"], ["interest", "int"], ["deductions", "ded"]].forEach(function(pair){
+          var rows = p[pair[0]];
+          if(!Array.isArray(rows)) return;
+          rows.forEach(function(r, i){
+            if(!r || typeof r !== "object") return;
+            if(!r.id) r.id = genId(pair[1]);
+            if(pair[1] === "ded") return;
+            var oldKey = person + ":" + pair[1] + ":" + i, newKey = person + ":" + pair[1] + ":" + r.id;
+            moveKey(rec.evidence, oldKey, newKey);
+            moveKey(rec.evidenceReceipts, oldKey, newKey);
+          });
+        });
+      });
+    });
     // Which budget groups on the Expenses tab are collapsed, keyed by group name. Persisted rather
     // than session-only for the same reason a property card's sections are: a structural edit
     // anywhere on the page rebuilds the whole list, which would otherwise reset every group to its

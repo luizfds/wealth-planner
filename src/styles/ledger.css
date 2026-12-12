@@ -1578,7 +1578,10 @@
     padding:4px 12px 12px; }
   .rl-hits{ font-size:var(--fs-xs); color: var(--ink-soft); text-align:center; align-self:center; }
   .rl-add{ margin-top:12px; display:flex; flex-direction:column; gap:6px; }
-  .rl-add-grid{ display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap:8px; align-items:end; }
+  /* ST-8: the add form's kind picks which target shows; [hidden] alone does nothing here —
+     .cf-filter already sets its own display (see base.css) — so this makes hidden hide. */
+  .rl-add [hidden]{ display:none; }
+  .rl-add-grid{ display:grid; grid-template-columns: minmax(0,1.2fr) minmax(0,0.7fr) minmax(0,1fr) auto; gap:8px; align-items:end; }
   @media (max-width: 760px){
     .rl-row{ grid-template-columns: 1fr 1fr; }
     .rl-match{ grid-column: 1 / -1; }

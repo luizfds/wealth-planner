@@ -19,7 +19,9 @@ import { reviewYear, reviewYearSpan, taxYearNote, yearReviewSections } from "./y
 import { reconcileYear } from "./reconcile.js";
 import { monthLabel, monthReviewSpending } from "./monthreview.js";
 import { monthBounds } from "../lib/calendar.js";
-import { fyWindow, financialYearOf, loanRepaymentMonthly, loanBalance } from "./property.js";
+import { fyWindow, financialYearOf, loanRepaymentMonthly, loanBalance, ipLoansMonthly } from "./property.js";
+import { purchaseFigures } from "./purchase.js";
+import { monthDetail, shiftMonth } from "./monthdetail.js";
 
 // ---------------- Reports (v3.62.0) ----------------
 //
@@ -104,8 +106,8 @@ export function cashflowReport(opts){
   }
   var chart = { type: "columns", series: ["Money in", "Money out"], items: rows.filter(function(r){ return r.ym; }).map(function(r){ return { label: r.cells.month, a: r.cells.in, b: r.cells.out, ym: r.ym }; }) };
   return { key: "cashflow", chart: chart, frame: { range: true, compare: true }, title: "Monthly cash flow", subtitle: win.label + (today < win.end ? " so far" : ""),
-    columns: [{ key: "month", label: "Month" }, { key: "in", label: "Money in", num: true }, { key: "out", label: "Money out", num: true }, { key: "net", label: "Net", num: true }, { key: "running", label: "Running", num: true }],
-    rows: rows, note: "Money in is what's been logged as received; money out is logged spending. Transfers between your own accounts aren't in either." };
+    columns: [{ key: "month", label: "Month" }, { key: "in", label: "Money in", num: true }, { key: "out", label: "Money out", num: true }, { key: "net", label: "Net", num: true }, { key: "running", label: "Running net", num: true }],
+    rows: rows, note: "Money in is what's been logged as received; money out is logged spending. Transfers between your own accounts aren't in either. Running net starts at $0 at the start of the period — it isn't your balance." };
 }
 
 export function categoryReport(opts){
@@ -190,7 +192,18 @@ export function netWorthReport(opts){
   rows.push({ cls: "total", cells: Object.assign({ item: "Total owed" }, totalCol(function(sn){ return r2(-(sn.parts.loans + sn.parts.debts)); })) });
   var engineNow = totalNetWorthValue();
   var diff = r2(engineNow - now.total);
-  if(Math.abs(diff) >= 1) rows.push({ cells: { item: "Adjustments (offsets beyond their loan, etc.)", now: diff } });
+  if(Math.abs(diff) >= 1){
+    // The gap is the live amounts against the last recorded values — and, where an offset sits
+    // above its loan, the part of it the statement caps away (the engine counts the whole offset).
+    // Name the part that's actually there: on the demo it's the car's live value against its last
+    // recorded one, nothing to do with offsets.
+    var offsetExcess = r2((state.properties || []).reduce(function(s, p){ return s + (p.loans || []).reduce(function(t, l){ return t + Math.max(0, (Number(l.offsetBalance) || 0) - loanBalance(l)); }, 0); }, 0));
+    var rest = r2(diff - offsetExcess);
+    var label = offsetExcess && rest ? "Adjustments (offsets beyond their loan, and current amounts vs the last recorded values)"
+      : offsetExcess ? "Adjustments (offsets beyond their loan)"
+      : "Adjustments (current amounts vs the last recorded values)";
+    rows.push({ cells: { item: label, now: diff } });
+  }
   // A total that leaves out something held today isn't comparable — blank rather than a fake "change".
   var cmp = function(sn){ return sn.partial.length ? null : sn.total; };
   var chg = function(sn){ return sn.partial.length ? null : r2(engineNow - sn.total); };
@@ -228,7 +241,7 @@ export function taxReport(opts){
   opts = opts || {};
   var fy = opts.fy != null ? opts.fy : currentTaxFy();
   var people = getTaxPeople();
-  var lines = [["gross", "Income"], ["deductions", "Deductions"], ["taxable", "Taxable income"], ["incomeTax", "Income tax"], ["litoApplied", "Low income tax offset"], ["medicare", "Medicare levy"],
+  var lines = [["gross", "Income"], ["ipShare", "Rental result"], ["deductions", "Deductions"], ["taxable", "Taxable income"], ["incomeTax", "Income tax"], ["litoApplied", "Low income tax offset"], ["medicare", "Medicare levy"],
     ["medicareSurcharge", "Medicare levy surcharge"], ["helpRepayment", "HELP repayment"], ["totalTax", "Total tax"], ["refund", "Refund (or bill if negative)"]];
   var results = people.map(function(p){ return computePersonTax(p, { fy: fy }); });
   var rows = lines.map(function(l){
@@ -237,7 +250,7 @@ export function taxReport(opts){
     return { cells: cells, cls: l[0] === "taxable" || l[0] === "totalTax" ? "total" : "" };
   }).filter(function(r){ return people.some(function(p){ return r.cells[p] != null && r.cells[p] !== 0; }) || r.cls; });
   return { key: "tax", title: "Tax summary", subtitle: fyLabel(fy), columns: [{ key: "line", label: "" }].concat(people.map(function(p){ return { key: p, label: p, num: true }; })), rows: people.length ? rows : [],
-    note: "From Tax → Returns' documents where they're entered, the plan otherwise. A refund needs the income statements' tax withheld." };
+    note: "From Tax → Returns' documents where they're entered, the plan otherwise. Rental result is each person's share of the rental profit or loss — a loss lowers taxable income. A refund needs the income statements' tax withheld." };
 }
 
 // v3.82.0: each of the last 12 months — did what you kept explain how net worth moved?
@@ -261,14 +274,43 @@ export function netWorthCheckReport(opts){
 // Money in by kind (pay, rent, other), spending by Needs / Wants / other, what was kept and the
 // savings rate — month by month over the frame's window, with the plan for the same months beside
 // it. opts.classOf(t) gives a transaction's Needs/Wants/Other; opts.budgetLines the plan's lines.
-// The accounts linked to an investment property's loan (item 245's "loan:<id>" link), by id and by name.
-function investmentLoanAccounts(){
-  var loanIds = {};
-  ipProperties().forEach(function(p){ (p.loans || []).forEach(function(l){ if(l.id) loanIds[l.id] = true; }); });
-  var out = { ids: {}, names: {} };
+// Item 247: an investment property's loan repayments go out every month and aren't spending (a transfer, never
+// a transaction) — logged, they're the transfers into an account linked to one of its loans.
+// RP-3: the bank takes the repayment from the offset whether or not it's logged as a transfer, so a month with
+// no logged transfer still had the money go out — $0 against the plan reads as if nothing was repaid. A month's
+// repayment is the logged transfer where there is one, else the loan's scheduled repayment (an interest-only
+// loan's interest, a principal-and-interest loan's fixed repayment), prorated for a part month the way the plan
+// is. { ym: amount } over the months given.
+function investmentLoanRepayments(months, win, end){
+  var loans = [];
+  ipProperties().forEach(function(p){ (p.loans || []).forEach(function(l){ loans.push(l); }); });
+  var out = {};
+  months.forEach(function(ym){ out[ym] = 0; });
+  if(!loans.length) return out;
+  var acctLoan = {};
   (state.accounts || []).forEach(function(a){
     var m = /^loan:(.+)$/.exec(a.link || "");
-    if(m && loanIds[m[1]]){ if(a.id) out.ids[a.id] = true; if(a.name) out.names[a.name] = true; }
+    if(m && loans.some(function(l){ return l.id === m[1]; })){ if(a.id) acctLoan["id:" + a.id] = m[1]; if(a.name) acctLoan["name:" + a.name] = m[1]; }
+  });
+  var logged = {};
+  (state.transfers || []).forEach(function(x){
+    var ym = (x.date || "").slice(0, 7);
+    if(!ym || x.date < win.start || x.date > end) return;
+    var to = x.toId ? acctLoan["id:" + x.toId] : acctLoan["name:" + x.to];
+    var from = x.fromId ? acctLoan["id:" + x.fromId] : acctLoan["name:" + x.from];
+    if(to && !from){ var k = to + "|" + ym; logged[k] = (logged[k] || 0) + (Number(x.amount) || 0); }
+  });
+  months.forEach(function(ym){
+    var b = monthBounds(ym);
+    var from = b.start < win.start ? win.start : b.start, to = b.end > end ? end : b.end;
+    var days = from <= to ? (Date.parse(to) - Date.parse(from)) / 86400000 + 1 : 0;
+    var frac = days / Number(b.end.slice(8, 10));
+    var total = 0;
+    loans.forEach(function(l){
+      var lg = logged[l.id + "|" + ym];
+      total += lg > 0 ? lg : r2(loanRepaymentMonthly(l) * frac);
+    });
+    out[ym] = r2(total);
   });
   return out;
 }
@@ -286,16 +328,8 @@ export function incomeStatementReport(opts){
   months.forEach(function(ym){ grid[ym] = { pay: 0, rent: 0, other: 0, Needs: 0, Wants: 0, Other: 0, loans: 0 }; });
   (state.incomeLog || []).forEach(function(r){ var g = grid[(r.date || "").slice(0, 7)]; if(g && r.date >= win.start && r.date <= end) g[inKind(r.target)] += Number(r.amount) || 0; });
   spendingTransactions(state).forEach(function(t){ var g = grid[(t.date || "").slice(0, 7)]; if(g && t.date >= win.start && t.date <= end) g[classKey(classOf(t))] += Number(t.amount) || 0; });
-  // Item 247: an investment property's loan repayments go out every month and aren't spending (a transfer, never
-  // a transaction) — logged, they're the transfers into an account linked to one of its loans.
-  var loanAcct = investmentLoanAccounts();
-  (state.transfers || []).forEach(function(x){
-    var g = grid[(x.date || "").slice(0, 7)];
-    if(!g || !(x.date >= win.start && x.date <= end)) return;
-    var to = x.toId ? loanAcct.ids[x.toId] : loanAcct.names[x.to];
-    var from = x.fromId ? loanAcct.ids[x.fromId] : loanAcct.names[x.from];
-    if(to && !from) g.loans += Number(x.amount) || 0;
-  });
+  var loanRepay = investmentLoanRepayments(months, win, end);
+  months.forEach(function(ym){ grid[ym].loans = loanRepay[ym] || 0; });
   // The plan for the same number of months.
   var plan = { pay: 0, rent: 0, other: 0, Needs: 0, Wants: 0, Other: 0, loans: 0 };
   plan.loans = ipProperties().reduce(function(s, p){ return s + (p.loans || []).reduce(function(t, l){ return t + loanRepaymentMonthly(l); }, 0); }, 0) * planMonths;
@@ -331,7 +365,7 @@ export function incomeStatementReport(opts){
       .concat([{ key: "total", label: "Total", num: true }, { key: "plan", label: "Plan", num: true }]),
     rows: rows, wide: true,
     chart: { type: "columns", series: ["Money in", "Money out"], items: months.map(function(ym, i){ return { label: ymLabel(ym), a: r2(cols[i].in), b: r2(cols[i].out), ym: ym }; }) },
-    note: "Money in is what's been logged as received; spending is logged transactions, by their budget line's Essential or Lifestyle. Investment loan repayments are what's been transferred into a loan account linked to an investment property's loan; in the plan, each loan's repayment. Savings rate is kept ÷ money in, in %. Plan is the budget, the loan repayments and the expected income over the report dates — a tax refund as last year's, and distributions, so it can sit a little off Home's figure, which estimates this year's refund." };
+    note: "Money in is what's been logged as received; spending is logged transactions, by their budget line's Essential or Lifestyle. Investment loan repayments are the transfers logged into a loan account linked to an investment property's loan — and where nothing was logged for a month, the loan's scheduled repayment, since the bank takes it from the offset either way. Savings rate is kept ÷ money in, in %. Plan is the budget, the loan repayments and the expected income over the report dates — a tax refund as last year's, and distributions, so it can sit a little off Home's figure, which estimates this year's refund." };
 }
 
 // Pay (with the employer's super) into tax, super and take-home; take-home and other money in into
@@ -355,17 +389,20 @@ export function moneyFlowReport(opts){
   var taxV = tax * scale * k, superV = (sg + sac) * scale * k, pay = take + taxV + superV;
   var spend = { Needs: 0, Wants: 0, Other: 0 };
   spendingTransactions(state).forEach(function(t){ if(t.date >= win.start && t.date <= win.end) spend[classKey(classOf(t))] += Number(t.amount) || 0; });
+  // RP-3: the same unlogged repayments the income statement counts — money out, not kept.
+  var loanEnd = today < win.end ? today : win.end;
+  var loans = Object.values(investmentLoanRepayments(monthsOf(win, today), win, loanEnd)).reduce(function(s, v){ return s + v; }, 0);
   var available = take + other, spent = spend.Needs + spend.Wants + spend.Other;
-  var kept = available - spent, drawn = kept < 0 ? -kept : 0;
+  var kept = available - spent - loans, drawn = kept < 0 ? -kept : 0;
   var nodes = [
     { id: "pay", label: "Pay, with super", col: 0, value: pay },
     { id: "tax", label: "Tax", col: 1, value: taxV }, { id: "super", label: "Super", col: 1, value: superV }, { id: "take", label: "Take-home", col: 1, value: take },
     { id: "other", label: "Other money in", col: 1, value: other }, { id: "drawn", label: "Drawn from savings", col: 1, value: drawn },
     { id: "Needs", label: "Essentials", col: 2, value: spend.Needs }, { id: "Wants", label: "Lifestyle", col: 2, value: spend.Wants },
-    { id: "Other", label: "Other spending", col: 2, value: spend.Other }, { id: "kept", label: "Kept", col: 2, value: Math.max(0, kept) }
+    { id: "Other", label: "Other spending", col: 2, value: spend.Other }, { id: "loans", label: "Loan repayments", col: 2, value: loans }, { id: "kept", label: "Kept", col: 2, value: Math.max(0, kept) }
   ].filter(function(n){ return n.value > 0.5; });
   var links = [{ from: "pay", to: "tax", value: taxV }, { from: "pay", to: "super", value: superV }, { from: "pay", to: "take", value: take }];
-  var uses = ["Needs", "Wants", "Other", "kept"].map(function(id){ return { id: id, value: id === "kept" ? Math.max(0, kept) : spend[id] }; }).filter(function(u){ return u.value > 0.5; });
+  var uses = ["Needs", "Wants", "Other", "loans", "kept"].map(function(id){ return { id: id, value: id === "kept" ? Math.max(0, kept) : id === "loans" ? loans : spend[id] }; }).filter(function(u){ return u.value > 0.5; });
   var useTotal = uses.reduce(function(s, u){ return s + u.value; }, 0);
   [["take", take], ["other", other], ["drawn", drawn]].forEach(function(src){
     var from = String(src[0]), amount = Number(src[1]);
@@ -377,7 +414,7 @@ export function moneyFlowReport(opts){
   return { key: "flow", frame: { range: true }, title: "Where the money goes", subtitle: win.label + (today < win.end ? " so far" : ""),
     chart: { type: "sankey", nodes: nodes, links: links }, columns: [{ key: "line", label: "" }, { key: "value", label: "Amount", num: true }], rows: rows,
     note: "Tax and super are the plan's for these months" + (recPay > 0 ? ", scaled to the pay actually received" : "") + "; take-home is " + (recPay > 0 ? "what was logged as received" : "the plan's") +
-      "; spending is logged transactions by their line's Essential or Lifestyle. Other money in is rent, distributions, refunds and the rest logged as received." };
+      "; spending is logged transactions by their line's Essential or Lifestyle. Loan repayments are the investment loans' scheduled repayments where no transfer was logged, so kept is after them, as in the income statement. Other money in is rent, distributions, refunds and the rest logged as received." };
 }
 
 // ---------------- Budget vs actual, and year on year (v3.120.0) ----------------
@@ -610,10 +647,14 @@ export function cgtReport(opts){
 
 // ---------------- Property returns, loans and debts, super (v3.122.0) ----------------
 // The owners' marginal rate on a property's result: each owner's share at their rate, or an even
-// split across the household when no ownership is recorded.
+// split across the household when no ownership is recorded. The rate is levy-inclusive — a
+// dollar less taxable income saves the bracket rate plus the 2% Medicare levy (RP-4): the
+// Year-in-review offset comparison and the advice rules already value a deductible dollar
+// this way (calc/savingsoffset.js, calc/advice.js), and the full tax model agrees, so
+// Property returns was the odd one out at the bare bracket rate.
 function ownersMarginalRate(p){
   var people = getTaxPeople(), rates = {};
-  people.forEach(function(n){ try { rates[n] = Number(computePersonTax(n).marginalRate) || 0; } catch(e){ rates[n] = 0; } });
+  people.forEach(function(n){ try { var t = computePersonTax(n); var mr = t ? Number(t.marginalRate) || 0 : 0; rates[n] = mr ? mr + 0.02 : 0; } catch(e){ rates[n] = 0; } });
   var map = p.ownership || {}, keys = Object.keys(map);
   if(!keys.length) return people.length ? people.reduce(function(s, n){ return s + rates[n]; }, 0) / people.length : 0;
   return keys.reduce(function(s, n){ return s + (Number(map[n]) || 0) / 100 * (rates[n] || 0); }, 0);
@@ -626,11 +667,16 @@ export function propertyReturnsReport(opts){
   var pctRow = function(label, k){ var c = { line: label }; ps.forEach(function(p){ c[p.id] = p[k] == null ? null : Math.round(p[k] * 1000) / 10; }); return { cls: "pct", cells: c }; };
   var row = function(label, k, cls){ var c = { line: label }; ps.forEach(function(p){ c[p.id] = p[k]; }); return { cls: cls, cells: c }; };
   var ips = ps.some(function(p){ return p.ip; });
+  // The rate the Tax effect line uses, printed beside it when every let property shares one
+  // (RP-4): a deductible dollar is worth the owners' marginal rate plus the 2% Medicare levy.
+  var ipRates = ps.filter(function(p){ return p.ip; }).map(function(p){ return p.rate || 0; });
+  var oneRate = ipRates.length && ipRates.every(function(r){ return r === ipRates[0]; }) ? ipRates[0] : null;
+  var taxLabel = "Tax effect" + (oneRate ? " (at " + Math.round(oneRate * 100) + "% incl. Medicare levy)" : "");
   /** @type {any[]} */
   var rows = [row("Value", "value"), row("Paid, with costs", "cost"), row("Loans", "loans"), row("Equity (with offsets)", "equity"), pctRow("Loan to value %", "lvr")];
   if(ips) rows = rows.concat([{ cls: "head", cells: { line: "A year at today's rates" } }, row("Rent", "rent"), row("Expenses", "expenses"),
     pctRow("Gross yield %", "grossYield"), pctRow("Net yield %", "netYield"),
-    row("Cash after interest", "beforeRepay"), row("Cash after repayments", "afterRepay"), row("Tax effect", "taxEffect"), row("Cash after repayments and tax", "afterTax", "total")]);
+    row("Cash after interest", "beforeRepay"), row("Cash after repayments", "afterRepay"), row(taxLabel, "taxEffect"), row("Cash after repayments and tax", "afterTax", "total")]);
   rows = rows.concat([{ cls: "head", cells: { line: "The last 12 months" } }, row("Value growth", "growth"), row("Equity growth", "equityGrowth"),
     row("Total return (growth, cash after interest, tax)", "totalReturn", "total"), pctRow("Growth a year since purchase %", "growthPa")]);
   var fys = {};
@@ -646,7 +692,7 @@ export function propertyReturnsReport(opts){
   }
   return { key: "propreturns", title: "Property returns", subtitle: fmtDate(today, { year: true }), columns: cols, rows: ps.length ? rows : [], wide: ps.length > 3,
     note: "The year's figures are the plan at today's rent, expenses and rates. Cash after interest leaves the principal out — paying it down is saving, not a cost. " +
-      "The tax effect is the property's deductible result (with depreciation) at its owners' marginal rates: a loss is tax back. " +
+      "The tax effect is the property's deductible result (with depreciation) at its owners' marginal rates plus the 2% Medicare levy — the same levy-inclusive rate the Year-in-review offset comparison uses, so a deductible dollar is worth the same in both places: a loss is tax back. " +
       "Growth uses the values you've logged; the latest 30 June is the value now if this year isn't over." };
 }
 export function debtsReport(opts){
@@ -741,6 +787,21 @@ export function lenderPackReport(opts){
   var commit = 0;
   (state.properties || []).forEach(function(p){ (p.loans || []).forEach(function(l, i){ var m = loanRepaymentMonthly(l); if(!m) return; commit += m; row((p.what || "Property") + ((p.loans || []).length > 1 ? " — loan " + (i + 1) : "") + " repayment", m * 12, m); }); });
   row("Loan repayments", commit * 12, commit, "total");
+  // RP-5: a purchase that hasn't settled is neither a loan nor a liability yet, so it appears
+  // nowhere above — but a broker needs it: the loan settling in weeks, and the cash to bring.
+  var buys = (state.purchases || []).filter(function(p){ return p && (Number(p.price) > 0 || Number(p.loanAmount) > 0 || p.settlementDate); })
+    .sort(function(a, b){ return (a.settlementDate || "9999") < (b.settlementDate || "9999") ? -1 : 1; });
+  if(buys.length){
+    rows.push({ cls: "head", cells: { item: "Committed purchases" } });
+    buys.forEach(function(p){
+      var f = purchaseFigures(p, today);
+      var when = p.settlementDate ? "settling " + fmtDate(p.settlementDate, { year: true }) : "no settlement date yet";
+      rows.push({ cls: "head", cells: { item: (p.what || "Purchase") + " — " + when } });
+      if(f.price) row((p.what || "Purchase") + " — price", f.price, null);
+      if(f.borrowed) row((p.what || "Purchase") + " — loan at settlement", f.borrowed, null);
+      row((p.what || "Purchase") + " — cash to bring at settlement", f.cashNeeded, null);
+    });
+  }
   rows.push({ cls: "head", cells: { item: "Assets today" } });
   var assets = 0, owed = 0, byCat = {};
   (state.assets || []).forEach(function(a){ var c = a.category || "Other"; byCat[c] = (byCat[c] || 0) + toAudAmount(a, Number(a.amount) || 0); });
@@ -757,6 +818,8 @@ export function lenderPackReport(opts){
   return { key: "lender", title: "Lender pack", subtitle: "12 months to " + fmtDate(win.end, { year: true }) + " · balances at " + fmtDate(today, { year: true }),
     columns: [{ key: "item", label: "" }, { key: "year", label: "12 months / balance", num: true }, { key: "month", label: "A month", num: true }], rows: rows,
     note: "Income received and spending are what's been logged in the last 12 whole months; salary before tax is the plan. Living expenses leave out loan repayments, which are listed as commitments. " +
+      "A purchase that hasn't settled isn't in today's assets or liabilities — its price, loan and cash to bring are in Committed purchases. " +
+      "Assets are the latest amounts entered; the Net worth statement values the same things at the last recorded balance, so the two totals can differ where a value has moved since it was last recorded. " +
       "Card limits aren't recorded here — a lender will ask for them. Balances are the latest you've logged." };
 }
 
@@ -778,9 +841,18 @@ export function yearInReviewReport(opts){
   var sumIn = function(win){ return (state.incomeLog || []).reduce(function(s, r){ return r.date >= win.start && r.date <= win.end ? s + (Number(r.amount) || 0) : s; }, 0); };
   var sumOut = function(win){ return spendingTransactions(state).reduce(function(s, t){ return t.date >= win.start && t.date <= win.end ? s + (Number(t.amount) || 0) : s; }, 0); };
   var tin = sumIn(w), tout = sumOut(w), pin = sumIn(pw), pout = sumOut(pw);
+  // #397: the year reconciled — kept, and where it went — read from balances. Kept has one
+  // definition everywhere on this page (RP-1): money in, less spending, less the loan interest
+  // and fees that aren't in Spending — the reconciliation's kept, not money in less spending.
+  var recon = reconcileYear(w, { today: today, classOf: opts.classOf, budgetLines: opts.budgetLines });
   if(tin || tout){
-    story.push(money(tin) + " came in and " + money(tout) + " was spent" + (tin > 0 ? ", so " + Math.round((tin - tout) / tin * 100) + "% of what came in was kept" : "") + ".");
-    row("Money in", tin, pin || null); row("Spent", tout, pout || null); row("Kept", tin - tout, pin || pout ? pin - pout : null, "total");
+    var kept = recon.kept, interest = recon.interest.total;
+    var prevRecon = (pin || pout) ? reconcileYear(pw, { today: today, classOf: opts.classOf, budgetLines: opts.budgetLines }) : null;
+    var keptLine = tin > 0 ? (kept >= 0 ? ", so " + Math.round(kept / tin * 100) + "% of what came in was kept" : ", so " + money(-kept) + " more went out than came in") : "";
+    story.push(money(tin) + " came in and " + money(tout) + " was spent" + (interest ? ", with " + money(interest) + " of loan interest and fees" : "") + keptLine + ".");
+    row("Money in", tin, pin || null); row("Spent", tout, pout || null);
+    if(interest) row("Loan interest and fees", interest, prevRecon ? prevRecon.interest.total : null);
+    row("Kept", kept, pin || pout ? (pin - pout) - (prevRecon ? prevRecon.interest.total : 0) : null, "total");
   }
   var groupOf = opts.categoryOf || function(t){ return t.category || "Uncategorised"; };
   var cur = spendingByGroup(spendingTransactions(state), w, groupOf), prev = spendingByGroup(spendingTransactions(state), pw, groupOf);
@@ -809,7 +881,6 @@ export function yearInReviewReport(opts){
   });
   if(!story.length) story.push("Nothing was logged in " + w.label + " to look back on yet.");
   // #397: the year reconciled — kept, and where it went — read from balances.
-  var recon = reconcileYear(w, { today: today, classOf: opts.classOf, budgetLines: opts.budgetLines });
   var sections = yearReviewSections(yr, { tin: tin, tout: tout, pin: pin, pout: pout, start: a, end: b, reconcile: recon }, today);
   return { key: "review", title: "Year in review", subtitle: w.label + " · " + reviewYearSpan(yr), narrative: story, sections: sections,
     columns: [{ key: "item", label: "" }, { key: "v", label: w.label, num: true }, { key: "prev", label: pw.label, num: true }, { key: "chg", label: "Change", num: true }], rows: rows,
@@ -819,6 +890,7 @@ export function yearInReviewReport(opts){
 export function buildReport(key, opts){
   if(key === "lender") return lenderPackReport(opts);
   if(key === "review") return yearInReviewReport(opts);
+  if(key === "month") return monthDetailReport(opts);
   if(key === "propreturns") return propertyReturnsReport(opts);
   if(key === "debts") return debtsReport(opts);
   if(key === "super") return superReport(opts);
@@ -837,6 +909,41 @@ export function buildReport(key, opts){
   if(key === "taxpack") return taxPackReport(opts);
   return cashflowReport(opts);
 }
+// ---------------- Month in detail as a report (RP-6) ----------------
+// The month's money as a table — for its CSV and its pin — built from the same monthDetail the
+// page shows, so the printed month and the downloaded one say the same thing. The page's own
+// printout renders monthDetailHtml itself (components/reports.js).
+export function monthDetailReport(opts){
+  opts = opts || {};
+  var today = opts.today || localDateStr();
+  var ym = opts.month || shiftMonth(today.slice(0, 7), -1);
+  var lines = opts.budgetLines || [];
+  var byId = {};
+  lines.forEach(function(l){ if(l && l.id) byId[l.id] = l; });
+  var d = monthDetail(state, ym, {
+    categoryOf: opts.categoryOf || function(t){ return t.category || "Uncategorised"; },
+    lineOf: function(t){ return (t && t.linkedExpenseId && byId[t.linkedExpenseId]) || null; },
+    monthlyBills: lines.filter(function(l){ return l && l.freq === "Monthly" && !l.irregular && !l.computed; }),
+    loanMonthly: ipLoansMonthly(),
+    today: today
+  });
+  var f = d.figures, inn = d.moneyIn.by, hasUsual = d.baseline.length > 0;
+  /** @type {any[]} */
+  var rows = [{ cls: "head", cells: { item: "Money in" } }];
+  [["Pay", inn.pay], ["Rent (after the agent)", inn.rent], ["Bonuses & refunds", inn.oneOff], ["Distributions", inn.payouts], ["Other money in", inn.other]]
+    .forEach(function(b){ if(b[1]) rows.push({ cells: { item: b[0], amount: r2(b[1]), usual: null, diff: null } }); });
+  rows.push({ cls: "total", cells: { item: "Money in", amount: r2(f.in), usual: hasUsual ? d.usual.in : null, diff: hasUsual ? r2(f.in - d.usual.in) : null } });
+  rows.push({ cls: "head", cells: { item: "Money out" } });
+  d.categories.forEach(function(c){ rows.push({ cells: { item: c.name, amount: r2(c.amount), usual: hasUsual ? c.usual : null, diff: hasUsual ? r2(c.diff) : null } }); });
+  rows.push({ cls: "total", cells: { item: "Money out", amount: r2(f.out), usual: hasUsual ? d.usual.out : null, diff: hasUsual ? r2(f.out - d.usual.out) : null } });
+  rows.push({ cls: "total", cells: { item: "Left", amount: r2(f.left), usual: hasUsual ? d.usual.left : null, diff: hasUsual ? r2(f.left - d.usual.left) : null } });
+  if(d.loanMonthly) rows.push({ cells: { item: "Loan repayments from the offset (not in money out)", amount: r2(d.loanMonthly), usual: null, diff: null } });
+  return { key: "month", month: ym, title: "Month in detail", subtitle: monthLabel(ym),
+    columns: [{ key: "item", label: "" }, { key: "amount", label: "Amount", num: true }, { key: "usual", label: "Usual", num: true }, { key: "diff", label: "Difference", num: true }],
+    rows: rows,
+    note: "Money in is what's been logged as received plus distributions; money out is logged spending with refunds netted. Transfers between your own accounts are in neither. Loan repayments go straight from the offset to the lender, so they're shown beside Left, not in money out. Usual is the middle of the months before it." };
+}
+
 export function reportCsvRows(rep){
   return { headers: rep.columns.map(function(c){ return c.label || c.key; }),
     rows: rep.rows.map(function(r){ return rep.columns.map(function(c){ var v = r.cells[c.key]; return v == null ? "" : v; }); }) };

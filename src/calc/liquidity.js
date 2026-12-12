@@ -166,8 +166,11 @@ export function liquidityForecast(o){
   var known = o.startCash != null;
   if(!known) missing.push("No cash or offset balance recorded — the months below start from $0, so read the changes, not the balances.");
   // A rate rise costs about the balance × the rise a year on every loan (interest only — a repayment that's fixed
-  // stays fixed until it resets, so this is the most it adds).
-  var loanStress = stress > 0 ? (o.loans || []).reduce(function(s, l){ return s + Math.max(0, num(l.balance)) * stress / 100 / 12; }, 0) : 0;
+  // stays fixed until it resets, so this is the most it adds). The balance is net of any offset: the
+  // baseline forecast already charges interest on the net balance (loanInterestMonthly), so the
+  // increment from a rise is the net balance × the rise — pricing it on the gross balance (PL-2)
+  // overstated the IP loan's extra interest by $45 a month on the demo household.
+  var loanStress = stress > 0 ? (o.loans || []).reduce(function(s, l){ return s + Math.max(0, num(l.balance) - num(l.offsetBalance)) * stress / 100 / 12; }, 0) : 0;
   if(stress > 0) assumptions.push("Rates " + stress + "% higher on every loan from this month: about $" + Math.round(loanStress).toLocaleString("en-AU") + " a month more on today's loans.");
 
   // Each purchase: its settlement month, the cash to bring, and the new loan's repayment after it.

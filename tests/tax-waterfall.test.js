@@ -17,12 +17,12 @@ import { computePersonTax } from "../src/calc/tax.js";
 // the identity against the same arithmetic the renderer uses, plus a source check that the segment
 // list still carries every deduction computePersonTax can produce.
 
-function withPerson(rows, settings, body){
+function withPerson(rows, settings, body, extra){
   var s = { income: state.income, tax: state.tax, properties: state.properties, assets: state.assets };
   state.income = rows;
-  state.tax = { sgRate: 12, settings: settings || {}, privateHospitalCover: false, familyThresholds: false };
+  state.tax = Object.assign({ sgRate: 12, settings: settings || {}, privateHospitalCover: false, familyThresholds: false }, (extra || {}).tax || {});
   state.properties = [];
-  state.assets = [];
+  state.assets = (extra || {}).assets || [];
   try { body(); }
   finally { state.income = s.income; state.tax = s.tax; state.properties = s.properties; state.assets = s.assets; }
 }
@@ -32,7 +32,10 @@ function grossRow(person, amount){
 }
 // Mirrors taxWaterfallValues()/taxWaterfallTotal() in components/income.js — including the
 // income-tax segment going net of offsets, so an offset isn't counted
-// once in the tax slice and once in the take-home it raises.
+// once in the tax slice and once in the take-home it raises. The fund and FITO pieces and the
+// PHI rebate adjustment all live inside the take-home segment (TX-3), so the total has to
+// carry them too: the fund cash and credits are money in, FITO is tax the fund already paid,
+// and the rebate adjustment is money the household has to pay back.
 function segments(r){
   return {
     nettakehome: Math.max(0, r.netTakeHome),
@@ -48,7 +51,9 @@ function segmentSum(r){
   return Object.keys(v).reduce(function(s, k){ return s + v[k]; }, 0);
 }
 function total(r){
-  return Math.max(0, r.gross) + Math.max(0, r.dividendCash || 0) + Math.max(0, r.frankingCredit || 0);
+  return Math.max(0, r.gross) + Math.max(0, r.dividendCash || 0) + Math.max(0, r.frankingCredit || 0)
+    + Math.max(0, (r.funds && r.funds.cash) || 0) + Math.max(0, r.fundFrankingCredit || 0) + Math.max(0, r.fito || 0)
+    - (r.phiAdjustment || 0);
 }
 
 test("the segments account for every dollar of a plain salary", function(){
@@ -108,6 +113,30 @@ test("...and with dividends, where the total includes the cash and the credit", 
     assert.ok(Math.abs(segmentSum(r) - total(r)) < 0.01,
       "net take-home carries the dividend cash, so the total has to as well");
   });
+});
+
+test("...and with a fund statement, where the total includes the cash, credits and FITO", function(){
+  // TX-3: the fund's $1,800 cash, $214 franking credit and $45 FITO all land in take-home,
+  // so without them in the total the bar fell $2,059 short of the $125,659 it claimed.
+  withPerson([grossRow("Alex", 123600)], {}, function(){
+    var r = computePersonTax("Alex");
+    assert.equal(r.funds.cash, 1800);
+    assert.equal(r.fundIncome, 2014, "13U + 13C + 13Q + 20M");
+    assert.ok(Math.abs(segmentSum(r) - total(r)) < 0.01,
+      "unexplained " + (total(r) - segmentSum(r)));
+  }, { assets: [{ category: "Shares", what: "VAS", person: "Alex", quantity: 1000, price: 100,
+    taxStatements: [{ fy: 2026, u13: 1000, c13: 500, q13: 214, m20: 300, o20: 45, cash: 1800 }] }] });
+});
+
+test("...and with a PHI rebate adjustment, where the total is reduced by it", function(){
+  // TX-3: the adjustment is taken out of take-home, so the total has to lose it too —
+  // without that it overstated the bar by the $321.56 the household owes back.
+  withPerson([grossRow("Sam", 120000)], {}, function(){
+    var r = computePersonTax("Sam");
+    assert.equal(r.phiAdjustment, 321.56);
+    assert.ok(Math.abs(segmentSum(r) - total(r)) < 0.01,
+      "unexplained " + (total(r) - segmentSum(r)));
+  }, { tax: { privateHospitalCover: true, phiPremiums: 4000, phiTierClaimed: 0, familyThresholds: false } });
 });
 
 test("the segment list still names every deduction computePersonTax produces", function(){

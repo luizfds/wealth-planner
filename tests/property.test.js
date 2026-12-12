@@ -86,9 +86,10 @@ test("calcStampDuty applies the VIC PPR concession to a home to live in, up to $
 
 test("calcStampDuty keeps the VIC first-home-buyer taper (duty × (value − 600,000) ÷ 150,000)", function(){
   // Duties Act 2000 (Vic) s57JA(3) tapers the duty itself, unlike NSW — $700,000 is
-  // $37,070 × 100/150 = $24,713.33 (the SRO's $24,713 is the same figure rounded to the dollar).
+  // $37,070 × 100/150 = $24,713.33, and the SRO rounds the concession down to the dollar
+  // (CA-7), so the figure is $24,713, not $24,713.33.
   assert.equal(calcStampDuty("VIC", 600000, true), 0);
-  assert.ok(Math.abs(calcStampDuty("VIC", 700000, true) - 37070 * 100 / 150) < 0.01);
+  assert.equal(calcStampDuty("VIC", 700000, true), 24713);
   assert.ok(Math.abs(calcStampDuty("VIC", 750000, true) - standardStampDuty("VIC", 750000)) < 1e-9);
 });
 

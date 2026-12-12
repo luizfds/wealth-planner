@@ -56,7 +56,11 @@ function onCalcInput(e){
   else if(t.classList.contains("calc-buy-month")) cfg.buyMonth = /^\d{4}-\d{2}$/.test(t.value) ? t.value : "";
   else if(t.classList.contains("cc-what") || t.classList.contains("cc-amount")){
     var tr = t.closest(".cc-row");
-    var idx = Array.prototype.indexOf.call(tr.parentNode.children, tr);
+    // CA-2: index over the cost rows themselves, not the parent's children — the composition bar
+    // (<div data-comp-bar>) is the parent's first child whenever ≥2 rows exceed $0.50, so the old
+    // indexOf put every keystroke on the neighbouring row and the last row's on nothing at all.
+    // patchCalcOutputs already indexed this way for the same rows.
+    var idx = Array.prototype.indexOf.call(tr.parentNode.querySelectorAll(".cc-row"), tr);
     var cost = (cfg.otherCosts || [])[idx];
     if(!cost) return;
     // Item 254: a figure typed over a government fee row makes it the person's own (it stops following the state).
@@ -112,6 +116,17 @@ function onCalcChange(e){
   persist();
 }
 function onCalcClick(e){
+  // CA-12: the ⓘ help is a button that reveals its text — a title tooltip is unreadable by
+  // keyboard and touch. The button sits inside a label, and the click lands on the button
+  // itself, so the label doesn't forward it to its checkbox (a label only forwards a click
+  // that lands on the label or a non-interactive descendant).
+  var helpBtn = e.target.closest("[data-calc-help]");
+  if(helpBtn){
+    var helpScope = helpBtn.closest(".calc-field, .calc-out");
+    var helpText = helpScope && helpScope.querySelector(".calc-help-text");
+    if(helpText){ var open = helpText.hidden; helpText.hidden = !open; helpBtn.setAttribute("aria-expanded", String(open)); }
+    return;
+  }
   var useGrowthBtn = e.target.closest("[data-use-growth]");
   if(useGrowthBtn){
     var growthPanel = e.target.closest("[data-calc-scenario]");
@@ -186,7 +201,10 @@ function onInvestChange(e){
     // Only follow the new type's suggested rate if the field still held the old type's
     // default — a rate the user deliberately typed in is left alone, same reasoning as the
     // Transfer/Mortgage Registration fee re-sync on the purchase panel's state field.
-    if((Number(cfg.growthRatePct) || 0) === oldDefault) cfg.growthRatePct = defaultInvestConfig(t.value).growthRatePct;
+    // CA-5: a cleared rate (null — the migration repairs it on load, but it can exist
+    // in-session) counts as "still the default" too, so it follows the new type instead of
+    // staying a blank that the projection reads as 0%.
+    if(cfg.growthRatePct == null || (Number(cfg.growthRatePct) || 0) === oldDefault) cfg.growthRatePct = defaultInvestConfig(t.value).growthRatePct;
   }
   else if(t.classList.contains("invest-contribmode")) cfg.contributionMode = t.value;
   else return;

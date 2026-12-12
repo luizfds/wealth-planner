@@ -1,14 +1,15 @@
 import { formatMoney } from "../lib/field.js";
+import { genId } from "../lib/ids.js";
 import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
 import { keepUi } from "../lib/keepui.js";
 import { state } from "../state.js";
 import { DEDUCTION_LABELS, deductionName } from "../constants.js";
-import { getTaxPeople, computePersonTax, currentTaxFy, todayTaxFy, taxTablesFor, phiPremiumsAnnual, deductionRows, superGuaranteeRate } from "../calc/tax.js";
+import { getTaxPeople, computePersonTax, currentTaxFy, todayTaxFy, taxTablesFor, phiPremiumsAnnual, deductionRows, superGuaranteeRate, unattributedShareHoldings } from "../calc/tax.js";
 import { claimItems } from "../calc/claims.js";
 import { rentalComparison, budgetComparison, householdBudgetLines } from "../calc/closeyear.js";
 import { localDateStr } from "../lib/format.js";
 import { fyLabel, ipProperties, propertyOwnershipPct } from "../calc/property.js";
-import { taxYearRecord, personYear, rentalSchedules, RENT_LINES, usesBudgetLines, budgetLineDeductions, expectedGrossForYear } from "../calc/taxyear.js";
+import { taxYearRecord, personYear, rentalSchedules, RENT_LINES, usesBudgetLines, budgetLineDeductions, expectedGrossForYear, lodgementStatus } from "../calc/taxyear.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { applyTaxYear } from "./period.js";
@@ -24,12 +25,18 @@ import { emptyStateHtml } from "../lib/empty.js";
 // not typed falls back to what the rest of the app already models, and says so, so it's useful the
 // first time it's opened and exact once the documents are in.
 //
-// The year shown is session-only and defaults to the last complete financial year — the one being
-// lodged between July and October.
-//
-// Since v3.55.0 the year is the header's period, not a dropdown of its own: Returns, Documents and
-// every other page agree on which year they are showing.
-export function taxYearSelected(){ return currentTaxFy(); }
+// The year shown is session-only. Between July and October — lodgement season — it defaults
+// to the last complete financial year, the one being lodged; the rest of the year it follows
+// the header's period. An explicit period choice always stands: if the header has been moved
+// off the running year, Returns shows that year instead of overriding it. `today` is the
+// test seam (lodgement season is a date, not a setting); live callers pass nothing.
+export function taxYearSelected(today){
+  var fy = currentTaxFy();
+  var now = today || localDateStr();
+  var st = lodgementStatus(now);
+  if(st.inSeason && fy === todayTaxFy(now)) return st.fy;
+  return fy;
+}
 export function setTaxYearSelected(fy){ if(Number(fy) !== currentTaxFy()) applyTaxYear(fy); }
 
 function money(n){ return fmtCurrency2.format(Number(n) || 0); }
@@ -103,15 +110,39 @@ export function worksheetLines(person, fy){
   Object.keys(r.deductionsByLabel || {}).sort(function(a, b){ return Number(a.slice(1)) - Number(b.slice(1)); }).forEach(function(k){
     if(r.deductionsByLabel[k]) push("Deductions", deductionName(k) + (k === "D5" && r.wfh && r.wfh.amount ? " (incl. working from home " + money(r.wfh.amount) + ")" : ""), r.deductionsByLabel[k]);
   });
+  // The standard deduction tops the work-related claims up to $1,000 — it is in taxable
+  // income, so it needs its own line or the deductions shown don't add to it.
+  if(r.standardDeduction > 0) push("Deductions", "Standard deduction for work-related expenses", r.standardDeduction);
   if(r.phiAdjustment) push("Private health", "Rebate adjustment (owed back if positive)", r.phiAdjustment);
   if(r.capExceeded) push("Income", "Estimated excess concessional super contributions", r.capExceeded);
   push("Estimate", "Taxable income", r.taxable);
   push("Estimate", "Income tax + Medicare levy" + (r.medicareSurcharge ? " + surcharge" : ""), r.incomeTax + r.medicare + r.medicareSurcharge);
   if(r.litoApplied) push("Estimate", "Low income tax offset", -r.litoApplied);
   if(r.excessSuperOffset) push("Estimate", "Excess super contributions offset", -r.excessSuperOffset);
+  // Franking credits and the foreign income tax offset are already inside totalTax (and so
+  // inside the refund) — without their own lines the figures shown fall short of the refund
+  // by exactly the credit (TX-5). Credits are a refundable offset: they come off the bill,
+  // they are not cash in, and the grossed-up dividend above already counts them as income.
+  var frankTotal = (r.frankingCredit || 0) + (r.fundFrankingCredit || 0);
+  if(frankTotal) push("Estimate", "Franking credits", -frankTotal);
+  if(r.fito) push("Estimate", "Foreign income tax offset", -r.fito);
   if(r.helpRepayment) push("Estimate", "HELP compulsory repayment", r.helpRepayment);
   if(r.refund != null) push("Estimate", r.refund >= 0 ? "Refund" : "Amount owing", Math.abs(r.refund));
   return { lines: out, result: r };
+}
+
+// The TX-6 warning for the worksheet: share holdings with no Person set, which no return
+// claims. Empty string when there is nothing unattributed.
+export function unattributedHoldingsWorksheetHtml(){
+  var list = unattributedShareHoldings();
+  if(!list.length) return "";
+  var cash = list.reduce(function(s, h){ return s + (h.cash || 0); }, 0);
+  var credit = list.reduce(function(s, h){ return s + (h.credit || 0); }, 0);
+  return '<p class="ledger-note warn" style="margin:6px 0 0">Not on this return: ' +
+    list.map(function(h){ return escapeAttr(h.what); }).join(", ") +
+    ' — no Person is set, so with two of you their last twelve months\u2019 ' + money(cash) + ' cash' +
+    (credit > 0 ? ' + ' + money(credit) + ' franking credits' : '') +
+    ' aren\u2019t on either return. Set a Person on Investments → Shares.</p>';
 }
 
 // The documents a return like this one needs, generated from what's in it — an income statement
@@ -122,8 +153,10 @@ export function evidenceItems(fy){
   var add = function(key, text){ items.push({ key: key, text: text }); };
   getTaxPeople().forEach(function(person){
     var py = personYear(fy, person, false);
-    (py ? py.incomeStatements : []).forEach(function(s, i){ add(person + ":is:" + i, person + ": income statement — " + (s.payer || "employer")); });
-    (py ? py.interest : []).forEach(function(s, i){ add(person + ":int:" + i, person + ": interest — " + (s.account || "bank")); });
+    // Keyed by the statement row's stable id, not its index: deleting the first of two
+    // statements used to hand its tick (and attached receipt) to the second.
+    (py ? py.incomeStatements : []).forEach(function(s, i){ add(person + ":is:" + (s.id || i), person + ": income statement — " + (s.payer || "employer")); });
+    (py ? py.interest : []).forEach(function(s, i){ add(person + ":int:" + (s.id || i), person + ": interest — " + (s.account || "bank")); });
     if(py && py.deductions.length) add(person + ":ded", person + ": receipts for each deduction claimed");
     var hrs = state.tax.settings && state.tax.settings[person] && state.tax.settings[person].wfhHours;
     if(hrs && Number(hrs[fy]) > 0) add(person + ":wfh", person + ": working-from-home hours record, plus one bill each for energy, internet and phone");
@@ -228,6 +261,9 @@ function personCardHtml(person, fy){
         { key: "amount", label: "Amount", placeholder: "0" }], "+ Add deduction", fy) +
     '</details>' +
     '<div class="ty-ws">' + sections.join("") + '</div>' +
+    // Holdings with no Person set are on nobody's return (TX-6) — the worksheet is where that
+    // silence would be lodged, so it says so here too, once per person, with the amounts.
+    unattributedHoldingsWorksheetHtml() +
     '<details class="row-more-options"><summary>Compared with ' + fyLabel(fy - 1) + '</summary>' + compareHtml(person, fy, r) + '</details>' +
     '<div class="m-edit-actions">' +
       '<button type="button" class="btn btn-sm btn-ghost" data-ty-copy="' + escapeAttr(person) + '">Copy worksheet</button>' +
@@ -410,9 +446,9 @@ export function taxDocumentsHtml(){
 
 // ---------------- Edits ----------------
 var ROW_DEFAULTS = {
-  is: function(){ return { payer: "", gross: 0, allowances: 0, withheld: 0, resc: 0, rfba: 0 }; },
-  int: function(){ return { account: "", gross: 0, sharePct: 100 }; },
-  ded: function(){ return { label: "D5", what: "", amount: 0 }; }
+  is: function(){ return { id: genId("is"), payer: "", gross: 0, allowances: 0, withheld: 0, resc: 0, rfba: 0 }; },
+  int: function(){ return { id: genId("int"), account: "", gross: 0, sharePct: 100 }; },
+  ded: function(){ return { id: genId("ded"), label: "D5", what: "", amount: 0 }; }
 };
 var KIND_ARRAY = { is: "incomeStatements", int: "interest", ded: "deductions" };
 export function taxYearAddRow(kind, person){
@@ -443,7 +479,7 @@ export function taxYearFillStatements(person){
   var py = personYear(fy, person, true);
   var sg = superGuaranteeRate(fy);
   (state.income || []).filter(function(i){ return i.person === person && i.incomeType === "Gross" && i.id; }).forEach(function(row){
-    py.incomeStatements.push({ payer: row.what || "", incomeId: row.id, gross: Math.round(expectedGrossForYear(row, fy, sg)), allowances: 0, withheld: 0, resc: 0, rfba: 0 });
+    py.incomeStatements.push({ id: genId("is"), payer: row.what || "", incomeId: row.id, gross: Math.round(expectedGrossForYear(row, fy, sg)), allowances: 0, withheld: 0, resc: 0, rfba: 0 });
   });
 }
 export function taxYearToggleEvidence(key, on){

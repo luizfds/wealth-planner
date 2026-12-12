@@ -38,6 +38,7 @@ import { renderSharedGroups, renderBudgetGroupByToggle } from "./expenses-budget
 import { renderAccounts, renderYearBasisPreference } from "./expenses-accounts.js";
 import { renderHealth } from "./health.js";
 import { renderHomeSummary, needsYouUrgent } from "./home.js";
+import { renderNetWorthPage } from "./networth.js";
 import { renderNwHistory } from "./nwhistory.js";
 import { renderIncomeGroups, renderTaxSuper, incomeHeaderTotal } from "./income.js";
 import { renderMonthReview } from "./monthreview.js";
@@ -53,6 +54,7 @@ import { goalsFireHtml, renderRetirement } from "./retirement.js";
 import { renderSafekeeping } from "./safekeeping.js";
 import { selectScenario, renderHomeBody, renderScenarioEditorSummary } from "./scenarios.js";
 import { renderNeedsTargetPref } from "./needstarget.js";
+import { renderRules } from "./rules.js";
 import { renderPlanCheckInPref } from "./planprogress.js";
 import { renderTxReviewBanner } from "./reviewqueue.js";
 import { renderTrips } from "./trips.js";
@@ -163,10 +165,14 @@ function defineViews(){
   defineView("sharedGroups", ["expenses"], renderSharedGroups, ["shared", "transactions", "home", "categories", "categoryLooks", "properties", "purchases", "accounts", "budgetGroupBy", "budgetGroupsCollapsed", "rollover", "yearBasis", "autoPayments", "tidyOk", "trips", "projects", "eventSharing"]);
   defineView("accounts", ["accounts"], renderAccounts, ["accounts", "monthReviews", "balances", "assets", "debts", "properties", "transactions", "transfers", "incomeLog", "autoPayments", "savingsGoals"]);
   defineView("categories", ["settings"], renderCategories, ["categories", "categoryLooks", "shared", "transactions", "home", "properties"]);
+  // ST-3: the rules list had no view — it only rendered on the subnav tap, so Back-button
+  // entry (and rules adopted by sync) showed stale data until the tab was re-tapped.
+  defineView("rules", ["settings"], renderRules, ["importRules"]);
   defineView("budgetGroupBy", ["expenses"], renderBudgetGroupByToggle, ["budgetGroupBy"]);
   defineView("yearBasis", ["settings"], renderYearBasisPreference, ["yearBasis"]);
-  // #389: the Needs target, in Preferences and under a scenario being edited.
-  defineView("needsTarget", ["settings"], renderNeedsTargetPref, ["needsTarget"]);
+  // #389: the Needs target, in Preferences and under a scenario being edited. ST-9: the
+  // Preferences copy now also reads the budget it measures, so it redraws when that moves.
+  defineView("needsTarget", ["settings"], renderNeedsTargetPref, ["needsTarget", "shared", "home", "income", "properties"]);
   defineView("planCheckIn", ["settings"], renderPlanCheckInPref, ["planCheckIn"]);
   defineView("scenarioSummary", ["scenario"], renderScenarioEditorSummary, ["needsTarget"]);
   defineView("transactions", ["expenses"], renderTransactions, ["transactions", "transfers", "incomeLog", "shared", "home", "properties", "accounts", "txViews", "projects", "trips", "eventSharing", "categories", "categoryLooks", "income"]);
@@ -191,6 +197,10 @@ function defineViews(){
   defineView("assets", ["assets", "plan"], renderAssets, ["*"]);
   // #413: Investments → Summary's parts — the mix, what buying would do, net worth and its shape over time — under Net
   // worth's list, and its debts on Accounts.
+  // AC-3: the list itself is a view too — the folds above had one, but #netWorthBody didn't, so
+  // an in-place commit (household adoption/sync) while sitting on Accounts redrew the folds
+  // and left the list stale until you navigated away and back.
+  defineView("netWorth", ["networth"], renderNetWorthPage, ["*"]);
   defineView("netWorthMore", ["networth"], function(){ renderAssetsSummary(); renderPortfolioHistoryChart(); renderAllocationChart(); }, ["*"]);
   defineView("nwHistory", ["networth"], renderNwHistory, ["netWorthLog"]);
   // Net worth if you buy: a scenario's purchase against today's cash and net worth, on Plan → Scenarios.

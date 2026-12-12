@@ -32,4 +32,11 @@ export function renderJuneMoves(){
   el.innerHTML = juneMovesHtml();
   var ledger = document.getElementById("juneMovesLedger");
   if(ledger && !ledger.dataset.seasonSet){ ledger.open = inJuneWindow(localDateStr()); ledger.dataset.seasonSet = "1"; }
+  // The ledger's total used to read "moves still open" whatever was in it — count what's
+  // actually listed, so it reads "Nothing open" with none and the open count otherwise.
+  var totalEl = ledger && ledger.querySelector(".ledger-total");
+  if(totalEl){
+    var n = el.querySelectorAll(".jm-move").length;
+    totalEl.textContent = n === 0 ? "Nothing open" : n + (n === 1 ? " move open" : " moves open");
+  }
 }

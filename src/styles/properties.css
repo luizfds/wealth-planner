@@ -313,6 +313,11 @@
      on top of that gap instead of relying on it like every sibling here does. */
   .calc-note{ font-size:var(--fs-xs); color: var(--ink-soft); line-height:1.5; margin:0; }
   .calc-help{ color: var(--ink-soft); font-size:var(--fs-xs); }
+  /* CA-12: the ⓘ is a button now (it reveals its help text), so it needs a button's reset, not
+     a span's hover cursor — the text it reveals sits in .calc-help-text beside it. */
+  button.calc-help{ background:none; border:0; padding:0; font:inherit; cursor:pointer; }
+  .calc-field label button.calc-help{ cursor:pointer; }
+  .calc-help-text{ margin:4px 0 0; }
 
   /* v3.34.1 — More detail and Expand/Collapse all on one row. */
   .property-card-tools{ display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin:10px 0 -4px; }

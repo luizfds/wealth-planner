@@ -20,7 +20,7 @@ import { setNeedsTarget } from "../calc/needstarget.js";
 import { setPlanCheckIn } from "../calc/planprogress.js";
 import { renderActivity, activityUi } from "./activity.js";
 import { renderAssets } from "./assets.js";
-import { renameCategoryEverywhere, budgetLineItems } from "./expenses-lines.js";
+import { renameCategoryEverywhere } from "./expenses-lines.js";
 import { renderCategories, addCategory, deleteCategory, setCategoryLook, categoryLookUi } from "./expenses-categories.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { renderSharedGroups, renderBudgetGroupByToggle } from "./expenses-budget.js";
@@ -30,25 +30,27 @@ import { renderTaxSuper } from "./income.js";
 import { showAccountsSubpage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { renderAll } from "./redraw.js";
-import { rulesPageHtml, setRuleField, ruleIsEmpty, ruleTest, ruleView, RULES_PAGE } from "./rules.js";
+import { setRuleField, ruleIsEmpty, ruleTest, ruleView, RULES_PAGE, renderRules } from "./rules.js";
 import { renderSafekeeping } from "./safekeeping.js";
+import { renderNeedsTargetPref } from "./needstarget.js";
 import { renderPeopleTab } from "./people.js";
 
 var rulesBody, rulesTestTimer;
 
 // ---------------- Settings → Import rules (v3.60.0) ----------------
-function renderRules(){
-  var el = document.getElementById("rulesBody");
-  if(el) el.innerHTML = rulesPageHtml(budgetLineItems());
-  var c = document.getElementById("rulesCount");
-  if(c) c.textContent = (state.importRules || []).length + " rule" + ((state.importRules || []).length === 1 ? "" : "s");
+// ST-8: which target the add-a-rule form offers, by the kind picked — toggling `hidden` on
+// the labels directly, with no re-render, so the words already typed stay typed.
+function syncRuleAddTargets(){
+  var kind = rulesBody.querySelector('[data-rl-new="kind"]');
+  var k = kind ? kind.value : "line";
+  rulesBody.querySelectorAll("[data-rl-new-target]").forEach(function(el){ el.hidden = el.getAttribute("data-rl-new-target") !== k; });
 }
 function renderSettingsTab(id){
   if(id === "rules") renderRules();
   if(id === "categories") renderCategories();
   if(id === "people") renderPeopleTab();
   if(id === "checks") renderHealth();
-  if(id === "preferences") renderYearBasisPreference();
+  if(id === "preferences"){ renderYearBasisPreference(); renderNeedsTargetPref(); }
 }
 // A category rename or delete changes what the Budget rows' selects offer and what both
 // by-category charts total, so all of it is re-derived together rather than left to whatever
@@ -73,6 +75,7 @@ export function wireSettings(){
   rulesBody = document.getElementById("rulesBody");
   rulesBody.addEventListener("change", function(e){
     if(e.target.hasAttribute("data-rl-sort")){ ruleView.sort = e.target.value; ruleView.shown = RULES_PAGE; renderRules(); return; }
+    if(e.target.hasAttribute("data-rl-new")){ if(e.target.getAttribute("data-rl-new") === "kind") syncRuleAddTargets(); return; }
     var t = e.target, i = t.getAttribute("data-rl-index");
     if(i == null) return;
     if(!setRuleField(Number(i), t.getAttribute("data-rl-key"), t.value)){ showToast("A rule needs some words to match"); renderRules(); return; }
@@ -122,12 +125,40 @@ export function wireSettings(){
       return;
     }
     if(e.target.closest("[data-rl-add]")){
-      var m = rulesBody.querySelector('[data-rl-new="match"]').value, line = rulesBody.querySelector('[data-rl-new="line"]').value;
+      var m = rulesBody.querySelector('[data-rl-new="match"]').value;
+      var kindEl = rulesBody.querySelector('[data-rl-new="kind"]');
+      var kind = kindEl ? kindEl.value : "line";
       var key = normaliseDescription(m);
-      if(!key || !line){ showToast("Type the words to match and pick a line"); return; }
-      var existing = state.importRules.find(function(r){ return r.match === key && !r.incomeTarget; });
-      if(existing){ existing.linkedExpenseId = line; existing.category = ""; }
-      else state.importRules.push({ id: genId("rule"), match: key, linkedExpenseId: line, category: "", account: "", hits: 0 });
+      if(!key){ showToast("Type the words to match"); return; }
+      // ST-8: a rule can now be created for any kind the page edits — a line, a category,
+      // money in, or a transfer — not only a line. A duplicate match updates the existing
+      // rule of that kind instead of adding a second.
+      var target = kind === "line" ? rulesBody.querySelector('[data-rl-new="line"]').value
+        : kind === "category" ? rulesBody.querySelector('[data-rl-new="category"]').value
+        : kind === "income" ? rulesBody.querySelector('[data-rl-new="income"]').value
+        : rulesBody.querySelector('[data-rl-new="transfer"]').value;
+      if(!target){ showToast("Type the words to match and pick where it files to"); return; }
+      var existing = null;
+      if(kind === "income") existing = state.importRules.find(function(r){ return r.match === key && r.incomeTarget; });
+      else if(kind === "transfer"){
+        var dir = (rulesBody.querySelector('[data-rl-new="direction"]') || {}).value || "debit";
+        existing = state.importRules.find(function(r){ return r.match === key && r.transferAccount && (r.transferDirection || "debit") === dir; });
+      }
+      else existing = state.importRules.find(function(r){ return r.match === key && !r.incomeTarget && !r.transferAccount; });
+      if(existing){
+        if(kind === "line"){ existing.linkedExpenseId = target; existing.category = ""; }
+        else if(kind === "category"){ existing.linkedExpenseId = null; existing.category = target; }
+        else if(kind === "income"){ existing.incomeTarget = target; }
+        else { existing.transferAccount = target; existing.transferDirection = dir; }
+      }
+      else {
+        var rule = { id: genId("rule"), match: key, linkedExpenseId: null, category: "", account: "", hits: 0 };
+        if(kind === "line") rule.linkedExpenseId = target;
+        else if(kind === "category") rule.category = target;
+        else if(kind === "income") rule.incomeTarget = target;
+        else { rule.transferAccount = target; rule.transferDirection = dir; }
+        state.importRules.push(rule);
+      }
       persist(); renderRules();
       showToast(existing ? "Updated the rule for “" + key + "”" : "Added a rule for “" + key + "”");
     }
@@ -216,8 +247,13 @@ export function wireSettings(){
     var clash = typed && state.categories.some(function(c, i){ return i !== catIdx && String(c).trim().toLowerCase() === typed.toLowerCase(); });
     if(!markField(e.target, !typed ? { ok: false, message: "Enter a name — a category can't be blank." }
         : clash ? { ok: false, message: "There's already a category called “" + typed + "”." } : { ok: true })) return;
-    state.categories[catIdx] = e.target.value;
-    renameCategoryEverywhere(oldCatName, e.target.value);
+    // ST-6: store the trimmed name, not the raw field — the check above validates the
+    // trimmed value, and storing the untrimmed one kept a trailing space on the registry
+    // and on every line. The field itself is left alone while typing: trimming it on
+    // every keystroke would swallow the space in "Eating out" as it is typed. The next
+    // render shows the stored (trimmed) name.
+    state.categories[catIdx] = typed;
+    renameCategoryEverywhere(oldCatName, typed);
     refreshCategoryUi();
     persist();
   });

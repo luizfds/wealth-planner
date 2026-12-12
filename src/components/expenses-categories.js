@@ -2,8 +2,9 @@
 import { escapeAttr, figureAttrs, segLabel } from "../lib/html.js";
 import { categoryIconHtml, iconSvg, categoryColorClass } from "../lib/caticons.js";
 import { state, commit } from "../state.js";
-import { categoryLook, CATEGORY_COLORS, CATEGORY_ICONS } from "../calc/categorylook.js";
+import { categoryLook, CATEGORY_COLORS, CATEGORY_ICONS, dropBlankCategories } from "../calc/categorylook.js";
 import { showUndoToast } from "../lib/toast.js";
+import { clearRuleCategory, replaceRules } from "../calc/import-rules.js";
 import { UNCATEGORISED } from "../constants.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
@@ -20,6 +21,7 @@ import { allBudgetLines, budgetLineItems, everyCategorisableArray, transactionCa
 //
 // Stored as the name on the line, not an id, matching how `account` works: renaming retargets
 // every referencing row (renameCategoryEverywhere below), which keeps CSV exports and hand-edited
+// files naming the category rather than a silent orphaning — same contract as renameAccountEverywhere below.
 function categoryRowHtml(name, idx){
   // Counted across every budget line, not just state.shared — housing and investment-property
   // costs carry categories too, and a manager that reported "unused" for a category three of them
@@ -84,13 +86,21 @@ export function renderCategories(){
 }
 
 export function addCategory(){
+  // ST-4: a blank is unsaved UI, not a category — it is only committed once a name is typed
+  // (the rename handler persists). Committing here put the blank in the saved household and
+  // in any backup taken before anything was typed, and two taps made two indistinguishable
+  // blanks. pruneBlankCategories() drops leftovers when the tab is left.
   state.categories.push("");
   renderCategories();
-  commit(["categories"]);
 }
-// than a silent orphaning — same contract as renameAccountEverywhere below.
 
-// Deleting a category never deletes the budget lines using it — they fall back to uncategorised,
+// Drops categories that were added but never named, when the tab is left (ST-4). Only
+// whitespace-only names go — a named category is never touched — and nothing is committed
+// when there is nothing to drop.
+export function pruneBlankCategories(){
+  if(dropBlankCategories(state.categories)) commit(["categories"]);
+}
+
 export function deleteCategory(idx){
   var removed = state.categories[idx];
   if(removed == null) return;
@@ -98,18 +108,30 @@ export function deleteCategory(idx){
     return acc.concat(items.filter(function(item){ return (item.category || "") === removed; }));
   }, []);
   var removedLook = state.categoryLooks && state.categoryLooks[removed];
+  // ST-1: the rules filing under this category, snapshotted so Undo can put them back.
+  var rulesBefore = (state.importRules || []).map(function(r){ return Object.assign({}, r); });
   state.categories.splice(idx, 1);
   orphaned.forEach(function(item){ item.category = ""; });
   if(removedLook) delete state.categoryLooks[removed];
+  clearRuleCategory(state.importRules, removed);
   renderCategories();
-  commit(["categories", "categoryLooks", "shared", "home", "properties", "transactions"]);
+  commit(["categories", "categoryLooks", "shared", "home", "properties", "transactions", "importRules"]);
   showUndoToast('Deleted "' + (removed || "category") + '"' + (orphaned.length ? " — " + orphaned.length + " line" + (orphaned.length === 1 ? "" : "s") + " uncategorised" : ""), function(){
     state.categories.splice(Math.min(idx, state.categories.length), 0, removed);
-    orphaned.forEach(function(item){ item.category = removed; });
+    // ST-7: only put the category back on lines that are still uncategorised — a line given a
+    // new category since the delete keeps the deliberate edit instead of being overwritten.
+    restoreOrphanedCategories(orphaned, removed);
     if(removedLook) state.categoryLooks[removed] = removedLook;
+    replaceRules(state.importRules, rulesBefore);
     renderCategories();
-    commit(["categories", "categoryLooks", "shared", "home", "properties", "transactions"]);
+    commit(["categories", "categoryLooks", "shared", "home", "properties", "transactions", "importRules"]);
   });
+}
+
+// Only the lines still without a category get the deleted one back (ST-7) — exported so a
+// test can pin it without driving the toast.
+export function restoreOrphanedCategories(orphaned, removed){
+  (orphaned || []).forEach(function(item){ if(!(item.category || "").trim()) item.category = removed; });
 }
 // Budget tab, this month's real spend on Spending — so one function serves both charts.
 

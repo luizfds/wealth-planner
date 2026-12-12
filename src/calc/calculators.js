@@ -19,13 +19,18 @@ export function stampDutyFigures(stateCode, price, firstHome){
   return { duty: duty == null ? null : r2(duty), saving: duty == null || full == null ? 0 : r2(full - duty) };
 }
 export function lmiFigures(price, depositPct){
-  price = num(price);
+  // CA-3: a negative price used to print "Deposit −$50,000, loan −$450,000" — there is no
+  // negative price, so it reads as $0 here (the fields refuse negatives too).
+  price = Math.max(0, num(price));
   var deposit = price * Math.max(0, Math.min(100, num(depositPct))) / 100, loan = price - deposit, lvr = price > 0 ? loan / price : 0;
   var lmi = calcLMI(loan, lvr);
   return { deposit: r2(deposit), loan: r2(loan), lvr: lvr, lmi: r2(lmi), depositFor80: r2(Math.max(0, price * 0.2 - deposit)) };
 }
 export function repaymentFigures(loan, ratePct, termYears, type){
-  loan = num(loan);
+  // CA-3: a negative loan used to print a positive "total interest" (monthly $0 × months, less a
+  // negative loan) — there is no negative loan, so it reads as $0 here (the fields refuse
+  // negatives too). The term keeps its existing fallback (0 or blank → 30 years).
+  loan = Math.max(0, num(loan));
   var monthly = calcRepaymentMonthly(loan, num(ratePct), num(termYears) || 30, type === "IO" ? "IO" : "PI");
   var months = (num(termYears) || 30) * 12;
   return { monthly: r2(monthly), fortnightly: r2(monthly * 12 / 26), totalInterest: r2(type === "IO" ? monthly * months : monthly * months - loan) };

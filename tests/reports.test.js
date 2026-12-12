@@ -24,7 +24,7 @@ test("monthly cash flow runs month by month to today, with a total", function(){
     assert.deepEqual(r.rows.map(function(x){ return x.cells.month + ":" + x.cells.net + ":" + x.cells.running; }), ["Jul 26:900:900", "Aug 26:-80:820", "Total:820:820"]);
     assert.equal(r.subtitle, "FY26/27 so far");
     var csv = reportCsvRows(r);
-    assert.deepEqual(csv.headers, ["Month", "Money in", "Money out", "Net", "Running"]);
+    assert.deepEqual(csv.headers, ["Month", "Money in", "Money out", "Net", "Running net"]);
     assert.deepEqual(csv.rows[0], ["Jul 26", 1000, 100, 900, 900]);
     assert.match(reportTableHtml(r), /<td class="num neg">−\$80<\/td>/);
   });

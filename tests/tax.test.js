@@ -56,7 +56,9 @@ test("medicareLevyAU uses the SAPTO thresholds for a person entitled to the offs
 
 test("the SAPTO flag on a person moves their levy to the higher thresholds", function(){
   withIncome([grossRow("Sam", 40000)], function(){
-    assert.equal(computePersonTax("Sam").medicare, 800, "no flag: the standard thresholds");
+    // $40,000 less the $1,000 standard deduction (TX-2, from FY26/27) is $39,000 taxable,
+    // so the levy is 2% of $39,000, not of $40,000.
+    assert.equal(computePersonTax("Sam").medicare, 780, "no flag: the standard thresholds");
     state.tax.settings.Sam = { sapto: true };
     assert.equal(computePersonTax("Sam").medicare, 0, "flagged: no levy to $44,268");
   });
@@ -85,13 +87,14 @@ test("Division 293 adds back a rental loss in model mode, as the lodged return d
     state.properties = [{ id: "ip", kind: "IP", what: "Unit", state: "NSW", value: 600000, purchasePrice: 500000, acquisitionCosts: [], landValue: 300000,
       income: [], expenses: [{ amount: 15000, freq: "Yearly" }], loans: [], depreciationYearly: 0 }];
     var r = computePersonTax("Sam");
-    // Taxable $225,000 ($240,000 − $15,000 loss); SG $28,800, within the cap. Income for
-    // surcharge purposes is $225,000 + $28,800 + $15,000 added back = $268,800 — $18,800 over
-    // the $250,000 line, so Div 293 is 15% of the $18,800 excess = $2,820. The old model path
-    // omitted the add-back and charged 15% of $3,800 = $570.
-    assert.equal(r.taxable, 225000);
-    assert.equal(r.div293Income, 268800);
-    assert.equal(r.div293Tax, 2820);
+    // Taxable $224,000 ($240,000 − $15,000 loss − $1,000 standard deduction, TX-2); SG
+    // $28,800, within the cap. Income for surcharge purposes is $224,000 + $28,800 + $15,000
+    // added back = $267,800 — $17,800 over the $250,000 line, so Div 293 is 15% of the
+    // $17,800 excess = $2,670. The old model path omitted the add-back and charged 15% of
+    // $3,800 = $570.
+    assert.equal(r.taxable, 224000);
+    assert.equal(r.div293Income, 267800);
+    assert.equal(r.div293Tax, 2670);
   });
 });
 
@@ -389,12 +392,17 @@ test("family thresholds set the tier from COMBINED income, then charge each pers
     state.tax.privateHospitalCover = false;
     state.tax.familyThresholds = true;
     var sam = computePersonTax("Sam");
+    // Each person's own income is $149,000 after the $1,000 standard deduction (TX-2), so
+    // the charge is on $149,000 — but the tier income is still $300,000, because the
+    // household figure is built from personSurchargeIncome, which never deducts work
+    // expenses at all (pre-existing gap, out of TX-2's scope: the floor only widens it by
+    // $2,000). Either way the household is Tier 2, which starts below $302k.
     assert.equal(sam.tierIncome, 300000, "the tier is set by the household");
-    assert.equal(sam.surchargeIncome, 150000, "but the charge is on this person's own income");
+    assert.equal(sam.surchargeIncome, 149000, "but the charge is on this person's own income");
     // $300k is Tier 2 on family thresholds — Tier 3 starts at $302k, which is a good illustration
     // of why the tier has to be read off the table rather than guessed at.
     assert.equal(sam.mlsTier.label, "Tier 2");
-    assert.equal(sam.medicareSurcharge, 150000 * 0.0125);
+    assert.equal(sam.medicareSurcharge, 149000 * 0.0125);
     // ...and the naive per-person reading would have charged nothing at all here.
     assert.equal(medicareSurchargeAnnual(150000, false, true), 0, "$150k alone is below the family Tier 1");
     state.tax.familyThresholds = false;
@@ -468,11 +476,13 @@ test("deductions reduce taxable income, and cascade into the levy, the surcharge
     var without = computePersonTax("Sam");
     var withDeductions = computePersonTax("Sam", { deductibleItems: [deductibleRow("Tools", 8000, "Yearly")] });
     assert.equal(withDeductions.deductions, 8000);
-    assert.equal(withDeductions.taxable, without.taxable - 8000);
+    // The $8,000 claim replaces the $1,000 standard deduction (TX-2) rather than stacking on
+    // it, so taxable falls by $7,000, not $8,000.
+    assert.equal(withDeductions.taxable, without.taxable - 7000);
     assert.ok(withDeductions.incomeTax < without.incomeTax);
     assert.ok(withDeductions.medicare < without.medicare, "the levy follows taxable income down");
     assert.ok(withDeductions.surchargeIncome < without.surchargeIncome, "and so does surcharge income");
-    assert.equal(withDeductions.repaymentIncome, without.repaymentIncome - 8000);
+    assert.equal(withDeductions.repaymentIncome, without.repaymentIncome - 7000);
     assert.ok(withDeductions.helpRepayment < without.helpRepayment);
   });
 });
@@ -491,7 +501,9 @@ test("deductionsWorth is the tax saved, not the deduction", function(){
 
 test("no provider and no opts means no deductions, exactly as before", function(){
   withIncome([grossRow("Sam", 100000)], function(){
-    assert.equal(computePersonTax("Sam").deductions, 0);
+    // Pinned to FY25/26: from FY26/27 the $1,000 standard deduction (TX-2) applies even with
+    // no provider and no claims — see tests/tax-fix.test.js for the floor itself.
+    assert.equal(computePersonTax("Sam", { fy: 2025 }).deductions, 0);
   });
 });
 
@@ -1115,14 +1127,17 @@ test("LITO can't take the tax below zero — the excess is lost, not refunded", 
 test("the model and the year worksheet agree on LITO", function(){
   // The offset is computed from taxable income and the year's table after the model/year
   // branch, so the two modes can't disagree — but a future edit to either path could
-  // break that, and this is the test that would catch it.
+  // break that, and this is the test that would catch it. Both sides are FY26/27 here:
+  // comparing against FY25/26 would now differ by design, because the $1,000 standard
+  // deduction (TX-2) applies from FY26/27 and lowers the model year's taxable income to
+  // $39,000 — LITO $625, not the $575 a $40,000 taxable income gives.
   withIncome([grossRow("Sam", 40000)], function(){
     var model = computePersonTax("Sam");            // current year, FY26/27 tables
-    var year = computePersonTax("Sam", { fy: 2025 }); // the worksheet for FY25/26
-    assert.equal(model.lito, 575);
-    assert.equal(year.lito, 575, "same schedule, different brackets");
-    assert.equal(model.litoApplied, 575);
-    assert.equal(year.litoApplied, 575);
+    var year = computePersonTax("Sam", { fy: 2026 }); // the worksheet for FY26/27
+    assert.equal(model.lito, 625);
+    assert.equal(year.lito, 625, "same schedule, same year");
+    assert.equal(model.litoApplied, 625);
+    assert.equal(year.litoApplied, 625);
   });
 });
 
@@ -1199,7 +1214,9 @@ test("the family Medicare thresholds follow the selected year and count each eli
     state.tax.familyThresholds = true;
     assert.equal(computePersonTax("Sam", { fy: 2024 }).medicare, 409.30);
     assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 276.20);
-    assert.equal(computePersonTax("Sam", { fy: 2026 }).medicare, 276.20);
+    // FY26/27 is $176.20, not $276.20: the $1,000 standard deduction (TX-2) takes taxable
+    // income to $49,000, and the levy shades in at 10% — $100 less.
+    assert.equal(computePersonTax("Sam", { fy: 2026 }).medicare, 176.20);
     state.tax.medicareDependentChildren = 1;
     assert.equal(computePersonTax("Sam", { fy: 2024 }).medicare, 0);
     assert.equal(computePersonTax("Sam", { fy: 2025 }).medicare, 0);

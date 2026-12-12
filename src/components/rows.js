@@ -14,6 +14,7 @@ import { exportIncomeCsv, exportExpensesCsv, exportAssetsCsv, exportPropertyLoan
 import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { materializeRowEdit, editRowEditSource } from "../lib/ledger-table.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
+import { pruneRules, replaceRules } from "../calc/import-rules.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { readNumberField, markField } from "../lib/validate.js";
 import { sectionOf, parseAdd, runRowAction } from "../lib/sections.js";
@@ -21,7 +22,7 @@ import { redraw } from "../lib/views.js";
 import { state, commit, persist, hasTabSaveConflict, onPendingWork, onStateReplaced, storageWriteProblem } from "../state.js";
 import { modernAssetRowOpen } from "./assets.js";
 import { renderCards, renderDetail } from "./dashboard.js";
-import { patchSharedGroupTotals, modernSharedRowOpen, transactionSummaryText, budgetLineItems, revealBudgetLine, syncClaimFields } from "./expenses-lines.js";
+import { patchSharedGroupTotals, modernSharedRowOpen, transactionSummaryText, budgetLineItems, budgetLineItemsEverywhere, revealBudgetLine, syncClaimFields } from "./expenses-lines.js";
 import { renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { renderSharedGroups, renderBudgetGroupByToggle } from "./expenses-budget.js";
 import { patchIncomeGroupTotals, patchSyntheticIncomeRows, renderTaxSuper, modernIncomeRowOpen } from "./income.js";
@@ -396,11 +397,21 @@ function onLedgerClick(e){
       var removedItem = arr[idx];
       var removedWhat = removedItem && removedItem.what ? removedItem.what : "Item";
       arr.splice(idx, 1);
+      // ST-2: a rule pointing at this line would otherwise keep filing next month's spend
+      // against a line that no longer exists. Pruned against every scenario's lines, so a
+      // rule pointing at another scenario's rent line is not wrongly downgraded; the
+      // snapshot below puts the rules back if the delete is undone.
+      var rulesBefore = null;
+      if(isBudgetListSection(section)){
+        rulesBefore = (state.importRules || []).map(function(r){ return Object.assign({}, r); });
+        replaceRules(state.importRules, pruneRules(state.importRules, budgetLineItemsEverywhere()));
+      }
       refreshAfterLedgerChange(section);
       showUndoToast('Deleted "' + removedWhat + '"', function(){
         var arrNow = getArrayForSection(section);
         if(!arrNow) return;
         arrNow.splice(Math.min(idx, arrNow.length), 0, removedItem);
+        if(rulesBefore) replaceRules(state.importRules, rulesBefore);
         refreshAfterLedgerChange(section);
       });
     }

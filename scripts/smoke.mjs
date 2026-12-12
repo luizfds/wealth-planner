@@ -79,9 +79,11 @@ const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath
 const ALL_PASSES = SHOTS ? [["light", 390], ["light", 1280]] : [["light", 320], ["light", 390], ["light", 768], ["light", 1280], ["dark", 390], ["dark", 1280]];
 const PASSES = process.env.SMOKE_PASSES ? ALL_PASSES.filter(([sc, w]) => process.env.SMOKE_PASSES.split(",").includes(sc + "-" + w)) : ALL_PASSES;
 const EXTRAS = process.env.SMOKE_EXTRAS !== "0";
+// V4 styles: SMOKE_STYLE=excalidraw runs a whole pass in the sketch theme (default Calm).
+const SMOKE_STYLE = process.env.SMOKE_STYLE === "excalidraw" ? "excalidraw" : "calm";
 for (const [scheme, width] of PASSES) {
   const ctx = await browser.newContext({ viewport: { width, height: width >= 1280 ? 800 : 844 }, colorScheme: scheme });
-  await ctx.addInitScript(() => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); });
+  await ctx.addInitScript(style => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); localStorage.setItem("wealthPlanner.style", style); }, SMOKE_STYLE);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   await ctx.addInitScript(list => { window.__LOCAL_SCROLL = list; }, LOCAL_SCROLL);
   const page = await ctx.newPage();
@@ -349,7 +351,7 @@ for (const [scheme, width] of PASSES) {
 // keep out of the way, and the way back in works. The all-on demo above covers everything else.
 if(!SHOTS && EXTRAS){
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await ctx.addInitScript(() => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); });
+  await ctx.addInitScript(style => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); localStorage.setItem("wealthPlanner.style", style); }, SMOKE_STYLE);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   const page = await ctx.newPage();
   const errors = [];
@@ -397,7 +399,7 @@ if(!SHOTS && EXTRAS){
 // v3.181.0 (item 212): a scenario on its own page — opened from its card, changed, saved.
 if(!SHOTS && EXTRAS){
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await ctx.addInitScript(() => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); });
+  await ctx.addInitScript(style => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); localStorage.setItem("wealthPlanner.style", style); }, SMOKE_STYLE);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   const page = await ctx.newPage();
   const errors = [];
@@ -442,7 +444,7 @@ if(!SHOTS && EXTRAS){
 // the row it's in has its own button (a checklist step) — an intro or a setting's value isn't one.
 if(!SHOTS && EXTRAS){
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await ctx.addInitScript(() => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); });
+  await ctx.addInitScript(style => { localStorage.setItem("wealthPlanner.hasSeenIntro", "1"); localStorage.setItem("wealthPlanner.tour", "skipped"); localStorage.setItem("wealthPlanner.modeOffer", "done"); if(!window.__simple) localStorage.setItem("wealthPlanner.mode", "advanced"); localStorage.setItem("wealthPlanner.style", style); }, SMOKE_STYLE);
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   const page = await ctx.newPage();
   await page.goto(base + "/index.html");

@@ -1,7 +1,7 @@
 /* v3.207.1 (item 238): every stylesheet in a cascade layer. Which rule wins between files is the layer order
    declared here — never the order of the @import lines or a selector's specificity across files. Inside one
    file it's specificity, then source order, as ever. Unlayered CSS (index.html's loading screen) beats all of it. */
-@layer base, layout, components, pages, utilities, phone;
+@layer base, layout, components, pages, utilities, phone, themes;
 @layer pages.dashboard, pages.income, pages.properties, pages.assets, pages.projections;
 @import url("src/styles/base.css?v=3.449.0") layer(base);
 @import url("src/styles/shell.css?v=3.449.0") layer(layout);
@@ -14,3 +14,4 @@
 @import url("src/styles/planning.css?v=3.449.0") layer(pages.assets);
 @import url("src/styles/utilities.css?v=3.449.0") layer(utilities);
 @import url("src/styles/phone.css?v=3.449.0") layer(phone);
+@import url("src/styles/themes.css?v=3.449.0") layer(themes);

@@ -28,6 +28,8 @@ import { renderYearBasisPreference, setYearBasis } from "./expenses-accounts.js"
 import { renderHealth } from "./health.js";
 import { renderTaxSuper } from "./income.js";
 import { showAccountsSubpage } from "./nav.js";
+import { setStylePref } from "../lib/style.js";
+import { renderSettingsIndex } from "./settingsindex.js";
 import { applyPeriod } from "./period.js";
 import { renderAll } from "./redraw.js";
 import { setRuleField, ruleIsEmpty, ruleTest, ruleView, RULES_PAGE, renderRules } from "./rules.js";
@@ -197,6 +199,15 @@ export function wireSettings(){
         if(card){ card.open = true; card.scrollIntoView({ block: "start" }); }
       }, 120);
     }
+  });
+  // V4 styles: the Style row's two choices — applies at once, on this device
+  // only (localStorage, never state), and the index re-renders to mark it.
+  document.addEventListener("click", function(e){
+    var pick = e.target.closest && e.target.closest("[data-style-pick]");
+    if(!pick) return;
+    var next = setStylePref(pick.getAttribute("data-style-pick"));
+    renderSettingsIndex();
+    showToast("Style: " + (next === "excalidraw" ? "Excalidraw" : "Calm"));
   });
   // #389: the Needs target — Preferences' field and the one beside a scenario's comparison are the same setting.
   // Saved only as a number from 1 to 100; anything else is said beside the field and not saved (#263).

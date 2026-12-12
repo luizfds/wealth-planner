@@ -14,6 +14,7 @@ import { brokenImportRules } from "../calc/import-rules.js";
 import { fmtCurrency0, fmtPercent1 } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { keepUi } from "../lib/keepui.js";
+import { getStylePref } from "../lib/style.js";
 import { budgetLineItems } from "./expenses-lines.js";
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); }
@@ -52,13 +53,37 @@ export function settingsIndexRows(){
 export function settingsIndexHtml(){
   // A list, not a bare stack of buttons: each row is a step with its own button, which is how the
   // smoke check tells a row's own copy ("No rules yet") from a hand-written empty state.
-  return '<ul class="st-index">' + settingsIndexRows().map(function(row){
+  return '<ul class="st-index">' + settingsStyleHtml() + settingsIndexRows().map(function(row){
     return '<li><button type="button" class="st-index-row" data-settings-go="' + escapeAttr(row.go) + '"' +
       (row.open ? ' data-settings-open="' + escapeAttr(row.open) + '"' : '') +
       (row.level ? ' data-level="' + escapeAttr(row.level) + '"' : '') + '>' +
       '<span class="st-index-text"><strong>' + escapeAttr(row.title) + '</strong><span>' + escapeAttr(row.detail) + '</span></span>' +
       '<span class="st-index-chev" aria-hidden="true">›</span></button></li>';
   }).join("") + '</ul>';
+}
+
+// ---------------- V4 styles: the Style row ----------------
+//
+// The first row of the index, because it's the page's look: Calm (the default —
+// quiet, one number per screen) or Excalidraw (dotted paper, hand-drawn borders,
+// handwriting for display type). Two buttons, not a navigation row: picking one
+// applies it at once, on this device only (src/lib/style.js), and the row
+// re-renders to mark the choice. Each button carries a mini wordmark in its own
+// theme, so the choice is visible, not just named. Pure, like the rows above.
+export var STYLE_OPTIONS = [
+  { key: "calm", title: "Calm", detail: "Quiet — one number per screen, lots of air." },
+  { key: "excalidraw", title: "Excalidraw", detail: "Hand-drawn — dotted paper, sketchy borders, handwriting." }
+];
+export function settingsStyleHtml(){
+  var current = getStylePref();
+  return '<li class="st-index-style"><span class="st-index-text"><strong>Style</strong>' +
+    '<span>How the app looks on this device — the numbers never change.</span></span>' +
+    '<span class="st-style-picks" role="group" aria-label="Style">' + STYLE_OPTIONS.map(function(opt){
+      return '<button type="button" class="st-style-opt" data-style-pick="' + escapeAttr(opt.key) + '"' +
+        ' aria-pressed="' + (opt.key === current ? "true" : "false") + '">' +
+        '<span class="st-style-mark" aria-hidden="true">Aa</span>' +
+        '<b>' + escapeAttr(opt.title) + '</b><small>' + escapeAttr(opt.detail) + '</small></button>';
+    }).join("") + '</span></li>';
 }
 
 export function renderSettingsIndex(){

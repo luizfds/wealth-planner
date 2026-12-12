@@ -91,6 +91,9 @@
   .st-index-text strong{ font-size:var(--fs-md); font-weight:600; }
   .st-index-text span{ font-size:var(--fs-sm); color:var(--ink-soft); line-height:1.45; overflow-wrap:anywhere; }
   .st-index-chev{ flex:none; font-size:var(--fs-lg); color:var(--ink-soft); }
+  /* V4 styles: the Style row is not a navigation row — a label over two choices. */
+  .st-index-style{ display:flex; flex-direction:column; gap:2px; padding:12px 14px;
+    border:1px solid var(--border); border-radius:var(--inner-radius); background:var(--paper-raised); }
   /* Tax's three halves (v3.43.0) — This year / Returns / Documents. Same shape and override. */
   .tax-subpage{ display:flex; flex-direction:column; gap:20px; }
   .tax-subpage[hidden]{ display:none; }

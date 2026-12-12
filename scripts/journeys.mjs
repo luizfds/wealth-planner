@@ -633,6 +633,31 @@ const JOURNEYS = {
     }
   },
 
+  async styles(page){
+    // V4 styles: Calm is the default; the Settings index offers Calm and
+    // Excalidraw, switching applies at once with no reload, and the choice is
+    // per device — it survives a reload and never touches the household.
+    await quiet(page);
+    await go(page, 'settings');
+    check(await page.locator('[data-style-pick="calm"]').count() === 1, 'Style row has no Calm choice');
+    check(await page.locator('[data-style-pick="excalidraw"]').count() === 1, 'Style row has no Excalidraw choice');
+    check(await page.evaluate(() => document.documentElement.getAttribute("data-style")) === "calm", 'the default style is not Calm');
+    await page.locator('[data-style-pick="excalidraw"]').click();
+    await settle(page);
+    check(await page.evaluate(() => document.documentElement.getAttribute("data-style")) === "excalidraw", 'picking Excalidraw did not apply at once');
+    check(await page.evaluate(() => localStorage.getItem("wealthPlanner.style")) === "excalidraw", 'the style was not saved on this device');
+    check(await page.evaluate(() => getComputedStyle(document.body).backgroundImage.includes("radial-gradient")), 'Excalidraw dotted paper is not on');
+    await page.reload();
+    await ready(page, 'Settings after reload');
+    check(await page.evaluate(() => document.documentElement.getAttribute("data-style")) === "excalidraw", 'the style did not survive a reload');
+    check(await page.evaluate(() => JSON.parse(localStorage.getItem("wealthPlanner.v1") || "{}").style === undefined), 'the style leaked into the household');
+    await go(page, 'settings');
+    await page.locator('[data-style-pick="calm"]').click();
+    await settle(page);
+    check(await page.evaluate(() => document.documentElement.getAttribute("data-style")) === "calm", 'switching back to Calm did not apply');
+    check(await page.evaluate(() => getComputedStyle(document.body).backgroundImage === "none"), 'Calm still shows dotted paper');
+  },
+
   async scenariomode(page){
     // V4 slice 4: scenario mode — bar, deltas, edit isolation, exit exact.
     await quiet(page);

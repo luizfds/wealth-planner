@@ -1,0 +1,156 @@
+/* ---------------- V4 styles: Calm and Excalidraw ----------------
+   One theme variable layer over the whole app. The style is a device preference
+   (src/lib/style.js, localStorage, applied at startup) — Calm is the default and
+   the current v4 look refined toward one number; Excalidraw is the same app on
+   dotted paper with hand-drawn borders and handwriting for display type. Both
+   themes read in light and dark: the dark values below mirror base.css's two
+   dark spellings (:root[data-theme="dark"] and the prefers-color-scheme query).
+   Body copy stays Inter in both themes — handwriting is display-only, so a
+   figure or a heading can look sketched without the app becoming hard to read.
+   Nothing here changes a figure, a layout or a behaviour: tokens and chrome only. */
+
+/* The sketch fonts are base64 data URIs in src/styles/excalidraw-fonts.css
+   (vendor/fonts/README.md) — no binary files in the repo, and the file is
+   linked only while the Excalidraw style is active (src/lib/style.js), so a
+   browser only decodes a font when an element actually uses it, and Calm
+   users never download it. If the data is ever absent the stacks degrade
+   to the system handwriting fonts and the app keeps working. */
+
+:root{
+  /* The one big number's face. Calm: Inter, like the rest of the app.
+     Excalidraw re-points this token at the handwriting stack, so every hero
+     figure flips font without its rule being touched. */
+  --font-display:"Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-hand:"Caveat", "Patrick Hand", "Segoe Print", "Comic Sans MS", cursive;
+  --font-hand-note:"Patrick Hand", "Segoe Print", "Comic Sans MS", cursive;
+  /* The hand-drawn corner: Excalidraw's wobble, from the mock-up boards. */
+  --sketch-radius:255px 15px 225px 15px / 15px 225px 15px 255px;
+  --sketch-radius-sm:14px 5px 14px 5px / 5px 14px 5px 14px;
+  /* Dotted paper, barely there — the dots sit behind content, never behind text. */
+  --dot:rgba(15,23,42,0.05);
+}
+
+/* ---------------- Calm (default) ----------------
+   The current look, with the display face unified: every hero figure and page
+   title sets in --font-display, so the two themes differ in exactly one token. */
+.display, .topbar h1, .home-verdict-head, .bh-left b, .nw-head div:first-child b,
+.tax-hero-value, .prov-value, .home-glance-tile.is-hero b, .rt-head b{
+  font-family:var(--font-display);
+}
+.display, .topbar h1{ letter-spacing:-0.02em; }
+
+/* ---------------- Excalidraw ---------------- */
+:root[data-style="excalidraw"]{
+  --font-display:var(--font-hand);
+  --card-radius:var(--sketch-radius);
+  --field-radius:var(--sketch-radius-sm);
+  --inner-radius:12px;
+  /* A hard offset shadow, not a soft blur — the sketch look is drawn, not lifted. */
+  --shadow:2px 3px 0 rgba(15,23,42,0.16);
+  --dot:rgba(15,23,42,0.06);
+}
+@media (prefers-color-scheme: dark){
+  :root[data-style="excalidraw"]:not([data-theme="light"]){
+    --shadow:2px 3px 0 rgba(0,0,0,0.5);
+    --dot:rgba(241,245,249,0.07);
+  }
+}
+:root[data-style="excalidraw"][data-theme="dark"]{
+  --shadow:2px 3px 0 rgba(0,0,0,0.5);
+  --dot:rgba(241,245,249,0.07);
+}
+
+/* Dotted paper on the page itself. Raised surfaces stay solid so text always
+   sits on a flat colour. */
+html[data-style="excalidraw"] body{
+  background-color:var(--paper);
+  background-image:radial-gradient(var(--dot) 1.1px, transparent 1.2px);
+  background-size:22px 22px;
+}
+
+/* Headings in the print-hand face — legible at small sizes, where Caveat isn't. */
+html[data-style="excalidraw"] :is(h1, h2, h3, h4, .section-title, .home-verdict-head,
+.bh-h, .plan-goal-hero .sgl-name, .st-index-text strong, .glance-fold-summary){
+  font-family:var(--font-hand-note);
+  font-weight:400;
+  letter-spacing:0.01em;
+}
+
+/* Hero figures in Caveat. It reads small, so the one big number keeps the
+   scale's largest size; tabular figures are off here by design — a sketched
+   number isn't a column. */
+html[data-style="excalidraw"] :is(.bh-left b, .nw-head div:first-child b, .tax-hero-value,
+.prov-value, .home-glance-tile.is-hero b, .rt-head b){
+  font-family:var(--font-hand);
+  font-weight:600;
+  font-size:var(--fs-3xl);
+  line-height:1.05;
+}
+
+/* Sketch chrome: the hero bands, dialogs, index rows and the Settings style
+   picker get a 2px ink border, a wobbly corner and a hard shadow. Everything
+   under a hero stays plain hairlines, as declutter 2 left it — the sketch is
+   the frame, not every row. */
+html[data-style="excalidraw"] :is(.home-verdict, .bh-band, .sc-compare, .app-dialog,
+.notif-panel, .st-index-row, .sheet, .rp-sheet){
+  border:2px solid var(--ink);
+  border-radius:var(--sketch-radius);
+  box-shadow:2px 3px 0 rgba(15,23,42,0.14);
+}
+html[data-style="excalidraw"] :is(.btn, .btn-primary){
+  border:2px solid var(--ink);
+  border-radius:var(--sketch-radius);
+  box-shadow:2px 2px 0 rgba(15,23,42,0.16);
+}
+html[data-style="excalidraw"] :is(.btn, .btn-primary):active{
+  box-shadow:1px 1px 0 rgba(15,23,42,0.16);
+  transform:translate(1px, 1px);
+}
+html[data-style="excalidraw"] :is(.field-control, .fbox-control.field-control, .nw-filter, .pill){
+  border:2px solid var(--ink-soft);
+  border-radius:var(--sketch-radius-sm);
+}
+html[data-style="excalidraw"] .quick-fab{
+  border:2px solid var(--ink);
+  box-shadow:2px 3px 0 rgba(15,23,42,0.2);
+}
+
+/* Hatched progress: the fill is a sketched bar, not a flat one. */
+html[data-style="excalidraw"] :is(.vbar-seg, .nw-bar span, .sgl-bar i, .budget-progress-fill){
+  background-image:repeating-linear-gradient(-45deg, rgba(255,255,255,0.28) 0 5px, transparent 5px 10px);
+}
+
+/* Tab bar and scenario bar: a drawn top rule, a wobbly active pill. */
+html[data-style="excalidraw"] .mobile-tabbar{
+  border-top:2px solid var(--ink);
+}
+html[data-style="excalidraw"] .mobile-tab.active .mobile-tab-pill{
+  border-radius:var(--sketch-radius);
+}
+html[data-style="excalidraw"] .scenario-mode-bar{
+  border:2px solid var(--scenario-line);
+  border-radius:var(--sketch-radius);
+}
+
+/* ---------------- Settings style picker ----------------
+   The two choices in the Settings index (components/settingsindex.js). Each is
+   a mini wordmark in its own theme: Calm sets "Aa" in Inter on a flat card,
+   Excalidraw in Caveat behind a sketch border. The chosen one is ink-filled,
+   the way the app's pills mark a choice. */
+.st-style-picks{ display:flex; gap:8px; margin-top:8px; }
+.st-style-opt{
+  all:unset; box-sizing:border-box; flex:1 1 0; min-height:64px; padding:10px 12px;
+  display:flex; flex-direction:column; align-items:flex-start; gap:2px;
+  border:1px solid var(--border); border-radius:14px; background:var(--paper-raised);
+  cursor:pointer; color:var(--ink);
+}
+.st-style-opt:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+.st-style-opt b{ font-size:var(--fs-md); font-weight:600; }
+.st-style-opt small{ font-size:var(--fs-xs); color:var(--ink-soft); line-height:1.35; }
+.st-style-opt .st-style-mark{ font-size:var(--fs-2xl); line-height:1; font-weight:600; }
+.st-style-opt[data-style-pick="excalidraw"]{ border:2px solid var(--ink); border-radius:var(--sketch-radius); }
+.st-style-opt[data-style-pick="excalidraw"] .st-style-mark{
+  font-family:var(--font-hand); font-weight:600; font-size:var(--fs-3xl);
+}
+.st-style-opt[aria-pressed="true"]{ background:var(--ink); color:var(--paper-raised); border-color:var(--ink); }
+.st-style-opt[aria-pressed="true"] small{ color:var(--paper-raised); opacity:0.75; }

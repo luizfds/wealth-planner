@@ -61,12 +61,14 @@ import { wireAttentionLine } from "./components/attentionline.js";
 import { wireUpdates } from "./components/updates.js";
 import { wireTour, offerTour } from "./components/tourwiring.js";
 import { applyTheme, getThemePref } from "./lib/theme.js";
+import { applyStyle, getStylePref } from "./lib/style.js";
 import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.js";
 
 (function(){
   "use strict";
 
   applyTheme(getThemePref());
+  applyStyle(getStylePref());
   if(startupStorageRecovery){
     wireDevicePasscode();
     wireModalHistory();

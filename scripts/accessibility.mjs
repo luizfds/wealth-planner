@@ -131,6 +131,9 @@ for(const width of widths)for(const scheme of schemes){
   if(pg==='plan' && sub==='scenarios' && width<768){
    if(!await page.locator("#scenarioComparisonFold").evaluate(d=>d.open)) await page.locator("#scenarioComparisonFold > summary").click();
    await page.locator('.cmp-scenario:not([hidden]) details').evaluateAll(ds=>ds.forEach(d=>d.open=true));
+   // Opening details scrolls the page. Bring the Details toggle out from under the fixed navigation
+   // before scanning its targets, as the projection reading does below.
+   await page.locator('.cmp-summary-details[open] > summary').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
    await scan('scenario-comparison/details');
    const choices=await page.locator('[data-cmp-scenario] option').evaluateAll(os=>os.map(o=>o.value));
    for(const choice of choices.slice(1)){

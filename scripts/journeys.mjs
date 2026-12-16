@@ -8930,6 +8930,10 @@ const JOURNEYS = {
 
     await go(page,'dashboard','data-dashboard-sub','overview');
     const notice = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Conveyancing'});
+    // The instalment is due after today, so Today files it under its expandable "other tasks" —
+    // open that before reading the row.
+    await notice.waitFor({state:"attached"});
+    if(!await notice.isVisible()) await page.locator('#homeDaily .home-other-tasks > summary').click();
     await notice.getByText(/\$600 remaining on this instalment/).waitFor();
     await shot('02-today-instalment',notice);
     await notice.click();
@@ -9027,6 +9031,14 @@ const JOURNEYS = {
     await shot('02-cash-forecast',planned);
     await go(page,'dashboard','data-dashboard-sub','overview');
     const reminder = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Conveyancing'});
+    // The cost is due after today, so Today files it under its expandable "other tasks" — open
+    // that before reading the row, and again after logging, when Today redraws it closed.
+    const showReminder = async () => {
+      await reminder.waitFor({state:"attached"});
+      if(!await reminder.isVisible()) await page.locator('#homeDaily .home-other-tasks > summary').click();
+      await reminder.waitFor();
+    };
+    await showReminder();
     await reminder.getByText(/Due 6 Nov.*\$900 remaining/).waitFor();
     await shot('03-today-reminder',reminder);
     await reminder.click();
@@ -9037,12 +9049,15 @@ const JOURNEYS = {
     await shot('04-prefilled-payment',amount);
     await amount.fill('250');
     await submit.click();
+    await showReminder();
     await reminder.getByText(/\$650 remaining/).waitFor();
     await goForecast();
     await planned.getByText(/Due 6 Nov.*650/).waitFor();
 
     await go(page,'dashboard','data-dashboard-sub','overview');
     const pending = page.locator('[data-home-card="needs"] [data-notif-action="buyingcost"]').filter({hasText:'Title searches'});
+    await pending.waitFor({state:"attached"});
+    if(!await pending.isVisible()) await page.locator('#homeDaily .home-other-tasks > summary').click();
     await pending.click();
     const invoiceAmount = card.locator('[data-buy-cost="due-search"]').getByLabel('Amount',{exact:true});
     await invoiceAmount.waitFor();
@@ -9090,6 +9105,10 @@ const JOURNEYS = {
     const todayBills = needs.locator('[data-notif-action="purchasebill"]');
     const legal = todayBills.filter({hasText:'Conveyancing'});
     const pending = todayBills.filter({hasText:'Title searches'});
+    // The invoice is due tomorrow, so Today files it under its expandable "other tasks" —
+    // open that before reading the row.
+    await pending.waitFor({state:"attached"});
+    if(!await pending.isVisible()) await page.locator('#homeDaily .home-other-tasks > summary').click();
     check(await todayBills.count() === 2, 'Today showed a purchase bill outside its reminder window or repeated a bill');
     check(/4 Example Lane.*Overdue since.*\$800 remaining.*Log payment/s.test(await legal.innerText()), 'Today omitted the property, original due date, balance or payment action');
     check(/Due tomorrow.*Invoice total pending.*Confirm invoice/s.test(await pending.innerText()), 'Today omitted the pending invoice action');
@@ -9694,6 +9713,8 @@ const JOURNEYS = {
     await page.setViewportSize({width:390,height:844});
     await chart.waitFor({state:'hidden'});
     await go(page,'dashboard','data-dashboard-sub','overview');
+    // The lowest-cash row lives in Household overview, which only draws its rows once open.
+    await openTodayOverview(page);
     await page.locator('[data-home-scroll="#cashFlowForecastPanel"]').click();
     await chart.waitFor({state:'visible'});
 
@@ -11221,6 +11242,9 @@ const JOURNEYS = {
     await page.clock.setFixedTime(new Date("2026-12-04T10:00:00"));
     await page.evaluate(async () => {
       const { state, commit } = await import("/src/state.js");
+      // The sample household now seeds unreviewed rows (the bill-review sample); this journey
+      // counts its own scenario, so it starts from a clean review slate.
+      state.transactions.forEach(t => { if(t.reviewed === false) t.reviewed = true; });
       state.transactions.push({ id:"december-coffee", date:"2026-12-01", what:"Creekside Coffee", amount:15, reviewed:false });
       commit(["transactions"]);
     });

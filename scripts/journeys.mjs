@@ -10274,7 +10274,12 @@ const JOURNEYS = {
     await go(page, "dashboard");
     const reminder = '[data-notif-action="autopay"][data-notif-line="' + paymentId + '"]';
     const prompt = page.locator('#homeSummary [data-home-card="needs"] ' + reminder);
-    await prompt.waitFor();
+    const showPrompt = async () => {
+      await prompt.waitFor({ state:"attached" });
+      if(!await prompt.isVisible()) await page.locator('#homeDaily .home-other-tasks > summary').click();
+      await prompt.waitFor();
+    };
+    await showPrompt();
     check(await prompt.count() === 1, "Today repeats the automatic-payment prompt");
     check(!await page.locator('#homeSummary [data-review-bill^="managed-loan:"]').count(), "the linked budget line still asks for a manual payment");
     await prompt.click();
@@ -10293,7 +10298,7 @@ const JOURNEYS = {
     check(!await bellPrompt.count(), "the bell still asks after confirmation on Today");
     await page.keyboard.press("Escape");
     await page.locator('#toastWrap').getByRole("button", {name:"Undo",exact:true}).click();
-    await prompt.waitFor();
+    await showPrompt();
     check(await st(page, amount) === 1850, "Undo kept the changed scheduled amount");
 
     await go(page, "accounts");

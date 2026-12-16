@@ -7320,18 +7320,27 @@ const JOURNEYS = {
         state.shared[0].amount = 475;
         commit(['shared']);
       }, 450);
-      await page.locator('[data-storage-review]').press('Enter');
-      const dialog = page.getByRole('dialog',{name:'Combine two copies'});
-      await dialog.waitFor();
-      const ours = dialog.getByRole('radio',{name:/This tab\s*450/});
-      const theirs = dialog.getByRole('radio',{name:/Saved copy\s*475/});
-      check(await ours.isVisible() && await theirs.isVisible(),'the conflicting values were not shown: '+await dialog.innerText());
-      await shot('01-review-tab-changes');
-      await dialog.getByRole('button',{name:'Combine',exact:true}).click();
-      check(await dialog.isVisible() && await savedAmount()===475,'the dialog picked a value without an explicit choice');
-      await ours.check();
-      await dialog.getByRole('button',{name:'Combine',exact:true}).click();
-      await waitForMerge('Combining edits to the same field');
+      // The review snapshots the stored copy and this tab's state when it opens; if a save
+      // lands between the review and Combine, the merge reports "changed" and the banner's
+      // own recovery is to open Review changes again — so retry the review once.
+      let merged = false;
+      for(let attempt = 0; attempt < 2 && !merged; attempt++){
+        await page.locator('[data-storage-review]').press('Enter');
+        const dialog = page.getByRole('dialog',{name:'Combine two copies'});
+        await dialog.waitFor();
+        const ours = dialog.getByRole('radio',{name:/This tab\s*450/});
+        const theirs = dialog.getByRole('radio',{name:/Saved copy\s*475/});
+        check(await ours.isVisible() && await theirs.isVisible(),'the conflicting values were not shown: '+await dialog.innerText());
+        if(attempt === 0){
+          await shot('01-review-tab-changes');
+          await dialog.getByRole('button',{name:'Combine',exact:true}).click();
+          check(await dialog.isVisible() && await savedAmount()===475,'the dialog picked a value without an explicit choice');
+        }
+        await ours.check();
+        await dialog.getByRole('button',{name:'Combine',exact:true}).click();
+        try { await waitForMerge('Combining edits to the same field'); merged = true; }
+        catch(error){ if(attempt === 1) throw error; }
+      }
       check(await savedAmount()===450,'the chosen amount did not save');
     } finally { await other.close(); }
 

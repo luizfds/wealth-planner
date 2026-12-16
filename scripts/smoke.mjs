@@ -524,10 +524,12 @@ if(!SHOTS && EXTRAS){
         const controls = [...pageEl.querySelectorAll('button, a[href], input:not([type=hidden]), select, summary, textarea')]
           .filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0 && !e.closest("#showMoreHere")).length;
         const more = document.getElementById("showMoreHere");
-        const offered = !!more && !more.hidden && more.parentElement === pageEl;
+        const todayOverview = pageEl.querySelector('#dashboardSub-overview:not([hidden]) #homePlanningDetails');
+        const offered = !!more && !more.hidden && (more.parentElement === pageEl || more.parentElement === todayOverview);
         let after = null;
         // The picker re-measures in the next frame (lib/sectionpicker.js); two frames, then read.
         if(offered){
+          if(more.parentElement === todayOverview) todayOverview.querySelector(':scope > summary').click();
           more.querySelector("[data-show-more]").click();
           await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 50));
           after = [...pageEl.querySelectorAll('[data-level="advanced"]')].filter(e => !e.parentElement.closest("[hidden]") && !vis(e)).length; }

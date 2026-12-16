@@ -341,7 +341,7 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .money-tab-short{ display:none; }
 @media (max-width:520px){
   #expensesSubnav{ justify-content:space-between; }
-  #expensesSubnav .subnav-item{ padding-inline:6px; }
+  #expensesSubnav .subnav-item{ min-inline-size:44px; padding-inline:6px; text-align:center; }
   .money-tab-wide{ display:none; }
   .money-tab-short{ display:inline; }
   .bh-review-head .bh-review-toggle{ flex-wrap:wrap; }

@@ -10261,17 +10261,19 @@ const JOURNEYS = {
     await page.selectOption('[data-ap-field="from"]', from);
     await page.fill('[data-ap-field="amount"]', "1850"); await page.press('[data-ap-field="amount"]', "Tab");
     await page.fill('[data-ap-field="start"]', TODAY.slice(0, 10)); await page.press('[data-ap-field="start"]', "Tab"); await page.waitForTimeout(300);
-    await page.evaluate(async () => {
+    const paymentId = await page.evaluate(async () => {
       const {state, commit} = await import('/src/state.js');
-      const ap = state.autoPayments[0];
+      const ap = state.autoPayments.find(payment => payment.amount === 1850);
       state.shared.push({ id:"managed-loan", what:"Test loan budget line", amount:1850, freq:"Monthly", account:ap.from, billKind:"bill" });
       state.transactions.push({ id:"old-managed-payment", what:"Previous loan payment", linkedExpenseId:"managed-loan", date:"2026-10-03", amount:1850, account:ap.from });
       ap.line = "managed-loan";
       ap.what = "Example loan debit";
       commit(["shared", "transactions", "autoPayments"]);
+      return ap.id;
     });
     await go(page, "dashboard");
-    const prompt = page.locator('#homeSummary [data-home-card="needs"] [data-notif-action="autopay"]');
+    const reminder = '[data-notif-action="autopay"][data-notif-line="' + paymentId + '"]';
+    const prompt = page.locator('#homeSummary [data-home-card="needs"] ' + reminder);
     await prompt.waitFor();
     check(await prompt.count() === 1, "Today repeats the automatic-payment prompt");
     check(!await page.locator('#homeSummary [data-review-bill^="managed-loan:"]').count(), "the linked budget line still asks for a manual payment");
@@ -10281,17 +10283,18 @@ const JOURNEYS = {
     await click(page, "[data-ap-other]"); await page.waitForTimeout(200);
     await page.fill(".ap-other-amount", "1912.35");
     await click(page, "[data-ap-other-save]"); await eventually(async () => await st(page, "state.transfers.some(function(t){ return t.autoPay; })"));
-    const ap = await st(page, "{ amount: state.autoPayments[0].amount, tx: state.transfers.filter(function(t){ return t.autoPay; }).map(function(t){ return t.amount; }) }");
+    const amount = "state.autoPayments.find(row => row.id === " + JSON.stringify(paymentId) + ").amount";
+    const ap = await st(page, "{ amount: " + amount + ", tx: state.transfers.filter(function(t){ return t.autoPay; }).map(function(t){ return t.amount; }) }");
     check(ap.amount === 1912.35 && ap.tx.length === 1 && ap.tx[0] === 1912.35, "after answering: " + JSON.stringify(ap));
     await dialog.waitFor({state:"hidden"});
     await prompt.waitFor({state:"hidden"});
     await page.locator('.notif-bell-btn:visible').first().click();
-    const bellPrompt = page.locator('#notifPanel [data-notif-action="autopay"]');
+    const bellPrompt = page.locator('#notifPanel ' + reminder);
     check(!await bellPrompt.count(), "the bell still asks after confirmation on Today");
     await page.keyboard.press("Escape");
     await page.locator('#toastWrap').getByRole("button", {name:"Undo",exact:true}).click();
     await prompt.waitFor();
-    check(await st(page, "state.autoPayments[0].amount") === 1850, "Undo kept the changed scheduled amount");
+    check(await st(page, amount) === 1850, "Undo kept the changed scheduled amount");
 
     await go(page, "accounts");
     await page.locator('.notif-bell-btn:visible').first().click();

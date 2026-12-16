@@ -297,30 +297,25 @@
               <button type="button" class="btn btn-sm btn-ghost" data-mode-offer="no">No thanks</button>
             </div>
           </section>
-          <div id="homeSummary"></div>
-          <div id="paydayPlan" hidden></div>
-          <div id="purchaseCheck"></div>
-          <div id="planningToday"></div>
-          <div class="page-intro-row">
-            <p class="page-intro help" style="margin-top:0">Where you stand under the scenario you're looking at — switch scenarios, or compare them, in Plan.</p>
-            <div class="page-intro-actions">
-              <button type="button" class="btn btn-sm btn-ghost" id="homeArrangeBtn" data-ha-open title="Reorder and hide Today's cards, or bring Insights panels onto Home">Arrange</button>
-            </div>
+          <div id="homeSummary">
+            <div id="homeDaily"></div>
+            <details id="homePlanningDetails" class="home-card">
+              <summary>Household overview</summary>
+              <div class="today-period" id="todayPeriod"><span>Monthly figures</span></div>
+              <div id="homeSnapshot"></div>
+              <div id="paydayPlan" hidden></div>
+              <div id="purchaseCheck"></div>
+              <div class="detail-grid home-pinned" id="homePinned" hidden></div>
+              <nav class="today-more" aria-label="More on Today">
+                <button type="button" class="today-more-link" data-go="networth">Net worth in Accounts</button>
+                <button type="button" class="today-more-link" data-go="plan/goals">Savings goals</button>
+                <button type="button" class="today-more-link" data-dashboard-sub="insights" data-level="advanced">What the app notices</button>
+                <button type="button" class="today-more-link" data-dashboard-sub="review">Monthly review</button>
+                <button type="button" class="today-more-link" data-dashboard-sub="benchmarks" data-level="advanced">How you compare</button>
+              </nav>
+              <button type="button" class="btn btn-sm btn-ghost today-arrange" id="homeArrangeBtn" data-ha-open>Arrange Today</button>
+            </details>
           </div>
-          <!-- Plans & insights: the planned figures as one grid, then every way further in as one row (they were a row of
-               links above the tiles and two more under them). -->
-          <h2 class="home-section-title">Plans</h2>
-          <div class="stat-row" id="dashboardStats"></div>
-          <div class="savings-why" id="savingsBreakdown" hidden></div>
-          <!-- v3.165.0: Insights panels brought onto Home are moved in here (lib/homelayout.js). -->
-          <div class="detail-grid home-pinned" id="homePinned" hidden></div>
-          <!-- #412: Today has no tab rail; these open at their own addresses, each with the header's way back. Projection and
-               the scenarios side by side are Plan's tabs, one tap away (the app assessment, November 2026). -->
-          <nav class="today-more" aria-label="More on Today">
-            <button type="button" class="today-more-link" data-dashboard-sub="insights" data-level="advanced">What the app notices</button>
-            <button type="button" class="today-more-link" data-dashboard-sub="review">Monthly review</button>
-            <button type="button" class="today-more-link" data-dashboard-sub="benchmarks" data-level="advanced">How you compare</button>
-          </nav>
         </div>
 
         <div class="dashboard-subpage" id="dashboardSub-review" hidden>
@@ -453,7 +448,7 @@
           <button type="button" class="subnav-item" data-expenses-sub="spending">Transactions</button>
           <button type="button" class="subnav-item" data-expenses-sub="bills">Bills</button>
           <button type="button" class="subnav-item" data-expenses-sub="income">Income</button>
-          <button type="button" class="subnav-item" data-expenses-sub="trips">Event budgets</button>
+          <button type="button" class="subnav-item" data-expenses-sub="trips" aria-label="Event budgets"><span class="money-tab-wide">Event budgets</span><span class="money-tab-short">Events</span></button>
         </div>
         <div class="expenses-subpage" id="expensesSub-budget">
         <div class="page-intro-row">
@@ -599,6 +594,10 @@
             <div class="ledger-body">
               <p class="ledger-note help" style="margin-left:0">Your regular monthly plan for <b id="budgetPlanScenario">—</b>. Change pay below and spending on Budget.</p>
               <div id="budgetPlanBody"></div>
+              <details class="savings-why" id="savingsBreakdown">
+                <summary>How the monthly surplus is worked out</summary>
+                <div id="savingsBreakdownBody"></div>
+              </details>
             </div>
           </details>
           </div>
@@ -606,13 +605,13 @@
         </div>
         <div class="expenses-subpage" id="expensesSub-spending" hidden>
         <div class="page-intro-row">
-          <p class="page-intro help">What you actually spent. Log it here and the Budget tab becomes a live picture of the month. <b>+ Log spend</b> is the quick way in: type the amount, tap which budget line it came out of, done. Its <b>Every field</b> link opens the rest: link, description, amount, date and account. New transactions from a bank import show in the line above the list — tap Review to file them where they belong. A bill that fell due with nothing logged is on the Bills tab instead. The budget itself never moves — only this list does.</p>
+          <p class="page-intro help">What you actually spent. Log it here and the Budget tab becomes a live picture of the month. <b>+ Log spend</b> is the quick way in: type the amount, tap which budget line it came out of, done. Its <b>Every field</b> link opens the rest: link, description, amount, date and account. Review imported transactions from Today, Budget or below this list. A bill that fell due with nothing logged is on the Bills tab instead. The budget itself never moves — only this list does.</p>
         </div>
         <div class="ledgers tx-ledgers">
           <section class="ledger record-list" aria-label="Transactions">
             <div class="ledger-body">
-              <div id="txReviewBanner"></div>
               <div id="transactionsTable"></div>
+              <div id="txReviewBanner"></div>
               <div class="ledger-footer">
                 <button class="btn btn-sm btn-primary" id="quickLogBtn">+ Log spend</button>
                 <button type="button" class="btn btn-sm btn-ghost" data-spending-report>Analyse spending →</button>
@@ -651,6 +650,7 @@
         </div>
         </div>
         <div class="expenses-subpage" id="expensesSub-bills" hidden>
+        <section id="billPaymentReview" class="bill-payment-review" aria-labelledby="billPaymentTitle" hidden></section>
         <div class="page-intro-row">
           <p class="page-intro help">What's still to pay this month and when, from the last time each bill was paid — and which have been paid. A list, or the month as a calendar. Bills charged to a card fold into one row: they're paid with the card. Change the month with the period beside the page title.</p>
         </div>
@@ -1049,8 +1049,9 @@
           <button type="button" class="subnav-item" data-plan-sub="retirement" data-level="advanced">Retirement</button>
         </div>
         <div class="plan-subpage" id="planSub-goals" hidden>
+          <div class="page-intro-row"><p class="page-intro help">Track savings goals, your emergency fund, a home purchase and financial independence.</p></div>
+          <section class="planning-panel" aria-label="Savings goals"><div id="savingsGoalsBody"></div></section>
           <div id="cashDecision"></div>
-          <div class="page-intro-row"><p class="page-intro help">What you're saving toward — a safety net, the things on the list, a purchase, and the point where work becomes optional.</p></div>
           <div class="ledgers">
           <details class="ledger" open>
             <summary>
@@ -1058,12 +1059,6 @@
               <div class="ledger-total">essentials, 3 to 12 months</div>
             </summary>
             <div class="ledger-body"><div id="emergencyBody"></div></div>
-          </details>
-          <details class="ledger" open>
-            <summary>
-              <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Savings goals</h2></div>
-            </summary>
-            <div class="ledger-body"><div id="savingsGoalsBody"></div></div>
           </details>
           <details class="ledger" open>
             <summary>
@@ -1105,7 +1100,7 @@
         <!-- November 2026: scenarios put away, to restore as they were. -->
         <div class="ledgers" id="scenarioArchiveList" hidden></div>
         <!-- v3.175.0 (item 210): side by side. -->
-        <details class="ledger" id="scenarioComparisonFold" data-remember-fold><summary>Compare scenarios side by side</summary><div id="scenarioCompare"></div></details>
+        <details class="ledger" id="scenarioComparisonFold" data-remember-fold><summary>Compare scenarios side by side</summary><div id="scenarioCompare"></div><div id="scenarioTradeoffsBody"></div></details>
         <!-- What a scenario's purchase does to net worth today: the cash it takes and what's left (was under Accounts' list). -->
         <div class="ledgers plan-funding">
             <details class="ledger" id="purchaseFundingCard">

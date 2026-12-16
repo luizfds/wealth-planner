@@ -5,6 +5,16 @@ export function projectedGoalMonth(left, pace, today){
   return left <= 0 ? today.slice(0, 7) : pace > 0 && left / pace < 1200 ? addMonths(today, left / pace) : null;
 }
 
+export function monthlyGoalScenario(goal, additional, today){
+  if(!goal?.tracked || goal.missing.length || !(goal.left > 0) || !Number.isFinite(goal.pace) ||
+    !Number.isFinite(additional) || additional <= 0) return null;
+  return {
+    baseline: projectedGoalMonth(goal.left, goal.pace, today),
+    scenario: projectedGoalMonth(goal.left, goal.pace + additional, today),
+    pace: goal.pace, additional
+  };
+}
+
 export function cashDecision({ amount, minimum, reserve, today, goal, mortgage, offset }){
   const rows = [{ kind: "reserve", cash: minimum }];
   if(goal && goal.left > 0){

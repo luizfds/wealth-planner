@@ -1570,6 +1570,14 @@ export function commit(touched, opts){
   notifyCommit(t, opts?.views);
   return t;
 }
+export function commitAppendedTransactions(previousLength){
+  let saved = true;
+  commit(["transactions"], { rollback(){
+    state.transactions.splice(previousLength);
+    saved = false;
+  } });
+  return saved;
+}
 export function storeGoalContribution(id, followup){
   const goal = state.savingsGoals.find(row => row.id === id);
   if(!goal) return false;

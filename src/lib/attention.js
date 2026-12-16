@@ -97,8 +97,8 @@ export function attentionItems(today){
   return { todo: todoItems(), know: knowItems(today) };
 }
 // Needs you renders upcoming bills separately and includes automatic-payment actions here.
-// Reviews of the week, year, and imported transactions have their own places.
-var OUTSIDE_HOME_TODO = { duebill: true, bill: true, week: true, yearreview: true, txreview: true };
+// The weekly and yearly reviews have their own cards.
+var OUTSIDE_HOME_TODO = { duebill: true, bill: true, week: true, yearreview: true };
 export function homeTodoItems(){
   return todoItems().filter(function(n){ return n.action === "autopay" || !OUTSIDE_HOME_TODO[n.type]; })
     .map(function(n, i){ return { n: n, i: i }; })

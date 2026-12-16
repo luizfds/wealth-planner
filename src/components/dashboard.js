@@ -3,11 +3,8 @@ import { state, persist } from "../state.js";
 import { setupProgress, shouldShowSetup } from "../lib/setup.js";
 import { firstRun } from "./firstrun.js";
 import { sumByAccount, resolveSharedAmount, appendHistorySnapshot } from "../calc/ledger.js";
-import { ipExpenseItemsForClassification, homeMortgageBudgetRows, fyLabel, loanBalance, ipProperties } from "../calc/property.js";
-import { getTaxPeople, computePersonTax } from "../calc/tax.js";
-import { lodgementStatus, taxYearRecord } from "../calc/taxyear.js";
-import { evidenceItems } from "./taxyear.js";
-import { scenarioTotals, savingsBreakdown, currentScenario, computeNetWorthSeries, totalNetWorthValue, actualAssetGrowthLastMonth, staleAssets, toAudAmount } from "../calc/engine.js";
+import { ipExpenseItemsForClassification, homeMortgageBudgetRows, loanBalance, ipProperties } from "../calc/property.js";
+import { scenarioTotals, currentScenario, computeNetWorthSeries, totalNetWorthValue, actualAssetGrowthLastMonth, staleAssets, toAudAmount } from "../calc/engine.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { liquidityForecast } from "../calc/liquidity.js";
 import { accountBalance, rolledBalances } from "../calc/accounts.js";
@@ -24,7 +21,6 @@ import { escapeAttr } from "../lib/html.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { renderLineChart } from "../lib/charts.js";
 import { proposeHouseholdBudget } from "../calc/budgetfromhistory.js";
-import { applyHomeLayout } from "../lib/homelayout.js";
 import { scenarioSharedItems, effectiveChanges } from "../calc/scenariochanges.js";
 import { rateStress, breakEvenGrowthCached } from "../calc/scenariostress.js";
 import { keepUi } from "../lib/keepui.js";
@@ -231,55 +227,6 @@ export function firstMonthHtml(st, p, nothingEntered){
     '</div>';
 }
 
-// v3.33.0: FI progress up front. The Insights panel has the whole story (ages, the bridge to
-// preservation age); this is the one number — how far the money you could actually live on is
-// toward the 4%-rule target — so it isn't two taps away.
-function fiTileHtml(t){
-  var annual = (t.sharedMonthly + t.homeMonthly) * 12;
-  var target = annual * 25;
-  if(!(target > 0)) return "";
-  var split = fireWealthSplit();
-  var pct = Math.max(0, split.accessible) / target;
-  return '<button type="button" class="stat-tile stat-tile-link" data-home-card="fi" data-level="advanced" data-dashboard-jump="retirement" title="Money you could live on before preservation age (cash, shares, investment property equity, less debts) against 25× this scenario\'s yearly spending. Super is left out — it\'s locked until ' + fireSettings().preservationAge + '. Opens Plan → Retirement.">' +
-    '<span>Financial independence</span><b>' + fmtPercent1.format(pct) + '</b>' +
-    '<span class="tile-meter" aria-hidden="true"><span style="width:' + Math.min(100, pct * 100).toFixed(1) + '%"></span></span>' +
-    '<small>' + fmtCompact(split.accessible) + ' of ' + fmtCompact(target) + ' · super not counted</small></button>';
-}
-// v3.34.0: the tax return, on the page everyone lands on. July to October it's the year just ended
-// — days to 31 October, the refund the worksheet expects, and how many of the year's documents are
-// ticked off. The rest of the year it's this year's running estimate. Opens the worksheet.
-function taxTileHtml(){
-  var people = getTaxPeople();
-  if(!people.length) return "";
-  var st = lodgementStatus(localDateStr());
-  var fy = st.inSeason ? st.fy : st.fy + 1;
-  var rec = taxYearRecord(fy, false);
-  var results = people.map(function(p){ return computePersonTax(p, { fy: fy }); });
-  var known = results.filter(function(r){ return r.refund != null; });
-  var refund = known.reduce(function(sum, r){ return sum + r.refund; }, 0);
-  var refundText = known.length
-    ? (refund >= 0 ? "est. refund " : "est. to pay ") + fmtCurrency0.format(Math.abs(refund)) + (known.length < people.length ? " (" + known.length + " of " + people.length + ")" : "")
-    : "add income statements for a refund estimate";
-  var label, big, small, urgent = false;
-  if(st.inSeason){
-    var lodged = rec && people.every(function(p){ return rec.lodged && rec.lodged[p]; });
-    var ev = evidenceItems(fy);
-    var ticked = ev.filter(function(i){ return rec && rec.evidence[i.key]; }).length;
-    label = fyLabel(fy) + " tax return";
-    big = lodged ? "Lodged" : (st.daysLeft === 0 ? "Due today" : st.daysLeft + " day" + (st.daysLeft === 1 ? "" : "s") + " left");
-    urgent = !lodged && st.daysLeft <= 14;
-    small = (lodged ? "" : "due 31 Oct · ") + refundText + (ev.length ? " · " + ticked + " of " + ev.length + " documents" : "");
-  } else {
-    var tax = results.reduce(function(sum, r){ return sum + r.totalTax; }, 0);
-    label = fyLabel(fy) + (known.length ? " estimated tax return" : " estimated annual tax");
-    big = known.length ? (refund >= 0 ? "+" : "−") + fmtCurrency0.format(Math.abs(refund)) : fmtCurrency0.format(tax);
-    small = known.length ? (refund >= 0 ? "estimated refund" : "estimated to pay") : "estimated tax and levies for the year";
-  }
-  return '<button type="button" class="stat-tile stat-tile-link" data-home-card="tax" data-dashboard-jump="taxyear" data-tax-fy="' + fy + '" title="Opens the tax return worksheet for ' + fyLabel(fy) + ' (Tax → Returns)">' +
-    '<span>' + escapeAttr(label) + '</span><b' + (urgent ? ' style="color:var(--bad-ink)"' : '') + '>' + escapeAttr(big) + '</b>' +
-    '<small>' + escapeAttr(small) + '</small></button>';
-}
-
 export function dashboardRiskSignals(t, emergency, missing){
   if(missing) return ["Add income and spending to assess cash-flow risk."];
   var warnings = [], monthly = t.regularNetMonthly != null ? t.regularNetMonthly : t.netMonthly;
@@ -371,84 +318,34 @@ export function scenarioTradeoffHtml(rows, baseline, notes, horizonYears){
       '</td><td>' + money(r.expenseDifference) + '</td>' + (hasProjection ? '<td>' + fmtCurrency0.format(r.projectedNetWorth) + '</td>' : '') + (hasProjectedDifference ? '<td>' + money(r.projectedDifference) + '</td>' : '') + (hasFunding ? '<td>' + fmtCurrency0.format(r.upfrontCash) + '</td><td>' + (r.fundingShortfall > 0 ? fmtCurrency0.format(r.fundingShortfall) + ' short' : '—') + '</td>' : '') + (hasReserve ? '<td>' + fmtCurrency0.format(r.reserve.essentialMonthly) + '</td><td>' + fmtCurrency0.format(r.reserve.available) + '</td><td>' + coverage(r) + (r.reserve.unclassified ? ' (check classifications)' : '') + '</td>' : '') + (hasReserveGap ? '<td>' + (r.reserve.targetGap > 0 ? fmtCurrency0.format(r.reserve.targetGap) + ' short' : '—') + '</td>' : '') + '</tr>'; }).join('') +
     '</tbody></table></div>' +
     '<p class="ledger-note sc-tradeoff-links">Change a scenario: tap its name. The horizon' + (hasProjection ? ' (' + horizonYears + ' yr)' : '') + ', returns and rates: ' +
-      '<button type="button" class="link-btn" data-dashboard-jump="projections">Plan → Projections</button>.</p>' +
-    scenarioComparisonDataNotesHtml(notes || []) + '<p class="ledger-note">Differences use the current situation as reference. Positive cost difference means more spending. Normal months exclude one-off income. Projected difference compares each scenario with the baseline at the same horizon, not with today’s net worth. Projected net worth uses the same scenario projection engine and selected horizon as the Home forecast; it depends on assumed returns, rates and costs and is not a guaranteed outcome. Upfront cash and funding gap come from each scenario’s existing purchase and cash-draw calculation. A funding gap means the modeled cash sources cannot fully cover the upfront cost. Essential runway and reserve target gap use the current recorded cash and offset balances for every scenario, not a forecast of cash left after a future purchase or investment. Reserve target gap is the difference between the scenario’s essential-reserve target and those current balances; it is not the same as an upfront funding gap. A dash means essential spending is missing or zero. These are estimates, not guarantees.</p></details>';
+      '<button type="button" class="link-btn" data-go="plan/projections">Plan → Projections</button>.</p>' +
+    scenarioComparisonDataNotesHtml(notes || []) + '<p class="ledger-note">Differences use the current situation as reference. Positive cost difference means more spending. Normal months exclude one-off income. Projected difference compares each scenario with the baseline at the same horizon, not with today’s net worth. Projected net worth uses the same scenario projection engine and selected horizon as Plan’s long-term projection; it depends on assumed returns, rates and costs and is not a guaranteed outcome. Upfront cash and funding gap come from each scenario’s existing purchase and cash-draw calculation. A funding gap means the modeled cash sources cannot fully cover the upfront cost. Essential runway and reserve target gap use the current recorded cash and offset balances for every scenario, not a forecast of cash left after a future purchase or investment. Reserve target gap is the difference between the scenario’s essential-reserve target and those current balances; it is not the same as an upfront funding gap. A dash means essential spending is missing or zero. These are estimates, not guarantees.</p></details>';
 }
-// #282: also called on its own (opening and closing setup, a click on Home), not only inside the full redraw's keepUi —
-// so it keeps focus itself: replacing the focused "Guided setup" button left keyboard focus on the page body.
+// Keep the setup entry and the scenario comparison current after an edit.
 export function renderDashboardStats(){ return keepUi(drawDashboardStats); }
 function drawDashboardStats(){
-  var el = document.getElementById("dashboardStats");
-  if(!el || el.closest(".app-page").hidden) return;
-  var isComparing = state.scenarios.length > 1;
-  var introEl = document.getElementById("dashboardIntro");
-  // Both copies used to end 'click "Sample data" above'. On a phone there is nothing above: the
-  // desktop #mockDataBtn is hidden below 700px and the mobile one lives inside the closed More
-  // menu, so the sentence named a control the reader could not see — on this app's primary
-  // surface, at the one moment a new user most needs it. An empty dashboard shouldn't describe
-  // where a control lives anyway; it should offer the action, which the buttons below now do.
-  var nothingEntered = !state.assets.length && !state.properties.length &&
-    !state.income.length && !state.shared.length;
-  // v3.58.0: the scenario comparison moved down to its own tab, so the page's intro is about Home.
-  // v3.106.0: the intro is help (behind the ⓘ) once there's data; on an empty app it's the instruction.
-  if(introEl) introEl.classList.toggle("help", !nothingEntered);
-  if(introEl) introEl.textContent = nothingEntered
-    // #309: the first month below offers sample data; the intro doesn't offer it a second time.
-    ? "Your household finances at a glance. Nothing is entered yet — it all starts from your pay."
-    : "Your money at a glance — what you're worth, how the month is going, and what needs doing." + (isComparing ? "" : " Add a second scenario under Plan to compare renting against buying.");
-  renderSetupPanel(nothingEntered);
-  var active = currentScenario();
-  var t = scenarioTotals(active);
-  var horizon = Math.max(1, Number(state.projection.horizonYears) || 1);
-  var series = computeNetWorthSeries(active, horizon);
-  var projected = series[series.length - 1].y;
-  var tradeoffHtml = '';
-  if(isComparing){
-    var comparisonRows = scenarioTradeoffRows(state.scenarios, scenarioTotals, state.baselineScenario || active, function(name){ return emergencyFund({ scenario: name }); }, function(name){ var points = name === active ? series : computeNetWorthSeries(name, horizon); return points.length ? points[points.length - 1].y : null; });
-    var comparisonNotes = scenarioComparisonDataNotes(comparisonRows, staleAssets().length,
-      state.income.length > 0, comparisonRows.some(function(r){ return scenarioTotals(r.name).expensesMonthly > 0; }));
-    tradeoffHtml = scenarioTradeoffHtml(comparisonRows, state.baselineScenario || active, comparisonNotes, horizon);
+  const intro = document.getElementById("dashboardIntro");
+  if(intro && !intro.closest(".app-page").hidden){
+    const empty = !state.assets.length && !state.properties.length && !state.income.length && !state.shared.length;
+    intro.classList.toggle("help", !empty);
+    intro.textContent = empty
+      ? "Your household finances start with your pay. Add your income to get going."
+      : "Check cash through payday and take care of what needs you.";
+    renderSetupPanel(empty);
   }
-  var lastTile = isComparing
-    ? '<div class="stat-tile" data-home-card="scenarios" data-level="advanced"><span>Scenarios compared</span><b>' + state.scenarios.length + '</b><small>' + state.scenarios.map(escapeAttr).join(", ") + '</small>' + tradeoffHtml + '</div>'
-    : '<div class="stat-tile" data-home-card="scenarios" data-level="advanced"><span>Scenario</span><b>' + escapeAttr(active) + '</b><small>add another in Plan → Scenarios to compare options</small></div>';
-  var emergency = emergencyFund({ scenario: active });
-  var riskHtml = dashboardRiskSignalsHtml(dashboardRiskSignals(t, emergency, nothingEntered));
-  // The app assessment (November 2026): the reserve in months is Where you stand's (Today's top), said once; its
-  // cash-flow and reserve risks sit under the planned surplus they come from.
-  // Six tiles reading $0, $0/mo, $0 and an em-dash tell a first-time user nothing except that
-  // they have entered nothing — which the setup panel above already says, with somewhere to go.
-  // The tiles earn their space once they have values in them.
-  if(nothingEntered){
-    el.innerHTML = emptyStateHtml("Your net worth, savings rate, projection and runway appear here once you've entered your income, expenses and what you own.", { go: "expenses/income", label: "Go to Income →", className: "stat-empty" });
-    renderSavingsBreakdown(active);
-    return;
-  }
-  var statsHtml =
-    '<div class="stat-tile" data-home-card="savings"><span>Planned monthly surplus</span><b' + (regularOf(t) < 0 ? ' style="color:var(--bad-ink)"' : '') + '>' + fmtCurrency0.format(regularOf(t)) + '/mo</b><small>' + fmtPercent1.format(t.rate) + ' savings rate' + (t.oneOffYearly > 0.5 ? ' · a normal month' : '') + '</small>' +
-      '<button type="button" class="calc-hint-link savings-why-btn" data-savings-why aria-controls="savingsBreakdown" aria-expanded="' + (savingsWhyOpen ? "true" : "false") + '">How it\'s worked out</button><details><summary>Cash-flow and reserve risks</summary>' + riskHtml + '</details></div>' +
-    '<div class="stat-tile" data-home-card="projected" data-level="advanced"><span>Projected net worth</span><b title="' + fmtCurrency0.format(projected) + '">' + fmtCompact(projected) + '</b><small>in ' + horizon + ' years, ' + escapeAttr(active) + ', ' + (state.projection.realTerms !== false ? "today's" : "future") + ' dollars</small></div>' +
-    fiTileHtml(t) +
-    taxTileHtml() +
-    lastTile;
-  // #266: through keepUi — Home's tiles redraw on edits elsewhere and on the app's own price and cash-rate reads, and a
-  // plain swap closed an open "Compare monthly trade-offs" and dropped focus to the page body.
-  keepUi(function(){
-    // Background figure updates must keep what Show more revealed during this visit.
-    var revealed = new Set(Array.from(el.querySelectorAll("[data-shown][data-home-card]"), tile => tile.getAttribute("data-home-card")));
-    el.innerHTML = statsHtml;
-    el.querySelectorAll('[data-level="advanced"][data-home-card]').forEach(function(tile){
-      if(revealed.has(tile.getAttribute("data-home-card"))) tile.setAttribute("data-shown", "");
-    });
-    applyHomeLayout();
-  });
-  renderSavingsBreakdown(active);
+  const el = document.getElementById("scenarioTradeoffsBody");
+  if(!el || el.closest(".app-page").hidden || el.closest(".plan-subpage").hidden) return;
+  if(state.scenarios.length < 2){ el.innerHTML = ""; return; }
+  const baseline = state.baselineScenario || currentScenario();
+  const horizon = Math.max(1, Number(state.projection.horizonYears) || 1);
+  const rows = scenarioTradeoffRows(state.scenarios, scenarioTotals, baseline,
+    name => emergencyFund({ scenario: name }),
+    name => computeNetWorthSeries(name, horizon).at(-1)?.y ?? null);
+  const notes = scenarioComparisonDataNotes(rows, staleAssets().length, state.income.length > 0,
+    rows.some(row => scenarioTotals(row.name).expensesMonthly > 0));
+  el.innerHTML = scenarioTradeoffHtml(rows, baseline, notes, horizon);
 }
 
-// Item 247: the Net savings tile's "How it's worked out" — the figure as a statement, line by line, each line
-// pointing to where it's changed. Session-only: it opens for a question and closes after it.
-export var savingsWhyOpen = false;
-export function setSavingsWhyOpen(open){ savingsWhyOpen = !!open; }
 var SAVINGS_GO = {
   income: ["expenses", "income", "Income"], budget: ["expenses", "budget", "Budget"],
   property: ["properties", "", "Accounts → Property"], scenario: ["plan", "scenarios", "Plan → Scenarios"]
@@ -461,8 +358,7 @@ export function savingsBreakdownHtml(b, scenario){
     var g = SAVINGS_GO[k];
     return '<button type="button" class="calc-hint-link" data-adv-go="' + g[0] + '"' + (g[1] ? ' data-adv-sub="' + g[1] + '"' : '') + '>' + escapeAttr(g[2]) + '</button>';
   });
-  return '<div class="savings-why-head"><b>How ' + escapeAttr(scenario) + '\'s net savings are worked out</b>' +
-      '<button type="button" class="icon-btn" data-savings-why aria-label="Close">✕</button></div>' +
+  return '<p class="savings-why-source">Scenario: <strong>' + escapeAttr(scenario) + '</strong></p>' +
     '<p class="savings-why-note">Money in after tax, less everything that goes out each month — the budget and, worked out from each loan, ' +
       'an investment property\'s repayments. Bonuses and refunds come once a year, so a normal month leaves them out.</p>' +
     budgetPlanHtml({ income: b.income.map(line), groups: b.out.map(line), net: b.average }) +
@@ -470,15 +366,6 @@ export function savingsBreakdownHtml(b, scenario){
     ((b.notes || []).length ? '<ul class="savings-why-notes">' + b.notes.map(function(n){ return '<li>' + escapeAttr(n) + '</li>'; }).join("") + '</ul>' : '') +
     (links.length ? '<p class="savings-why-links">Change these in ' + links.join(" · ") + '</p>' : '');
 }
-function renderSavingsBreakdown(scenario){
-  var el = typeof document !== "undefined" && document.getElementById("savingsBreakdown");
-  if(!el) return;
-  var tile = document.querySelector('#dashboardStats [data-home-card="savings"]');
-  var show = savingsWhyOpen && !!tile && !tile.hidden;
-  el.hidden = !show;
-  el.innerHTML = show ? savingsBreakdownHtml(savingsBreakdown(scenario), scenario) : "";
-}
-
 // Every other total on this page (scenarioTotals, the cards above) smooths every item — Weekly
 // through Yearly alike — into one flat monthly-equivalent average. That hides real shape: a
 // Yearly bonus or house-insurance bill doesn't actually land evenly across the year, it lands
@@ -566,7 +453,7 @@ export function liquidityInputs(months, stressPct){
   return { months: months, startCash: hasCash ? cashOnHand() + movements : null, projects: state.projects, transactions: state.transactions, eventSharing: state.eventSharing, accounts: state.accounts, purchases: state.purchases || [], properties:state.properties, loans: loans, stressPct: stressPct == null ? liqUi.stress : stressPct, reserveTarget: reserve, today: today };
 }
 function liquidityMonth(m){ return MONTH_NAMES[m.month - 1].slice(0, 3) + " " + String(m.year).slice(2); }
-function liquidityMoney(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); }
+export function liquidityMoney(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(n)); }
 function liquidityLowWhen(low){ return low.now ? "today" : "end of " + liquidityMonth(low); }
 function liquidityTone(f){ return f.shortfall > 0 ? "is-bad" : f.monthsUnderReserve > 0 ? "is-warn" : "is-good"; }
 export function cashSourceLinkHtml(entry, label){

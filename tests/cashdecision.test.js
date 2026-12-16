@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cashDecision } from "../src/calc/cashdecision.js";
+import { monthlyGoalScenario, cashDecision } from "../src/calc/cashdecision.js";
 
 test("compares cash reserve protection and the date a lump sum can bring a goal forward", () => {
   const rows = cashDecision({
@@ -26,4 +26,13 @@ test("caps commitments at the amount owed or still needed and preserves an unkno
   assert.equal(rows[1].goalDate, "2026-12");
   assert.equal(rows[2].amount, 1000);
   assert.ok(rows.every(row => row.cash == null && row.reserveGap == null));
+});
+
+test("a savings what-if uses the goal's pace and cannot model an incomplete balance", () => {
+  const goal = { tracked:true, missing:[], left:12000, pace:2000 };
+  assert.deepEqual(monthlyGoalScenario(goal, 400, "2026-12-14"), {
+    baseline:"2027-06", scenario:"2027-05", pace:2000, additional:400
+  });
+  assert.equal(monthlyGoalScenario({ ...goal, missing:["Saver"] }, 400, "2026-12-14"), null);
+  assert.equal(monthlyGoalScenario(goal, 0, "2026-12-14"), null);
 });

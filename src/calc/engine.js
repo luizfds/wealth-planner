@@ -59,8 +59,12 @@ export function totalDebtsValue(){
 }
 
 // v3.135.0 (item 166): with what's been logged against each account since its balance was recorded.
-export function totalNetWorthValue(){
-  return totalAssetsValue() + propertiesTotalEquityToday() - totalDebtsValue() + loggedSinceRecorded().total;
+export function netWorthComponents(){
+  return { assets:totalAssetsValue(), property:propertiesTotalEquityToday(),
+    debts:totalDebtsValue(), movements:loggedSinceRecorded().total };
+}
+export function totalNetWorthValue(parts = netWorthComponents()){
+  return parts.assets + parts.property - parts.debts + parts.movements;
 }
 
 // Cash + Shares (readily spendable) plus any property offset balances — the same definition

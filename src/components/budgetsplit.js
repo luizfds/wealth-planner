@@ -7,16 +7,15 @@ import { repaymentSummaryText } from "./eventsplits.js";
 // the pots, and money in (Money → Income has the rest). Set-aside spending comes out of its pot, and purchases with
 // no line are shown separately from the month's figures.
 import { state } from "../state.js";
-import { monthSplit, pots, budgetHints, lifestylePace, classWord, ESSENTIAL_MEANS } from "../calc/budgetsplit.js";
+import { monthSplit, pots, budgetHints, lifestylePace, classWord } from "../calc/budgetsplit.js";
 import { COST_ANSWERS, costCheckIn } from "../calc/costcheckin.js";
 import { inboxCards } from "../calc/tidyinbox.js";
 import { propertySuggestions, lineSuggestions, isPropertyMoney, propertyCache } from "../calc/propertymoney.js";
 import { trimReport, spendingDrift } from "../calc/trim.js";
 import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurring.js";
-import { upcomingBills, billsForMonth } from "../calc/bills.js";
-import { incomeActuals } from "../calc/received.js";
+import { billsForMonth } from "../calc/bills.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
-import { currentScenario } from "../calc/engine.js";
+import { currentScenario, scenarioBudgetComposition } from "../calc/engine.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { currentStrays } from "./tidy.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
@@ -25,6 +24,7 @@ import { emptyStateHtml } from "../lib/empty.js";
 import { viewItems, attentionIconHtml, canDismiss } from "../lib/attention.js";
 import { bankReviewDraftSummary } from "./bank-import.js";
 import { reviewCount, transactionReviewTitle } from "./reviewqueue.js";
+import { needsTargetFor, needsTargetPct } from "../calc/needstarget.js";
 
 // This device's session: open review rows and groups, items put off for later, and whether to show every pot.
 export var budgetSplitUi = { inboxOpen: false, later: {}, allPots: false, pick: {}, reviewRows: new Set(), reviewGroups: new Set() };
@@ -33,8 +33,6 @@ var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "A
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Math.round(Number(n) || 0))); }
 function pct(a, b){ return b > 0 ? Math.max(0, Math.min(100, Math.round(a / b * 100))) : (a > 0 ? 100 : 0); }
-var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-function dayLabel(iso){ var d = new Date(iso + "T00:00:00"); return WEEKDAYS[d.getDay()] + " " + d.getDate(); }
 function ordinal(n){ var s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 
 // Bills not paid for a while with no end date (calc/bills.js), as of today's month — about now, not the header's.
@@ -58,6 +56,8 @@ export function budgetSplitModel(today){
   // legend say the same Lifestyle; the lines you can log against stay the ones the inbox looks at.
   var planLines = budgetLineItems(scen);
   var split = monthSplit(planLines, spending, ym, { monthlyOf: monthlyOf });
+  const composition = scenarioBudgetComposition(scen);
+  const essentials = needsTargetFor(composition, needsTargetPct(state));
   var trim = {};
   try { trim = trimReport({ today: today }); } catch(e){ trim = {}; }
   const shared = state.shared.filter(line => line && line.id && !line.computed);
@@ -66,14 +66,13 @@ export function budgetSplitModel(today){
     drift: spendingDrift(trim), recurring: unbudgetedRecurring(recurringBudgetTransactions(state), today), stopped: stoppedBills(lines, today),
     property: propertySuggestions(state, today, state.tidyOk || {}), propLines: lineSuggestions(state, state.tidyOk || {}), lines: lines, ok: state.tidyOk || {} })
     .filter(function(c){ return !budgetSplitUi.later[c.id]; });
-  var income = incomeActuals(ym).filter(function(t){ return !t.irregular; });
   // Budget's own notices share the review list with the cards. Other pages keep the strip (attentionline.js).
   var notices = [];
   try {
     var here = viewItems({ page: "expenses", sub: "budget" }, today);
     notices = here.todo.filter(n => n.type !== "txreview").concat(here.know);
   } catch(e){ notices = []; }
-  return { ym: ym, today: today, lines: lines.length, split: split, notices: notices,
+  return { ym: ym, today: today, lines: lines.length, split: split, notices: notices, essentials,
     importReviews: importReviewItems(bankReviewDraftSummary(), reviewCount()),
     receiptInbox: state.receiptInbox || [],
     pace: lifestylePace(planLines, spending, ym, today, { split: split }),
@@ -81,9 +80,7 @@ export function budgetSplitModel(today){
     sharedCosts: sharedCostsByLine(state, today),
     inbox: cards,
     question,
-    savedCosts: shared.filter(line => line.pipCost?.kind),
-    upcoming: upcomingBills(lines, state.transactions, today, 7, state).filter(function(b){ return b.days >= 0; }),
-    moneyIn: { planned: income.reduce(function(s, t){ return s + (Number(t.planned) || 0); }, 0), received: income.reduce(function(s, t){ return s + (Number(t.received) || 0); }, 0) } };
+    savedCosts: shared.filter(line => line.pipCost?.kind) };
 }
 
 export function renderBudgetSplit(){
@@ -95,7 +92,10 @@ export function renderBudgetSplit(){
     var open = d.hasAttribute("data-review-row") ? budgetSplitUi.reviewRows : budgetSplitUi.reviewGroups;
     if(d.open) open.add(key); else open.delete(key);
   });
+  const breakdownOpen = el.querySelector(".bh-breakdown")?.open;
   el.innerHTML = budgetSplitHtml(budgetSplitModel());
+  const breakdown = el.querySelector(".bh-breakdown");
+  if(breakdownOpen && breakdown) breakdown.open = true;
 }
 
 // Lifestyle spent so far this month, day by day, against an even pace to the plan — and, while the month runs, where
@@ -209,10 +209,10 @@ function reviewGroupHtml(group, items){
 }
 
 function budgetReviewHtml(cards, notices, imports, receipts){
-  const add = '<div class="receipt-inbox-entry"><button type="button" class="btn btn-sm" id="receiptInboxAdd" data-receipt-inbox-add>+ Add receipt</button></div>';
+  const add = '<button type="button" class="btn btn-sm btn-ghost" id="receiptInboxAdd" data-receipt-inbox-add>+ Add receipt</button>';
   var count = cards.length + notices.length + imports.length + receipts.length;
-  if(!count) return emptyStateHtml("All clear — nothing to look at.", { done: true, className: "bh-inbox-done" }) +
-    add;
+  if(!count) return '<div class="bh-review bh-review-head">' +
+    emptyStateHtml("All clear — nothing to look at.", { done: true, className: "bh-inbox-done" }) + add + '</div>';
   var groups = [
     receipts.map(row => ({
       id:"receipt-" + row.id, type:"receipt", label:row.merchant || "Receipt or invoice", title:row.name,
@@ -228,10 +228,10 @@ function budgetReviewHtml(cards, notices, imports, receipts){
   var names = REVIEW_GROUPS.filter(function(group, i){ return groups[i].length; }).map(function(group){ return group.title; }).join(" · ");
   var open = budgetSplitUi.inboxOpen;
   var sections = open ? REVIEW_GROUPS.map(function(group, i){ return reviewGroupHtml(group, groups[i]); }).join("") : "";
-  return add + '<div class="bh-review"><button type="button" class="bh-review-toggle" id="moneyReviewInbox" data-inbox-toggle aria-expanded="' + open +
+  return '<div class="bh-review"><div class="bh-review-head"><button type="button" class="bh-review-toggle" id="moneyReviewInbox" data-inbox-toggle aria-expanded="' + open +
     '" aria-controls="bhInboxBody"><span class="bh-review-toggle-text"><b>' + count + ' to look at</b><small>' + names +
     '</small></span><span class="bh-review-action">' + (open ? "Close" : "Review") +
-    '<span class="bh-review-chevron" aria-hidden="true"></span></span></button><div class="bh-review-body" id="bhInboxBody"' + (open ? "" : " hidden") + '>' +
+    '<span class="bh-review-chevron" aria-hidden="true"></span></span></button>' + add + '</div><div class="bh-review-body" id="bhInboxBody"' + (open ? "" : " hidden") + '>' +
     sections + (open ? '<div class="bh-review-footer"><button type="button" class="link-btn" data-review-jump="allSuggestions">Open budget tools →</button></div>' : "") + '</div></div>';
 }
 
@@ -254,13 +254,15 @@ function costAnswerForm(id, saved){
 function costCheckInHtml(question, saved){
   if(!question && !saved?.length) return "";
   const open = budgetSplitUi.reviewRows.has("pip-cost-check-in");
-  const prompt = question ? '<section class="bh-cost" aria-labelledby="pip-cost-title">' +
-    '<h3 id="pip-cost-title" tabindex="-1"><span class="pip-avatar" aria-hidden="true"></span>Pip asks</h3>' +
-    '<p><b>How do you pay for ' + escapeAttr(question.what) + ' these days?</b></p>' +
+  const promptKey = question ? "pip-cost-question:" + question.id : "";
+  const prompt = question ? '<details class="bh-cost-prompt" data-review-row="' + escapeAttr(promptKey) + '"' +
+    (budgetSplitUi.reviewRows.has(promptKey) ? ' open' : '') + '><summary id="pip-cost-title">' +
+    '<span class="pip-avatar" aria-hidden="true"></span><span><small>Pip asks</small><strong>How do you pay for ' +
+    escapeAttr(question.what) + ' these days?</strong></span></summary><div class="bh-cost">' +
     '<p class="ledger-note">The last payment I can see was ' +
     escapeAttr(fmtDate(question.last, { year: true })) + '. A typical logged payment was ' +
     fmtCurrency2.format(question.typicalPayment) + '.</p>' + costAnswerForm(question.id) +
-    '<button type="button" class="link-btn" data-pip-cost-review="' + escapeAttr(question.id) + '">Review transactions →</button></section>' : '';
+    '<button type="button" class="link-btn" data-pip-cost-review="' + escapeAttr(question.id) + '">Review transactions →</button></div></details>' : '';
   return prompt + (saved?.length ? '<details class="bh-cost-saved" data-review-row="pip-cost-check-in"' + (open ? ' open' : '') +
     '><summary>What Pip remembers about your costs</summary>' + saved.map(line => {
       const answer = line.pipCost;
@@ -288,27 +290,31 @@ export function budgetSplitHtml(m){
   var words = paceWords(p);
   // 1. The answer.
   // November 2026: the answer sits on a band in Money's colour (the colour system); the split under it stays on white.
-  var hero = '<section class="bh-hero" aria-label="This month"><div class="bh-band">' +
+  var hero = '<section class="bh-hero" aria-labelledby="budgetHeadline"><div class="bh-band">' +
     // The section's heading (h2): the Lines, Coming up and Pots under it are h3, so the page reads in order.
-    '<div class="bh-hero-top"><h2 class="bh-h">' + (hasLifestyle ? (p.left < 0 ? "Lifestyle over the plan" : "Left for Lifestyle") : "Spent on Lifestyle") + (isNow ? "" : " · " + escapeAttr(monthPhrase(m.ym))) + '</h2><span>' + escapeAttr(when) + '</span></div>' +
+    '<div class="bh-hero-top"><h2 class="bh-h" id="budgetHeadline">' + (hasLifestyle ? (p.left < 0 ? "Lifestyle over the plan" : "Left for Lifestyle") : "Spent on Lifestyle") + '</h2><span>' + escapeAttr(when) + '</span></div>' +
+    '<div class="bh-hero-balance"><div>' +
     '<div class="bh-left"><b class="' + (hasLifestyle && p.left < 0 ? "over" : "") + '">' + money(hasLifestyle ? Math.abs(p.left) : p.spent) + '</b>' +
       (hasLifestyle && isNow && p.left > 0 && p.daysLeft > 0 ? '<span>≈ ' + money(p.perDay) + ' a day for ' + p.daysLeft + ' day' + (p.daysLeft === 1 ? '' : 's') + '</span>' : '') + '</div>' +
-    (hasLifestyle ? paceSvgHtml(p) + '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' : '<p class="ledger-note">No Lifestyle lines are spent every month yet — mark a line Lifestyle to see what\'s left.</p>') +
-    '</div>' +
+    (!hasLifestyle ? '<p class="ledger-note">Add a Lifestyle budget line to see what’s left.</p>' : '') +
+    '</div>' + (isNow ? '<button type="button" class="btn btn-sm bh-log-spend" data-budget-log-spend aria-haspopup="dialog">Log spend</button>' : '') + '</div>' +
+    (hasLifestyle ? '<div class="bh-spend-track' + (p.left < 0 ? ' over' : '') + '" aria-hidden="true"><span style="width:' + pct(p.spent, p.planned) + '%"></span></div>' +
+      '<p class="bh-actual"><span><strong>' + money(p.spent) + '</strong> spent</span><span>' + money(p.planned) + ' planned</span></p>' : '') +
+    '</div><details class="bh-breakdown"><summary>Budget breakdown</summary>' +
+    (hasLifestyle ? '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' + paceSvgHtml(p) : '') +
     '<div class="bh-minis">' + miniBar("Essentials", "needs", s.essential.spent, s.essential.planned) + miniBar("Lifestyle", "wants", s.lifestyle.spent, s.lifestyle.planned) + '</div>' +
-    (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b> — a one-off isn\'t in these figures. It\'s on Spending.</p>' : '') +
-    '<p class="bh-note">Essential: ' + escapeAttr(ESSENTIAL_MEANS) + '. Set-aside spending comes out of its pot, not these figures.</p>' +
-  '</section>';
+    (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b>. See Transactions.</p>' : '') +
+    '<p class="bh-note">Essentials are costs you’d still pay if money got tight. Set-aside spending comes out of its pot.</p>' +
+    (m.essentials?.share == null ? '' : '<p class="bh-note">In the regular monthly plan, Essentials take <strong>' +
+      Number((m.essentials.share * 100).toFixed(1)) + '%</strong> of take-home. <button type="button" class="link-btn" data-go="settings/preferences" data-go-record="needsTargetPref">Change the ' +
+      m.essentials.target + '% target</button></p>') +
+    '</details></section>';
   // 2. What needs you.
-  var inbox = costCheckInHtml(m.question, m.savedCosts) + budgetReviewHtml(m.inbox, notices, imports, receipts);
-  // 3. What's coming.
-  var dueTotal = m.upcoming.reduce(function(t, b){ return t + (Number(b.amount) || 0); }, 0);
-  var coming = '<section class="bh-sec"><h3>Coming up <small>' + (m.upcoming.length ? 'next 7 days · ' + money(dueTotal) : 'next 7 days') + '</small></h3>' +
-    (m.upcoming.length ? '<ul class="bh-due">' + m.upcoming.slice(0, 5).map(function(b){
-      return '<li><span class="bh-due-day">' + escapeAttr(b.days === 0 ? "Today" : b.days === 1 ? "Tomorrow" : dayLabel(b.due)) + '</span><span class="bh-due-what">' + escapeAttr(b.what) + (b.estimated ? ' <small>about</small>' : '') + '</span><b>' + money(b.amount) + '</b></li>';
-    }).join("") + '</ul>' + (m.upcoming.length > 5 ? '<button type="button" class="link-btn" data-go="expenses/bills">All ' + m.upcoming.length + ' on Bills →</button>' : '')
-      : emptyStateHtml("No bills due in the next 7 days.", { done: true })) + '</section>';
-  // 4. The pots.
+  var inbox = budgetReviewHtml(m.inbox, notices, imports, receipts) + costCheckInHtml(m.question, m.savedCosts);
+  const related = '<nav class="bh-related" aria-label="Related Money views">' +
+    '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/bills">Bills and calendar</button>' +
+    '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/income">Income received</button></nav>';
+  // Set-aside costs and their balances.
   var potList = budgetSplitUi.allPots ? m.pots : m.pots.slice(0, POTS_SHOWN);
   var potsHtml = '<section class="bh-sec"><h3>Pots <small>' + money(s.setAside.planned) + '/mo going in</small></h3>' +
     (m.pots.length ? '<div class="bh-pots">' + potList.map(function(x){
@@ -320,7 +326,5 @@ export function budgetSplitHtml(m){
         (repayments ? '<small class="bh-pot-repayments">' + escapeAttr(repayments) + '</small>' : '') + '</button>';
     }).join("") + '</div>' + (m.pots.length > POTS_SHOWN ? '<button type="button" class="link-btn" data-bs-more="pots">' + (budgetSplitUi.allPots ? "Show fewer" : "Show all " + m.pots.length) + '</button>' : '')
       : emptyStateHtml("No pots yet — trips, clothes or car upkeep fit here: open a line and choose Set aside.", { scroll: "#sharedGroups", label: "Go to the lines ↓" })) + '</section>';
-  // 5. Money in, as one line.
-  var moneyIn = '<button type="button" class="bh-in" data-go="expenses/income"><span><small>Money in ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + '</small><b>' + money(m.moneyIn.received) + ' <small>of ' + money(m.moneyIn.planned) + ' received</small></b></span><span class="bh-in-go">Income →</span></button>';
-  return '<div class="bh-grid"><div class="bh-col">' + hero + '</div><div class="bh-col">' + inbox + coming + potsHtml + moneyIn + '</div></div>';
+  return '<div class="bh-grid">' + hero + '<div class="bh-col">' + inbox + related + '</div><div class="bh-col">' + potsHtml + '</div></div>';
 }

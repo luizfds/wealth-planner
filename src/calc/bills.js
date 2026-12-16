@@ -3,10 +3,17 @@ import { periodsOf, isActiveOn } from "./ledger.js";
 import { daysBetween, freqStepMonths, isoDayNumber, occurrencesBetween, parseCalendarDate } from "../lib/calendar.js";
 import { localDateStr } from "../lib/format.js";
 import { autoPayLineIds } from "./autopay.js";
+import { accountFor } from "./accountlinks.js";
 
 export { occurrencesBetween };
 
 export function billOccurrenceKey(b){ return b.id + ":" + b.due; }
+
+function assignedBillDate(transaction, lineId){
+  const occurrence = transaction.billOccurrence;
+  return occurrence?.lineId === lineId && /^\d{4}-\d{2}-\d{2}$/.test(occurrence.due) && Number(transaction.amount) > 0
+    ? occurrence.due : null;
+}
 
 export function setBillOccurrenceDismissed(household, key, dismissed){
   const previous = household.dismissedBillOccurrences;
@@ -280,9 +287,21 @@ export function billsForMonth(items, transactions, ym, today, opts){
       spending.push({ id: i.id, what: i.what || "Spending", budget: Math.round(periodsOf(i.amount, i.freq).monthly * 100) / 100, spent: Math.round(spent * 100) / 100, overridden: !!i.billKind });
       return;
     }
-    var dates = logged.map(function(t){ return t.date; });
-    var dayNums = dates.map(isoDayNumber);   // logged is sorted by date, so these are too
-    var lastAcct = logged.length ? logged[logged.length - 1].account : (i.account || "");
+    // A payment explicitly assigned to an occurrence keeps its actual date in the ledger.
+    // Use its due date for the schedule and don't let its actual date also pay another occurrence.
+    const assignedDates = new Set(), dates = [], dayNums = [];
+    logged.forEach(t => {
+      const assigned = assignedBillDate(t, i.id);
+      dates.push(assigned || t.date);
+      if(assigned) assignedDates.add(assigned);
+      else dayNums.push(isoDayNumber(t.date));
+    });
+    if(assignedDates.size) dates.sort();
+    const lastPayment = logged[logged.length - 1];
+    // A payment with a known payer is evidence for the forecast. An empty or obsolete link on
+    // a payment should leave the configured payer available for the next occurrence.
+    var lastAcct = accountFor(lastPayment, "account", opts)?.name || accountFor(i, "account", opts)?.name ||
+      lastPayment?.account || i.account || "";
     var onCard = cards[lastAcct] || null;
     var byAgent = !!agents[lastAcct];
     var anchor, estimated = false;
@@ -308,7 +327,7 @@ export function billsForMonth(items, transactions, ym, today, opts){
       if(!isActiveOn(i, d) || (quietAfter && d > quietAfter)) return;
       // A $0 line has no payment due: it must not sit in Needs you as overdue with a Paid button.
       if(!(Number(i.amount) > 0)) return;
-      var paid = occurrencePaid(dayNums, d, anchor, i.freq);
+      var paid = assignedDates.has(d) || occurrencePaid(dayNums, d, anchor, i.freq);
       var dismissed = !!opts.dismissedBillOccurrences?.[billOccurrenceKey({ id: i.id, due: d })];
       const statement = onCard && confirmed.find(row => row.card === lastAcct && d >= row.cycle.start && d <= row.cycle.end);
       var bill = { id: i.id, what: i.what || "Bill", amount: Number(i.amount) || 0, date: d, paid: paid, dismissed: dismissed, overdue: !byAgent && !paid && !dismissed && today && d < today, estimated: estimated, overridden: !!i.billKind,

@@ -359,6 +359,10 @@ async function openBillsToConfirm(page){
 async function openPrefs(page){
   await page.evaluate(() => document.querySelectorAll('#accountsSub-preferences details.ledger').forEach(d => { d.open = true; }));
 }
+async function openTodayOverview(page){
+  const overview = page.locator('#homePlanningDetails');
+  if(!await overview.evaluate(el => el.open)) await overview.locator(':scope > summary').click();
+}
 async function go(page, pageId, subAttr, sub){
   if(pageId === 'reports' && subAttr === 'data-report'){
     await go(page, 'reports');
@@ -472,6 +476,142 @@ async function runBackup(page, action, value){
 }
 
 const JOURNEYS = {
+  async todayWarningFlows(page){
+    await quiet(page);
+    page.setDefaultTimeout(9000);
+    await page.evaluate(async () => {
+      const {state,commit}=await import("/src/state.js");
+      state.assets.push({id:"example-reserve-balance",what:"Household reserve",category:"Cash",amount:2700,history:[{date:"2026-12-14",value:2700}]});
+      state.accounts.push({id:"example-reserve",name:"Household reserve",type:"everyday",buffer:100,link:"asset:example-reserve-balance"});
+      state.transfers.push(
+        {id:"example-jan",date:"2027-01-18",from:"Household reserve",to:"High Interest Savings",amount:2690},
+        {id:"example-mar",date:"2027-03-10",from:"Household reserve",to:"High Interest Savings",amount:12200}
+      );
+      const property=state.properties.find(p=>p.kind==="IP");
+      const lines=property ? property.expenses : state.shared;
+      lines.push({id:"example-rates",what:"Water rates",amount:180,freq:"Monthly",account:"Former paying account",billKind:"bill"});
+      state.transactions.push({id:"example-rates-prev",date:"2026-11-15",what:"Water rates",amount:180,account:"Former paying account",linkedExpenseId:"example-rates"});
+      commit(["accounts","assets","shared","properties","transfers","transactions"]);
+    });
+    const daily=page.locator("#homeDaily");
+    const fix=daily.getByRole("button",{name:"Check paying account"});
+    const warning=daily.locator('[data-home-account-forecast="example-reserve"]');
+    const dialog=page.getByRole("dialog",{name:"Check paying account"});
+    const payer=dialog.getByRole("combobox",{name:"Paying account"});
+    const originalStored=await stored(page,'state.transactions.find(t=>t.id==="example-rates-prev")');
+    const linkedId=await st(page,'state.accounts.find(a=>a.name==="Everyday Account").id');
+    await page.setViewportSize({width:390,height:844});
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    for(const [width,theme] of [[390,"dark"],[320,"light"],[1280,"light"]]){
+      await page.setViewportSize({width,height:844});
+      await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
+      await fix.waitFor();
+      await warning.waitFor();
+      check(await daily.getByRole("heading",{name:"Account cash warning"}).isVisible(),"The warning heading is missing");
+      check((await warning.innerText()).includes("18 Jan 2027") && (await warning.innerText()).includes("$10 projected") &&
+        (await warning.innerText()).includes("$100 buffer"),"The warning does not show the first breach, projected balance and buffer");
+      check(!(await warning.innerText()).includes("12,190"),"The later low appears on Today");
+      check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Today overflows at "+width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>{document.documentElement.dataset.theme="dark";});
+    await fix.click();
+    await dialog.waitFor();
+    check((await dialog.innerText()).includes("Water rates") && (await dialog.innerText()).includes("Former paying account"),"The picker lost the affected bill or old account");
+    check(await payer.evaluate(el=>el===document.activeElement),"The account selector is not focused");
+    await dialog.getByRole("button",{name:"Save paying account"}).click();
+    check(await dialog.getByRole("alert").isVisible(),"An empty selection was accepted");
+    await payer.selectOption(linkedId);
+    check(!await dialog.getByRole("alert").isVisible(),"The validation error persisted after choosing an account");
+    await dialog.getByRole("button",{name:"Cancel"}).click();
+    await dialog.waitFor({state:"hidden"});
+    check(await fix.evaluate(el=>el===document.activeElement),"Cancel did not restore focus to the action");
+    const lineExpr='[...state.shared,...state.properties.flatMap(p=>p.expenses||[])].find(l=>l.id==="example-rates")';
+    check((await stored(page,lineExpr)).account==="Former paying account","Cancel saved a change");
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value){
+        if(key === "wealthPlanner.v1") throw new DOMException("test storage failure","QuotaExceededError");
+        return set.call(this,key,value);
+      };
+      window.restoreStorage = () => { Storage.prototype.setItem = set; };
+    });
+    await fix.click();
+    await payer.selectOption(linkedId);
+    await dialog.getByRole("button",{name:"Save paying account"}).click();
+    await dialog.waitFor({state:"hidden"});
+    check((await st(page,lineExpr)).account==="Former paying account","Failed save did not roll back the live payer");
+    check((await stored(page,lineExpr)).account==="Former paying account","Failed save changed the stored payer");
+    await page.evaluate(() => window.restoreStorage());
+    await fix.click();
+    await payer.selectOption(linkedId);
+    await dialog.getByRole("button",{name:"Save paying account"}).click();
+    await fix.waitFor({state:"hidden"});
+    const saved=await stored(page,lineExpr);
+    check(saved.account==="Everyday Account" && saved.accountId===linkedId,"The payer name and stable ID were not saved on the bill");
+    check(JSON.stringify(await stored(page,'state.transactions.find(t=>t.id==="example-rates-prev")'))===JSON.stringify(originalStored),"Saving a payer rewrote a past payment");
+    check((await daily.locator("#todayCashTitle").innerText())!=="Check a bill’s paying account","The warning did not recalculate");
+    await warning.click();
+    await page.waitForFunction(()=>location.pathname==="/detail/account/example-reserve" && document.activeElement?.id==="accountForecastHeading");
+    const forecast=page.locator('section[aria-labelledby="accountForecastHeading"]');
+    check((await forecast.locator(".fc-warn").innerText()).includes("−$12,190"),"The full forecast lost the later projected low");
+    const heading=forecast.getByRole("heading",{name:"The next 90 days"});
+    check(await heading.evaluate(el=>el.getBoundingClientRect().top >= document.querySelector(".app-topbar").getBoundingClientRect().bottom - 2),"The fixed header covers the forecast heading");
+  },
+  async householdPosition(page){
+    await quiet(page);
+    page.setDefaultTimeout(7000);
+    const panel = page.locator("#homePlanningDetails");
+    const list = panel.locator(".home-position");
+    const kept = list.locator("[data-home-kept]");
+    const cash = list.locator("[data-home-cash-breakdown]");
+    await page.setViewportSize({ width:390, height:844 });
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    check(!await list.isVisible(),"An overview figure is visible in collapsed Today");
+    await openTodayOverview(page);
+    await kept.waitFor();
+    check(await list.locator("button").count() === 2,"Household figures should have exactly two rows");
+    const value = await kept.locator("b").innerText();
+    const low = await cash.locator("b").innerText();
+    check(low.includes("$"),"The sample forecast is missing a balance");
+    for(const [width, theme] of [[390,"dark"],[390,"light"],[320,"dark"],[1280,"light"]]){
+      await page.setViewportSize({ width, height:844 });
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      await settle(page);
+      check(await panel.evaluate(el => el.scrollWidth <= el.clientWidth),"Overview overflows at "+width);
+      check(await list.locator("button").evaluateAll(elements => elements.every(e => e.getBoundingClientRect().height >= 44)),"Row tap targets are too small");
+    }
+    await page.setViewportSize({ width:390, height:844 });
+    await kept.click();
+    const dialog = page.getByRole("dialog",{name:"Kept this month"});
+    await dialog.waitFor();
+    check(await dialog.locator(".figure-details-value strong").innerText() === value,"Kept does not match its breakdown");
+    check((await dialog.locator(".figure-details-rows").innerText()).includes("Monthly spending"),"The breakdown omits monthly spending");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    check(await kept.evaluate(el => el === document.activeElement),"Closing the breakdown did not restore focus");
+    await panel.locator("#periodBtn").click();
+    await page.getByRole("dialog",{name:"Choose the period"}).locator('[data-period-month="2026-11"]').click();
+    check((await kept.innerText()).includes("November 2026"),"Kept did not follow the selected period");
+    check(await cash.locator("b").innerText() === low,"The forward forecast followed the historical period");
+    await cash.click();
+    const forecast = page.locator("#cashFlowForecastPanel");
+    await page.waitForFunction(() => location.pathname === "/plan/scenarios" && document.querySelector("#cashFlowForecastFold").open);
+    await forecast.locator("details[open]").first().waitFor();
+    check(await forecast.locator(".liq-head b").innerText() === low,"Plan does not match the Today forecast");
+    await forecast.locator('[data-liq-stress][value="2"]').check({force:true});
+    const stressed = await forecast.locator(".liq-head b").innerText();
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    await openTodayOverview(page);
+    check(await cash.locator("b").innerText() === stressed && (await cash.innerText()).includes("Rates up 2 points"),"An active stress assumption is mislabeled on Today");
+    await page.evaluate(async () => {
+      const {state,commit}=await import("/src/state.js");
+      state.assets=state.assets.filter(a=>a.category!=="Cash");
+      state.properties=(state.properties||[]).map(p=>({...p,loans:(p.loans||[]).map(l=>({...l,offsetBalance:0}))}));
+      commit(["assets","properties"]);
+    });
+    check(await cash.locator("b").innerText() === "—" && (await cash.innerText()).includes("Add a cash or offset balance"),"Missing cash was presented as a forecast balance");
+  },
   async savingsoffset(page){
     // Synthetic demo household: cash accounts with no rate yet, and an investment loan with an offset.
     await quiet(page);
@@ -635,7 +775,7 @@ const JOURNEYS = {
     const august = async () => { const c = await fresh(); await c.page.clock.setFixedTime(new Date('2026-08-15T10:00:00')); await c.page.reload(); await ready(c.page, 'the app in August'); await settle(c.page); return c; };
     const a = await august();
     try{
-      const p = a.page; await go(p, 'dashboard');
+      const p = a.page; await go(p, 'dashboard'); await openTodayOverview(p);
       const card = p.locator('[data-home-card="yearreview"]');
       await card.waitFor();
       check(/Your FY25\/26 in review is ready/.test(await card.textContent()), 'the card does not name the year: ' + await card.textContent());
@@ -648,7 +788,7 @@ const JOURNEYS = {
     } finally { await a.ctx.close(); }
     const b = await august();
     try{
-      const p = b.page; await go(p, 'dashboard');
+      const p = b.page; await go(p, 'dashboard'); await openTodayOverview(p);
       await p.locator('[data-home-card="yearreview"] [data-yr-dismiss]').click();
       await waited(p, () => !document.querySelector('[data-home-card="yearreview"]'), 'the card put away');
       check(await p.evaluate(async () => (await import('/src/lib/notifications.js')).getNotifications().find(n => n.type === 'yearreview').read === true), 'putting the card away did not mark the bell\'s item read');
@@ -2814,6 +2954,7 @@ const JOURNEYS = {
   async periodheader(page){
     await quiet(page);
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openTodayOverview(page);
     const label = page.locator('#periodBtn .period-btn-label');
     check(await label.textContent() === 'Nov · FY26/27', 'Home does not state its implicit month');
     const balances = await stored(page, 'JSON.stringify({assets:state.assets,transactions:state.transactions})');
@@ -2844,6 +2985,7 @@ const JOURNEYS = {
     await page.keyboard.press('Escape');
     check(await label.textContent() === 'Jul · FY25/26', 'touch month selection did not update the label');
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openTodayOverview(page);
     check(await label.textContent() === 'Jul · FY25/26' && (await page.locator('#homeSummary').innerText()).includes('July 2025'), 'Home and header months disagree');
     await page.locator('#periodBtn').click();
     await page.locator('[data-period-basis="calendar"]').click();
@@ -2947,6 +3089,7 @@ const JOURNEYS = {
   async homebalance(page){
     await quiet(page);
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openTodayOverview(page);
     const before = await stored(page, 'JSON.stringify({assets:state.assets,savingsGoals:state.savingsGoals,transactions:state.transactions})');
     for(const scheme of ['light','dark']){
       await page.evaluate(s => { document.documentElement.dataset.theme = s; }, scheme);
@@ -3203,6 +3346,7 @@ const JOURNEYS = {
   },
   async homedates(page){
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openTodayOverview(page);
     const before = await stored(page, 'JSON.stringify({assets:state.assets,netWorthLog:state.netWorthLog})');
     await page.evaluate(async () => {
       (await import('/src/calc/ledger.js')).setPeriod(2025, '2025-09');
@@ -3227,21 +3371,18 @@ const JOURNEYS = {
     const longName = "Buy the place near the park with the bigger yard and a granny flat";
     await page.evaluate(async n => { const sc = await import("/src/components/scenarios.js"); const m = await import("/src/state.js");
       const other = m.state.scenarios.find(x => x !== m.state.baselineScenario); sc.renameScenarioTo(other, n); m.commit(["scenarios", "home", "purchase", "invest", "activeScenario", "baselineScenario"]); }, longName);
-    await go(page, "dashboard", "data-dashboard-sub", "overview");
-    const tile = '#dashboardStats [data-home-card="scenarios"]';
-    await page.locator(tile + " summary").waitFor({ state: "visible" });
-    const measure = () => page.evaluate(t => { const el = document.querySelector(t), r = el.getBoundingClientRect(), g = el.parentElement.getBoundingClientRect();
-      const mates = [...el.parentElement.children].filter(x => x !== el && x.getClientRects().length && Math.abs(x.getBoundingClientRect().top - r.top) < 2);
-      return { w: Math.round(r.width), grid: Math.round(g.width), mates: mates.length, doc: document.documentElement.scrollWidth, vw: innerWidth }; }, tile);
-    const closed = await measure();
-    // Opened from the keyboard: the whole row, nothing beside it, focus still on the summary.
-    await page.focus(tile + " summary"); await page.keyboard.press("Enter"); await settle(page);
+    await go(page, "plan", "data-plan-sub", "scenarios");
+    const compare = page.locator("#scenarioComparisonFold");
+    if(!await compare.evaluate(el => el.open)) await compare.locator(":scope > summary").click();
+    const tile = "#scenarioTradeoffsBody";
+    const summary = page.locator(tile + " summary");
+    await summary.press("Enter");
+    const measure = () => page.evaluate(() => ({ document:document.documentElement.scrollWidth, viewport:innerWidth }));
     const open = await measure();
-    check(open.w === open.grid && open.mates === 0, "the open comparison doesn't take the whole row: " + JSON.stringify({ closed, open }));
-    check(open.doc <= open.vw, "the open comparison widened the page to " + open.doc + "px");
-    check(await page.evaluate(t => document.activeElement === document.querySelector(t + " summary"), tile), "opening the comparison lost focus");
+    check(open.document <= open.viewport, "the scenario comparison widened the page");
+    check(await summary.evaluate(el => document.activeElement === el && el.parentElement.open), "keyboard opening lost focus");
     // A redraw while it's open (an edit elsewhere, the app's own price read — it landed here on CI) keeps it open and
-    // focused: Home's tiles redraw through keepUi, and arranging them doesn't move cards already in order.
+    // focused: the comparison redraw preserves the open disclosure and summary.
     for(const how of ["renderAll", "commit", "renderDashboardStats"]){
       await page.evaluate(async h => {
         if(h === "renderAll") (await import("/src/components/redraw.js")).renderAll();
@@ -3257,31 +3398,25 @@ const JOURNEYS = {
     for(const must of ["not a guaranteed outcome", "funding gap", "These are estimates, not guarantees", "Projected net worth"]){
       check(text.includes(must), "the open comparison dropped \"" + must + "\"");
     }
-    // The same figure as Home's projected tile, for the scenario shown.
-    const same = await page.evaluate(t => {
-      const active = document.querySelector('#dashboardStats [data-home-card="projected"] b');
+    const same = await page.evaluate(async t => {
+      const engine = await import("/src/calc/engine.js");
+      const { state } = await import("/src/state.js");
+      const { fmtCurrency0 } = await import("/src/lib/format.js");
+      const value = engine.computeNetWorthSeries(engine.currentScenario(), state.projection.horizonYears).at(-1).y;
       const rows = [...document.querySelectorAll(t + " tbody tr")];
       const head = [...document.querySelectorAll(t + " thead th")].map(h => h.textContent);
       const col = head.findIndex(h => /^Projected net worth/.test(h));
-      return { tile: active && active.getAttribute("title"), table: rows.map(r => r.children[col] && r.children[col].textContent), col };
+      return { expected:fmtCurrency0.format(value), table:rows.map(r => r.children[col]?.textContent), col };
     }, tile);
-    check(same.col > 0 && same.table.includes(same.tile), "the comparison's projected net worth doesn't match Home's: " + JSON.stringify(same));
-    // A long name at 320px: it wraps, the page doesn't scroll sideways.
+    check(same.col > 0 && same.table.includes(same.expected), "scenario forecast differs from the projection: " + JSON.stringify(same));
     await page.setViewportSize({ width: 320, height: 844 }); await settle(page);
-    const narrow = await measure();
-    check(narrow.doc <= 320 && narrow.w === narrow.grid, "at 320px the comparison with a long name overflows: " + JSON.stringify(narrow));
+    check((await measure()).document <= 320, "the comparison overflows at 320px");
     await page.setViewportSize({ width: 390, height: 844 }); await settle(page);
-    // Closed again: back in its cell.
-    await page.focus(tile + " summary"); await page.keyboard.press("Enter"); await settle(page);
-    const again = await measure();
-    check(again.w === closed.w && again.mates === closed.mates, "closing the comparison didn't put the tile back: " + JSON.stringify({ closed, again }));
-    // Outcomes link to their assumptions: a scenario's page, and Projections.
-    await page.focus(tile + " summary"); await page.keyboard.press("Enter"); await settle(page);
-    await click(page, tile + ' [data-dashboard-jump="projections"]');
-    await until(page, () => document.body.getAttribute("data-current-page") === "plan" && !!document.querySelector('[data-plan-sub="projections"][aria-current="page"]'));
-    check(await page.evaluate(() => document.body.getAttribute("data-current-page") === "plan" && !!document.querySelector('[data-plan-sub="projections"][aria-current="page"]')), "the Projections link didn't open Plan → Projections");
-    await go(page, "dashboard", "data-dashboard-sub", "overview");
-    await page.evaluate(t => { const d = document.querySelector(t + " details"); if(d) d.open = true; }, tile);
+    await click(page, tile + ' [data-go="plan/projections"]');
+    await page.waitForURL('**/plan/projections');
+    await go(page, "plan", "data-plan-sub", "scenarios");
+    if(!await compare.evaluate(el => el.open)) await compare.locator(":scope > summary").click();
+    if(!await summary.evaluate(el => el.parentElement.open)) await summary.click();
     await click(page, tile + ' [data-edit-scenario="' + longName + '"]');
     await until(page, () => document.body.getAttribute("data-current-page") === "scenario");
     check(await page.evaluate(() => document.body.getAttribute("data-current-page") === "scenario"), "a scenario's name in the comparison didn't open its page");
@@ -3592,13 +3727,13 @@ const JOURNEYS = {
     check(await page.locator('#moreList [data-page="calc"]').isHidden(), 'Calculators still shows in More');
     check(await figure() === before, 'Simple changed the net worth figure: ' + before + ' → ' + await figure());
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openTodayOverview(page);
     check(await page.locator('.today-more [data-dashboard-sub="insights"]').isHidden() && await page.locator('.today-more [data-dashboard-sub="review"]').isVisible(), 'Today: Insights should go, the monthly review stay');
-    check(await page.locator('[data-home-card="projected"]').isHidden(), 'Today still shows the projected net worth tile');
     await page.locator('#showMoreHere [data-show-more]').click();
-    const projected = page.locator('[data-home-card="projected"]');
-    check(await projected.isVisible(), 'Show more did not reveal projected net worth');
+    const insights = page.locator('.today-more [data-dashboard-sub="insights"]');
+    check(await insights.isVisible(), 'Show more did not reveal Insights');
     await page.evaluate(async () => (await import('/src/components/dashboard.js')).renderDashboardStats());
-    check(await projected.isVisible(), 'a dashboard refresh hid the figures Show more revealed');
+    check(await insights.isVisible(), 'a dashboard refresh hid the Insights link');
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
     check(await page.locator('[data-spending-report]').isVisible(), 'Simple mode lost the Spending report shortcut');
     await go(page, 'networth');
@@ -3636,6 +3771,7 @@ const JOURNEYS = {
     await page.locator('#modeAdvancedToggle').check();
     check(await mode() === 'advanced', 'Advanced was not switched back on');
     await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
+    await openTodayOverview(page);
     check(await page.locator('.today-more [data-dashboard-sub="insights"]').isVisible() && await page.locator('#showMoreHere').isHidden(), 'Advanced does not show everything');
   },
   async networthlist(page){
@@ -3784,6 +3920,7 @@ const JOURNEYS = {
       let s = await shown();
       check(s.title === 'Today' && s.path === '/dashboard' && !s.back && s.lit.join() === 'Today', width + ': Today is not itself: ' + JSON.stringify(s));
       for(const [sub, title] of [['insights', 'What the app notices'], ['benchmarks', 'How you compare'], ['review', 'Monthly review']]){
+        await openTodayOverview(page);
         await page.locator('.today-more [data-dashboard-sub="' + sub + '"]').click();
         await page.waitForFunction(p => location.pathname === p, '/dashboard/' + sub);
         s = await shown();
@@ -3797,6 +3934,7 @@ const JOURNEYS = {
         await page.waitForFunction(() => location.pathname === '/dashboard');
       }
       // The Today tab, chosen on Insights, is Today again.
+      await openTodayOverview(page);
       await page.locator('.today-more [data-dashboard-sub="insights"]').click(); await page.waitForFunction(() => location.pathname === '/dashboard/insights');
       await page.locator((width > 900 ? '.nav-item' : '.mobile-tab') + '[data-page="dashboard"]').click();
       await page.waitForFunction(() => location.pathname === '/dashboard' && !document.getElementById('dashboardSub-overview').hidden);
@@ -4720,6 +4858,35 @@ const JOURNEYS = {
   },
   async budgetclarity(page){
     await quiet(page);
+    await go(page, 'expenses', 'data-expenses-sub', 'budget');
+    const budget = page.locator('#budgetSplitBody');
+    const logSpend = budget.getByRole('button', { name: 'Log spend', exact: true });
+    const actual = budget.locator('.bh-actual');
+    check(/spent\s*\$[\d,.]+ planned/.test(await actual.innerText()), 'Budget does not show what went into spending room');
+    check(await budget.locator('.bh-pace-words').isHidden(), 'the forecast is shown beside logged spending');
+    const pipQuestion = budget.locator('.bh-cost-prompt');
+    if(await pipQuestion.count()){
+      check(!await pipQuestion.evaluate(el => el.open), 'Pip’s question opens above the budget');
+      await pipQuestion.locator('summary').click();
+      await pipQuestion.getByLabel('How do you pay?').waitFor({ state: 'visible' });
+      await page.evaluate(async () => (await import('/src/components/budgetsplit.js')).renderBudgetSplit());
+      check(await pipQuestion.evaluate(el => el.open), 'updating the budget closed Pip’s question');
+      await pipQuestion.locator('summary').click();
+    }
+    for(const width of [320,390,768,1280]){
+      await page.setViewportSize({width,height:844});
+      const balance = budget.locator('.bh-hero-balance');
+      check(await balance.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'spending room overflows at ' + width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    await logSpend.click();
+    await page.locator('#quickLogAmount').waitFor({ state: 'visible' });
+    await page.locator('#quickLogRoot [data-qlog-close]').click();
+    await page.locator('#quickLogAmount').waitFor({ state: 'detached' });
+    check(await logSpend.evaluate(el => el === document.activeElement), 'closing Log spend did not return to Budget');
+    await budget.getByRole('button', { name:'Bills and calendar' }).click();
+    await page.waitForURL('**/expenses/bills');
+    check(await page.locator('#billsCalendar').isVisible(), 'the Budget shortcut did not open Bills');
     // November 2026: "Your month, planned" is on Money → Income, under the income and folded (the app assessment).
     await go(page,'expenses','data-expenses-sub','income');
     check(await page.locator('#budgetPlanCard').evaluate(e=>!e.open),'the month planned opens before the income');
@@ -5997,6 +6164,7 @@ const JOURNEYS = {
     const zeros = await page.evaluate(() => [...document.querySelectorAll('[data-home-card]')].filter(c => c.getClientRects().length && /\$0\b/.test(c.innerText)).map(c => c.getAttribute('data-home-card')));
     check(!zeros.length, 'cards showing $0 for an empty household: ' + zeros.join(', '));
     check(await onScreen('[data-home-card="needs"] .home-todo-btn') === 0, 'an empty household was given to-dos');
+    await openTodayOverview(page);
     check(await onScreen('[data-home-card="month"] [data-go="expenses/income"]') === 1, "the empty month doesn't offer its next step");
     // Back in, from the one way back: the sheet, and its count alone again; through to a first pay row.
     await click(page, '#dashboardSetup [data-firstrun-open]');
@@ -7510,18 +7678,23 @@ const JOURNEYS = {
   async assessmentux(page){
     await go(page,'dashboard');
     const home=page.locator('#homeSummary');
-    check(await home.locator('.home-grid').evaluate(e => e.previousElementSibling == null || !e.previousElementSibling.classList.contains('home-week')), 'weekly recap still leads Home');
-    // Today leads with the glance, then what needs you, then the month (the owner's order, November 2026).
-    check(await page.locator('#homeSummary [data-home-card="glance"]').isVisible(), 'Today does not open on the glance');
-    check(JSON.stringify(await home.locator('.home-grid > [data-home-card]').evaluateAll(es => es.slice(0, 2).map(e => e.dataset.homeCard))) === '["needs","month"]', 'what needs you and the month are not first');
+    check(!await home.locator('#homePlanningDetails').evaluate(e => e.open), 'overview and planning tools are collapsed initially');
+    check(await home.locator('[data-home-card="verdict"]').isVisible(), 'Today does not open with a payday verdict');
+    check(JSON.stringify(await home.locator('#homeDaily .home-grid > [data-home-card]').evaluateAll(es => es.map(e => e.dataset.homeCard))) === '["needs","coming"]', 'the daily queue and upcoming bills are out of order');
+    await home.locator('#homePlanningDetails > summary').click();
     check(!await home.locator('.wk-details').evaluate(e=>e.open), 'weekly recap is not collapsed by default');
     await home.locator('.wk-details summary').click(); check(await home.locator('.wk-details').evaluate(e=>e.open), 'weekly recap cannot be expanded');
-    // Said once, in Plans & insights — planned, not logged.
-    check((await page.locator('#dashboardStats').textContent()).includes('Planned monthly surplus'), 'planned and logged cash flow are not distinguished');
-    check((await page.locator('[data-home-card="tax"]').textContent()).includes('estimated annual tax'), 'annual tax still reads as tax so far');
-    check((await home.innerText()).includes('Recorded balances'), 'net worth lacks data-quality context');
+    check(await home.locator('[data-home-card="projected"], [data-home-card="glance"], [data-home-card="standing"]').count() === 0, 'Today still repeats forecasts and net worth');
+    await home.getByRole('button', { name:'Net worth in Accounts' }).click();
+    await page.waitForURL('**/networth');
+    check(await page.locator('#netWorthBody').isVisible(), 'Accounts did not open from Today');
+    await go(page,'dashboard','data-dashboard-sub','overview');
+    await openTodayOverview(page);
+    await home.getByRole('button', { name:/^Savings goals/ }).click();
+    await page.waitForURL('**/plan/goals');
+    await go(page,'dashboard','data-dashboard-sub','overview');
     // #411: + opens one sheet; Log spend is its first Log row.
-    await page.locator('#quickFab').click();
+    await page.locator('#headerAddBtn:visible, #quickFab:visible').click();
     await page.locator('.qfab-panel [data-quick-action]', { hasText: 'Log spend' }).first().click();
     await until(page, () => !!document.querySelector('#quickLogRoot [role="dialog"], #quickLogRoot .quick-log, #quickLogRoot input, #quickLogSheet input'));
     check(await page.locator('#quickLogRoot [role="dialog"], #quickLogRoot .quick-log, #quickLogRoot input').count() > 0 || await page.locator('#quickLogSheet input').count() > 0, 'primary Log spending action did not open entry');
@@ -7645,13 +7818,13 @@ const JOURNEYS = {
   // looked for the .home-todo card Today's redesign removed, so none of them did anything).
   async needsyou(page){
     await quiet(page);
-    const todos = page.locator('#homeSummary .home-needs .home-todo-btn');
+    const todos = page.locator('#homeSummary .home-needs .home-todo-btn:visible');
     check(await todos.count() > 0, 'the sample household has nothing in Needs you to follow');
     const n = await todos.count();
     let followed = 0;
     for(let i = 0; i < n; i++){
       await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
-      const t = page.locator('#homeSummary .home-needs .home-todo-btn').nth(i);
+      const t = todos.nth(i);
       const action = await t.getAttribute('data-notif-action');
       const before = await page.evaluate(() => location.pathname);
       await t.click();
@@ -9142,31 +9315,34 @@ const JOURNEYS = {
     await page.locator('#expenseReviewRoot [role="dialog"][aria-label="Log a payment"]').waitFor({ state: 'visible' });
     await page.locator('#expenseReviewRoot [data-review-close]').first().click();
     await page.waitForFunction(() => !document.querySelector('#expenseReviewRoot [role="dialog"]'));
-    const paid = page.locator('#homeSummary [data-bill-paid="example-rates"]');
+    const paid = page.locator('#homeSummary [data-review-bill^="example-rates:"]');
     await paid.waitFor({ state: 'visible' });
-    check((await paid.getAttribute('aria-label')) === 'Log Council rates as paid', 'the Paid button is not named for its bill');
+    check((await paid.getAttribute('aria-label')) === 'Review Council rates', 'the review button is not named for its bill');
     await paid.click();
-    const sheet = page.locator('#expenseReviewRoot [role="dialog"]');
-    await sheet.waitFor({ state: 'visible' });
-    check(await sheet.getAttribute('aria-label') === 'Log a payment', 'Paid did not open the payment sheet');
-    check(await sheet.locator('.bc-confirm-amount').inputValue() === '480', 'the amount is not the bill\'s');
-    check(await sheet.locator('.bc-confirm-date').inputValue() === await page.evaluate(async () => (await import('/src/lib/format.js')).localDateStr()), 'the date paid is not today');
-    check(await sheet.locator('[data-review-account]').inputValue() === 'Everyday Account', 'Paid from is not where it was paid from last time');
-    check(!await sheet.locator('.bc-confirm-check').isVisible(), 'a single bill shows a tick box');
+    const review = page.locator('#billPaymentReview');
+    await review.getByRole('heading', { name:'Council rates' }).waitFor();
+    await page.waitForURL('**/expenses/bills');
+    const manual = review.getByText('Log a payment instead', { exact:true });
+    if(await manual.isVisible()) await manual.click();
+    check(Number(await review.getByLabel('Amount paid ($)').inputValue()) === 480, 'the amount is not the bill\'s');
+    check(await review.getByLabel('Date paid').inputValue() === await page.evaluate(async () => (await import('/src/lib/format.js')).localDateStr()), 'the date paid is not today');
+    check(await review.getByLabel('Paid from').inputValue() === 'Everyday Account', 'Paid from is not where it was paid from last time');
     const before = await st(page, 'state.transactions.length');
-    await sheet.locator('[data-review-confirm]').click();
-    await page.waitForFunction(() => !document.querySelector('#expenseReviewRoot [role="dialog"]'));
+    await review.getByRole('button', { name:'Save payment' }).click();
+    await review.getByRole('heading', { name:'Payment confirmed' }).waitFor();
     check(await st(page, 'state.transactions.length') === before + 1, 'Save did not log one payment');
     const t = await st(page, 'state.transactions[state.transactions.length - 1]');
     check(t.linkedExpenseId === 'example-rates' && t.amount === 480 && t.account === 'Everyday Account', 'the payment is not against the property line: ' + JSON.stringify(t));
-    await page.waitForFunction(() => !document.querySelector('#homeSummary [data-bill-paid="example-rates"]'), null, { timeout: 5000 });
+    await review.getByRole('button', { name:'Back to Today' }).click();
+    await page.waitForURL('**/dashboard');
+    await paid.waitFor({ state:'hidden' });
     await page.locator('#notifBellBtn').click();
     check(!await page.locator('[data-notif-id="' + reminderId + '"]').count(), 'the bell still asks after logging the bill on Today');
     await page.keyboard.press('Escape');
     check(await page.evaluate(async () => { const pa = await import('/src/components/propertyactivity.js'), s = await import('/src/state.js');
       return pa.propertyActivityHtml(s.state.properties.find(x => x.kind === 'IP')).includes('Council rates'); }), 'the payment is not on the property\'s Activity');
     await go(page, 'expenses', 'data-expenses-sub', 'bills');
-    check(await page.locator('#expensesSub-bills [data-bill-paid]').count() > 0, 'Money → Bills offers no Paid');
+    check(await page.locator('#expensesSub-bills [data-review-bill]').count() > 0, 'Money → Bills offers no payment review');
   },
   async keyboardaudit(page){
     page.setDefaultTimeout(10000);
@@ -10098,7 +10274,7 @@ const JOURNEYS = {
     const prompt = page.locator('#homeSummary [data-home-card="needs"] [data-notif-action="autopay"]');
     await prompt.waitFor();
     check(await prompt.count() === 1, "Today repeats the automatic-payment prompt");
-    check(!await page.locator('#homeSummary [data-bill-paid="managed-loan"]').count(), "the linked budget line still asks for a manual payment");
+    check(!await page.locator('#homeSummary [data-review-bill^="managed-loan:"]').count(), "the linked budget line still asks for a manual payment");
     await prompt.click();
     const dialog = page.getByRole("dialog", { name:"Confirm automatic payment" });
     await dialog.getByText("Example loan debit", {exact:true}).waitFor();
@@ -10512,14 +10688,14 @@ const JOURNEYS = {
     check(r.seen && !r.panel, "the move still asks to be recorded");
   },
   async savings(page){
-    await go(page, "dashboard", "data-dashboard-sub", "overview");
-    await click(page, '#dashboardStats [data-savings-why]');
-    await page.waitForSelector("#savingsBreakdown:not([hidden])", { timeout: 5000 });
+    await go(page, "expenses", "data-expenses-sub", "income");
+    await click(page, '#budgetPlanCard > summary');
+    await click(page, '#savingsBreakdown > summary');
     const r = await page.evaluate(() => {
       const el = document.getElementById("savingsBreakdown");
       const total = [...el.querySelectorAll(".bp-total")].find(x => /normal month|each month/.test(x.textContent));
       const money = s => Number(String(s).replace(/[^0-9.−-]/g, "").replace("−", "-"));
-      return { tile: money(document.querySelector('#dashboardStats [data-home-card="savings"] b').textContent), total: total ? money(total.querySelector("em").textContent) : null,
+      return { tile: money(document.querySelector('#budgetPlanNet').textContent), total: total ? money(total.querySelector("em").textContent) : null,
         loans: [...el.querySelectorAll(".bp-row span")].some(x => /loan repayments/.test(x.textContent)), docW: document.documentElement.scrollWidth };
     });
     check(r.total === r.tile, "the breakdown ends at " + r.total + ", the tile says " + r.tile);
@@ -14025,7 +14201,8 @@ if(process.env.SHARD){
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : undefined, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : undefined;
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

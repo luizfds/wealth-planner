@@ -147,6 +147,7 @@ export async function openPurchaseCheck(source){
   savedId = "";
   await showPage("dashboard");
   showDashboardSubpage("overview", { replace:true });
+  document.getElementById("homePlanningDetails").open = true;
   renderPurchaseCheck();
   const details = document.querySelector("#purchaseCheck details");
   details?.scrollIntoView({ block:"center" });

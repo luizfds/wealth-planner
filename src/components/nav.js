@@ -655,6 +655,7 @@ export function showPage(id, opts){
     if(id === "scenario"){ renderHomeBody(); renderScenarioEditor(); }
     if(id === "calc"){ renderCalcScenario(); renderCalcTools(); }
     if(id === "plan" && currentPlanSub === "projections") renderProjectionsIfStale();
+    if(id === "plan" && currentPlanSub === "scenarios") renderDashboardStats();
     if(id === "networth") renderNetWorthPage();
     // v3.98.0: the notices read figures changed on other pages. Since #305 only Home → Insights shows them in full
     // (every other page has one line, drawn by attentionline.js).
@@ -773,6 +774,7 @@ export function showPlanSubpage(id, opts){
   });
   scrollActiveSubnavIntoView("planSubnav");
   if(id === "projections") renderProjectionsIfStale();
+  if(id === "scenarios" && currentPage === "plan") renderDashboardStats();
   if(currentPage === "plan") drawStale("plan");
   updateQuickFab("plan");
   if(!opts.skipUrl) syncUrl("plan", !!opts.replace, true);

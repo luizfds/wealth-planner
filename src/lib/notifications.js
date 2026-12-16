@@ -215,6 +215,8 @@ function confirmNotification(due, today){
     id: "review:" + entries.slice().sort().join(","),
     type: "review",
     severity: "warn",
+    subject: due.length === 1 ? due[0].what : "Bill payments",
+    count: due.length,
     title: due.length === 1 ? "1 bill to confirm: " + due[0].what : due.length + " bills to confirm",
     detail: (due.length === 1 ? "It fell due with nothing logged" : due.slice(0, 3).map(function(item){ return item.what; }).join(", ") +
       (due.length > 3 ? " and " + (due.length - 3) + " more" : "") + " fell due with nothing logged") + " — confirm what was paid.",
@@ -566,6 +568,7 @@ export function cardPaymentReminders(accounts, transactions, transfers, today, m
 export function autoPayReminders(st, today){
   return dueAutoPays(st, today).map(function(p){
     return { id: "autopay:" + p.id + ":" + p.date, type: "bill", severity: p.days < -3 ? "warn" : "info",
+      subject: p.what, amount: p.amount,
       title: p.what + " — " + fmtCurrency2.format(p.amount) + (p.days === 0 ? " today" : " on " + fmtDate(p.date)) + ": did it go through?",
       detail: "Automatic, " + p.from + " → " + p.to + ". Confirm the amount that went through.",
       date: p.date, page: "dashboard", sub: "overview", action: "autopay", line: p.id, due: p.date };
@@ -704,7 +707,7 @@ export function cancelByNotifications(today){
 function txReviewNotification(){
   var waiting = toReview(state.transactions).length;
   if(!waiting) return [];
-  return [{ id: "txreview:" + waiting, type: "txreview", severity: "info", title: waiting + " new transaction" + (waiting === 1 ? "" : "s") + " to review",
+  return [{ id: "txreview:" + waiting, type: "txreview", severity: "info", count: waiting, title: waiting + " new transaction" + (waiting === 1 ? "" : "s") + " to review",
     detail: "Open the Budget inbox to check where the imported transactions were filed.", date: todayStr(), page: "expenses", sub: "budget", action: "txreview" }];
 }
 function staleAccountNotifications(){

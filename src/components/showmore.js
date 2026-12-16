@@ -16,15 +16,18 @@ export function renderShowMore(){
   if(typeof document === "undefined") return;
   var page = document.querySelector(".app-page:not([hidden])");
   var wrap = el();
-  if(page && wrap.parentElement !== page) page.appendChild(wrap);
+  const host = page?.querySelector('#dashboardSub-overview:not([hidden]) #homePlanningDetails') || page;
+  if(host && wrap.parentElement !== host) host.appendChild(wrap);
   wrap.hidden = !(page && isSimple() && advancedOnPage(page).length);
   document.querySelectorAll("[data-mode-toggle]").forEach(function(box){ box.checked = !isSimple(); });
 }
 export function showMoreHere(){
   var page = document.querySelector(".app-page:not([hidden])");
   if(!page) return;
+  const todayLinks = document.getElementById("showMoreHere")?.closest('#homePlanningDetails');
   showAdvancedOnPage(page);
   renderShowMore();
+  todayLinks?.querySelector('[data-dashboard-sub="insights"]')?.focus({ preventScroll: true });
 }
 
 // #426: Today's one-time offer of Simple, to a household that started in Advanced.

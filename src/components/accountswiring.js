@@ -5,11 +5,11 @@ import { wireCashDecision } from "./cashdecision.js";
 // emergency fund.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
-import { ACCOUNT_TYPE_KEYS, accountSourceOptions, setAccountBalance, resolveLink } from "../calc/accounts.js";
+import { ACCOUNT_TYPE_KEYS, accountBalance, accountSourceOptions, saveCashAccountBalance, setAccountBalance, resolveLink } from "../calc/accounts.js";
 import { fillAgentAccount, makeAgentAccount } from "../calc/agentstatement.js";
 import { emergencyFund } from "../calc/emergency.js";
 import { addSavingsGoal } from "../calc/savegoals.js";
-import { fmtCurrency0 } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr, parseAmountInput } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { readNumberField, markField, readInput } from "../lib/validate.js";
@@ -25,6 +25,7 @@ import { showPage, showPlanSubpage } from "./nav.js";
 import { openAddFlow } from "./addflowwiring.js";
 import { renderRetirement } from "./retirement.js";
 import { renderAll, updateAccountSuggestions } from "./redraw.js";
+import { detailTarget, renderDetailPage } from "./detail.js";
 import { renderGoalsTab, saveSavingsGoalEdit, goalOpen } from "./savegoals.js";
 
 var goalsBody;
@@ -43,6 +44,44 @@ function saveAccountBalance(inp, idx, cashLink){
   commit(["accounts", "assets", "debts", "properties"]);
   document.getElementById((cashLink ? "cash-card-" : "acct-card-") + a.id)?.querySelector("[data-acct-bal], [data-cash-update]")?.focus({ preventScroll: true });
   showToast("Updated " + (a.name || "the account") + " to " + fmtCurrency0.format(balance.value));
+}
+
+async function recordCashBalance(id){
+  const account = state.accounts.find(row => row.id === id);
+  if(!account || !["everyday", "savings", "offset"].includes(account.type)) return;
+  const { balance, date, source } = accountBalance(account);
+  const type = account.type;
+  const link = account.link;
+  const offset = type === "offset";
+  if(source ? source.kind !== (offset ? "offset" : "asset") : offset) return;
+
+  const today = localDateStr();
+  const name = account.name || "Account";
+  const input = await textDialog(name + " · Record your bank balance for " + fmtDate(today, { year: true }) + ".",
+    date === today ? String(balance) : "", {
+      title: "Update balance", label: "Balance ($)", inputMode: "decimal", accept: "Save balance",
+      validate(value){
+        const amount = parseAmountInput(value);
+        if(amount == null || !Number.isFinite(amount * 100)) return "Enter a dollar amount.";
+        if(offset && amount < 0) return "An offset balance must be zero or more.";
+        return "";
+      }
+    });
+  if(input === null) return;
+  const current = accountBalance(account);
+  if(!state.accounts.includes(account) || account.type !== type || account.link !== link || current.source?.record !== source?.record ||
+    current.date !== date || current.balance !== balance || localDateStr() !== today){
+    showToast("The account or date changed. Open Update balance again.");
+    return;
+  }
+
+  const value = parseAmountInput(input);
+  if(!saveCashAccountBalance(account, value, today)) return;
+  if(document.body.dataset.currentPage === "detail" && detailTarget.kind === "account" && detailTarget.id === id){
+    renderDetailPage();
+    document.querySelector("#detailBody [data-record-balance]")?.focus({ preventScroll: true });
+  }
+  showToast("Updated " + name + " to " + fmtCurrency2.format(value));
 }
 
 async function editCashRate(link){
@@ -95,6 +134,8 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
     if(e.key === "Escape"){ delete balanceEditing[link || state.accounts[idx]?.id]; renderAccounts(); }
   });
   document.addEventListener("click", function(e){
+    const record = e.target.closest("[data-record-balance]");
+    if(record){ recordCashBalance(record.dataset.recordBalance); return; }
     var delAcctBtn = e.target.closest("[data-acct-del]");
     if(delAcctBtn){ deleteAccount(Number(delAcctBtn.getAttribute("data-acct-del"))); updateAccountSuggestions(); return; }
     var tog = e.target.closest("[data-acct-toggle]");

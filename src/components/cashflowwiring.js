@@ -25,14 +25,14 @@ import { takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency2, localDateStr, fmtDate, parseAmountInput } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
-import { state, persist, commit, genId, onPendingWork, storageWriteProblem } from "../state.js";
+import { state, persist, commit, commitAppendedTransactions, genId, onPendingWork, storageWriteProblem } from "../state.js";
 import { billsView, transferForm } from "./cashflow.js";
 import { setBillOccurrenceDismissed } from "../calc/bills.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
 import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
 import { loggableBudgetLineItems, budgetLineItems, transactionCategoryOptionsHtml } from "./expenses-lines.js";
-import { openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
+import { expenseReview, openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
 import { openQuickLog, closeQuickLog, renderQuickLogSheet, setQuickLogLink, setQuickLogDateOpen, setQuickLogShowAllChips, setQuickLogChipFilter, setQuickLogSign, setQuickLogRefundOf, submitQuickLog, quickLogPropertyTarget, quickLogContextText, quickLog, quickLogTripHtml } from "./expenses-quicklog.js";
 import { canSplitQuickLog, quickLogSplitStatus, quickLogSplitLines, quickLogMerchantSuggestion, patchQuickLogSuggestion } from "./expenses-quicklog.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
@@ -50,13 +50,12 @@ import { fmtCurrency0 } from "../lib/format.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
 import { modernSharedRowOpen } from "./expenses-lines.js";
-import { renderSharedGroups, openScenarioOverridePanel } from "./expenses-budget.js";
+import { renderSharedGroups, openScenarioOverridePanel, renderBudgetPlan } from "./expenses-budget.js";
 import { personBreakdownHtml, renderIncomeGroups, patchOpenRowBreakdowns, patchIncomeGroupTotals, patchSyntheticIncomeRows, patchIncomeAfterTax, patchIncomeSuperNotes, modernIncomeRowOpen } from "./income.js";
 import { renderProjectionsWhenSeen } from "./projections.js";
 import { renderTotals, updatePersonSuggestions, afterReceivedChange } from "./redraw.js";
 import { pushActiveOverlay, pushModalOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 
-var quickLogBtn;
 
 // ---------------- Cash flow's lists, registered (v3.206.2, item 237b) ----------------
 // Income and the Budget's lines, as the generic row code sees them (lib/sections.js).
@@ -181,11 +180,15 @@ function performReviewConfirm(){
   if(account) values.forEach(function(v){ v.account = account.value; });
   var single = isSingleBillReview();
   var what = single ? singleBillName() : "";
+  const transactionCount = state.transactions.length;
   var n = confirmReviewBills(values);
+  if(n && !commitAppendedTransactions(transactionCount)){
+    expenseReview.confirmed = null;
+    return;
+  }
   // One bill marked paid: a payment, saved — its commit redraws what reads payments (Today's Bills card, Money → Bills,
   // the property's Activity). Then close and say so, rather than a "Done" panel to close as well.
-  if(single){ if(n) commit(["transactions"]); requestCloseActiveOverlay(); if(n) showToast(what + " logged as paid"); return; }
-  if(n) refreshAfterLedgerChange("shared");
+  if(single){ requestCloseActiveOverlay(); if(n) showToast(what + " logged as paid"); return; }
   renderExpenseReviewPanel();
 }
 function updateReviewSelection(root){
@@ -593,6 +596,9 @@ function openBillPaidSheet(btn){
 // The same, from a To do or the bell (a bill that's due): its line's own amount.
 export function openBillPaidFor(lineId, due, amount){ if(openBillPaid(lineId, due, amount)) pushActiveOverlay(closeExpenseReview, false, document.getElementById("expenseReviewRoot")); }
 export function wireCashflowSheets(){
+  document.getElementById("savingsBreakdown").addEventListener("toggle", function(e){
+    if(e.currentTarget.open) renderBudgetPlan();
+  });
   onPendingWork(() => !!quickLog?.receipt);
   document.addEventListener("click", function(e){
     var paid = e.target.closest && e.target.closest("[data-bill-paid]");
@@ -645,9 +651,13 @@ export function wireCashflowSheets(){
     if(!e.target.classList.contains("bc-confirm-check")) return;
     if(!isSingleBillReview()) updateReviewSelection(e.currentTarget);
   });
-  quickLogBtn = document.getElementById("quickLogBtn");
   document.addEventListener("click", function(e){ var book = e.target.closest("[data-book-trip]"); if(book) openQuickLogSheet(book.dataset.bookTrip, book.dataset.bookItem); });
-  if(quickLogBtn) quickLogBtn.addEventListener("click", openQuickLogSheet);
+  document.addEventListener("click", function(e){
+    const button = e.target.closest('#quickLogBtn, [data-budget-log-spend]');
+    if(!button) return;
+    const selector = button.id ? '#quickLogBtn' : '[data-budget-log-spend]';
+    openQuickLogSheet(null, null, null, () => document.querySelector(selector)?.focus({ preventScroll: true }));
+  });
   document.addEventListener("click", function(e){
     var button = e.target.closest("[data-purchase-bill-pay]");
     if(!button) return;

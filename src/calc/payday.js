@@ -2,6 +2,7 @@ import { forecastInputs, dailyBalance, payEvents, supportsDailyForecast } from "
 import { accountBalance } from "./accounts.js";
 import { isActiveOn, nextPayDate } from "./ledger.js";
 import { daysBetween } from "../lib/calendar.js";
+import { dueAutoPays } from "./autopay.js";
 import { addDays } from "./weekrecap.js";
 
 const round = value => Math.round(value * 100) / 100;
@@ -17,6 +18,9 @@ export function latestPay(st, today){
   if(!pay) return null;
   const account = (st.accounts || []).find(row => row.name === pay.account);
   const lineSchedule = lines.filter(line => pay.target === (line.incomeType === "Gross" ? "net:" + line.person : "income:" + line.id));
+  const plannedName = lineSchedule[0]?.account;
+  const suggestedAccount = plannedName && lineSchedule.every(line => line.account === plannedName)
+    ? (st.accounts || []).find(row => row.name === plannedName) : null;
   const line = lineSchedule.length === 1 ? lineSchedule[0] : null;
   // A payment arriving a day or two early can be for the scheduled occurrence ahead.
   const occurrence = nextPayDate(line, st.transactions, addDays(pay.date, -2));
@@ -25,7 +29,7 @@ export function latestPay(st, today){
   const observed = scheduled ? null : payEvents((st.incomeLog || []).filter(row => row.target === pay.target),
     pay.account, pay.date, addDays(pay.date, 35)).map(row => row.date).sort()[0];
   const next = scheduled || observed;
-  const receipt = { pay, account, next };
+  const receipt = { pay, account, next, suggestedAccount };
   if(next && next <= today) return null;
   return receipt;
 }
@@ -40,17 +44,24 @@ export function paydayWindow(st, receipt, today, opts){
   const days = daysBetween(next, today);
   const forecast = forecastInputs(st, account, today, days, { ...opts, commitmentsDueToday:true });
   if(forecast.unassignedCards.length) return { issue:"card", label:forecast.unassignedCards[0] };
-  if(forecast.unassignedBills.length) return { issue:"bill", label:forecast.unassignedBills[0] };
+  if(forecast.unassignedBills.length) return { issue:"bill", label:forecast.unassignedBills[0], lineId:forecast.firstUnassignedBillId };
   if(forecast.unpricedPurchaseBills.length) return { issue:"commitment" };
   // Protect bills on payday too. The next expected deposit can arrive after a debit.
-  const bills = forecast.events.filter(event => event.amount < 0 && event.date <= next);
+  const pendingTransfers = dueAutoPays(st, today).filter(payment => payment.from === account.name &&
+    st.accounts.some(row => row.name === payment.to && row.type !== "credit"));
+  const bills = forecast.events.filter(event => event.amount < 0 && event.date <= next).concat(
+    pendingTransfers.map(payment => ({ date:today, what:payment.what, amount:-payment.amount, includeToday:true })));
+
   const total = round(bills.reduce((sum, event) => sum - event.amount, 0));
-  const { lowest } = dailyBalance({ ...forecast, today, days, events:bills });
+  const { lowest, points } = dailyBalance({ ...forecast, today, days, events:bills });
+  const toLow = points.filter(point => point.date <= lowest.date);
   const accountRoom = Math.max(0, Math.min(forecast.start, lowest.balance - Number(account.buffer)));
   const available = opts.householdRoom == null ? null :
     round(Math.max(0, Math.min(Number(pay.amount), accountRoom - opts.committed, opts.householdRoom - opts.committed)));
   return { bills, total, lowest, available, shortfall:round(Math.max(0, Number(account.buffer) - lowest.balance)),
-    daily:forecast.spendDaily, buffer:Number(account.buffer),
+    daily:forecast.spendDaily, buffer:Number(account.buffer), opening:forecast.start, recordedOn:balance.date,
+    openingRecorded:balance.balance, outflowsToLow:toLow.flatMap(point => point.events),
+    spendingToLow:round(forecast.spendDaily * (toLow.length - 1)),
     limitedByReserve:opts.householdRoom != null && opts.householdRoom < Math.min(Number(pay.amount), accountRoom),
     committed:opts.committed };
 }

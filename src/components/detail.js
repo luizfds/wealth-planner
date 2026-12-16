@@ -23,6 +23,8 @@ import { potFor, potTrips } from "../calc/budgetsplit.js";
 import { typicalMonthly } from "../calc/adjustplan.js";
 import { lineMerchants } from "../calc/tidy.js";
 import { currentStrays } from "./tidy.js";
+import { recordedBalanceHtml, recordBalanceButtonHtml } from "./recordedbalance.js";
+import { keepUi } from "../lib/keepui.js";
 
 // ---------------- A page for every thing (v3.128.0) ----------------
 //
@@ -125,11 +127,21 @@ export function detailView(kind, id, today){
     var src = bal.source;
     var tied = src && src.record ? (src.kind === "asset" ? detailLinkHtml("asset", src.record.id, src.record.what || "Holding") : src.kind === "debt" ? detailLinkHtml("debt", src.record.id, src.record.what || "Debt")
       : src.kind === "loan" || src.kind === "offset" ? detailLinkHtml("loan", src.record.id, "the loan") : src.kind === "property" ? detailLinkHtml("property", src.record.id, src.record.what || "Property") : "") : "";
-    return { title: acct.name || "Account", kicker: accountTypeLabel(acct.type), history: bal.history,
-      html: facts([["Balance", money(rolled.balance)], ["Last recorded", bal.date ? money(bal.balance) + " on " + fmtDate(bal.date, { year: true }) : "Not yet"],
-        ["Logged since", rolled.count ? rolled.count + " item" + (rolled.count === 1 ? "" : "s") + ", " + money(rolled.moved) : null], ["Person", escapeAttr(acct.person || "")], ["Its balance is", tied]]) +
+    const cash = ["everyday", "savings", "offset"].includes(acct.type);
+    const lead = cash ? '<section class="dt-cash-summary" aria-labelledby="dtRecordedBalance"><div class="dt-cash-record"><div><h3 id="dtRecordedBalance">Recorded balance</h3>' +
+      recordedBalanceHtml(bal, today) + '</div>' + (acct.type === "offset" && !src ? '' : recordBalanceButtonHtml(acct)) + '</div>' +
+      (rolled.count && rolled.moved !== 0 ? '<div class="dt-cash-estimate"><div><span>Estimated balance now</span><small>Includes ' +
+      rolled.count + ' logged movement' + (rolled.count === 1 ? '' : 's') + ' since the balance was recorded</small></div><strong>' +
+      fmtCurrency2.format(rolled.balance) + '</strong></div>' : '') + '</section>' : '';
+    const accountFacts = facts([!cash ? ["Balance", money(rolled.balance)] : null, !cash ? ["Last recorded", bal.date ? money(bal.balance) + " on " + fmtDate(bal.date, { year: true }) : "Not yet"] : null,
+        !cash && rolled.count ? ["Logged since", rolled.count + " item" + (rolled.count === 1 ? "" : "s") + ", " + money(rolled.moved)] : null,
+        ["Person", escapeAttr(acct.person || "")], ["Balance source", tied]]);
+    return { title: acct.name || "Account", kicker: accountTypeLabel(acct.type), history: bal.history, lead,
+      accountDetails: cash ? accountFacts : '',
+      html: (cash ? '' : accountFacts) +
         // v3.180.0 (item 206): an everyday account's next 90 days, day by day.
-        (supportsDailyForecast(acct) ? section("The next 90 days", balanceForecastHtml(acct, today)) : "") +
+        (supportsDailyForecast(acct) ? '<section class="dt-sec" aria-labelledby="accountForecastHeading">' +
+          '<h3 id="accountForecastHeading" tabindex="-1">The next 90 days</h3>' + balanceForecastHtml(acct, today) + '</section>' : "") +
         section("Spending on this account", monthlyChart(txs, today) + txTable(txs, { third: "Category" })) +
         section("Transfers", moves.length ? '<ul class="dt-list">' + moves.slice(-10).reverse().map(function(m){ return '<li>' + escapeAttr(fmtDate(m.date, { year: true })) + ' — ' + escapeAttr(m.from === acct.name ? "to " + m.to : "from " + m.from) + ' <b>' + money(m.amount) + '</b></li>'; }).join("") + '</ul>' : ""),
       edit: { label: "Manage on Bank accounts", to: { page: "accounts", scrollToId: "acct-card-" + id } } };
@@ -291,15 +303,20 @@ export function detailView(kind, id, today){
 export function detailPageHtml(today){
   var v = detailTarget.kind ? detailView(detailTarget.kind, detailTarget.id, today) : null;
   if(!v) return '<p class="ledger-note">That isn\'t here any more — it may have been renamed or deleted.</p><button type="button" class="btn btn-sm" data-detail-back>Back</button>';
-  return '<div class="dt-head"><span class="dt-kicker">' + escapeAttr(v.kicker) + '</span><h2>' + escapeAttr(v.title) + '</h2>' +
-    (v.edit ? '<button type="button" class="btn btn-sm btn-ghost dt-edit" data-detail-edit>' + escapeAttr(v.edit.label) + ' →</button>' : '') + '</div>' +
-    (v.history && v.history.length > 1 ? '<div class="dt-chart" id="detailChart"></div>' : '') + v.html;
+  const chart = v.history?.length > 1 ? '<div class="dt-chart" id="detailChart"></div>' : '';
+  const history = v.lead && chart ? '<details class="dt-cash-history"><summary>Recorded balance history</summary>' + chart + '</details>' : chart;
+  const edit = v.edit ? '<button type="button" class="btn btn-sm btn-ghost dt-edit" data-detail-edit>' + escapeAttr(v.edit.label) + ' →</button>' : '';
+  const heading = '<div class="dt-head">' + (v.lead ? '' : '<span class="dt-kicker">' + escapeAttr(v.kicker) + '</span>') +
+    '<h2>' + escapeAttr(v.title) + '</h2>' + (v.lead ? '' : edit) + '</div>';
+  if(!v.lead) return heading + history + v.html;
+  return heading + v.lead + history + v.html +
+    '<details class="dt-account-settings"><summary>Account details</summary>' + v.accountDetails + edit + '</details>';
 }
 
 export function renderDetailPage(){
   var el = typeof document !== "undefined" && document.getElementById("detailBody");
   if(!el) return;
-  el.innerHTML = detailPageHtml();
+  keepUi(() => { el.innerHTML = detailPageHtml(); });
   fitReportCharts(el);
   var v = detailTarget.kind ? detailView(detailTarget.kind, detailTarget.id) : null;
   var title = document.getElementById("pageTitle");

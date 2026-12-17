@@ -115,6 +115,52 @@ test("a background save (a price refresh) is never credited to whoever touches t
   } finally { S.setState(keep); if(stubbed) delete globalThis.document; }
 });
 
+test("activity logging waits while a tab-save conflict is set, and logs the same edits once it clears", async function(){
+  const S = await import("../src/state.js");
+  const log = await import("../src/lib/activity.js");
+  const { STORAGE_KEY } = await import("../src/constants.js");
+  const keep = S.state;
+  const stubbed = typeof globalThis.document === "undefined";
+  if(stubbed) globalThis.document = { getElementById: function(){ return { className: "", textContent: "" }; } };
+  try {
+    var s = S.defaultState();
+    s.shared = [{ id: "l1", what: "Groceries", amount: 600, freq: "Monthly" }];
+    S.setState(s);
+    log.rebaselineActivity();
+    // An edit, touched just before the save, whose quiet-spell timer is now pending…
+    S.state.shared[0].amount = 650;
+    log.noteTouch();
+    log.afterSaved({ background: false });
+    // …and before it runs, another tab saves a newer household: this tab's save is refused
+    // and the conflict banner goes up (checkStorageRevision flags it the way the app does).
+    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify({ _tabWrite: { id: "other-1", parent: "" }, shared: [] }));
+    assert.equal(S.checkStorageRevision(), false);
+    assert.equal(S.hasTabSaveConflict(), true);
+    // The timer fires mid-review: nothing is logged, and the state is byte-identical, so the
+    // merge guard — which compares the whole state — still sees the review's copy.
+    var before = JSON.stringify(S.state);
+    assert.equal(log.noteChanges(), 0, "activity was logged during a tab-save conflict");
+    assert.equal(JSON.stringify(S.state), before);
+    assert.equal((S.state.activity || []).length, 0);
+    // The conflict clears (the merge is saved) and the next save's timer runs the same diff:
+    // the edit is logged then, not lost.
+    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(S.defaultState()));
+    assert.equal(S.adoptStoredCopy(), true);
+    assert.equal(S.hasTabSaveConflict(), false);
+    S.setState(s); // back to the edited household (adopt replaced it)
+    log.afterSaved({ background: false });
+    assert.equal(log.noteChanges(), 1);
+    assert.equal(S.state.activity.length, 1);
+    assert.match(S.state.activity[0].what, /Groceries/);
+  } finally {
+    log.afterSaved({ background: true });
+    try { globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(S.defaultState())); S.adoptStoredCopy(); } catch(e){}
+    try { globalThis.localStorage.removeItem(STORAGE_KEY); } catch(e){}
+    S.setState(keep);
+    if(stubbed) delete globalThis.document;
+  }
+});
+
 test("a save nobody touched (startup) doesn't make the next background save count as an edit", async function(){
   const S = await import("../src/state.js");
   const log = await import("../src/lib/activity.js");

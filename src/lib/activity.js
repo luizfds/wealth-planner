@@ -5,7 +5,7 @@
 // seconds, what changed since the last look is logged under their name. Changes nobody made here
 // (a price refresh, a copy pulled from sync, a restored backup) only move the look.
 
-import { state, deviceId, persist, onSaved, onStateReplaced, genId } from "../state.js";
+import { state, deviceId, persist, onSaved, onStateReplaced, genId, hasTabSaveConflict } from "../state.js";
 import { diffForLog, entriesFor, pruneActivity } from "../calc/activity.js";
 
 var KEY = "wealthPlanner.devicePerson";
@@ -21,6 +21,11 @@ export function rebaselineActivity(){ last = copy(); }
 
 export function noteChanges(){
   timer = null;
+  // A tab-save conflict is set — a merge review is open, or the banner is up: the merge
+  // guard compares the whole state, so logging an entry here would trip it even though the
+  // saved copy never moved. Leave the baseline and the pending touch alone; the next save's
+  // quiet spell runs the same diff and logs it then.
+  if(hasTabSaveConflict()) return 0;
   var touchedAtSave = pendingTouched; pendingTouched = false;
   if(!last){ rebaselineActivity(); return 0; }
   var now = copy();

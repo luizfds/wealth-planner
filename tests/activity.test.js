@@ -1,4 +1,4 @@
-import "./_env.js";
+import { storageFixtures } from "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diffForLog, entriesFor, pruneActivity, undoEntry, whoText, MAX_CHARS, MAX_ENTRIES } from "../src/calc/activity.js";
@@ -157,12 +157,16 @@ test("a tab merge keeps the pending local activity and ignores changes from the 
     log.noteTouch();
     S.state.shared[0].amount = 650;
     assert.equal(S.persist(), true);
-    const local = localStorage.getItem(STORAGE_KEY);
-    const other = JSON.parse(local);
-    other._tabWrite = { id:"other-tab", parent:other._tabWrite.id };
-    other.shared[1].amount = 200;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(other));
-    assert.equal(S.takeOtherTabsSave(local, JSON.stringify(other)), "pending");
+    const local = storageFixtures.get(STORAGE_KEY);
+    const { _tabWrite } = JSON.parse(local);
+    // Simulate another tab advancing this synthetic household in the Node storage stub.
+    const other = JSON.stringify({
+      _tabWrite:{ id:"other-tab", parent:_tabWrite.id },
+      ...S.defaultState(),
+      shared:[{ id:"groceries",what:"Groceries",amount:650 }, { id:"power",what:"Power",amount:200 }]
+    });
+    storageFixtures.set(STORAGE_KEY, other);
+    assert.equal(S.takeOtherTabsSave(local, other), "pending");
     assert.equal(S.hasTabSaveConflict(), false, "the updated banner can start a review without a conflict flag");
     S.state.shared[1].amount = 250;
     const review = S.reviewTabChanges();
@@ -173,7 +177,7 @@ test("a tab merge keeps the pending local activity and ignores changes from the 
     const { merged } = mergeStates(review.base, JSON.parse(review.local), review.theirs, { [merge.conflicts[0].id]:"theirs" });
     assert.equal(log.saveReviewedTabMerge(review, merged), "saved");
     t.mock.timers.tick(1600);
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const saved = JSON.parse(storageFixtures.get(STORAGE_KEY));
     assert.deepEqual(saved.shared.map(row => row.amount), [650, 200]);
     assert.deepEqual(saved.activity.map(entry => [entry.by, entry.what]), [["Alex","Groceries: amount 600 → 650"]]);
   } finally {

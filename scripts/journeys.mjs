@@ -612,6 +612,12 @@ const JOURNEYS = {
     await openTodayOverview(page);
     await kept.waitFor();
     check(await list.locator("button").count() === 2,"Household figures should have exactly two rows");
+    check(!await panel.locator(".home-month.home-card, .home-week.home-card").count(),"Monthly and weekly figures have nested panels");
+    const recap = panel.locator(".wk-details");
+    check(!await recap.evaluate(el => el.open) && !await recap.locator(".wk-nav").isVisible(),"Week navigation is visible in the collapsed overview");
+    await recap.locator("summary").click();
+    check(await recap.locator(".wk-nav").isVisible(),"Expanding weekly recap lost its controls");
+    await recap.locator("summary").click();
     const value = await kept.locator("b").innerText();
     const low = await cash.locator("b").innerText();
     check(low.includes("$"),"The sample forecast is missing a balance");

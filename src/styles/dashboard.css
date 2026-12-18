@@ -662,12 +662,8 @@
 .ha-move .icon-btn[disabled]{ opacity:.3; cursor:default; }
 
 /* ---------------- Your week (v3.166.0, item 196) ---------------- */
-.home-week{ margin:0 0 12px; gap:10px; }
+.home-week{ min-width:0; }
 .home-week[hidden]{ display:none; }
-@media (min-width: 1180px){
-  .home-week{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
-  .home-week:has(.wk-details[open]){ grid-template-columns:minmax(0,1fr); }
-}
 .wk-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .wk-range{ font-weight:400; text-transform:none; letter-spacing:0; }
 .wk-nav{ display:flex; gap:2px; flex:0 0 auto; }

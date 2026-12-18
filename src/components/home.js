@@ -206,7 +206,9 @@ function homeSummaryParts(today, opts){
   var later = bills.filter(b => b.days > 7).length;
   var billRow = function(b){
     const elapsed = Math.abs(b.days);
-    const status = b.days < 0 ? elapsed + ' day' + (elapsed === 1 ? '' : 's') + ' overdue' : b.days === 0 ? 'Due today' : b.days === 1 ? 'Tomorrow' : '';
+    const when = b.days < 0 ? elapsed + ' day' + (elapsed === 1 ? '' : 's') + ' overdue' : b.days === 0 ? 'Due today' : b.days === 1 ? 'Tomorrow' : '';
+    const status = [b.paidAmount ? "Part-paid" : "", when].filter(Boolean).join(" · ");
+    const amount = b.paidAmount && !Number.isInteger(b.amount) ? fmtCurrency2.format(b.amount) : money(b.amount);
     const tone = b.days < 0 ? "bad" : b.days === 0 ? "warn" : "";
     const date = shortDate(b.due, today);
     const chip = '<b>' + Number(b.due.slice(8, 10)) + '</b><small>' + MONTHS[Number(b.due.slice(5, 7)) - 1] + '</small>';
@@ -215,7 +217,7 @@ function homeSummaryParts(today, opts){
     return '<li class="today-bill-row" data-today-bill="' + escapeAttr(billOccurrenceKey(b)) + '"><time class="home-date ' + tone + '" datetime="' +
       escapeAttr(b.due) + '"><span aria-hidden="true">' + chip + '</span><span class="visually-hidden">' + escapeAttr(date) + '</span></time>' +
       '<div class="today-bill-title"><span class="home-bill-name">' + escapeAttr(b.what) + '</span>' +
-      (status ? '<small class="' + tone + '">' + status + '</small>' : '') + '</div><b>' + money(b.amount) + '</b>' + paid + '</li>';
+      (status ? '<small class="' + tone + '">' + status + '</small>' : '') + '</div><b>' + amount + '</b>' + paid + '</li>';
   };
   var due = soon.filter(b => b.days <= 0);
   var coming = soon.filter(b => b.days > 0);

@@ -2,7 +2,7 @@
 import { renderSubscriptions } from "./subscriptions.js";
 import { state, commit } from "../state.js";
 import { monthAnchorDate, selectedMonth, sumFieldForScenario } from "../calc/ledger.js";
-import { billsForMonth, billsToConfirm, billOccurrenceKey, setBillOccurrenceDismissed } from "../calc/bills.js";
+import { billsForMonth, billsToConfirm, billOccurrenceKey, billPaymentOccurrence, setBillOccurrenceDismissed } from "../calc/bills.js";
 import { autoPaysForMonth } from "../calc/autopay.js";
 import { localDateStr, fmtCurrency0, fmtDate } from "../lib/format.js";
 import { billsCalendarHtml } from "./cashflow.js";
@@ -126,15 +126,20 @@ export function openExpenseReview(entries){
 
 // "Paid" on one bill (Today's Bills card, Money → Bills): the same panel for just that bill, with where it was paid
 export function openBillPaid(lineId, due, amount){
-  var item = budgetLineItems(currentScenario()).find(function(i){ return i.id === lineId; });
+  var items = budgetLineItems(currentScenario());
+  var item = items.find(function(i){ return i.id === lineId; });
   if(!item){ showToast("That bill's budget line isn't there any more."); return false; }
   // For a missed payment, suggest its scheduled date, as in the bulk review. For a payment due
   // today or later, suggest today. The paid date is editable in either case.
   var today = localDateStr();
+  var date = due || today;
+  var bill = billsForMonth(items, state.transactions, date.slice(0, 7), today, state).days[date]?.find(row => row.id === lineId);
+  if(!bill || bill.paid || bill.dismissed || bill.agent || bill.computed){ showToast("This bill is no longer waiting for a payment."); return false; }
   var last = state.transactions.filter(function(t){ return t.linkedExpenseId === item.id && t.account; }).sort(function(a, b){ return a.date < b.date ? 1 : -1; })[0];
   var everyday = (state.accounts || []).find(function(a){ return a && a.type === "everyday"; });
   var from = (last && last.account) || item.account || (everyday ? everyday.name : "");
-  expenseReview = { single: true, account: from, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: due || today, paidOn: due && due < today ? due : today, amount: Number(amount) || Number(item.amount) || 0 }], confirmed: null };
+  expenseReview = { single: true, account: from, bills: [{ key: 0, checked: true, id: item.id, what: item.what, due: date,
+    paidOn: date < today ? date : today, amount: bill.remaining ?? Number(amount), expected:bill.amount }], confirmed: null };
   expenseReviewOpener = document.activeElement;
   renderExpenseReviewPanel();
   return true;
@@ -157,13 +162,19 @@ export function closeExpenseReview(){
 export function confirmReviewBills(values){
   if(!expenseReview) return 0;
   var items = budgetLineItems(currentScenario());
+  const today = localDateStr(), months = new Map();
   var n = 0;
   (values || []).forEach(function(v){
     var b = expenseReview.bills.find(function(x){ return x.key === v.key; });
     var item = b && items.find(function(i){ return i.id === b.id; });
     if(!b || !item || !v.checked) return;
+    const month = b.due.slice(0, 7);
+    if(!months.has(month)) months.set(month, billsForMonth(items, state.transactions, month, today, state));
+    const latest = months.get(month).days[b.due]?.find(row => row.id === b.id);
+    if(!latest || latest.paid || latest.dismissed || latest.remaining !== b.amount) return;
     var amount = Number(v.amount);
     var t = logExpenseTransaction(item, amount > 0 ? amount : b.amount, v.date || b.due);
+    t.billOccurrence = billPaymentOccurrence({ ...b, expected:latest.amount });
     // A bill on a card is logged on the card — the line's own account may be an everyday account
     // it was paid from before it moved to the card, and the card's balance and repayment forecast
     // only see a transaction on the card. An explicit account (the single-bill sheet's "Paid from")

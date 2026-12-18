@@ -2,9 +2,39 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { occurrencesBetween, billsForMonth, billsToConfirm } from "../src/calc/bills.js";
+import { occurrencesBetween, billsForMonth, billsToConfirm, billPaymentOccurrence } from "../src/calc/bills.js";
+import { forecastInputs } from "../src/calc/dailyforecast.js";
 import { billsCalendarHtml } from "../src/components/cashflow.js";
 import { rulesPageHtml, setRuleField, ruleTest } from "../src/components/rules.js";
+
+test("part-payments leave the same remaining amount on Today, in Bills and in the account forecast", () => {
+  const due = "2026-12-20", today = "2026-12-22";
+  const accounts = [{ id:"acct", name:"Everyday", type:"everyday" }];
+  const items = [{ id:"rates", what:"Example rates", amount:480, freq:"Monthly", account:"Everyday" }];
+  const previous = { date:"2026-11-20", amount:480, linkedExpenseId:"rates", account:"Everyday" };
+  const first = { id:"part-1", date:"2026-12-21", amount:20.25, linkedExpenseId:"rates", account:"Everyday",
+    billOccurrence:{ lineId:"rates", due } };
+  const transactions = [previous, first];
+  const find = () => billsForMonth(items, transactions, "2026-12", today, { accounts }).days[due][0];
+  assert.equal(find().remaining, 459.75);
+  assert.equal(find().paid, false);
+  assert.equal(upcomingBills(items, transactions, today, 7, { accounts })[0].amount, 459.75);
+  assert.equal(billsToConfirm(items, transactions, today, { accounts })[0].amount, 459.75);
+  const st = { accounts, transactions, shared:items };
+  const events = () => forecastInputs(st, accounts[0], today, 7).events.filter(event => event.kind === "bill");
+  assert.deepEqual(events().map(event => [event.date, event.dueDate, event.amount]), [[today,due,-459.75]]);
+  const next = { ...first, id:"part-2", amount:80, billOccurrence:billPaymentOccurrence({ ...find(), due }) };
+  transactions.push(next);
+  items[0].amount = 500;
+  assert.equal(find().remaining, 379.75, "budget edits apply to future bills");
+  next.billOccurrence.settled = true;
+  assert.equal(find().paidAmount, 100.25, "settling a bill leaves the actual payments intact");
+  assert.equal(find().remaining, 0);
+  assert.deepEqual(events(), []);
+  delete next.billOccurrence.settled;
+  next.amount = 459.75;
+  assert.equal(find().paid, true, "the second payment can also cover the full remainder");
+});
 
 test("occurrences keep the anchor's day, clamped to short months", function(){
   assert.deepEqual(occurrencesBetween("2026-01-31", "Monthly", "2026-02-01", "2026-02-28"), ["2026-02-28"]);
@@ -216,7 +246,7 @@ test("the calendar: spending budgets off the days, card bills grouped under the 
   assert.match(list, /<details class="bc-card-fold"><summary>.*On the Card · 1 bill/);
   assert.doesNotMatch(list + html, /Spending budgets/);
   // MO-7: September still owes the $40.15 remainder of the short repayment.
-  assert.match(list, /Still to pay in September<\/span><b class="bc-hero-v">\$40<\/b>/);
+  assert.match(list, /Still to pay in September<\/span><b class="bc-hero-v">\$40\.15<\/b>/);
   assert.match(list, /\$690 paid so far/);
   assert.match(html, /data-bc-kind="gr"[^>]*>.*?<option value="" selected>Auto \(spending\)/);
 });

@@ -14,3 +14,5 @@
 @import url("src/styles/planning.css?v=3.449.0") layer(pages.assets);
 @import url("src/styles/utilities.css?v=3.449.0") layer(utilities);
 @import url("src/styles/phone.css?v=3.449.0") layer(phone);
+
+@import url("src/styles/app-overviews.css") layer(utilities);

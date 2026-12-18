@@ -1,14 +1,18 @@
 import { renderCashDecision } from "./cashdecision.js";
 import { scenarioTotals, currentScenario } from "../calc/engine.js";
-import { goalsOverview } from "../calc/savegoals.js";
+import { goalsOverview, goalStatus } from "../calc/savegoals.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { fieldHtml } from "../lib/field.js";
 import { fmtCurrency0, fmtPercent0, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
-import { state, commit } from "../state.js";
+import { state, commit, onStateReplaced } from "../state.js";
 import { renderCanBuy } from "./canbuy.js";
 import { renderEmergencyFund } from "./emergency.js";
 import { goalsFireHtml } from "./retirement.js";
+import { monthlyGoalScenario } from "../calc/cashdecision.js";
+import { showPage, showPlanSubpage } from "./nav.js";
+import { detailLinkHtml } from "./detail.js";
+
 
 // ---------------- Accounts → Savings goals (v3.65.0) ----------------
 export var goalOpen = {};
@@ -37,6 +41,57 @@ function goalLine(g){
   }
   if(g.missing.length) bits.push(g.missing.join(", ") + (g.missing.length === 1 ? " has" : " have") + " no balance yet.");
   return bits.join(" ");
+}
+
+let preview = null;
+onStateReplaced(() => { preview = null; });
+
+function goalPreviewHtml(g, gid){
+  if(g.tracked === false || g.missing.length || g.left <= 0 || g.pace == null) return "";
+  const additional = preview?.id === g.id ? preview.additional : null;
+  const trial = monthlyGoalScenario(g, additional, localDateStr());
+  const month = value => value ? ym(value + "-01") : "No date yet";
+  const result = trial ? '<div class="planning-result goal-whatif-result" tabindex="-1"><span>What if · Save ' + money(trial.additional) + ' more a month</span>' +
+    '<dl><div><dt>At your recorded pace</dt><dd>' + month(trial.baseline) +
+    '</dd></div><div><dt>With extra savings</dt><dd>' + month(trial.scenario) + '</dd></div></dl>' +
+    '<p>Based on ' + money(trial.pace) + ' a month in balance changes. Assumes a steady pace and no extra interest.</p></div>' : '';
+  return '<details class="goal-whatif"' + (trial ? " open" : "") + '><summary>What if we saved more?</summary>' + result +
+    '<form class="goal-whatif-form" data-goal-whatif="' + escapeAttr(g.id) + '">' +
+    fieldHtml({ id:gid + "-more", label:"Extra savings each month", type:"number", unit:"$", value:additional ?? "",
+      attrs:{ name:"additional", min:"0.01", step:"0.01", required:true, inputmode:"decimal" } }) +
+    '<button type="submit" class="btn">Compare dates</button></form>' +
+    '<button type="button" class="link-btn" data-pip-goal="' + escapeAttr(g.id) + '">Ask Pip about this goal</button></details>';
+}
+
+export async function openGoalScenario(id, additional){
+  if(!state.savingsGoals.some(goal => goal.id === id)) return;
+  preview = { id, additional };
+  if(await showPage("plan") === false) return;
+  await showPlanSubpage("goals", { replace:true });
+  renderSavingsGoals();
+  focusGoalPreview(id);
+}
+
+function focusGoalPreview(id){
+  const form = [...document.querySelectorAll("[data-goal-whatif]")].find(el => el.dataset.goalWhatif === id);
+  const target = form?.parentElement.querySelector(".goal-whatif-result");
+  target?.focus({ preventScroll:true });
+  target?.scrollIntoView({ block:"nearest" });
+}
+
+export function wireGoalScenarios(){
+  document.getElementById("savingsGoalsBody").addEventListener("submit", event => {
+    const form = event.target.closest("[data-goal-whatif]");
+    if(!form) return;
+    event.preventDefault();
+    const goal = state.savingsGoals.find(row => row.id === form.dataset.goalWhatif);
+    const additional = Number(new FormData(form).get("additional"));
+    const today = localDateStr();
+    if(!goal || !monthlyGoalScenario(goalStatus(goal, today), additional, today)) return;
+    preview = { id:goal.id, additional };
+    renderSavingsGoals();
+    focusGoalPreview(goal.id);
+  });
 }
 
 export function goalCardHtml(g, i, opts){
@@ -70,7 +125,11 @@ export function goalCardHtml(g, i, opts){
         return '<label><input type="checkbox" data-goal-acct="' + escapeAttr(a.name) + '" data-goal-index="' + i + '"' + (g.accounts.indexOf(a.name) !== -1 ? " checked" : "") + '> ' + escapeAttr(a.name) + '</label>';
       }).join("") : '<p class="ledger-note" style="margin:0">Add an account first.</p>') + '</fieldset>' +
       '<div class="sgl-edit-foot"><button type="button" class="btn btn-danger btn-sm acct-del" data-goal-del="' + i + '">Delete goal</button></div></div>' : '';
-  return '<div class="sgl' + (open ? " is-open" : "") + '">' + head + '<p class="sgl-note">' + escapeAttr(goalLine(g)) + '</p>' + edit + '</div>';
+  const links = accts.filter(account => g.accounts.includes(account.name)).map(account =>
+    detailLinkHtml("account", account.id, account.name));
+  const source = links.length ? '<div class="goal-source-links"><span>Saved in</span>' + links.join("") + '</div>' : '';
+  return '<div class="sgl' + (open ? " is-open" : "") + '">' + head + '<p class="sgl-note">' + escapeAttr(goalLine(g)) +
+    '</p>' + source + goalPreviewHtml(g, gid) + edit + '</div>';
 }
 
 export function goalsSectionHtml(today, surplusMonthly){
@@ -80,7 +139,7 @@ export function goalsSectionHtml(today, surplusMonthly){
   var cover = ov.surplusMonthly == null || !ov.neededMonthly ? '' :
     '<p class="sgl-cover ' + (ov.covered ? "ok" : "warn") + '">Your goals need <b>' + money(ov.neededMonthly) + '/mo</b> together; the plan leaves <b>' + money(ov.surplusMonthly) + '/mo</b>' +
       (ov.covered ? ' — enough.' : ' — ' + money(ov.neededMonthly - ov.surplusMonthly) + '/mo short. Push a date out, lower a target, or find it in the budget.') + '</p>';
-  return cover + '<div class="sgl-list">' + ov.goals.map(function(g, i){ return goalCardHtml(g, i); }).join("") + '</div>' +
+  return '<div class="sgl-list">' + ov.goals.map(function(g, i){ return goalCardHtml(g, i); }).join("") + '</div>' + cover +
     '<div class="ledger-footer"><button type="button" class="btn btn-sm btn-ghost" data-goal-add>+ Add goal</button></div>';
 }
 

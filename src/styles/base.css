@@ -618,7 +618,7 @@ body.help-hidden :is(h2, h3, h4):has(> .help-btn-heading.help-open) ~ .help{ dis
 .app-dialog-fields{ display:flex; flex-direction:column; gap:12px; min-width:0; }
 .app-dialog-field{ display:flex; flex-direction:column; gap:5px; font-size:var(--fs-md); }
 /* #254: a dialog's fields are on the shared skin (.field-control, set in lib/dialogs.js). */
-.app-dialog-field input{ width:100%; }
+.app-dialog-field :is(input,select){ width:100%; min-width:0; }
 .app-dialog-error{ color:var(--bad-ink); font-size:var(--fs-sm); }
 .app-dialog-actions{ display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:16px; }
 .app-dialog-actions .btn{ white-space:normal; }

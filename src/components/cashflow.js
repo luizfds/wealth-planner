@@ -320,17 +320,18 @@ export function billsCalendarHtml(data, ym, today, opts){
   var head = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(function(n){ return '<div class="bc-head">' + n + '</div>'; }).join("");
   var all = [];
   Object.keys(data.days).sort().forEach(function(k){ data.days[k].forEach(function(b){ all.push(b); }); });
-  // `pay`: a bill paid from your own account, not yet logged — "Paid" logs it, pre-filled (Today's Bills card has it too).
+  // `pay`: a bill paid from your own account, available to review.
   // `extra`: any further action button HTML for the row (MO-11/MO-12).
   function row(date, name, sub, st, amount, pay, extra){
     return '<li class="' + st + '"><span class="bc-list-date">' + short(date) + '</span><span class="bc-list-name">' + name + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
       '<span class="bc-list-state">' + (st === "paid" ? "paid ✓" : st === "dismissed" ? "dismissed" : st === "part-paid" ? "part-paid" : st === "overdue" ? "not logged" : date === today ? "today" : "due") + '</span><b>' + fmtCurrency0.format(amount) + '</b>' +
-      (pay && st !== "paid" ? '<button type="button" class="bc-list-paid" data-bill-paid="' + escapeAttr(pay.id) + '" data-bill-due="' + escapeAttr(date) + '" data-bill-amount="' + escapeAttr(String(amount)) + '" aria-label="Log ' + escapeAttr(pay.what) + ' as paid">Paid</button>' : '') +
+      (pay && st !== "paid" && st !== "dismissed" ? '<button type="button" class="bc-list-paid" data-review-bill="' +
+        escapeAttr(pay.id + ":" + date) + '" aria-label="Review ' + escapeAttr(pay.what) + '">Review</button>' : '') +
       // MO-29: an overdue occurrence can be dismissed here, not only from the Catch-up panel
       // the bell opens — same key (line id + due date) the calendar already dismisses on.
       (pay && st === "overdue" ? '<button type="button" class="bc-list-dismiss" data-bill-dismiss="' + escapeAttr(pay.id + ":" + date) + '" aria-label="Dismiss ' + escapeAttr(pay.what) + ' for ' + escapeAttr(date) + '">Dismiss</button>' : '') + (extra || '') + '</li>';
   }
-  // A computed mortgage is a bank debit: it shows on its day, but with no Paid button — there
+  // A computed mortgage is a bank debit: it shows on its day, but with no Review button — there
   // is no transaction to log against a computed line (T-4).
   var direct = all.filter(function(b){ return !b.card && !b.agent; }).map(function(b){ return { date: b.date, html: row(b.date, escapeAttr(b.what), b.computed ? "Taken by the bank" : "", st(b), b.amount, b.id && !b.computed ? b : null) }; })
     .concat(pays.map(function(p){
@@ -426,7 +427,7 @@ export function billsCalendarHtml(data, ym, today, opts){
   var legend = '<ul class="bc-key" aria-label="Key"><li><i class="bc-key-due"></i>due</li><li><i class="bc-key-paid"></i>paid</li><li><i class="bc-key-overdue"></i>not logged yet</li><li><i class="bc-key-card"></i>card payment</li>' +
     (onCard.length ? '<li><i class="bc-key-oncard"></i>charged to a card</li>' : '') + (autos.length ? '<li><i class="bc-key-auto"></i>automatic</li>' : '') + '</ul>';
   var body = view === "calendar"
-    ? '<div class="bc-grid" role="group" aria-label="Bills in ' + mon + '">' + head + cells.join("") + '</div>' + legend + '<p class="ledger-note" style="margin:6px 0 0">Switch to List for each bill\'s amount and a Paid button.</p>'
+    ? '<div class="bc-grid" role="group" aria-label="Bills in ' + mon + '">' + head + cells.join("") + '</div>' + legend + '<p class="ledger-note" style="margin:6px 0 0">Switch to List to see each bill\'s amount and review unpaid bills.</p>'
     : list;
   // MO-8: a card with charges but no repayment day has no repayment row and nothing scheduled
   // to pay it — say so plainly, with the way to fix it, instead of a $0 hero and a fold that

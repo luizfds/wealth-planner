@@ -1,4 +1,4 @@
-import { state, genId } from "../state.js";
+import { state, commit, genId } from "../state.js";
 import { appendHistorySnapshot } from "./ledger.js";
 import { localDateStr } from "../lib/format.js";
 import { linkedName, link, accountFor } from "./accountlinks.js";
@@ -269,6 +269,34 @@ export function setAccountBalance(account, value, dateStr){
   else if(src.kind === "offset"){ r.offsetBalance = v; if(!Array.isArray(r.offsetHistory)) r.offsetHistory = []; appendHistorySnapshot(r.offsetHistory, v, dateStr); }
   else { r.balance = v; if(!Array.isArray(r.balanceHistory)) r.balanceHistory = []; appendHistorySnapshot(r.balanceHistory, v, dateStr); }
   return true;
+}
+
+export function saveCashAccountBalance(account, value, date){
+  const link = account.link;
+  const source = resolveLink(link);
+  const offset = account.type === "offset";
+  const record = source?.record;
+  const fields = offset ? ["offsetBalance", "offsetHistory"] : ["amount", "history"];
+  const snapshot = record && fields.map(key => structuredClone(record[key]));
+  const assetCount = state.assets.length;
+  const hadLink = Object.hasOwn(account, "link");
+  if(!setAccountBalance(account, value, date)) return false;
+
+  let saved = true;
+  commit(["accounts", offset ? "properties" : "assets"], { rollback(){
+    saved = false;
+    if(record){
+      fields.forEach((key, index) => {
+        if(snapshot[index] === undefined) delete record[key];
+        else record[key] = snapshot[index];
+      });
+    }else{
+      state.assets.splice(assetCount);
+      if(hadLink) account.link = link;
+      else delete account.link;
+    }
+  } });
+  return saved;
 }
 
 // Every balance the household has, whether or not an account is attached to it — so the Accounts

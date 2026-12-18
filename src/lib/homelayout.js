@@ -11,26 +11,17 @@
 var KEY = "wealthPlanner.homeLayout";
 
 export var HOME_CARDS = [
-  { key: "glance", label: "Net worth (the card at the top)", group: "strip" },
-  { key: "standing", label: "Where you stand (left this month, cash low point, runway, rates)", group: "strip" },
-  { key: "lowbal", label: "Balance ahead (when an account nears its buffer)", group: "strip" },
+  { key: "verdict", label: "Cash through payday", group: "strip" },
+  { key: "lowbal", label: "Account cash warning", group: "strip" },
   // Needs you is the bills due this week and the to-dos in one card (it was "Bills — next 2 weeks" and "To do").
   { key: "needs", label: "Needs you — bills, automatic payments and to-dos", group: "cards" },
-  { key: "month", label: "This month", group: "cards" },
-  { key: "nw", label: "Net worth — where to start (until something is entered)", group: "cards" },
-  { key: "goals", label: "Goals (under the cards)", group: "strip" },
+  { key: "coming", label: "Coming up — scheduled bills", group: "cards" },
+  { key: "month", label: "This month", group: "strip" },
   { key: "yearreview", label: "Year in review (once a year has finished)", group: "strip" },
   { key: "week", label: "Your week (expandable recap)", group: "strip" },
-  // These three sit outside the card grid, so they can be hidden, not moved — but until they
-  // were listed here at all, Arrange couldn't hide them.
+  // These tools can be hidden from Today.
   { key: "payday", label: "Payday plan", group: "strip" },
-  { key: "purchase-check", label: "Purchase check", group: "strip" },
-  { key: "planning", label: "Planning suggestions", group: "strip" },
-  { key: "savings", label: "Planned monthly surplus", group: "figures" },
-  { key: "projected", label: "Projected net worth", group: "figures" },
-  { key: "fi", label: "Financial independence", group: "figures" },
-  { key: "tax", label: "Tax estimate (between tax seasons)", group: "figures" },
-  { key: "scenarios", label: "Scenarios", group: "figures" }
+  { key: "purchase-check", label: "Purchase check", group: "strip" }
 ];
 // Panels from other pages that can come onto Home (they were Insights' — the follow-up review put each on the page
 // it's about), by the id of the element their renderer fills.
@@ -77,6 +68,7 @@ export function normaliseLayout(l){
 export function moveCard(l, key, dir){
   l = normaliseLayout(l);
   var group = (HOME_CARDS.find(function(c){ return c.key === key; }) || {}).group;
+  if(group !== "cards") return l;
   var same = l.order.filter(function(k){ return (HOME_CARDS.find(function(c){ return c.key === k; }) || {}).group === group; });
   var i = same.indexOf(key), j = i + dir;
   if(i === -1 || j < 0 || j >= same.length) return l;
@@ -89,11 +81,9 @@ export function moveCard(l, key, dir){
 export function applyHomeLayout(){
   if(typeof document === "undefined") return;
   var l = loadHomeLayout();
-  [document.querySelector("#homeSummary .home-grid"), document.getElementById("dashboardStats")].forEach(function(box){
-    if(!box) return;
+  document.querySelectorAll("#homeDaily .home-grid").forEach(function(box){
     // Only when the order differs, and focus put back after: re-appending a card takes it out of the page for a moment,
-    // which drops focus from anything inside it — after every redraw of Home, an open "Compare monthly trade-offs"
-    // summary lost focus to the page body (#266).
+    // which drops focus from anything inside it.
     var cards = l.order.map(function(k){ return box.querySelector(':scope > [data-home-card="' + k + '"]'); }).filter(Boolean);
     var now = Array.prototype.filter.call(box.children, function(el){ return cards.indexOf(el) !== -1; });
     if(now.every(function(el, i){ return el === cards[i]; })) return;
@@ -130,8 +120,7 @@ export function homeArrangeHtml(){
         '<button type="button" class="icon-btn" data-ha-move="' + k + '" data-ha-dir="1" aria-label="Move ' + c.label + ' down"' + (i === keys.length - 1 ? ' disabled' : '') + '>↓</button></span></li>';
     }).join("") + (group === "cards" ? strip() : "") + '</ul>';
   };
-  // The week card and the goals strip sit above and under the cards whatever their order: they can
-  // be hidden, not moved.
+  // Overview cards and tools can be hidden.
   var strip = function(){
     return HOME_CARDS.filter(function(c){ return c.group === "strip"; }).map(function(c){
       return '<li class="ha-row"><label class="pref-check"><input type="checkbox" data-ha-show="' + c.key + '"' + (l.hidden[c.key] ? '' : ' checked') + '> ' + c.label + '</label></li>';
@@ -139,7 +128,7 @@ export function homeArrangeHtml(){
   };
   return '<div class="review-backdrop" data-ha-backdrop><div class="review-panel ha-panel" role="dialog" aria-modal="true" aria-label="Arrange Home">' +
     '<div class="review-head"><h4>Arrange Home</h4><button type="button" class="icon-btn" data-ha-close aria-label="Close">✕</button></div>' +
-    section("cards", "Cards") + section("figures", "Figures") +
+    section("cards", "Daily cards") +
     '<h5 class="ha-title">From other pages</h5><ul class="ha-list">' + INSIGHT_PANELS.map(function(p){
       return '<li class="ha-row"><label class="pref-check"><input type="checkbox" data-ha-pin="' + p.id + '"' + (l.pinned.indexOf(p.id) !== -1 ? ' checked' : '') + '> ' + p.label + '</label></li>';
     }).join("") + '</ul>' +

@@ -1,3 +1,4 @@
+import { wireNetWorthFigures } from "./components/networth.js";
 import { wirePurchaseCheck } from "./components/purchasecheck.js";
 import { wirePaydayPlan } from "./components/paydayplan.js";
 import { wireFolds } from "./lib/folds.js";
@@ -35,13 +36,14 @@ import { wireAssets, wireAssetPersonSheet, wireFxRate, wirePrices, wireMarket, w
 import { wireProperties, wirePropertyExtras } from "./components/propertieswiring.js";
 import { wireBuying, wireSettlement } from "./components/buyingwiring.js";
 import { wireOverrides, wireCashflowSheets, wireBillsCalendar, wireForecast, wireAutoPay } from "./components/cashflowwiring.js";
+import { wireBillPaymentReview } from "./components/billpayment.js";
 import { wireImportChooser } from "./components/importchooserwiring.js";
 import { wireSearch } from "./components/searchwiring.js";
 import { watchSearchBlurOnScroll } from "./lib/formfocus.js";
 import { wireSpending, wireReviewQueue, wireReceipts } from "./components/spendingwiring.js";
 import { wireTrips } from "./components/tripswiring.js";
 import { wireAccounts, wireGoals } from "./components/accountswiring.js";
-import { renderGoalsTab } from "./components/savegoals.js";
+import { renderGoalsTab, wireGoalScenarios } from "./components/savegoals.js";
 import { wirePayslip, wireImports, pickUpSharedFiles } from "./components/importwiring.js";
 import { wireReceiptInbox } from "./components/receiptinboxwiring.js";
 import { wireSettings, wireActivity, wireErrorLog, renderSettingsTab } from "./components/settingswiring.js";
@@ -200,6 +202,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   document.addEventListener("input", renderGlobalMetrics);
   wireBenchmarks();
   wireBillsCalendar();
+  wireBillPaymentReview();
   wirePropertyExtras();
   wireProjectionCsv();
   wireFxRate();
@@ -231,6 +234,8 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireTidy();
   wireBudgetSplit();
   wireMoneyQuestions();
+  wireGoalScenarios();
+  wireNetWorthFigures();
   wireReceiptInbox();
   wireAdjust();
   wireTrades();

@@ -136,7 +136,7 @@ export function renderPurchaseCheck(){
       '<label class="field">Payment date<input class="field-control" name="date" type="date" min="' + today + '" max="' +
         addDays(today, PURCHASE_CHECK_DAYS) + '" value="' + esc(fields.date) + '" required></label>' +
       '<label class="field">Pay from<select class="field-control" name="accountId" required><option value="">Choose an account</option>' + options + '</select></label>' +
-      '<button type="submit" class="btn btn-sm btn-primary">Check purchase</button></div></form>' +
+      '<button type="submit" class="btn btn-sm">Check purchase</button></div></form>' +
       (result ? summaryHtml(draft, result) : '')) + '</details>';
 }
 
@@ -147,6 +147,7 @@ export async function openPurchaseCheck(source){
   savedId = "";
   await showPage("dashboard");
   showDashboardSubpage("overview", { replace:true });
+  document.getElementById("homePlanningDetails").open = true;
   renderPurchaseCheck();
   const details = document.querySelector("#purchaseCheck details");
   details?.scrollIntoView({ block:"center" });

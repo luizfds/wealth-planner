@@ -5,7 +5,7 @@ import { pipConversationReply, readPipCommand } from "../calc/pipcommands.js";
 import { currentScenario } from "../calc/engine.js";
 import { householdYearBasis, periodsOf, resolveSharedAmount, selectedMonth, selectedYearWindow, yearStartOf } from "../calc/ledger.js";
 import { incomeTargets } from "../calc/received.js";
-import { localDateStr } from "../lib/format.js";
+import { localDateStr, fmtCurrency0, fmtCurrency2 } from "../lib/format.js";
 import { createPipModel, interpretPipQuestion, isDeviceLossError, pipModelAvailability } from "../lib/pipmodel.js";
 import { clearPipConversation, loadPipConversation, pipConversationFingerprint, savePipConversation } from "../lib/pipconversation.js";
 import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
@@ -15,8 +15,13 @@ import { showExpensesSubpage, showPage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
 import { wirePipCommandMenu } from "./pipcommandmenu.js";
+import { paydayPipReply } from "./todayverdict.js";
+import { openDetail } from "./searchwiring.js";
+import { openGoalScenario } from "./savegoals.js";
+import { goalStatus } from "../calc/savegoals.js";
+import { monthlyGoalScenario } from "../calc/cashdecision.js";
 
-const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check" };
+const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -55,6 +60,8 @@ const limitLabel = {
 };
 
 function openSource(source){
+  if(source.kind === "cashAccount") return openDetail("account",source.id);
+  if(source.kind === "goalScenario") return openGoalScenario(source.id, source.additional);
   if(source.kind === "purchase") return openPurchaseCheck(source);
   if(source.kind === "transactions"){
     return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
@@ -80,7 +87,26 @@ function newConversation(){
   return { household:state, scenario:currentScenario(), messages:[], context:null, budgetContext:null, clarification:null, lastSource:null };
 }
 
-function openMoneyQuestions(opener){
+function goalReply(question, today, goalId){
+  const match = question.match(/^(?:what if (?:we|i) |if (?:we|i) )(?:saved?|put away)\s+\$?([\d,]+(?:\.\d{1,2})?)\s+(?:more|extra)\s+(?:a month|per month|each month|monthly)\??$/i);
+  if(!match) return null;
+  const goals = state.savingsGoals.filter(goal => !goalId || goal.id === goalId)
+    .map(goal => goalStatus(goal, today)).filter(goal => goal.tracked && !goal.missing.length && goal.left > 0);
+  if(goals.length !== 1) return { title:"Choose a savings goal",
+    detail:"Open a specific goal in Plan and use Ask Pip about this goal to compare its dates." };
+  const goal = goals[0];
+  const trial = monthlyGoalScenario(goal, Number(match[1].replaceAll(",","")), today);
+  if(!trial) return { title:goal.name, detail:"I need a positive monthly amount and enough balance history to compare dates." };
+  const month = value => value ? new Intl.DateTimeFormat("en-AU",{ month:"long", year:"numeric", timeZone:"UTC" })
+    .format(new Date(value + "-01T00:00:00Z")) : "No date at this pace";
+  const money = n => (Number.isInteger(n) ? fmtCurrency0 : fmtCurrency2).format(n);
+  return { title:goal.name, detail:trial.scenario ? "At that pace, the goal could be ready in " + month(trial.scenario) + "." :
+    "At that pace, the goal still has no projected date.",
+    rows:[{ label:"At your recorded pace", value:month(trial.baseline) }, { label:"Extra each month", value:money(trial.additional) }],
+    source:{ kind:"goalScenario", id:goal.id, additional:trial.additional } };
+}
+
+export function openMoneyQuestions(opener, context = {}){
   if(overlayOpen() || document.querySelector("dialog[open]")) return;
   const dialog = document.createElement("dialog");
   dialog.className = "app-dialog money-questions";
@@ -240,15 +266,17 @@ function openMoneyQuestions(opener){
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
-    const purchase = !slash && !conversational ? purchaseCheckReply(question,today) : null;
-    const budget = !slash && !conversational && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
-    const builtIn = conversational || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
+    const contextual = !slash && !conversational ? paydayPipReply(question,today) || goalReply(question,today,context.goalId) : null;
+    const purchase = !slash && !conversational && !contextual ? purchaseCheckReply(question,today) : null;
+    const budget = !slash && !conversational && !contextual && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
+    const builtIn = conversational || contextual || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
     const card = addExchange(question);
     input.value = "";
 
     let followAnswer = true;
     let answerMethod = conversational ? "Built-in reply" : interpreted ? "Local intent classifier" : "Built-in parser", answerDetail;
+    if(contextual) answerMethod = "Built-in planner calculation";
     if(purchase) answerMethod = "Built-in cash forecast";
     if(budget) answerMethod = "Built-in budget calculation";
     if(!slash && answer.canInterpret && model){
@@ -378,14 +406,20 @@ function openMoneyQuestions(opener){
     dialog.close();
     dialog.remove();
     if(nextSource) openSource(nextSource);
-    else opener.focus({preventScroll:true});
+    else if(opener.isConnected) opener.focus({preventScroll:true});
   });
   dialog.showModal();
   log.scrollTop = log.scrollHeight;
   dialog.querySelector("[data-money-question-close]").focus();
+  if(context.goalId) input.placeholder = "What if we saved more each month?";
+  if(context.initialQuestion) ask(context.initialQuestion);
 }
 
 export function wireMoneyQuestions(){
   const opener = document.getElementById("askPipBtn");
   opener.addEventListener("click",()=>openMoneyQuestions(opener));
+  document.getElementById("savingsGoalsBody").addEventListener("click", event => {
+    const button = event.target.closest("[data-pip-goal]");
+    if(button) openMoneyQuestions(button, { goalId:button.dataset.pipGoal });
+  });
 }

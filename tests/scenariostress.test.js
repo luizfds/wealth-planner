@@ -351,7 +351,7 @@ test("wide scenario comparisons expose keyboard-focusable horizontal scrolling a
   assert.match(html, /<th scope="row"><button type="button" class="link-btn" data-edit-scenario="Buy">Buy<\/button><\/th>/);
   assert.match(html, /<summary>Compare monthly trade-offs<\/summary>/);
   // #266: the outcomes link to their assumptions — each scenario's page (above) and Projections.
-  assert.match(html, /data-dashboard-jump="projections"/);
+  assert.match(html, /data-go="plan\/projections"/);
 });
 
 test("comparison data-quality notes flag negative cash flow and contradictory inputs", async () => {

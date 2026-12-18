@@ -60,14 +60,27 @@ function shownPeriodView(){
   return {page:page, sub:tab && tab.getAttribute('data-expenses-sub')};
 }
 export function periodButtonHtml(today, view){
+  const inOverview = view?.page === "dashboard" && view.sub === "overview";
   return '<span class="period-btn-label">' + escapeAttr(periodHeaderLabel(today, view)) + '</span> ' +
-    (isPeriodToday() ? '' : '<span class="period-btn-flag">not today</span>') +
+    (isPeriodToday() || inOverview ? '' : '<span class="period-btn-flag">not today</span>') +
     '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 }
 export function renderPeriodButton(){
   var btn = typeof document !== "undefined" && document.getElementById("periodBtn");
   if(!btn) return;
   var view = shownPeriodView();
+  const wrap = btn.closest(".period-wrap");
+  const metrics = document.getElementById("globalMetrics");
+  const todaySlot = document.getElementById("todayPeriod");
+  const onToday = view.page === "dashboard" && view.sub === "overview";
+  const target = onToday ? todaySlot : metrics?.parentElement;
+  // Move the same control so its selection, wiring and accessible relationship travel with it.
+  if(wrap && target && wrap.parentElement !== target){
+    const menu = wrap.querySelector("#periodMenu");
+    if(menu) menu.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    target.insertBefore(wrap, onToday ? null : metrics);
+  }
   btn.innerHTML = periodButtonHtml(undefined, view);
   btn.classList.toggle("is-past", !isPeriodToday());
   btn.setAttribute("aria-label", "Period: " + periodHeaderLabel(undefined, view) + (isPeriodToday() ? " (today)" : " not today") + ". Change");

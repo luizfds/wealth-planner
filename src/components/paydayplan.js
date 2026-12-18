@@ -91,7 +91,7 @@ function actionsHtml(showEdit, saved){
   if(showEdit) return '<div class="planning-actions"><button class="btn btn-sm btn-primary" type="submit">Save plan</button>' +
     '<button class="btn btn-sm btn-ghost" type="button" data-payday-action="close">Cancel</button></div>';
   if(saved?.status === "done") return "";
-  return '<div class="planning-actions"><button class="btn btn-sm btn-primary" type="button" data-payday-action="review">Review plan</button>' +
+  return '<div class="planning-actions"><button class="btn btn-sm" type="button" data-payday-action="review">Review plan</button>' +
     (saved?.status === "saved" ? (saved.amount > 0 ? '<button class="btn btn-sm btn-ghost" type="button" data-payday-action="done">Mark done</button>' : '') :
       '<button class="btn btn-sm btn-ghost" type="button" data-payday-action="later">Later</button>') + '</div>';
 }

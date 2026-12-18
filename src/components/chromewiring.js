@@ -161,7 +161,8 @@ function setPeriodMenuOpen(open){
   periodBtn.setAttribute("aria-expanded", open ? "true" : "false");
   if(open){
     renderPeriodMenu();
-    periodMenu.style.top = window.innerWidth <= 600 ? Math.round(periodBtn.getBoundingClientRect().bottom + 8) + "px" : "";
+    periodMenu.style.top = window.innerWidth <= 600 && !periodBtn.closest("#todayPeriod")
+      ? Math.round(periodBtn.getBoundingClientRect().bottom + 8) + "px" : "";
     var first = periodMenu.querySelector(".period-chip.active, .seg-option.active");
     if(first) first.focus();
   }
@@ -567,6 +568,9 @@ export function wirePeriod(){
   periodBtn = document.getElementById("periodBtn");
   periodMenu = document.getElementById("periodMenu");
   periodBtn.addEventListener("click", function(){ setPeriodMenuOpen(periodMenu.hidden); });
+  document.getElementById("homePlanningDetails").addEventListener("toggle", function(e){
+    if(!e.currentTarget.open && periodBtn.closest("#todayPeriod")) setPeriodMenuOpen(false);
+  });
   periodMenu.addEventListener("click", function(e){
     var b = e.target.closest("button");
     if(!b || b.disabled) return;

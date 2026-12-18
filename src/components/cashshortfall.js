@@ -54,6 +54,12 @@ function fundingForm(gap,comparison){
     '<button class="btn btn-sm btn-ghost" type="button" data-shortfall-action="dismiss">Dismiss</button></div></form>';
 }
 
+function fundingDetails(gap, comparison){
+  return '<details class="today-funding-details"><summary>Transfer options</summary>' + fundingForm(gap, comparison) +
+    (comparison.choices.length ? '' : '<div class="planning-actions"><button class="btn btn-sm btn-ghost" type="button" data-shortfall-action="dismiss">Dismiss</button></div>') +
+    '</details>';
+}
+
 export function cashShortfallCardHtml(today){
   const { gap,saved,comparison,review } = shortfallModel(today);
   if(!gap && !saved) return "";
@@ -68,11 +74,10 @@ export function cashShortfallCardHtml(today){
     const reminder = '<p><strong>' + (review ? 'Saved reminder' : 'Reminder saved') + '</strong> · ' + esc(money(saved.amount)) +
       (source && destination ? ' from ' + esc(source) + ' to ' + esc(destination) : '') + ' ' + esc(when(saved.due,today)) + '.</p>';
     return title + reminder + (review ? '<p class="shortfall-warning">' + esc(reviewText(review)) + '</p>' + gapText +
-      (gap ? fundingForm(gap,comparison) : '') : '<p class="planning-note">Make the transfer and log it in Transactions.</p>') +
+      (gap ? fundingDetails(gap,comparison) : '') : '<p class="planning-note">Make the transfer and log it in Transactions.</p>') +
       '<div class="planning-actions"><button class="btn btn-sm btn-ghost" type="button" data-shortfall-action="clear">Clear reminder</button></div></section>';
   }
-  return title + gapText + fundingForm(gap,comparison) + (!comparison.choices.length ?
-    '<div class="planning-actions"><button class="btn btn-sm btn-ghost" type="button" data-shortfall-action="dismiss">Dismiss</button></div>' : '') + '</section>';
+  return title + gapText + fundingDetails(gap,comparison) + '</section>';
 }
 
 export function wireCashShortfall(refresh){

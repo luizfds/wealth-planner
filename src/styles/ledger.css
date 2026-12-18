@@ -1798,7 +1798,7 @@
   .bh-grid{ display:grid; grid-template-columns: minmax(0,1fr); gap:12px; }
   .bh-col{ display:flex; flex-direction:column; gap:12px; min-width:0; }
   @media (min-width: 1024px){ .bh-grid{ grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); align-items:start; } }
-  .bh-hero, .bh-sec, .bh-in{ background: var(--paper-raised); border:1px solid var(--border); border-radius: var(--card-radius); padding:16px; }
+  .bh-hero, .bh-sec{ background: var(--paper-raised); border:1px solid var(--border); border-radius: var(--card-radius); padding:16px; }
   .bh-hero{ display:flex; flex-direction:column; gap:8px; padding:0 0 16px; overflow:hidden; }
   /* November 2026: the answer on a band in the page's tab colour; white text is 5:1 or better on both ends. */
   .bh-band{ display:flex; flex-direction:column; gap:8px; padding:16px; color:#fff;
@@ -1892,8 +1892,6 @@
   .bh-review-more > summary{ cursor:pointer; }
   .bh-review-item > summary:focus-visible, .bh-review-more > summary:focus-visible{ outline:2px solid var(--tab-ink); outline-offset:2px; border-radius:var(--inner-radius); }
   .bh-review-footer{ padding-block:3px; }
-  .receipt-inbox-entry{ display:flex; justify-content:flex-end; margin-top:-4px; }
-  .receipt-inbox-entry button{ min-height:44px; }
   .receipt-review .receipt-review-name{ overflow-wrap:anywhere; color:var(--ink-soft); }
   .receipt-review-actions{ display:flex; gap:8px; flex-wrap:wrap; margin-block:8px; }
   .receipt-review-actions button, .receipt-review-fields button{ min-height:44px; }
@@ -1909,13 +1907,6 @@
   .receipt-review-target[aria-pressed="true"]{ border-color:var(--tab-ink); background:var(--tab-wash); }
   .receipt-review-target:focus-visible{ outline:none; box-shadow:inset var(--focus-ring); }
   #budgetSplitCard, #historyBudgetCard, #trimCard, #budgetLines, #allSuggestions{ scroll-margin-top:96px; }
-  .bh-due{ list-style:none; margin:0; padding:0; }
-  .bh-due li{ display:grid; grid-template-columns: 76px minmax(0,1fr) auto; gap:10px; align-items:center; min-height:40px; border-bottom:1px solid var(--paper-sunken); }
-  .bh-due li:last-child{ border-bottom:0; }
-  .bh-due-day{ font-size:var(--fs-xs); color: var(--ink-soft); }
-  .bh-due-what{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .bh-due-what small{ font-size:var(--fs-xs); color: var(--ink-soft); }
-  .bh-due b{ font-family: var(--font-num); font-weight:600; }
   .bh-pots{ display:grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap:8px; }
   .bh-pot{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-height:72px; padding:10px; border-radius: var(--inner-radius); border:1px solid var(--border); background: var(--paper); font: inherit; color: var(--ink); text-align:left; cursor:pointer; min-width:0; }
   .bh-pot:focus-visible{ outline:none; box-shadow: var(--focus-ring); }
@@ -1924,12 +1915,6 @@
   .bh-pot b.over{ color: var(--bad-ink); }
   .bh-pot small{ font-size:var(--fs-xs); color: var(--ink-soft); }
   .bh-pot .bh-pot-repayments, .dt-pot .dt-pot-repayments{ color:var(--good-ink); font-weight:600; }
-  .bh-in{ display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; font: inherit; color: var(--ink); text-align:left; cursor:pointer; }
-  .bh-in:focus-visible{ outline:none; box-shadow: var(--focus-ring); }
-  .bh-in > span:first-child{ display:flex; flex-direction:column; gap:2px; }
-  .bh-in small{ font-size:var(--fs-xs); color: var(--ink-soft); font-weight:400; }
-  .bh-in b{ font-family: var(--font-num); font-weight:600; }
-  .bh-in-go{ font-weight:600; color: var(--brass-strong); white-space:nowrap; }
   .bh-tools-head{ margin-top: 8px; }
   /* The Lines list: which lines show, and their order (components/expenses-lines.js lineView) */
   .bl-bar{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin: 4px 0 12px; }

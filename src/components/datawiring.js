@@ -39,7 +39,7 @@ import { THEME_KEY, THEME_MODES, applyTheme, getThemePref } from "../lib/theme.j
 // calc/demo.js. Pay and rent received are added once recalc has made the take-home rows.
 function buildDemoState(pipTrial = false){
   var today = localDateStr();
-  setState(migrateState(demoHousehold(today,{ pipTrial })));
+  setState(migrateState(demoHousehold(today,{ pipTrial, billReviewTrial:!pipTrial })));
   recalcComputedItems();
   demoReceipts(state, today, incomeTargets());
 }

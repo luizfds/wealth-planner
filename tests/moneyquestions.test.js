@@ -834,11 +834,11 @@ test("Pip reports card spending since the last repayment from the ledger",()=>{
   const opts = { household, lines:household.shared, categories, today, baseMonth:"2026-12" };
   const card = household.accounts.find(account=>account.name==="Credit Card");
   assert.deepEqual(cardSpendingSinceRepayment(card,household,today),
-    {card:"Credit Card",repayment:{date:"2026-12-05",amount:2252.73},from:"2026-12-06",to:"2026-12-06",spent:230,count:1});
+    {card:"Credit Card",repayment:{date:"2026-12-05",amount:2646.45},from:"2026-12-06",to:"2026-12-06",spent:230,count:1});
   // Spending since the repayment, with the repayment and the source link.
   const since = answerPipQuestion("How much have I spent on the credit card since I paid it?",opts).answer;
   assert.equal(since.title,"$230.00 spent on Credit Card since 5 Dec 2026");
-  assert.deepEqual(since.rows,[{label:"Last repayment · 5 Dec 2026",value:"$2,252.73"}]);
+  assert.deepEqual(since.rows,[{label:"Last repayment · 5 Dec 2026",value:"$2,646.45"}]);
   assert.deepEqual(since.source,{kind:"transactions",direction:"out",account:"Credit Card",from:"2026-12-06",to:"2026-12-06"});
   assert.equal(answerPipQuestion("How much did I spend on the credit card since the last repayment?",opts).answer.title,
     "$230.00 spent on Credit Card since 5 Dec 2026");
@@ -847,7 +847,7 @@ test("Pip reports card spending since the last repayment from the ledger",()=>{
   const owe = answerPipQuestion("How much do I owe on the credit card?",opts).answer;
   assert.equal(owe.title,"$230.00 spent on Credit Card since 5 Dec 2026");
   assert.match(owe.detail,/I don’t have a starting balance or statement for Credit Card, so I can’t say what you owe/);
-  assert.match(owe.detail,/You paid \$2,252\.73 on 5 Dec 2026/);
+  assert.match(owe.detail,/You paid \$2,646\.45 on 5 Dec 2026/);
   // The balance question uses the same ledger fallback: no recorded balance,
   // so it says so and shows what the card has spent since the repayment —
   // labelled as spending since repayment, never as a balance.

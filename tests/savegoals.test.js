@@ -84,7 +84,7 @@ test("an open goal's editor labels its own fields, describes its help, and escap
     try {
       var html = goalsSectionHtml("2026-10-01", 1000);
       assert.ok(!/<img/.test(html), "a goal's name went into the editor unescaped");
-      var ids = [...html.matchAll(/<label class="field-label" for="([^"]+)">([^<]+)/g)].map(m => m[1] + "=" + m[2]);
+      var ids = [...html.matchAll(/<label class="field-label" for="([^"]+)">([^<]+)/g)].filter(m => /-(name|target|by)$/.test(m[1])).map(m => m[1] + "=" + m[2]);
       assert.equal(ids.length, 6, "three labelled fields per open goal: " + ids.join(", "));
       assert.equal(new Set(ids.map(x => x.split("=")[0])).size, 6, "two goals' fields share an id");
       for(const m of html.matchAll(/for="([^"]+)"/g)) assert.ok(html.includes('id="' + m[1] + '"'), "a label points at no control: " + m[1]);

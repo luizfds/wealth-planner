@@ -59,7 +59,7 @@ function goToPlace(page, extra, opts){
 // ---------------- Detail pages (v3.128.0) ----------------
 export function openDetail(kind, id, opts){
   detailTarget.kind = kind; detailTarget.id = id;
-  showPage("detail", { replace: !!(opts && opts.replace) });
+  return showPage("detail", { replace: !!(opts && opts.replace) });
 }
 
 function leaveSearch(){

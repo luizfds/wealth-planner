@@ -8,11 +8,14 @@ import { state } from "../state.js";
 import { accountForecast, forecastWarnings } from "../calc/dailyforecast.js";
 import { cashSourceLinkHtml } from "./dashboard.js";
 import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
-import { fmtCurrency0, localDateStr, fmtDate } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { renderLineChart, dateAxisFormat } from "../lib/charts.js";
 
 function money(n){ return (n < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(Number(n) || 0)); }
+function preciseMoney(n){
+  return (n < 0 ? "−" : "") + (Number.isInteger(n) ? fmtCurrency0 : fmtCurrency2).format(Math.abs(n));
+}
 // The low-balance forecast reads the whole budget, not just the shared lines: home-block
 // rent and investment-property lines are money out of the account too, and the shortfall card
 // on the same page already counts them (T-1). Built per call — the lines change with edits.
@@ -59,9 +62,17 @@ export function lowBalanceCardHtml(today){
   var w;
   try { w = forecastWarnings(state, today, fullOpts()); } catch(e){ w = []; }
   if(!w.length) return "";
-  return '<div class="home-lowbal" data-home-card="lowbal" role="status"><span class="home-k">Balance ahead</span><ul class="home-list">' + w.map(function(x){
-    var f = x.forecast;
-    return '<li><button type="button" class="home-todo-btn warn" data-detail="account" data-detail-id="' + escapeAttr(x.account.id) + '">' + escapeAttr(x.account.name) + (f.below.date === today ? ' is under ' + money(Number(x.account.buffer)) + ' now' : ' dips under ' + money(Number(x.account.buffer)) + ' on ' + escapeAttr(fmtDate(f.below.date))) +
-      ' — lowest ' + money(f.lowest.balance) + ' on ' + escapeAttr(fmtDate(f.lowest.date)) + ' <span aria-hidden="true">›</span></button></li>';
-  }).join("") + '</ul></div>';
+  w.sort((a, b) => a.forecast.below.date.localeCompare(b.forecast.below.date));
+  return '<section class="home-card home-lowbal" data-home-card="lowbal" aria-labelledby="homeCashWarningTitle">' +
+    '<div class="home-card-heading"><h2 class="home-k" id="homeCashWarningTitle">Account cash warning</h2><small>Next 90 days</small></div>' +
+    '<ul class="home-list">' + w.map(function({ account, forecast }){
+      const { date, balance } = forecast.below;
+      const when = date === today ? "Today" : fmtDate(date);
+      return '<li><button type="button" class="home-lowbal-row" data-home-account-forecast="' + escapeAttr(account.id) + '">' +
+        '<strong class="home-lowbal-account">' + escapeAttr(account.name) + '</strong>' +
+        '<span class="home-lowbal-detail"><time datetime="' + escapeAttr(date) + '">' + escapeAttr(when) + '</time> · <b class="' +
+        (balance < 0 ? 'low-negative' : 'low-buffer') + '">' + preciseMoney(balance) +
+        '</b> projected · ' + preciseMoney(Number(account.buffer)) + ' buffer</span>' +
+        '<span class="home-lowbal-action">View forecast</span></button></li>';
+    }).join("") + '</ul></section>';
 }

@@ -20,7 +20,6 @@ import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { escapeAttr } from "../lib/html.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { showToast } from "../lib/toast.js";
-import { showDashboardSubpage } from "./nav.js";
 
 const ui = { source: "", amount: "", start: "", days: 365, review: "" };
 const esc = escapeAttr;
@@ -378,8 +377,8 @@ function offsetFollowupHtml(id, decision, data, transfers, today){
 }
 
 export function renderPlanningSuggestions(){
-  const home = document.getElementById("planningToday"), insights = document.getElementById("planningInsights");
-  if(!home || !insights) return;
+  const insights = document.getElementById("planningInsights");
+  if(!insights) return;
   const today = localDateStr();
   const decisions = settings().decisions;
   const data = offsetPlanningModel(today);
@@ -387,26 +386,18 @@ export function renderPlanningSuggestions(){
   const offsetPlans = Object.entries(decisions).filter(([, d]) => d?.status === "confirmed" && d.plan);
   const matches = matchOffsetTransfers(state, offsetPlans.map(([id, decision]) => [id, decision.plan]), today);
   const offsetCards = offsetPlans.map(([id, decision]) => offsetFollowupHtml(id, decision, data, matches.get(id), today));
-  const todayOffset = offsetCards.findLast(card => card.needsReview) || offsetCards.at(-1);
-  const render = (items, detailed) => items.map(s => '<article class="planning-suggestion"><h3>' + esc(s.title) + '</h3><p>' +
+  const render = items => items.map(s => '<article class="planning-suggestion"><h3>' + esc(s.title) + '</h3><p>' +
     esc(s.detail) + '</p><div class="planning-actions"><button class="btn btn-sm btn-ghost" data-go="' + esc(s.go) + '"' +
     (s.plan ? ' data-offset-review="' + esc(s.id) + '"' : '') +
     (s.mortgageLoan ? ' data-mortgage-loan="' + esc(s.mortgageLoan) + '" data-go-record="mortgageRateTitle"' : '') +
     (s.whatIfId ? ' data-review-saved-cash-what-if="' + esc(s.whatIfId) + '" data-go-record="cashStressTitle"' : '') +
     '>' + (s.whatIfId ? "Review what-if" : s.plan ? "Review or adjust" : s.mortgageLoan ? "Review mortgage rate" : "Review details") + '</button>' +
-    (detailed ? (s.mortgageLoan ? "" : '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>') +
-      '<button class="btn btn-sm btn-ghost" data-planning-dismiss="' + esc(s.id) + '">Dismiss</button>' : '') + '</div></article>').join("");
+    (s.mortgageLoan ? "" : '<button class="btn btn-sm" data-planning-confirm="' + esc(s.id) + '">Confirm</button>') +
+    '<button class="btn btn-sm btn-ghost" data-planning-dismiss="' + esc(s.id) + '">Dismiss</button></div></article>').join("");
   const followups = Object.values(decisions).filter(d => d?.status === "confirmed" && !d.plan);
-  const goals = (state.savingsGoals || []).filter(goal => goal.contributionFollowup);
-  const pendingGoals = goals.filter(goal => !goal.contributionFollowup.doneOn).length;
-  const goalLink = goals.length ? '<article class="planning-suggestion"><h3>Goal contribution follow-ups</h3><p>' +
-    (pendingGoals ? pendingGoals + (pendingGoals === 1 ? ' contribution to review.' : ' contributions to review.') : 'All saved contributions marked done.') +
-    '</p><button type="button" class="btn btn-sm btn-ghost" data-go="plan/goals" data-go-record="goalContributions">Review goal contributions</button></article>' : "";
-  home.innerHTML = suggestions.length || offsetCards.length || goalLink ? '<section class="planning-panel" data-home-card="planning"><h2 class="section-title">Planning suggestions</h2>' +
-    render(suggestions.slice(0, 3), false) + (todayOffset?.html || "") + goalLink + '<button class="btn btn-sm btn-ghost" data-dashboard-sub="insights">Manage suggestions</button></section>' : "";
   insights.innerHTML = '<section class="planning-panel"><h2 class="section-title">Planning suggestions</h2><p class="planning-note">Checked ' +
     esc(fmtDate(today, { year: true })) + ' using your recorded balances, bills and plans.</p>' +
-    (suggestions.length ? render(suggestions, true) : '<p>No new suggestions right now.</p>') +
+    (suggestions.length ? render(suggestions) : '<p>No new suggestions right now.</p>') +
     (offsetCards.length ? '<h3>Offset follow-ups</h3>' + offsetCards.map(card => card.html).join("") : "") +
     (followups.length ? '<h3>Saved follow-ups</h3><ul>' + followups.map(d => '<li><strong>' + esc(d.title) + '</strong> ' + esc(d.detail) + '</li>').join("") + '</ul>' : '') +
     '</section>';
@@ -476,11 +467,6 @@ export function wireOffsetPlanner(){
 
 export function wirePlanningSuggestions(){
   function handle(event){
-    // "Manage suggestions" opens the full list in Insights. It used to be a dead button: the
-    // only listener for [data-dashboard-sub] lives on .today-more, which does not contain
-    // #planningToday, so this panel's copy never reached it.
-    const sub = event.target.closest("[data-dashboard-sub]");
-    if(sub){ showDashboardSubpage(sub.getAttribute("data-dashboard-sub")); return; }
     const revisit = event.target.closest("[data-offset-revisit]");
     if(revisit){
       const id = revisit.dataset.offsetRevisit;
@@ -549,6 +535,5 @@ export function wirePlanningSuggestions(){
     };
     updateOffsetPlanning({ decisions: { ...settings().decisions, [id]: decision } });
   }
-  document.getElementById("planningToday")?.addEventListener("click", handle);
   document.getElementById("planningInsights")?.addEventListener("click", handle);
 }

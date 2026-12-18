@@ -196,15 +196,14 @@ for (const [scheme, width] of PASSES) {
             if(h < 43.5 || wd < 43.5) small.push((t.className && typeof t.className === "string" ? t.tagName.toLowerCase() + "." + t.className.trim().split(/\s+/)[0] : t.tagName.toLowerCase()) + " " + Math.round(wd) + "×" + Math.round(h));
           }));
         }
-        // #304: nothing floats over the figures on a desktop (the page's action is the header's button), and a
-        // phone has one round button no bigger than 56px — not a labelled pill with a second button above it.
+        // Each viewport has one named Add control, in the header or as a compact floating button on a phone.
         const fw = document.getElementById("quickFabWrap"), fr = fw ? fw.getBoundingClientRect() : { width: 0, height: 0 };
         const hb = document.getElementById("headerAddBtn"), hr = hb ? hb.getBoundingClientRect() : { width: 0 };
         let fab = "";
         if(document.body.getAttribute("data-current-page") !== "scenario"){
           if(w >= 881 && (fr.width || !hr.width)) fab = fr.width ? "a floating button shows on a desktop" : "the header has no action button";
-          if(w < 881 && (fr.width > 57 || fr.height > 57 || !fr.width || hr.width)) fab = "the floating button is " + Math.round(fr.width) + "×" + Math.round(fr.height) + " (one 56px circle expected)";
-          if(!fab && !((w >= 881 ? hb : document.getElementById("quickFab")).getAttribute("aria-label") || "").trim()) fab = "the page's action button has no name";
+          if(w < 881 && (fr.width > 57 || fr.height > 57 || Boolean(fr.width) === Boolean(hr.width))) fab = "expected one Add button in the header or as a floating circle";
+          if(!fab && !((hr.width ? hb : document.getElementById("quickFab")).getAttribute("aria-label") || "").trim()) fab = "the page's action button has no name";
         }
         // #255: one primary button per view (the header's counts; a phone's round button is the same action
         // and doesn't), and every view has its "About this page".
@@ -525,10 +524,12 @@ if(!SHOTS && EXTRAS){
         const controls = [...pageEl.querySelectorAll('button, a[href], input:not([type=hidden]), select, summary, textarea')]
           .filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0 && !e.closest("#showMoreHere")).length;
         const more = document.getElementById("showMoreHere");
-        const offered = !!more && !more.hidden && more.parentElement === pageEl;
+        const todayOverview = pageEl.querySelector('#dashboardSub-overview:not([hidden]) #homePlanningDetails');
+        const offered = !!more && !more.hidden && (more.parentElement === pageEl || more.parentElement === todayOverview);
         let after = null;
         // The picker re-measures in the next frame (lib/sectionpicker.js); two frames, then read.
         if(offered){
+          if(more.parentElement === todayOverview) todayOverview.querySelector(':scope > summary').click();
           more.querySelector("[data-show-more]").click();
           await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await new Promise(r => setTimeout(r, 50));
           after = [...pageEl.querySelectorAll('[data-level="advanced"]')].filter(e => !e.parentElement.closest("[hidden]") && !vis(e)).length; }

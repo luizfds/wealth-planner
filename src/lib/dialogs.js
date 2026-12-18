@@ -35,9 +35,17 @@ function question(message, options){
       var wrap = document.createElement("label");
       wrap.className = "app-dialog-field";
       var span = document.createElement("span"); span.textContent = label;
-      var el = document.createElement("input");
-      el.id = id; el.className = "field-control"; el.type = o.password ? "password" : "text";
-      el.autocomplete = o.password ? (o.repeat ? "new-password" : "current-password") : "off";
+      var el = document.createElement(o.selectOptions ? "select" : "input");
+      el.id = id; el.className = "field-control";
+      if(o.selectOptions){
+        span.id = id + "Label";
+        el.setAttribute("aria-labelledby", span.id);
+        o.selectOptions.forEach(function(option){ el.add(new Option(option.label, option.value)); });
+      }else{
+        el.type = o.password ? "password" : "text";
+        el.autocomplete = o.password ? (o.repeat ? "new-password" : "current-password") : "off";
+        if(o.inputMode && !o.password) el.inputMode = o.inputMode;
+      }
       el.setAttribute("aria-describedby", "appDialogMessage appDialogError");
       wrap.append(span, el); d.querySelector(".app-dialog-fields").appendChild(wrap);
       return el;
@@ -45,6 +53,11 @@ function question(message, options){
     if(o.input){
       input = field(o.label || (o.password ? "Passphrase" : "Name"), "appDialogInput");
       input.value = o.value || "";
+      if(o.selectOptions) input.addEventListener("change", function(){
+        if(error.hidden || (o.validate && o.validate(input.value))) return;
+        error.hidden = true;
+        input.removeAttribute("aria-invalid");
+      });
       if(o.repeat) repeat = field("Confirm " + (o.label || "passphrase").toLowerCase(), "appDialogRepeat");
       if(o.password){
         var reveal = document.createElement("button");
@@ -73,7 +86,7 @@ function question(message, options){
       e.stopImmediatePropagation();
       if(e.key === "Escape"){ e.preventDefault(); close(); }
       if(e.key === "Tab"){
-        var stops = Array.from(d.querySelectorAll("button,input")).filter(function(el){ return !el.disabled; });
+        var stops = Array.from(d.querySelectorAll("button,input,select")).filter(function(el){ return !el.disabled; });
         var first = stops[0], last = stops[stops.length - 1];
         if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
         else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
@@ -117,7 +130,7 @@ function question(message, options){
       answer = v; close();
     });
     document.addEventListener("keydown", keys, true);
-    showFormDialog(d, input, d.querySelector("[data-dialog-cancel]"), { select: !o.password });
+    showFormDialog(d, input, d.querySelector("[data-dialog-cancel]"), { select: !o.password && !o.selectOptions });
   });
 }
 
@@ -126,5 +139,8 @@ export function confirmDialog(message, options){
 }
 export function textDialog(message, value, options){
   return question(message, Object.assign({}, options, { input: true, value: value || "" }));
+}
+export function selectDialog(message, choices, value, options){
+  return question(message, { ...options, input: true, selectOptions: choices, value });
 }
 export function choiceDialog(message, options){ return question(message, options); }

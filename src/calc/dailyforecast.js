@@ -145,6 +145,7 @@ export function forecastInputs(st, account, today, days, opts){
   }
   // Bills from the calendar, month by month across the window.
   var billCount = 0;
+  let firstUnassignedBillId;
   const unassignedCards = [], unassignedBills = [];
   const appendCard = (payment, date, payer) => {
     if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === payer)) unassignedCards.push(payment.card);
@@ -164,7 +165,10 @@ export function forecastInputs(st, account, today, days, opts){
       if(d < today || (d === today && !opts.commitmentsDueToday) || d > end) return;
       m.days[d].forEach(function(b){
         if(b.paid || b.card || b.agent) return;
-        if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === b.account)) unassignedBills.push(b.what);
+        if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === b.account)){
+          if(!unassignedBills.length) firstUnassignedBillId = b.id;
+          unassignedBills.push(b.what);
+        }
         if(b.account !== name) return;
         events.push({ date: d, amount: -b.amount, what: b.what, kind: "bill", id: b.id, includeToday:!!opts.commitmentsDueToday }); billCount++;
       });
@@ -193,7 +197,7 @@ export function forecastInputs(st, account, today, days, opts){
     spent += Number(t.amount) || 0;
   });
   return { start: start, events: events, spendDaily: r2(Math.max(0, spent) / 90), buffer: account.buffer, payFound: payFound,
-    billCount: billCount + autoPays.length, unpricedPurchaseBills, unassignedCards, unassignedBills };
+    billCount: billCount + autoPays.length, unpricedPurchaseBills, unassignedCards, unassignedBills, firstUnassignedBillId };
 }
 
 export function accountForecast(st, account, today, days, opts){

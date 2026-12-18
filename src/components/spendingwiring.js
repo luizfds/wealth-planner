@@ -372,8 +372,9 @@ function openTxReview(button){
   if(txReview.open) return;
   var range = button.dataset.txrFrom ? { start: button.dataset.txrFrom, end: button.dataset.txrTo } : null;
   var fromBudget = !!button.closest("#budgetSplitBody");
-  var fallback = range ? '#monthReviewBody [aria-current="step"]' : fromBudget ? "#moneyReviewInbox" : "#quickLogBtn";
-  Object.assign(txReview, { open: true, range: range, mode: "card", choice: null, kept: 0 });
+  const fromToday = !!button.closest("#homeSummary");
+  var fallback = fromToday ? "#homeNeedsHeading" : range ? '#monthReviewBody [aria-current="step"]' : fromBudget ? "#moneyReviewInbox" : "#quickLogBtn";
+  Object.assign(txReview, { open: true, range: range, mode: "card", choice: null, kept: 0, fromToday });
   renderTxReview();
   pushActiveOverlay(function(){
     txReview.open = false; txReview.range = null; renderTxReview();
@@ -383,16 +384,42 @@ function openTxReview(button){
   }, false, document.getElementById("txReviewRoot"));
 }
 function txrCurrent(){ return toReview(state.transactions, txReview.range)[0]; }
-function finishTxReview(n, touched){
-  txReview.kept += n;
+function saveTxReview(rows, change, saveRule = false){
+  const before = rows.map(row => [row, { ...row }]);
+  const ruleList = state.importRules;
+  const rules = saveRule ? structuredClone(ruleList) : null;
+  const n = change();
+  if(!n){ finishTxReview(0); return false; }
+  let saved = true;
+  commit(saveRule ? ["transactions", "importRules"] : ["transactions"], { rollback:() => {
+    saved = false;
+    for(const [row, previous] of before){
+      for(const key of ["reviewed", "linkedExpenseId", "category"]){
+        if(Object.hasOwn(previous, key)) row[key] = previous[key];
+        else delete row[key];
+      }
+    }
+    if(rules) ruleList.splice(0, ruleList.length, ...rules);
+  } });
+  if(saved) finishTxReview(n);
+  return saved;
+}
+function finishTxReview(n){
   txReview.mode = "card"; txReview.choice = null;
-  if(n) commit(touched);
+  txReview.kept += n;
+  if(n && txReview.fromToday && !txrCurrent()){
+    const count = txReview.kept;
+    requestCloseActiveOverlay().then(closed => {
+      if(closed) showToast(count + (count === 1 ? " transaction reviewed" : " transactions reviewed"));
+    });
+    return;
+  }
   renderTxReview();
 }
 function txrKeep(){
   var t = txrCurrent();
   if(!t || txReview.mode !== "card") return;
-  keepTransaction(t); finishTxReview(1, ["transactions"]);
+  saveTxReview([t], () => { keepTransaction(t); return 1; });
 }
 function txrChange(){
   var t = txrCurrent();
@@ -816,9 +843,9 @@ export function wireReviewQueue(){
     if(e.target.closest("[data-txr-change]")){ txrChange(); return; }
     if(e.target.closest("[data-txr-back]")){ txReview.mode = "card"; renderTxReview(); return; }
     if(e.target.closest("[data-txr-keepall]")){
-      var n = keepAll(state.transactions, txReview.range);
-      finishTxReview(n, ["transactions"]);
-      if(n) showToast("Kept " + n + " as filed");
+      const queue = toReview(state.transactions, txReview.range);
+      const saved = saveTxReview(queue, () => keepAll(state.transactions, txReview.range));
+      if(saved && !txReview.fromToday) showToast("Kept " + queue.length + " as filed");
       return;
     }
     if(e.target.closest("[data-txr-save]")){
@@ -828,18 +855,22 @@ export function wireReviewQueue(){
       txReview.choice = { linkedExpenseId: line || null, category: line ? "" : cat };
       // Something to file it to, and a shop to learn: ask whether it's always so. Otherwise just file it.
       if((line || cat) && ruleOfferFor(t)){ txReview.mode = "rule"; renderTxReview(); return; }
-      refileTransaction(t, txReview.choice); finishTxReview(1, ["transactions"]); return;
+      saveTxReview([t], () => { refileTransaction(t, txReview.choice); return 1; });
+      return;
     }
     var rule = e.target.closest("[data-txr-rule]");
     if(rule){
       var cur = txrCurrent();
       if(!cur || cur.id !== txReview.editingId){ finishTxReview(0); return; }
-      refileTransaction(cur, txReview.choice);
-      if(rule.getAttribute("data-txr-rule") === "always"){
-        var also = applyRuleFromReview(state.importRules, state.transactions, cur, txReview.choice, function(){ return genId("rule"); }, txReview.range);
-        finishTxReview(also + 1, ["transactions", "importRules"]);
-        showToast("Rule saved" + (also ? " · " + also + " more filed the same way" : ""));
-      } else finishTxReview(1, ["transactions"]);
+      const always = rule.getAttribute("data-txr-rule") === "always";
+      const rows = always ? toReview(state.transactions, txReview.range) : [cur];
+      let also = 0;
+      const saved = saveTxReview(rows, () => {
+        refileTransaction(cur, txReview.choice);
+        if(always) also = applyRuleFromReview(state.importRules, state.transactions, cur, txReview.choice, () => genId("rule"), txReview.range);
+        return also + 1;
+      }, always);
+      if(saved && always && (!txReview.fromToday || txrCurrent())) showToast("Rule saved" + (also ? " · " + also + " more filed the same way" : ""));
     }
   });
   document.addEventListener("keydown", function(e){

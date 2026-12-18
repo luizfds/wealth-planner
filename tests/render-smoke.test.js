@@ -1096,7 +1096,7 @@ test("Home → Review: a first-time intro, then one step at a time with progress
   } finally { Object.assign(state, keep); }
 });
 
-test("Home summary: net worth, the month, bills and to-dos", async function(){
+test("Today separates upcoming bills and other tasks from the urgent queue", async function(){
   const { homeSummaryHtml, upcomingBills } = await import("../src/components/home.js");
   var keep = { netWorthLog: state.netWorthLog, transactions: state.transactions, lastBackupDate: state.lastBackupDate, monthReviews: state.monthReviews, income: state.income, incomeLog: state.incomeLog };
   try {
@@ -1107,38 +1107,26 @@ test("Home summary: net worth, the month, bills and to-dos", async function(){
     var bills = upcomingBills(items, state.transactions, "2026-10-14", 14);
     assert.deepEqual(bills.map(function(b){ return b.what + "@" + b.due; }), ["Phone@2026-10-20"]);
     var html = homeSummaryHtml("2026-10-14", { netWorth: 105000, items: items, todos: [{ id: "review:2026-09", title: "Review September 2026", page: "dashboard", sub: "review", severity: "warn" }] });
-    // Net worth is the glance's hero, a way to Accounts; the card that said it again under it went (the owner).
-    assert.match(html, /class="home-glance-tile is-hero" data-home-go="networth">[\s\S]*?<b>\$105,000<\/b>/);
-    assert.doesNotMatch(html, /data-home-card="nw"/);
-    // Net worth is the page's one hero, with its line; the app assessment (November 2026): each figure once, so the
-    // three tiles that said again what a card below says (the month, the next bill, Needs you's count) are gone.
-    assert.match(html, /class="home-glance-tile is-hero" data-home-go="networth"><svg class="home-glance-spark"[^>]*aria-hidden="true"/);
-    assert.match(html, /<span class="home-glance-chip">▲ \$5,000 since 1 Aug<\/span>/);
-    assert.equal((html.match(/class="home-glance-tile/g) || []).length, 1, "the glance is net worth alone");
-    assert.doesNotMatch(html, /data-glance-go="(month|needs)"/);
-    // The month card says how it's going against the plan; what's left is Where you stand's, not said again here.
-    assert.doesNotMatch(html, /Left from received/);
+    assert.doesNotMatch(html, /data-home-card="(nw|glance|standing|goals)"/);
     assert.match(html, /data-home-card="month"><span class="home-k">[^<]+ <small class="home-k-sub">\d+ transactions? logged<\/small><\/span>/);
-    assert.match(html, /<div class="home-top">[\s\S]*data-home-card="glance"[\s\S]*<\/div>/);
     assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), /\b\d{4}-\d{2}-\d{2}\b/);
-    assert.match(html, /Phone<\/span><em class="">20 Oct<\/em><b>\$80<\/b>/);
+    assert.match(html, /Phone<\/span><\/div><b>\$80<\/b>/);
     // Today leads with pictures: each bar says in words what it draws; each bill has a date chip.
     assert.match(html, /class="home-meter-track" role="img" aria-label="Spent \$\d[\d,]* of \$80 planned, \d+%(; \d+% of the month gone)?"/);
     assert.match(html, /aria-label="Received \$0 of \$0 planned"/);
-    assert.match(html, /<span class="home-date " aria-hidden="true"><b>20<\/b><small>Oct<\/small><\/span>/);
-    // "Paid": log the bill from where it's listed, pre-filled.
-    assert.match(html, /data-bill-paid="e1" data-bill-due="2026-10-20" data-bill-amount="80" aria-label="Log Phone as paid">Paid<\/button>/);
+    assert.match(html, /<time class="home-date " datetime="2026-10-20"><span aria-hidden="true"><b>20<\/b><small>Oct<\/small>/);
+    assert.match(html, /data-review-bill="e1:2026-10-20" aria-label="Review Phone">Review<\/button>/);
     // #305: a To do row carries the same attributes as the bell's, and is followed the same way.
-    assert.match(html, /class="home-todo-btn warn" data-notif-id="review:2026-09" data-notif-page="dashboard" data-notif-sub="review"><span class="att-icon att-warn" aria-hidden="true"><svg[^>]*><path d="[^"]*"\/><\/svg><\/span><span class="home-todo-title">Review September 2026<\/span>/);
+    assert.match(html, /1 other task[\s\S]*data-notif-id="review:2026-09" data-notif-page="dashboard" data-notif-sub="review"[\s\S]*Review September 2026/);
     // More than four: the first four, and a way to the rest.
     var many = [1, 2, 3, 4, 5, 6].map(function(i){ return { id: "t" + i, title: "Thing " + i, page: "accounts", severity: "info" }; });
     var html2 = homeSummaryHtml("2026-10-14", { netWorth: 105000, items: items, todos: many });
     assert.equal((html2.match(/class="home-todo-btn/g) || []).length, 4);
-    assert.match(html2, /data-open-bell>All 6 to-dos/);
+    assert.match(html2, /<summary>6 other tasks<\/summary>[\s\S]*data-open-bell>All notifications/);
   } finally { Object.assign(state, keep); }
 });
 
-test("Today gives purchase bills their own actions and counts the bills beyond the first four", async function(){
+test("Today gives overdue purchase bills priority and keeps future invoices reachable", async function(){
   const { homeSummaryHtml } = await import("../src/components/home.js");
   const { purchaseBillReminders } = await import("../src/lib/notifications.js");
   const property = {id:"home", what:"Example <Home>", purchaseBills:[
@@ -1148,21 +1136,10 @@ test("Today gives purchase bills their own actions and counts the bills beyond t
   ]};
   const todos = purchaseBillReminders({properties:[property]}, "2026-11-03");
   const html = homeSummaryHtml("2026-11-03", {items:[], todos, know:false});
-  assert.match(html, /home-needs attn-bad[^>]*><h2 class="home-k">Needs you <span class="home-count">5/);
-  assert.match(html, /Property purchase bills[\s\S]*?Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
-  assert.equal((html.match(/data-notif-action="purchasebill"/g) || []).length, 4);
-  assert.match(html, /data-open-bell>All 5 to-dos/);
-});
-
-// The follow-up review: a few percent's move in net worth drew as a spike filling the hero card. The line spans at least a fifth.
-test("Today's net worth line doesn't stretch a small move to the card's full height", async function(){
-  const { sparkHtml } = await import("../src/components/home.js");
-  const ys = function(html){ return (html.match(/class="line" d="([^"]+)"/)[1].match(/,(\d+(?:\.\d+)?)/g) || []).map(function(v){ return Number(v.slice(1)); }); };
-  var small = ys(sparkHtml([{ value: 100000 }, { value: 106500 }, { value: 100500 }]));
-  assert.ok(Math.max.apply(null, small) - Math.min.apply(null, small) < 25, "a 6.5% blip stays a small bump: " + small.join());
-  var big = ys(sparkHtml([{ value: 100000 }, { value: 150000 }]));
-  assert.ok(Math.max.apply(null, big) - Math.min.apply(null, big) > 60, "a real change still fills the card");
-  assert.ok(sparkHtml([{ value: 0 }, { value: 0 }]).includes("<svg"), "a flat zero line still draws");
+  assert.match(html, /Needs you <span class="home-count needs-urgent">2/);
+  assert.match(html, /Conveyancing · Example &lt;Home&gt;[\s\S]*?Overdue since .*\$1,200 remaining[\s\S]*?Log payment[\s\S]*?Title searches[\s\S]*?Confirm invoice/);
+  assert.equal((html.match(/data-notif-action="purchasebill"/g) || []).length, 5);
+  assert.match(html, /<summary>3 other tasks<\/summary>[\s\S]*Valuation fee 6/);
 });
 
 // The follow-up review (November 2026), on a real household: a purchase's money in the week's recap, a pot's spending
@@ -1184,13 +1161,14 @@ test("Today: the week leaves out property money, the month says what pots paid, 
     assert.equal(w.spent, 100, "the deposit is not the week's spending");
     var html = homeSummaryHtml("2026-10-14", { netWorth: 1, items: items, todos: [{ id: "budget:over", title: "Over budget this month", page: "expenses", sub: "budget", severity: "bad" }], know: false });
     assert.match(html, /<p class="home-note home-pots">Plus \$40 paid from set-aside pots/);
-    assert.match(html, /class="home-card home-needs" data-home-card="needs">/, "a red to-do marks itself, not the card");
+    assert.match(html, /class="home-card home-needs" data-home-card="needs" aria-labelledby="homeNeedsHeading">/, "a red to-do marks itself, not the card");
     assert.match(html, /class="home-todo-btn bad"/);
   } finally { Object.assign(state, keep); (await import("../src/calc/ledger.js")).setPeriod(null, ""); }
 });
 
-test("Home summary for an empty household: the month and net worth say what's missing, not $0 (#309)", async function(){
+test("Today and Accounts offer a next step for an empty household (#309)", async function(){
   const { homeSummaryHtml } = await import("../src/components/home.js");
+  const { netWorthPageHtml } = await import("../src/components/networth.js");
   var keys = ["netWorthLog", "transactions", "income", "incomeLog", "monthReviews", "assets", "properties", "debts", "shared", "home"];
   var keep = {}; keys.forEach(function(k){ keep[k] = state[k]; });
   try {
@@ -1198,12 +1176,12 @@ test("Home summary for an empty household: the month and net worth say what's mi
     state.assets = []; state.properties = []; state.debts = []; state.shared = [];
     var html = homeSummaryHtml("2026-10-14", { netWorth: 0, items: [], todos: [] });
     assert.match(html, /home-month is-empty[\s\S]*Nothing planned or logged yet[\s\S]*data-go="expenses\/income">Go to Income →/);
-    assert.match(html, /home-nw is-empty[\s\S]*Nothing you own or owe is entered yet[\s\S]*data-go="networth">Go to Accounts →/);
+    assert.doesNotMatch(html, /data-home-card="nw"/);
     assert.doesNotMatch(html, /\$0\b/, "no $0 figures for a household with nothing in it");
     assert.doesNotMatch(html, /undefined|NaN/);
-    // Something owned: the card is the figure again.
+    assert.match(netWorthPageHtml(), /Add an account balance, a holding or a property.*Go to Bank accounts/);
     state.assets = [{ id: "a1", what: "Bank One savings", category: "Cash", amount: 500 }];
-    assert.match(homeSummaryHtml("2026-10-14", { netWorth: 500, items: [], todos: [] }), /data-home-go="networth">[\s\S]*?<b>\$500<\/b>/);
+    assert.match(netWorthPageHtml(), /<h2 id="nwOverviewTitle">Net worth<\/h2><b>\$500<\/b>/);
   } finally { Object.assign(state, keep); }
 });
 
@@ -1686,7 +1664,7 @@ test("net worth page: cash goes to its bank account, other groups link to detail
     const h = netWorthPageHtml();
     assert.match(h, /nw-group/); assert.match(h, /data-go="accounts" data-go-record="[^"]+">Savings/); assert.match(h, /data-detail="debt"/);
     state.assets = []; state.debts = [];
-    assert.match(netWorthPageHtml(), /Nothing here yet/);
+    assert.match(netWorthPageHtml(), /Add an account balance, a holding or a property/);
   } finally { state.assets = keep.a; state.properties = keep.p; state.debts = keep.d; }
 });
 
@@ -1706,7 +1684,8 @@ test("each net worth card ends with what its page holds; Cash and Debts add rows
     state.assets.push({ id: "a2", what: "Cash at home", category: "Cash", amount: 300 });
     state.properties = [{ id: "p1", what: "1 Example St", kind: "IP", value: 600000, loans: [{ id: "l1", what: "Loan", balance: 400000, offsetBalance: 10000 }] }];
     h = netWorthPageHtml();
-    assert.match(h, /data-go="accounts" data-go-record="acct-card-x1">Everyday/);
+    assert.match(h, /data-detail="account" data-detail-id="x1">Bank One/);
+    assert.match(h, /data-record-balance="x1"[^>]*aria-label="Update balance for Bank One"/);
     assert.match(h, /data-go="accounts" data-go-record="cash-card-asset:a2">Cash at home/);
     assert.match(h, /data-go="accounts" data-go-record="cash-card-offset:l1">Loan offset/);
     assert.match(h, /data-go="properties">Property loans/);
@@ -2182,11 +2161,18 @@ test("the review queue: one card, keep and change, then the rule question (item 
     txReview.mode = "rule"; txReview.choice = { linkedExpenseId: null, category: "Eating out" };
     assert.match(txReviewHtml(), /Always file <b>/);
     assert.match(reviewBannerHtml(), /1<\/b> new transaction to review/);
+    txReview.fromToday = true; txReview.mode = "card";
+    state.transactions.push({ id: "t2", date: "2026-09-05", what: "Fern Grocer", amount: 30, reviewed: false });
+    html = txReviewHtml();
+    assert.match(html, /Category only<\/span> Eating out/);
+    assert.match(html, /5 Sep · No category/);
+    assert.match(html, /1 transaction will stay uncategorised/);
+    assert.match(html, /data-txr-keepall aria-describedby="txrBulkNote">Keep all 2 as shown/);
     state.transactions = [];
     txReview.mode = "card";
     assert.match(txReviewHtml(), /All reviewed/);
     assert.equal(reviewBannerHtml(), "");
-  } finally { state.transactions = keep; txReview.open = false; txReview.mode = "card"; txReview.choice = null; }
+  } finally { state.transactions = keep; txReview.open = false; txReview.mode = "card"; txReview.choice = null; txReview.fromToday = false; }
 });
 
 test("Budget grouped Flexible: three totals, what's left, a Roll over per category (item 194)", async function(){
@@ -2610,7 +2596,8 @@ test("automatic payments: Needs you links to confirmation and accounts handle se
     var todos = autoPayReminders(S.state, "2026-10-15");
     var html = homeSummaryHtml("2026-10-15", { todos, know: false });
     assert.match(html, /data-home-card="needs"[\s\S]*data-notif-action="autopay" data-notif-line="ap1" data-notif-due="2026-10-15"/);
-    assert.equal((html.match(/did it go through/g) || []).length, 1);
+    assert.equal((html.match(/data-notif-action="autopay"/g) || []).length, 1);
+    assert.match(html, /Loan repayment[\s\S]*\$1,850\.00 · Scheduled today[\s\S]*>Confirm<\/span>/);
     var payment = dueAutoPays(S.state, "2026-10-15")[0];
     assert.match(autoPayConfirmationHtml(payment, false), /Yes, \$1,850\.00/);
     assert.match(autoPayConfirmationHtml(payment, false), /data-ap-skip/);
@@ -3411,7 +3398,7 @@ test("Tidy up: a misfiled purchase with Move / It's right, a line's shops, an op
   }
 });
 
-test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what's due, the pots, money in; names escaped", async () => {
+test("Budget home: what's left for Lifestyle, the pace in words, the inbox, links to Bills and Income, and the pots; names escaped", async () => {
   const { budgetSplitHtml, budgetSplitUi } = await import("../src/components/budgetsplit.js");
   const split = { essential: { planned: 6800, spent: 5900 }, lifestyle: { planned: 2700, spent: 2060 }, other: { planned: 0, spent: 4000 },
     setAside: { planned: 2200, essential: 200, lifestyle: 2000 }, total: 11700, lifestyleLeft: 640 };
@@ -3419,22 +3406,25 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   const card = { id: "c1", kind: "misfiled", label: "Looks misfiled", title: "Hardware <Co>, $103, is on Pet", body: "Your other 10 visits there are on Home & garden.",
     facts: [["On", "Pet"], ["Usually", "Home & garden"]], yes: { label: "Move to Home & garden", act: {} }, no: { label: "It's right", act: {} } };
   const m = { ym: "2026-11", today: "2026-11-23", lines: 27, split, pace, inbox: [card, Object.assign({}, card, { id: "c2", title: "Second" })],
-    upcoming: [{ id: "b", what: "Rent & <co>", due: "2026-11-25", days: 2, amount: 1620 }],
-    pots: [{ line: { id: "t", what: "Trips <b>", classification: "Wants" }, pot: { monthly: 1700, balance: 4200, short: false } }, { line: { id: "c", what: "Car upkeep", classification: "Needs" }, pot: { monthly: 200, balance: -120, short: true } }],
-    moneyIn: { planned: 22000, received: 19000 } };
+    pots: [{ line: { id: "t", what: "Trips <b>", classification: "Wants" }, pot: { monthly: 1700, balance: 4200, short: false } }, { line: { id: "c", what: "Car upkeep", classification: "Needs" }, pot: { monthly: 200, balance: -120, short: true } }] };
   budgetSplitUi.inboxOpen = false;
   let h = budgetSplitHtml(m);
   assert.match(h, /Left for Lifestyle/);
   assert.match(h, /<b class="">\$640<\/b><span>≈ \$91 a day for 7 days/);
+  assert.match(h, /class="bh-spend-track" aria-hidden="true"><span style="width:76%"/);
+  assert.match(h, /<strong>\$2,060<\/strong> spent<\/span><span>\$2,700 planned/);
+  assert.match(h, /data-budget-log-spend aria-haspopup="dialog">Log spend/);
+  assert.doesNotMatch(budgetSplitHtml({ ...m, today: "2026-12-01" }), /data-budget-log-spend/);
   assert.match(h, /role="img" aria-label="Lifestyle spending this month: \$2,060 by day 23 of 30/);
   assert.match(h, /bh-pace-words good">Right on pace/);
   assert.match(h, /Also spent this month on no budget line: <b>\$4,000<\/b>/);
   assert.match(h, /data-inbox-toggle aria-expanded="false"[^>]*>.*2 to look at<\/b><small>Tidy up/);
   assert.doesNotMatch(h, /data-inbox-yes/, "the inbox opens on a tap");
-  assert.match(h, /Wed 25<\/span><span class="bh-due-what">Rent &amp; &lt;co&gt;/);
+  assert.match(h, /data-go="expenses\/bills">Bills and calendar/);
+  assert.doesNotMatch(h, /class="bh-due"/);
   assert.match(h, /Trips &lt;b&gt;<\/span><b class="">\$4,200<\/b><small>Lifestyle · \$1,700\/mo/);
   assert.match(h, /<b class="over">\$120 short<\/b>/);
-  assert.match(h, /data-go="expenses\/income"[^>]*>.*\$19,000 <small>of \$22,000 received/);
+  assert.match(h, /data-go="expenses\/income">Income received/);
   budgetSplitUi.inboxOpen = true;
   h = budgetSplitHtml(m);
   assert.match(h, /aria-expanded="true"/);
@@ -3445,7 +3435,7 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, what
   assert.match(h, /data-review-jump="allSuggestions"/);
   assert.match(budgetSplitHtml(Object.assign({}, m, { lines: 0 })), /No budget lines yet[^<]*<button[^>]*data-empty-scroll="#sharedGroups"/);
   assert.match(budgetSplitHtml(Object.assign({}, m, { pace: Object.assign({}, pace, { status: "over", diff: -300, left: -50 }) })), /At this pace, about \$300 over by the 30th/);
-  assert.match(h, /<section class="bh-hero" aria-label="This month"><div class="bh-band">/);
+  assert.match(h, /<section class="bh-hero" aria-labelledby="budgetHeadline"><div class="bh-band">/);
 
   const notices = [
     { id: "budget:2026-11", type: "budget", group: "todo", label: "Urgent", title: "Over <b> budget", detail: "Spending > plan" },
@@ -3650,7 +3640,7 @@ test("setup: an unnamed payer is You, amounts read with commas; a transfer to an
 // T-1: Today warns about the balance ahead when the rent lives in the home block — the
 // low-balance card used to read shared lines only, so it stayed silent while the account
 // went under on rent.
-test("Today: Balance ahead counts rent from the home block", async function(){
+test("Today: the account cash warning counts rent from the home block", async function(){
   const { setState, migrateState } = await import("../src/state.js");
   const { homeSummaryHtml } = await import("../src/components/home.js");
   var keep = state;
@@ -3668,7 +3658,8 @@ test("Today: Balance ahead counts rent from the home block", async function(){
     }
     var html = homeSummaryHtml("2026-12-11", { netWorth: 5000, todos: [], know: false });
     assert.match(html, /data-home-card="lowbal"/);
-    assert.match(html, /Everyday dips under \$1,000 on/);
-    assert.match(html, /lowest −\$3,060 on/);
+    assert.match(html, /Account cash warning/);
+    assert.match(html, /data-home-account-forecast="a1"[\s\S]*Everyday[\s\S]*datetime="2027-01-28"[\s\S]*\$660<\/b> projected · \$1,000 buffer/);
+    assert.doesNotMatch(html, /−\$3,060/, "the later low is shown in the account forecast");
   } finally { setState(keep); }
 });

@@ -1,3 +1,11 @@
+import { openFigureDetails } from "./figuredetails.js";
+import { billPayingAccounts, receivingAccounts, todayCashModel } from "./todayverdict.js";
+import { accountFor } from "../calc/accountlinks.js";
+import { accountTypeLabel, setRowAccount } from "../calc/accounts.js";
+import { allBudgetLines } from "./expenses-lines.js";
+import { openBillPaymentReview } from "./billpayment.js";
+import { openDetail } from "./searchwiring.js";
+import { openMoneyQuestions } from "./moneyquestionswiring.js";
 import { wirePlanningSuggestions } from "./offsetplanner.js";
 import { wireCashShortfall } from "./cashshortfall.js";
 // ---------------- Home, wired (v3.206.1, item 237) ----------------
@@ -8,11 +16,12 @@ import { wireCashShortfall } from "./cashshortfall.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { renderNotifBadge } from "./notifpanel.js";
 import { followNotification } from "./notificationactions.js";
-import { markNotificationRead } from "../lib/notifications.js";
+import { getNotifications, markNotificationRead } from "../lib/notifications.js";
 import { canReviewBankBalance, markReviewed, setBankStatement, setStatementAmount, monthLabel, monthBounds } from "../calc/monthreview.js";
 import { dismissWeekRecap } from "../calc/weekrecap.js";
 import { copyBenchmarkTemplateToClipboard } from "../lib/backup.js";
-import { localDateStr } from "../lib/format.js";
+import { fmtDate, localDateStr, parseAmountInput } from "../lib/format.js";
+import { selectDialog, textDialog } from "../lib/dialogs.js";
 import { loadHomeLayout, saveHomeLayout, moveCard, applyHomeLayout, homeArrangeHtml } from "../lib/homelayout.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { state, commit, setState } from "../state.js";
@@ -20,8 +29,7 @@ import { archiveScenario, restoreScenario, deleteArchived, archiveBlocker, resto
 import { renderBenchmarks, setBenchmarkField, applyBenchmarkPaste, addGoal, setGoalField, removeGoal, setPropertyMarketField } from "./benchmarks.js";
 import { openReceivedSheetFor } from "./cashflowwiring.js";
 import { renderHealth } from "./health.js";
-import { renderDashboardStats, savingsWhyOpen, setSavingsWhyOpen } from "./dashboard.js";
-import { renderHomeSummary, weekView } from "./home.js";
+import { keptMonthFigure, renderHomeSummary, weekView } from "./home.js";
 import { renderMonthReview, stepReviewMonth, reviewMonthShown, setReviewMonth, setReviewStep, dismissReviewIntro } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage, currentPageId } from "./nav.js";
 import { renderGoalsTab, goalOpen } from "./savegoals.js";
@@ -129,41 +137,9 @@ export function wireCards(){
     if(cardSel) chooseScenario(cardSel.getAttribute("data-scenario"));
   });
   document.getElementById("homeBody").addEventListener("click", onScenarioControlClick);
-  // Dashboard's own stats already tease the "Projected net worth" figure this links through to —
-  // Projections itself had no reachable link from Dashboard at all, and lives behind the mobile
-  // "More" tab (an occasional what-if page, not day-to-day data entry), so this is the one
-  // one-tap bridge from the page everyone actually lands on first.
-  document.getElementById("dashboardStats").addEventListener("click", function(e){
-    // #266: the scenario comparison's outcomes link to their assumptions — a scenario's own page, or Projections.
-    var edit = e.target.closest("[data-edit-scenario]");
-    if(edit){ scenarioActions.openScenarioEditor(edit.getAttribute("data-edit-scenario")); return; }
-    var jump = e.target.closest("[data-dashboard-jump]");
-    if(!jump) return;
-    var where = jump.getAttribute("data-dashboard-jump");
-    if(where === "projections"){ showPage("projections"); return; }
-    // The follow-up review: financial independence's detail is Plan → Retirement's (it was Insights'). showPage applies
-    // inside a view transition, so the scroll waits for the page to be there.
-    if(where === "retirement"){
-      showPage("plan"); showPlanSubpage("retirement", { replace: true });
-      setTimeout(function(){ var el = document.getElementById("firePanel"); if(el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 350);
-    } else if(where === "taxyear"){
-      if(jump.getAttribute("data-tax-fy")) setTaxYearSelected(jump.getAttribute("data-tax-fy"));
-      showPage("tax");
-      showTaxSubpage("returns", { replace: true });
-      renderTaxYear();
-    }
-  });
-  // Item 247: Net savings → "How it's worked out", and the breakdown's own ✕. Delegated off the Overview, which
-  // holds both the tile and the panel under it.
-  document.getElementById("dashboardSub-overview").addEventListener("click", function(e){
-    var why = e.target.closest("[data-savings-why]");
-    if(!why) return;
-    var opening = !savingsWhyOpen;
-    setSavingsWhyOpen(opening);
-    renderDashboardStats();
-    var panel = document.getElementById("savingsBreakdown");
-    if(opening && panel && !panel.hidden) panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    else if(!opening){ var b = document.querySelector("#dashboardStats [data-savings-why]"); if(b) b.focus(); }
+  document.getElementById("scenarioTradeoffsBody").addEventListener("click", function(e){
+    const edit = e.target.closest("[data-edit-scenario]");
+    if(edit) scenarioActions.openScenarioEditor(edit.getAttribute("data-edit-scenario"));
   });
   document.getElementById("homeBody").addEventListener("keydown", function(e){
     if(e.key !== "Enter" && e.key !== " ") return;
@@ -329,9 +305,114 @@ export function wireHomeArrange(){
   document.addEventListener("keydown", function(e){ if(e.key === "Escape" && homeArrangeOpen) requestCloseActiveOverlay(); });
 }
 
+function savePaydaySetup(record, field, value, touched, message){
+  const previous = record[field];
+  record[field] = value;
+  let saved = true;
+  commit([touched], { rollback(){
+    saved = false;
+    if(previous === undefined) delete record[field];
+    else record[field] = previous;
+  } });
+  if(saved){
+    document.querySelector("#homeDaily .today-verdict button")?.focus({ preventScroll:true });
+    showToast(message);
+  }
+}
+
+async function confirmPayAccount(cash, today){
+  const pay = cash.pay;
+  const before = pay.account;
+  const accounts = receivingAccounts(state.accounts);
+  const suggested = accounts.includes(cash.suggestedAccount) ? cash.suggestedAccount.id : "";
+  const options = accounts.map(account => ({
+    value:account.id, label:account.name + (account.id === suggested ? " (from your income plan)" : "")
+  }));
+  const id = await selectDialog("Choose the account that received the pay you logged on " + fmtDate(pay.date, { year:true }) + ".",
+    [{ value:"", label:"Choose an account" }, ...options], suggested, {
+      title:"Confirm receiving account", label:"Receiving account", accept:"Confirm account",
+      validate: value => value ? "" : "Choose a receiving account."
+    });
+  if(id === null) return;
+  const latest = todayCashModel(localDateStr());
+  const account = receivingAccounts(state.accounts).find(row => row.id === id);
+  if(localDateStr() !== today || latest.setup !== "account" || latest.pay !== pay || pay.account !== before || !accounts.includes(account)){
+    showToast("The pay record or account changed. Open the cash forecast again.");
+    return;
+  }
+  savePaydaySetup(pay, "account", account.name, "incomeLog", "Receiving account confirmed");
+}
+
+async function setPaydayBuffer(cash, today){
+  const account = cash.account;
+  const before = account.buffer;
+  const input = await textDialog("Enter the minimum balance you want to keep in " + account.name + ".", "", {
+    title:"Set cash buffer", label:"Minimum balance ($)", inputMode:"decimal", accept:"Save buffer",
+    validate(value){
+      const amount = parseAmountInput(value);
+      return amount == null || amount < 0 || !Number.isFinite(amount * 100) ? "Enter zero or a positive dollar amount." : "";
+    }
+  });
+  if(input === null) return;
+  const latest = todayCashModel(localDateStr());
+  if(localDateStr() !== today || latest.setup !== "buffer" || latest.pay !== cash.pay ||
+    latest.account !== account || !Object.is(account.buffer, before)){
+    showToast("The pay record or buffer changed. Open the cash forecast again.");
+    return;
+  }
+  savePaydaySetup(account, "buffer", Math.round(parseAmountInput(input) * 100) / 100, "accounts", "Cash buffer saved");
+}
+
+async function confirmBillPayer(line, today){
+  const before = { account:line.account, accountId:line.accountId };
+  const accounts = billPayingAccounts(state.accounts);
+  const current = accountFor(line, "account", state);
+  const options = accounts.map(account => ({ value:account.id, label:account.name + " (" + accountTypeLabel(account.type) + ")" }));
+  const id = await selectDialog("Choose how you pay " + (line.what || "this bill") + ". This updates the cash forecast.",
+    [{ value:"", label:"Choose an account" }, ...options], accounts.includes(current) ? current.id : "", {
+      title:"Check paying account", label:"Paying account", accept:"Save paying account",
+      details:before.account && !current ? ["Previously set to " + before.account + ", which is no longer available."] : [],
+      validate: value => value ? "" : "Choose a paying account."
+    });
+  if(id === null) return;
+  const latest = todayCashModel(localDateStr());
+  const match = allBudgetLines().find(row => row.item === line);
+  const account = billPayingAccounts(state.accounts).find(row => row.id === id);
+  if(localDateStr() !== today || currentPageId() !== "dashboard" || latest.line !== line || !match ||
+    line.account !== before.account || line.accountId !== before.accountId || !accounts.includes(account)){
+    showToast("The bill or account changed. Open the warning again.");
+    return;
+  }
+  setRowAccount(line, "account", id);
+  const touched = { shared:"shared", home:"home", propexp:"properties" }[match.section.split(":")[0]];
+  let saved = true;
+  commit([touched], { rollback(){
+    saved = false;
+    for(const [key, value] of Object.entries(before)){
+      if(value === undefined) delete line[key];
+      else line[key] = value;
+    }
+  } });
+  if(saved){
+    document.querySelector("#homeDaily .today-verdict button")?.focus({ preventScroll:true });
+    showToast("Paying account saved. Cash forecast updated.");
+  }
+}
+
+async function openAccountForecast(id){
+  if(!await openDetail("account", id)) return;
+  const heading = document.getElementById("accountForecastHeading");
+  if(!heading?.getClientRects().length) return;
+  heading.scrollIntoView({ block:"start" });
+  heading.focus({ preventScroll:true });
+}
+
 export function wireHomeSummary(){
   wirePlanningSuggestions();
   wireCashShortfall(renderHomeSummary);
+  document.getElementById("homePlanningDetails").addEventListener("toggle", function(e){
+    if(e.currentTarget.open) renderHomeSummary();
+  });
   // A tab left open on Today past midnight kept yesterday's bills, month, week recap and
   // badge. Re-render when the day has changed — on coming back to the tab, and once a minute
   // while it stays open. Only while Today is showing: leaving and coming back re-renders
@@ -347,6 +428,40 @@ export function wireHomeSummary(){
   setInterval(rollHomeOverIfNewDay, 60000);
   // ---------------- Home (v3.58.0): the summary's links and to-dos ----------------
   document.getElementById("homeSummary").addEventListener("click", function(e){
+    const setup = e.target.closest("[data-payday-setup]");
+    if(setup){
+      const today = localDateStr();
+      const cash = todayCashModel(today);
+      if(cash.setup !== setup.dataset.paydaySetup) return;
+      if(cash.setup === "account") confirmPayAccount(cash, today);
+      if(cash.setup === "buffer") setPaydayBuffer(cash, today);
+      if(cash.setup === "bill") confirmBillPayer(cash.line, today);
+      return;
+    }
+    const accountForecast = e.target.closest("[data-home-account-forecast]");
+    if(accountForecast){
+      openAccountForecast(accountForecast.dataset.homeAccountForecast);
+      return;
+    }
+    const paydayForecast = e.target.closest("[data-payday-forecast]");
+    if(paydayForecast){
+      const cash = todayCashModel(localDateStr());
+      if(cash.figure) openFigureDetails(paydayForecast, cash.figure, [
+        { label:"Open daily account forecast", run:() => openAccountForecast(cash.account.id) },
+        { label:"Ask Pip", run:() => openMoneyQuestions(paydayForecast, { initialQuestion:"How is my payday forecast worked out?" }) }
+      ]);
+      return;
+    }
+    const kept = e.target.closest("[data-home-kept]");
+    if(kept){
+      const figure = keptMonthFigure();
+      const subpage = figure.hasIncome ? "spending" : "income";
+      openFigureDetails(kept, figure, [{
+        label: figure.hasIncome ? "See spending" : "Review income",
+        run: () => { showPage("expenses"); showExpensesSubpage(subpage, { replace: true }); }
+      }]);
+      return;
+    }
     // A goal's name goes where goals live — Plan → Goals, that goal open — the same place
     // "All goals →" goes. It used to land on Bank accounts.
     var goalGo = e.target.closest("[data-goal-go]");
@@ -395,7 +510,13 @@ export function wireHomeSummary(){
     // #305: a To do row is the bell's item, followed the same way. Since Today's redesign the rows are buttons in Needs you
     // (.home-todo-btn), not inside a .home-todo card — the old selector matched nothing and every to-do went nowhere.
     var todo = e.target.closest(".home-todo-btn[data-notif-id], .home-todo [data-notif-id]");
-    if(todo){ followNotification(todo); return; }
+    if(todo){
+      if(todo.dataset.notifAction === "catchup"){
+        const reminder = getNotifications().find(item => item.id === todo.dataset.notifId);
+        openBillPaymentReview(reminder?.entries, todo);
+      }else followNotification(todo);
+      return;
+    }
     var b = e.target.closest("[data-home-go]");
     if(!b) return;
     var go = b.getAttribute("data-home-go"), sub = b.getAttribute("data-home-sub"), fy = b.getAttribute("data-home-fy");
@@ -416,11 +537,18 @@ export function wireHomeSummary(){
       var to = b.getAttribute("data-home-scroll");
       if(to) setTimeout(function(){
         var el = document.querySelector(to);
-        if(!el) return;
+        if(!el || currentPageId() !== "plan" || el.closest(".plan-subpage")?.hidden) return;
         var fold = el.closest("[data-mobile-fold]");
         if(fold) fold.open = true;
+        if(b.hasAttribute("data-home-cash-breakdown")){
+          var breakdown = el.querySelector("[data-low-cash-breakdown], .liq-table");
+          if(breakdown) breakdown.open = true;
+        }
         var heading = fold && fold.querySelector("summary");
-        (heading && heading.getClientRects().length ? heading : el).scrollIntoView({ behavior: "smooth", block: "start" });
+        var target = heading && heading.getClientRects().length ? heading : el;
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        if(target === el) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
       }, 350);
       return;
     }

@@ -15,6 +15,7 @@
 // today) adds the pay and rent received once migrateState/recalc has worked out the take-home rows.
 
 import { defaultPurchaseConfig } from "../state.js";
+import { repaymentFor } from "./bills.js";
 
 export var DEMO_PEOPLE = ["Alex", "Sam"];
 
@@ -64,7 +65,7 @@ var LINES = [
 // The property, its loan and its manager's costs.
 var IP_ID = "demo-ip", LOAN_ID = "demo-ip-loan";
 
-export function demoHousehold(today,{pipTrial = false} = {}){
+export function demoHousehold(today,{pipTrial = false, billReviewTrial = false} = {}){
   var rand = rng(20260301);
   var start = monthStart(today, MONTHS_BACK);
   var months = [];
@@ -98,6 +99,18 @@ export function demoHousehold(today,{pipTrial = false} = {}){
       });
     }
   });
+  // Leave the most recent phone bill’s bank charge ready to match in the sample household.
+  if(billReviewTrial){
+    const phoneMonth = Number(today.slice(8, 10)) >= 14 ? today.slice(0, 7) : monthStart(today, 1).slice(0, 7);
+    const phoneDue = dayIn(phoneMonth, 14);
+    const phoneCharge = transactions.find(row => row.linkedExpenseId === "demo-phones" && row.date === phoneDue);
+    if(phoneCharge){
+      phoneCharge.linkedExpenseId = null;
+      phoneCharge.reviewed = false;
+    }else{
+      transactions.push({ id:"demo-phone-bank-charge", date:phoneDue, what:"Wavelink Mobile", amount:70, account:"Credit Card", reviewed:false });
+    }
+  }
   // A stable budget example for the Pip phone trial, dated relative to today.
   if(pipTrial){
     var friday = addDays(today,-((parse(today).getDay()+2)%7));
@@ -110,12 +123,12 @@ export function demoHousehold(today,{pipTrial = false} = {}){
   }
   transactions.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
 
-  // Card repayments: each month the card's spending from the month before, from the everyday account.
+  // Card repayments follow the printed statement cycle, from the everyday account.
   var transfers = [];
   months.slice(1).forEach(function(ym, i){
-    var prev = months[i];
-    var owed = transactions.filter(function(t){ return t.account === "Credit Card" && t.date.slice(0, 7) === prev; }).reduce(function(s, t){ return s + t.amount; }, 0);
     var date = dayIn(ym, 5);
+    var owed = transactions.filter(t => t.account === "Credit Card" && repaymentFor(t.date, 12, 5) === date)
+      .reduce((sum, t) => sum + t.amount, 0);
     if(date < today && owed > 0) transfers.push({ id: "demo-x" + i, date: date, amount: r2(owed), from: "Everyday Account", to: "Credit Card", what: "Card repayment" });
     var save = dayIn(ym, 16);
     if(save < today) transfers.push({ id: "demo-s" + i, date: save, amount: 1500, from: "Everyday Account", to: "High Interest Savings", what: "Monthly saving" });
@@ -233,9 +246,9 @@ export function demoHousehold(today,{pipTrial = false} = {}){
       "Buy an apartment": defaultPurchaseConfig(780000, 20, 6.1, 30, "VIC", true)
     },
     accounts: [
-      { id: "demo-acct-everyday", name: "Everyday Account", type: "everyday", statementStartDay: 1, link: "asset:demo-cash-everyday" },
+      { id: "demo-acct-everyday", name: "Everyday Account", type: "everyday", statementStartDay: 1, buffer:1000, link: "asset:demo-cash-everyday" },
       { id: "demo-acct-savings", name: "High Interest Savings", type: "savings", statementStartDay: 1, link: "asset:demo-cash-savings" },
-      { id: "demo-acct-card", name: "Credit Card", type: "credit", statementStartDay: 12, limit: 12000 },
+      { id: "demo-acct-card", name: "Credit Card", type: "credit", statementStartDay: 12, payDay:5, limit: 12000 },
       { id: "demo-acct-offset", name: "Offset", type: "offset", statementStartDay: 1, link: "offset:" + LOAN_ID },
       { id: "demo-acct-loan", name: "Investment loan", type: "loan", statementStartDay: 1, link: "loan:" + LOAN_ID }
     ],
@@ -276,8 +289,10 @@ export function demoHousehold(today,{pipTrial = false} = {}){
         { id: "pmFee6", what: "Property manager fee", category: "Investment property", classification: "Needs", account: "Offset", amount: 0, freq: "Weekly", computed: true, computedNote: "" }
       ]
     }],
-    transactions: transactions,
+    transactions: transactions.map((row, i) => i < transactions.length - 3 ? row : { ...row, reviewed:false }),
     transfers: transfers,
+    autoPayments: [{ id:"demo-auto-savings", what:"Savings transfer", from:"Everyday Account", to:"High Interest Savings",
+      amount:500, freq:"Monthly", start:today, asksFrom:today, answers:{} }],
     incomeLog: [],
     netWorthLog: netWorthLog,
     savingsGoals: [{ id: "demo-goal-deposit", name: "House deposit", target: 180000, by: yearsAgo(today, -2), accounts: ["High Interest Savings", "Offset"] }],

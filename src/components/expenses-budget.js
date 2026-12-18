@@ -1,7 +1,9 @@
 // ---------------- The Budget page itself: the grouped list, the plan, the group-by toggle, and a line's scenario overrides. Split out of components/expenses.js (item 272). ----------------
 import { keepUi } from "../lib/keepui.js";
 import { periodsOf, resolveSharedAmount } from "../calc/ledger.js";
-import { scenarioTotals, currentScenario } from "../calc/engine.js";
+import { scenarioTotals, currentScenario, savingsBreakdown } from "../calc/engine.js";
+import { emergencyFund } from "../calc/emergency.js";
+import { dashboardRiskSignals, dashboardRiskSignalsHtml, savingsBreakdownHtml } from "./dashboard.js";
 import { scenarioIncomeRows } from "../calc/tax.js";
 import { fmtCurrency0, fmtDate, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { budgetPlanHtml } from "./cashflow.js";
@@ -46,6 +48,12 @@ function drawBudgetPlan(){
   if(netEl){ netEl.textContent = (normalNet < 0 ? "−" : "") + fmtCurrency0.format(Math.abs(normalNet)) + "/mo"; netEl.className = normalNet < 0 ? "neg" : ""; }
   var scEl = document.getElementById("budgetPlanScenario");
   if(scEl) scEl.textContent = scen;
+  const details = document.getElementById("savingsBreakdownBody");
+  if(details?.closest("details")?.open){
+    const missing = !state.income.length && !state.shared.length;
+    const risks = dashboardRiskSignals(totals, emergencyFund({ scenario: scen }), missing);
+    details.innerHTML = savingsBreakdownHtml(savingsBreakdown(scen), scen) + dashboardRiskSignalsHtml(risks);
+  }
 }
 
 function mortgageBudgetLineHtml(item){

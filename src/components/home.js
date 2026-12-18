@@ -182,7 +182,7 @@ function homeSummaryParts(today, opts){
   // Spent against planned, tinted by pace: within the month's share gone is on track, a little over is a warning.
   var gone = monthGone(ym, today), pace = r.plannedSpend > 0 ? r.spent / r.plannedSpend : 0;
   var spendTone = r.spent > r.plannedSpend && r.plannedSpend > 0 ? "bad" : pace <= (gone != null ? gone : 1) + 0.05 ? "good" : pace <= (gone != null ? gone : 1) + 0.2 ? "warn" : "bad";
-  var monthCard = '<div class="home-card home-month" data-home-card="month"><span class="home-k">' + (mp === "this month" ? "This month" : escapeAttr(r.label)) + ' <small class="home-k-sub">' + r.transactions + ' transaction' + (r.transactions === 1 ? "" : "s") + ' logged</small></span>' +
+  var monthCard = '<div class="home-month" data-home-card="month"><span class="home-k">' + (mp === "this month" ? "This month" : escapeAttr(r.label)) + ' <small class="home-k-sub">' + r.transactions + ' transaction' + (r.transactions === 1 ? "" : "s") + ' logged</small></span>' +
     meterHtml("Spent", r.spent, r.plannedSpend, spendTone, gone) +
     // The follow-up review: Transactions' total counts what pots paid for; this doesn't (a pot is judged over its year) —
     // so it says what it left out, and the two figures add up.
@@ -193,7 +193,7 @@ function homeSummaryParts(today, opts){
 
   // #309 (pages.md §4): a month with no pay, no budget and nothing logged says so, with the first step — not six $0s.
   var monthEmpty = !r.income.length && !r.incomePlanned && !r.plannedSpend && !r.transactions && !r.spent && !r.incomeReceived;
-  if(monthEmpty) monthCard = '<div class="home-card home-month is-empty" data-home-card="month"><span class="home-k">' + (mp === "this month" ? "This month" : escapeAttr(r.label)) + '</span>' +
+  if(monthEmpty) monthCard = '<div class="home-month is-empty" data-home-card="month"><span class="home-k">' + (mp === "this month" ? "This month" : escapeAttr(r.label)) + '</span>' +
     emptyStateHtml("Nothing planned or logged yet — the month fills in from your pay and your budget.", { go: "expenses/income", label: "Go to Income →", className: "home-note" }) + '</div>';
   else monthCard += monthLink + '</div>';
 
@@ -206,7 +206,9 @@ function homeSummaryParts(today, opts){
   var later = bills.filter(b => b.days > 7).length;
   var billRow = function(b){
     const elapsed = Math.abs(b.days);
-    const status = b.days < 0 ? elapsed + ' day' + (elapsed === 1 ? '' : 's') + ' overdue' : b.days === 0 ? 'Due today' : b.days === 1 ? 'Tomorrow' : '';
+    const when = b.days < 0 ? elapsed + ' day' + (elapsed === 1 ? '' : 's') + ' overdue' : b.days === 0 ? 'Due today' : b.days === 1 ? 'Tomorrow' : '';
+    const status = [b.paidAmount ? "Part-paid" : "", when].filter(Boolean).join(" · ");
+    const amount = b.paidAmount && !Number.isInteger(b.amount) ? fmtCurrency2.format(b.amount) : money(b.amount);
     const tone = b.days < 0 ? "bad" : b.days === 0 ? "warn" : "";
     const date = shortDate(b.due, today);
     const chip = '<b>' + Number(b.due.slice(8, 10)) + '</b><small>' + MONTHS[Number(b.due.slice(5, 7)) - 1] + '</small>';
@@ -215,7 +217,7 @@ function homeSummaryParts(today, opts){
     return '<li class="today-bill-row" data-today-bill="' + escapeAttr(billOccurrenceKey(b)) + '"><time class="home-date ' + tone + '" datetime="' +
       escapeAttr(b.due) + '"><span aria-hidden="true">' + chip + '</span><span class="visually-hidden">' + escapeAttr(date) + '</span></time>' +
       '<div class="today-bill-title"><span class="home-bill-name">' + escapeAttr(b.what) + '</span>' +
-      (status ? '<small class="' + tone + '">' + status + '</small>' : '') + '</div><b>' + money(b.amount) + '</b>' + paid + '</li>';
+      (status ? '<small class="' + tone + '">' + status + '</small>' : '') + '</div><b>' + amount + '</b>' + paid + '</li>';
   };
   var due = soon.filter(b => b.days <= 0);
   var coming = soon.filter(b => b.days > 0);
@@ -322,13 +324,15 @@ export function weekCardHtml(today, recap){
   }) + '</div>' : '';
   var foot = (w.notice ? '<p class="wk-notice"><span class="wk-k">Worth a look</span> ' + escapeAttr(w.notice.title) +
       (w.notice.go ? ' <button type="button" class="link-btn" data-adv-go="' + escapeAttr(w.notice.go.page) + '"' + (w.notice.go.sub ? ' data-adv-sub="' + escapeAttr(w.notice.go.sub) + '"' : '') + '>See →</button>' : '') + '</p>' : '');
-  return '<section class="home-card home-week" data-home-card="week" aria-label="Your week, ' + range + '">' +
-    '<div class="wk-head"><span class="home-k">' + (w.back ? "Week of " + dayMonth(w.start) : "Your week") + ' <span class="wk-range">· ' + range + '</span></span>' +
+  return '<section class="home-week" data-home-card="week">' +
+    '<details class="wk-details"><summary><span><strong>Weekly recap</strong><small class="wk-range">' + range +
+    '</small></span><b class="wk-total">' + money(w.spent) + ' spent</b></summary>' +
+    '<div class="wk-head"><span class="wk-k">Choose a week</span>' +
       '<span class="wk-nav"><button type="button" class="icon-btn" data-wk-step="1" aria-label="The week before"' + (w.back >= KEEP_WEEKS - 1 ? ' disabled' : '') + '>‹</button>' +
       '<button type="button" class="icon-btn" data-wk-step="-1" aria-label="The week after"' + (w.back ? '' : ' disabled') + '>›</button>' +
-      '<button type="button" class="icon-btn" data-wk-dismiss aria-label="Dismiss this week\'s card">✕</button></span></div>' +
-    '<details class="wk-details"><summary>Weekly recap · ' + money(w.spent) + ' spent</summary><div class="wk-body"><div class="wk-part wk-spent"><b class="home-big">' + money(w.spent) + '</b><span>spent · ' + w.count + ' transaction' + (w.count === 1 ? '' : 's') + '</span>' + vs +
-      '<button type="button" class="link-btn home-link" data-sv data-sv-direction="out" data-sv-from="' + w.start + '" data-sv-to="' + w.end + '">See this week in Transactions →</button></div>' +
+      '<button type="button" class="icon-btn" data-wk-dismiss aria-label="Dismiss weekly recap">✕</button></span></div>' +
+    '<div class="wk-body"><div class="wk-part wk-spent"><span>' + w.count + ' transaction' + (w.count === 1 ? '' : 's') + '</span>' + vs +
+      '<button type="button" class="link-btn home-link" data-sv data-sv-direction="out" data-sv-from="' + w.start + '" data-sv-to="' + w.end + '">See this week in Transactions</button></div>' +
       biggest + '</div>' +
     (foot ? '<div class="wk-foot">' + foot + '</div>' : '') + '</details></section>';
 }

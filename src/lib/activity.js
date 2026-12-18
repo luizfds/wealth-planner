@@ -5,8 +5,8 @@
 // seconds, what changed since the last look is logged under their name. Changes nobody made here
 // (a price refresh, a copy pulled from sync, a restored backup) only move the look.
 
-import { state, deviceId, persist, onSaved, onStateReplaced, genId, hasTabSaveConflict } from "../state.js";
-import { diffForLog, entriesFor, pruneActivity } from "../calc/activity.js";
+import { state, deviceId, persist, onSaved, onStateReplaced, genId, storageChangedElsewhere, hasTabSaveConflict, saveTabMerge } from "../state.js";
+import { diffForLog, retainedActivityChanges, entriesFor, pruneActivity } from "../calc/activity.js";
 
 var KEY = "wealthPlanner.devicePerson";
 var QUIET_MS = 1500, TOUCH_MS = 8000;
@@ -19,13 +19,15 @@ function copy(){ var c = JSON.parse(JSON.stringify(state)); delete c.activity; r
 // What's there now is the starting point — nothing in it is anyone's edit.
 export function rebaselineActivity(){ last = copy(); }
 
+function activityEntries(changes){
+  return entriesFor(changes, { by:devicePerson(), device:deviceId(), idFactory:() => genId("act") });
+}
+
 export function noteChanges(){
   timer = null;
-  // A tab-save conflict is set — a merge review is open, or the banner is up: the merge
-  // guard compares the whole state, so logging an entry here would trip it even though the
-  // saved copy never moved. Leave the baseline and the pending touch alone; the next save's
-  // quiet spell runs the same diff and logs it then.
-  if(hasTabSaveConflict()) return 0;
+  // The updated banner can offer a review before a save has raised a conflict. In either
+  // case, changing activity here would invalidate the local snapshot the review compares.
+  if(hasTabSaveConflict() || storageChangedElsewhere()) return 0;
   var touchedAtSave = pendingTouched; pendingTouched = false;
   if(!last){ rebaselineActivity(); return 0; }
   var now = copy();
@@ -33,12 +35,20 @@ export function noteChanges(){
   var changes = touched ? diffForLog(last, now) : [];
   last = now;
   if(!changes.length) return 0;
-  var entries = entriesFor(changes, { by: devicePerson(), device: deviceId(), idFactory: function(){ return genId("act"); } });
+  var entries = activityEntries(changes);
   state.activity = pruneActivity(entries.concat(state.activity || []));
   // #269: a save nobody made — it follows one by a second or two, so it must never be the one that raises the
   // conflict or writes over another tab's save made meanwhile.
   persist({ background: true });
   return entries.length;
+}
+
+export function saveReviewedTabMerge(review, merged){
+  const hasLocalEdits = last && (pendingTouched || Date.now() - lastTouch < TOUCH_MS);
+  const changes = hasLocalEdits ? retainedActivityChanges(last, JSON.parse(review.local), merged) : [];
+  if(!changes.length) return saveTabMerge(review, merged);
+  const activity = pruneActivity(activityEntries(changes).concat(merged.activity || []));
+  return saveTabMerge(review, { ...merged, activity });
 }
 
 // Someone touched the page (a click, a key, an input) — what's saved in the next few seconds may be theirs.
@@ -62,5 +72,5 @@ export function startActivityLog(){
   rebaselineActivity();
   ["pointerdown", "keydown", "input", "change"].forEach(function(t){ document.addEventListener(t, function(){ noteTouch(); }, true); });
   onSaved(afterSaved);
-  onStateReplaced(function(){ clearTimeout(timer); timer = null; rebaselineActivity(); });
+  onStateReplaced(function(){ clearTimeout(timer); timer = null; pendingTouched = false; rebaselineActivity(); });
 }

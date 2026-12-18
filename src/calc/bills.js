@@ -11,8 +11,16 @@ export function billOccurrenceKey(b){ return b.id + ":" + b.due; }
 
 function assignedBillDate(transaction, lineId){
   const occurrence = transaction.billOccurrence;
-  return occurrence?.lineId === lineId && /^\d{4}-\d{2}-\d{2}$/.test(occurrence.due) && Number(transaction.amount) > 0
-    ? occurrence.due : null;
+  const amount = Number(transaction.amount);
+  if(!occurrence || occurrence.lineId !== lineId || !Number.isFinite(amount) || amount <= 0 ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(occurrence.due)) return null;
+  const date = parseCalendarDate(occurrence.due);
+  return Number.isFinite(date.getTime()) && localDateStr(date) === occurrence.due ? occurrence.due : null;
+}
+
+// A budget edit should update the next bill without changing the amount on a bill already being paid.
+export function billPaymentOccurrence(bill){
+  return { lineId:bill.id, due:bill.due, expected:bill.expected ?? bill.amount };
 }
 
 export function setBillOccurrenceDismissed(household, key, dismissed){
@@ -75,6 +83,8 @@ export function lineKind(line, payments){
   return inferredLineKind(line, payments);
 }
 export function inferredLineKind(line, payments){
+  // An explicitly matched instalment is evidence of a bill even when the amount varies.
+  if(line?.id && payments?.some(payment => assignedBillDate(payment, line.id))) return "bill";
   var f = lineKindFeatures(payments, line && line.freq);
   if(!f || f.count < 3) return "bill";
   // Paid several times a month in varying amounts is day-to-day spending, not a bill —
@@ -267,7 +277,7 @@ export function billsForMonth(items, transactions, ym, today, opts){
         kindById[i.id] = "bill";
         occurrencesBetween(i.startDate, "Monthly", start, end).forEach(function(d){
           if(!isActiveOn(i, d)) return;
-          var mb = { id: i.id, what: i.what || "Mortgage", amount: mAmount, date: d, paid: false, dismissed: false, overdue: false, estimated: false, overridden: false,
+          var mb = { id: i.id, what: i.what || "Mortgage", amount: mAmount, remaining:mAmount, date: d, paid: false, dismissed: false, overdue: false, estimated: false, overridden: false,
             card: "", payOn: "", agent: "", account: "", computed: true };
           (days[d] = days[d] || []).push(mb);
           total += mb.amount;
@@ -289,14 +299,20 @@ export function billsForMonth(items, transactions, ym, today, opts){
     }
     // A payment explicitly assigned to an occurrence keeps its actual date in the ledger.
     // Use its due date for the schedule and don't let its actual date also pay another occurrence.
-    const assignedDates = new Set(), dates = [], dayNums = [];
+    const assigned = new Map(), dates = [], dayNums = [];
     logged.forEach(t => {
-      const assigned = assignedBillDate(t, i.id);
-      dates.push(assigned || t.date);
-      if(assigned) assignedDates.add(assigned);
-      else dayNums.push(isoDayNumber(t.date));
+      const due = assignedBillDate(t, i.id);
+      dates.push(due || t.date);
+      if(!due){ dayNums.push(isoDayNumber(t.date)); return; }
+      const payment = assigned.get(due) || { cents:0, expected:null, settled:false, id:null };
+      const expected = t.billOccurrence.expected;
+      if(payment.expected == null && Number.isFinite(expected) && expected > 0) payment.expected = expected;
+      payment.cents += Math.round(Number(t.amount) * 100);
+      payment.settled ||= t.billOccurrence.settled === true;
+      payment.id = t.id || payment.id;
+      assigned.set(due, payment);
     });
-    if(assignedDates.size) dates.sort();
+    if(assigned.size) dates.sort();
     const lastPayment = logged[logged.length - 1];
     // A payment with a known payer is evidence for the forecast. An empty or obsolete link on
     // a payment should leave the configured payer available for the next occurrence.
@@ -325,19 +341,22 @@ export function billsForMonth(items, transactions, ym, today, opts){
     }
     occurrencesBetween(anchor, i.freq, start, end).forEach(function(d){
       if(!isActiveOn(i, d) || (quietAfter && d > quietAfter)) return;
-      // A $0 line has no payment due: it must not sit in Needs you as overdue with a Paid button.
-      if(!(Number(i.amount) > 0)) return;
-      var paid = assignedDates.has(d) || occurrencePaid(dayNums, d, anchor, i.freq);
+      const payment = assigned.get(d);
+      const amount = payment?.expected ?? Number(i.amount);
+      if(!(amount > 0)) return;
+      const paidAmount = payment ? payment.cents / 100 : occurrencePaid(dayNums, d, anchor, i.freq) ? amount : 0;
+      const remaining = payment?.settled ? 0 : Math.max(0, Math.round(amount * 100) - Math.round(paidAmount * 100)) / 100;
+      var paid = remaining === 0;
       var dismissed = !!opts.dismissedBillOccurrences?.[billOccurrenceKey({ id: i.id, due: d })];
       const statement = onCard && confirmed.find(row => row.card === lastAcct && d >= row.cycle.start && d <= row.cycle.end);
-      var bill = { id: i.id, what: i.what || "Bill", amount: Number(i.amount) || 0, date: d, paid: paid, dismissed: dismissed, overdue: !byAgent && !paid && !dismissed && today && d < today, estimated: estimated, overridden: !!i.billKind,
+      var bill = { id: i.id, what: i.what || "Bill", amount, remaining, paidAmount, paymentId:payment?.id, date: d, paid: paid, dismissed: dismissed, overdue: !byAgent && !paid && !dismissed && today && d < today, estimated: estimated, overridden: !!i.billKind,
         card: onCard ? lastAcct : "", payOn: statement ? statement.date : onCard && onCard.payDay ? repaymentFor(d, onCard.card.statementStartDay, onCard.payDay) : "",
         agent: byAgent ? lastAcct : "", account: lastAcct || "" };
       (days[d] = days[d] || []).push(bill);
       total += bill.amount;
       if(bill.card) cardTotal += bill.amount;
       if(bill.agent) agentTotal += bill.amount;
-      if(paid) paidTotal += bill.amount;
+      paidTotal += Math.min(bill.amount, paidAmount);
     });
   });
   Object.keys(days).forEach(function(d){ days[d].sort(function(a, b){ return b.amount - a.amount; }); });
@@ -388,7 +407,10 @@ export function upcomingBills(items, transactions, today, days, opts){
   // but months before you started tracking it aren't bills you missed (same rule as
   // billsToConfirm).
   var first = {};
-  (transactions || []).forEach(function(t){ if(t.linkedExpenseId && t.date && (!first[t.linkedExpenseId] || t.date < first[t.linkedExpenseId])) first[t.linkedExpenseId] = t.date; });
+  (transactions || []).forEach(function(t){
+    const line = t.linkedExpenseId, date = assignedBillDate(t, line) || t.date;
+    if(line && date && (!first[line] || date < first[line])) first[line] = date;
+  });
   var out = [];
   months.forEach(function(m){
     var r = billsForMonth(items, transactions, m, today, opts);
@@ -398,7 +420,7 @@ export function upcomingBills(items, transactions, today, days, opts){
         if(b.paid || b.dismissed || b.card || b.agent) return;
         if(d < from && !b.overdue) return;
         if(first[b.id] && d < first[b.id]) return;
-        out.push({ id: b.id, what: b.what, due: d, days: daysBetween(d, today), amount: b.amount, overdue: d < today, estimated: !!b.estimated, computed: !!b.computed });
+        out.push({ id: b.id, what: b.what, due: d, days: daysBetween(d, today), amount: b.remaining, paidAmount:b.paidAmount || 0, overdue: d < today, estimated: !!b.estimated, computed: !!b.computed });
       });
     });
     r.cardPayments.forEach(function(p){
@@ -438,7 +460,10 @@ export function billsToConfirm(items, transactions, today, opts){
   // Not before a line's first logged payment: the calendar projects a bill backwards from it, but
   // months before you started tracking it aren't bills you missed.
   var first = {};
-  (transactions || []).forEach(function(t){ if(t.linkedExpenseId && t.date && (!first[t.linkedExpenseId] || t.date < first[t.linkedExpenseId])) first[t.linkedExpenseId] = t.date; });
+  (transactions || []).forEach(function(t){
+    const line = t.linkedExpenseId, date = assignedBillDate(t, line) || t.date;
+    if(line && date && (!first[line] || date < first[line])) first[line] = date;
+  });
   var out = [];
   months.forEach(function(ym){
     var r = billsForMonth(items, transactions, ym, today, opts);
@@ -449,7 +474,7 @@ export function billsToConfirm(items, transactions, today, opts){
         // transaction to log against it, and confirming one would invent a payment.
         if(b.paid || b.dismissed || b.agent || b.computed || !(b.amount > 0)) return;
         if(first[b.id] && d < first[b.id]) return;
-        out.push({ id: b.id, what: b.what, due: d, amount: b.amount, estimated: !!b.estimated, card: b.card || "", payOn: b.payOn || "" });
+        out.push({ id: b.id, what: b.what, due: d, amount: b.remaining, expected:b.amount, estimated: !!b.estimated, card: b.card || "", payOn: b.payOn || "" });
       });
     });
   });

@@ -159,7 +159,7 @@ function dueBillNotifications(pairs){
       id: "duebill:" + billOccurrenceKey(b), type: "duebill", severity: b.overdue ? "bad" : "warn",
       title: item.what + (item.propertyName ? " — " + item.propertyName : ""),
       detail: "Due " + fmtDate(b.due) + " · " + fmtCurrency0.format(b.amount) + (item.freq ? " · " + String(item.freq).toLowerCase() : "") +
-        (b.overdue ? " — this payment still isn't logged" : ""),
+        (b.paidAmount ? " remaining after a part-payment" : b.overdue ? " — this payment still isn't logged" : ""),
       date: b.due, page: "expenses", sub: "bills",
       ...(b.days <= 3 ? { action: "billpaid", line: b.id, due: b.due, amount: b.amount } : {})
     };

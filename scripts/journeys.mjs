@@ -476,6 +476,47 @@ async function runBackup(page, action, value){
 }
 
 const JOURNEYS = {
+  async partialBillReview(page){
+    await quiet(page);
+    await page.evaluate(async () => {
+      const { state, commit } = await import("/src/state.js");
+      state.shared.push({ id:"sample-rates", what:"Example rates", amount:480, freq:"Monthly", account:"Everyday Account" });
+      state.transactions.push(
+        { id:"sample-rates-last", date:"2026-10-04", amount:480, linkedExpenseId:"sample-rates", account:"Everyday Account" },
+        { id:"sample-rates-part", date:"2026-11-03", amount:20.25, what:"Example water provider", account:"Everyday Account", reviewed:false }
+      );
+      commit(["shared","transactions"]);
+    });
+    await go(page,"expenses","data-expenses-sub","bills");
+    const transactionCount = await st(page,"state.transactions.length");
+    const review = page.locator("#billPaymentReview");
+    const reviewAction = page.getByRole("button",{ name:"Review Example rates", exact:true });
+    await reviewAction.click();
+    await review.getByRole("radio",{ name:/Example water provider/ }).check();
+    await review.getByRole("button",{ name:"Match payment" }).click();
+    await review.getByText("$459.75",{ exact:true }).waitFor();
+    check(await st(page,"state.transactions.length") === transactionCount,"Matching added a duplicate payment");
+    await review.getByRole("button",{ name:"All bills" }).click();
+    const row = page.locator("#billsCalendar li").filter({ has:reviewAction });
+    check((await row.innerText()).includes("part-paid") && (await row.innerText()).includes("$459.75"),"Money lost the partial balance");
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    const todayBill = page.locator('[data-today-bill="sample-rates:2026-11-04"]');
+    check((await todayBill.innerText()).includes("$459.75"),"Today lost the partial balance");
+    await todayBill.getByRole("button",{ name:"Review Example rates" }).click();
+    await review.getByRole("heading",{ name:"Example rates", exact:true }).waitFor();
+    const manual = review.getByText("Log a payment instead",{ exact:true });
+    if(await manual.isVisible()) await manual.click();
+    await review.getByLabel("Amount paid ($)").fill("100");
+    await review.getByRole("button",{ name:"Save payment" }).click();
+    await review.getByText("$359.75",{ exact:true }).waitFor();
+    await review.getByRole("button",{ name:"Mark settled" }).click();
+    await review.getByRole("heading",{ name:"Bill settled" }).waitFor();
+    check(await st(page,"state.transactions.length") === transactionCount+1,"Settling the bill created a payment");
+    check(await st(page,'state.transactions.filter(row => row.billOccurrence?.lineId === "sample-rates").reduce((sum,row) => sum+row.amount,0)') === 120.25,
+      "Settlement rewrote the real payment amounts");
+    await review.getByRole("button",{ name:"Back to Today" }).click();
+    await todayBill.waitFor({ state:"hidden" });
+  },
   async todayWarningFlows(page){
     await quiet(page);
     page.setDefaultTimeout(9000);
@@ -571,6 +612,12 @@ const JOURNEYS = {
     await openTodayOverview(page);
     await kept.waitFor();
     check(await list.locator("button").count() === 2,"Household figures should have exactly two rows");
+    check(!await panel.locator(".home-month.home-card, .home-week.home-card").count(),"Monthly and weekly figures have nested panels");
+    const recap = panel.locator(".wk-details");
+    check(!await recap.evaluate(el => el.open) && !await recap.locator(".wk-nav").isVisible(),"Week navigation is visible in the collapsed overview");
+    await recap.locator("summary").click();
+    check(await recap.locator(".wk-nav").isVisible(),"Expanding weekly recap lost its controls");
+    await recap.locator("summary").click();
     const value = await kept.locator("b").innerText();
     const low = await cash.locator("b").innerText();
     check(low.includes("$"),"The sample forecast is missing a balance");

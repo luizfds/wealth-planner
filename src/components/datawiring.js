@@ -23,7 +23,8 @@ import { readBackup, restoreQuestion } from "../calc/restore.js";
 import { mergeStates } from "../calc/syncmerge.js";
 import { showMergeDialog } from "./syncmerge.js";
 import { showToast, showPersistentToast, showUndoToast } from "../lib/toast.js";
-import { state, setState, persist, defaultState, migrateState, genId, onStorageConflict, onPendingWork, onAdopted, onSaved, onCommit, takeOtherTabsSave, adoptStoredCopy, reviewTabChanges, saveTabMerge, hasPendingWork, setStatus } from "../state.js";
+import { state, setState, persist, defaultState, migrateState, genId, onStorageConflict, onPendingWork, onAdopted, onSaved, onCommit, takeOtherTabsSave, adoptStoredCopy, reviewTabChanges, hasPendingWork, setStatus } from "../state.js";
+import { saveReviewedTabMerge } from "../lib/activity.js";
 import { renderDashboardStats } from "./dashboard.js";
 import { firstRun, startFirstRun } from "./firstrun.js";
 import { offerTour } from "./tourwiring.js";
@@ -198,7 +199,7 @@ export function wireData(){
     const options = { reviewDates:true };
     const first = mergeStates(review.base, ours, review.theirs, undefined, options);
     function apply(merged){
-      const outcome = saveTabMerge(review, merged);
+      const outcome = saveReviewedTabMerge(review, merged);
       if(outcome === "changed") showToast("A copy changed during review. Open Review changes again.");
       else if(outcome === "blocked") showToast("Couldn’t save the combined household. Both copies are still available.");
       else {

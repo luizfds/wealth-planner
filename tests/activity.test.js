@@ -1,4 +1,4 @@
-import "./_env.js";
+import { storageFixtures } from "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diffForLog, entriesFor, pruneActivity, undoEntry, whoText, MAX_CHARS, MAX_ENTRIES } from "../src/calc/activity.js";
@@ -115,52 +115,6 @@ test("a background save (a price refresh) is never credited to whoever touches t
   } finally { S.setState(keep); if(stubbed) delete globalThis.document; }
 });
 
-test("activity logging waits while a tab-save conflict is set, and logs the same edits once it clears", async function(){
-  const S = await import("../src/state.js");
-  const log = await import("../src/lib/activity.js");
-  const { STORAGE_KEY } = await import("../src/constants.js");
-  const keep = S.state;
-  const stubbed = typeof globalThis.document === "undefined";
-  if(stubbed) globalThis.document = { getElementById: function(){ return { className: "", textContent: "" }; } };
-  try {
-    var s = S.defaultState();
-    s.shared = [{ id: "l1", what: "Groceries", amount: 600, freq: "Monthly" }];
-    S.setState(s);
-    log.rebaselineActivity();
-    // An edit, touched just before the save, whose quiet-spell timer is now pending…
-    S.state.shared[0].amount = 650;
-    log.noteTouch();
-    log.afterSaved({ background: false });
-    // …and before it runs, another tab saves a newer household: this tab's save is refused
-    // and the conflict banner goes up (checkStorageRevision flags it the way the app does).
-    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify({ _tabWrite: { id: "other-1", parent: "" }, shared: [] }));
-    assert.equal(S.checkStorageRevision(), false);
-    assert.equal(S.hasTabSaveConflict(), true);
-    // The timer fires mid-review: nothing is logged, and the state is byte-identical, so the
-    // merge guard — which compares the whole state — still sees the review's copy.
-    var before = JSON.stringify(S.state);
-    assert.equal(log.noteChanges(), 0, "activity was logged during a tab-save conflict");
-    assert.equal(JSON.stringify(S.state), before);
-    assert.equal((S.state.activity || []).length, 0);
-    // The conflict clears (the merge is saved) and the next save's timer runs the same diff:
-    // the edit is logged then, not lost.
-    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(S.defaultState()));
-    assert.equal(S.adoptStoredCopy(), true);
-    assert.equal(S.hasTabSaveConflict(), false);
-    S.setState(s); // back to the edited household (adopt replaced it)
-    log.afterSaved({ background: false });
-    assert.equal(log.noteChanges(), 1);
-    assert.equal(S.state.activity.length, 1);
-    assert.match(S.state.activity[0].what, /Groceries/);
-  } finally {
-    log.afterSaved({ background: true });
-    try { globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(S.defaultState())); S.adoptStoredCopy(); } catch(e){}
-    try { globalThis.localStorage.removeItem(STORAGE_KEY); } catch(e){}
-    S.setState(keep);
-    if(stubbed) delete globalThis.document;
-  }
-});
-
 test("a save nobody touched (startup) doesn't make the next background save count as an edit", async function(){
   const S = await import("../src/state.js");
   const log = await import("../src/lib/activity.js");
@@ -181,4 +135,56 @@ test("a save nobody touched (startup) doesn't make the next background save coun
     log.noteTouch();
     assert.equal(log.noteChanges(), 0, "the refresh was logged as the person's edit");
   } finally { log.afterSaved({ background: true }); S.setState(keep); if(stubbed) delete globalThis.document; }
+});
+
+test("a tab merge keeps the pending local activity and ignores changes from the other tab", async function(t){
+  const S = await import("../src/state.js");
+  const log = await import("../src/lib/activity.js");
+  const { mergeStates } = await import("../src/calc/syncmerge.js");
+  const { STORAGE_KEY } = await import("../src/constants.js");
+  t.mock.timers.enable({ apis:["setTimeout"] });
+  const keep = S.state, doc = globalThis.document;
+  globalThis.document = { getElementById: () => ({}), addEventListener(){} };
+  let drafting = true;
+  S.onPendingWork(() => drafting);
+  try {
+    const household = S.defaultState();
+    household.shared = [{ id:"groceries",what:"Groceries",amount:600 }, { id:"power",what:"Power",amount:100 }];
+    S.setState(household);
+    assert.equal(S.persist(), true);
+    log.setDevicePerson("Alex");
+    log.startActivityLog();
+    log.noteTouch();
+    S.state.shared[0].amount = 650;
+    assert.equal(S.persist(), true);
+    const local = storageFixtures.get(STORAGE_KEY);
+    const { _tabWrite } = JSON.parse(local);
+    // Simulate another tab advancing this synthetic household in the Node storage stub.
+    const other = JSON.stringify({
+      _tabWrite:{ id:"other-tab", parent:_tabWrite.id },
+      ...S.defaultState(),
+      shared:[{ id:"groceries",what:"Groceries",amount:650 }, { id:"power",what:"Power",amount:200 }]
+    });
+    storageFixtures.set(STORAGE_KEY, other);
+    assert.equal(S.takeOtherTabsSave(local, other), "pending");
+    assert.equal(S.hasTabSaveConflict(), false, "the updated banner can start a review without a conflict flag");
+    S.state.shared[1].amount = 250;
+    const review = S.reviewTabChanges();
+    const merge = mergeStates(review.base, JSON.parse(review.local), review.theirs);
+    assert.equal(merge.conflicts.length, 1);
+    t.mock.timers.tick(1600);
+    assert.equal(JSON.stringify(S.state), review.local, "the activity timer invalidated the open review");
+    const { merged } = mergeStates(review.base, JSON.parse(review.local), review.theirs, { [merge.conflicts[0].id]:"theirs" });
+    assert.equal(log.saveReviewedTabMerge(review, merged), "saved");
+    t.mock.timers.tick(1600);
+    const saved = JSON.parse(storageFixtures.get(STORAGE_KEY));
+    assert.deepEqual(saved.shared.map(row => row.amount), [650, 200]);
+    assert.deepEqual(saved.activity.map(entry => [entry.by, entry.what]), [["Alex","Groceries: amount 600 → 650"]]);
+  } finally {
+    drafting = false;
+    log.setDevicePerson("");
+    S.setState(keep);
+    if(doc === undefined) delete globalThis.document;
+    else globalThis.document = doc;
+  }
 });

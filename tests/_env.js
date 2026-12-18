@@ -3,12 +3,12 @@
 // singleton `state` — this repo has no DOM in tests, so we fake just enough for that to no-op
 // cleanly and fall through to defaultState(). Import this file (for its side effect) before
 // importing anything from src/state.js or src/calc/*.js.
+export const storageFixtures = new Map();
 if(typeof globalThis.localStorage === "undefined"){
-  var store = {};
   globalThis.localStorage = {
-    getItem: function(k){ return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
-    setItem: function(k, v){ store[k] = String(v); },
-    removeItem: function(k){ delete store[k]; }
+    getItem: function(k){ return storageFixtures.get(String(k)) ?? null; },
+    setItem: function(k, v){ storageFixtures.set(String(k), String(v)); },
+    removeItem: function(k){ storageFixtures.delete(String(k)); }
   };
 }
 if(typeof globalThis.window === "undefined"){

@@ -79,6 +79,23 @@ export function diffForLog(before, after){
   return out;
 }
 
+// Keep changes made here whose final values survived the merge. Changes brought in from
+// another tab keep their own attribution. Undo must not delete a row another tab also edited.
+export function retainedActivityChanges(before, local, merged){
+  const key = change => JSON.stringify([change.path, change.id, change.kind]);
+  const retained = new Map(diffForLog(before, merged).map(change => [key(change), change]));
+  const row = (copy, change) => change.path.reduce((value, segment) => value?.[segment], copy)
+    ?.find(item => item.id === change.id);
+  return diffForLog(before, local).flatMap(change => {
+    const kept = retained.get(key(change));
+    if(!kept) return [];
+    if(change.kind === "added") return [{ ...change, noUndo:!same(row(local, change), row(merged, change)) }];
+    if(!change.fields) return [change];
+    const fields = change.fields.filter(field => kept.fields.some(other => other.field === field.field && same(other.to, field.to)));
+    return fields.length ? [{ ...change, fields }] : [];
+  });
+}
+
 // Changes → log entries. A change to one row is one entry naming its fields; a burst (an import of 80
 // transactions) is one entry per section and kind, not 80. opts: { by, device, at, idFactory }.
 export function entriesFor(changes, opts){
@@ -97,7 +114,10 @@ export function entriesFor(changes, opts){
     }
     g.forEach(function(c){
       var e = { section: c.section };
-      if(c.kind === "added"){ e.what = "Added " + c.label; e.undo = { op: "remove", path: c.path, id: c.id }; }
+      if(c.kind === "added"){
+        e.what = "Added " + c.label;
+        if(!c.noUndo) e.undo = { op: "remove", path: c.path, id: c.id };
+      }
       else if(c.kind === "removed"){
         e.what = "Removed " + c.label;
         var json = JSON.stringify(c.row);

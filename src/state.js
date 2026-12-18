@@ -1253,6 +1253,14 @@ export var MIGRATION_STEPS = [
   } },
   { n: 65, name: "saved cash shortfall reminder", run: function(s){
     if(!validShortfallPlan(s.shortfallPlan)) s.shortfallPlan = null;
+  } },
+  { n: 66, name: "bill occurrence payment details", run: function(s){
+    (s.transactions || []).forEach(function(row){
+      const occurrence = row?.billOccurrence;
+      if(!occurrence || typeof occurrence !== "object") return;
+      if(!Number.isFinite(occurrence.expected) || occurrence.expected <= 0) delete occurrence.expected;
+      if(occurrence.settled !== true) delete occurrence.settled;
+    });
   } }
 ];
 

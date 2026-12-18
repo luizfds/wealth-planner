@@ -295,6 +295,10 @@ export function billsCalendarHtml(data, ym, today, opts){
   var mon = CAL_MONTHS[m - 1];
   function short(iso){ return Number(iso.slice(8, 10)) + ' ' + CAL_MONTHS[Number(iso.slice(5, 7)) - 1].slice(0, 3); }
   function st(b){ return b.paid ? "paid" : b.dismissed ? "dismissed" : b.overdue ? "overdue" : ""; }
+  const partial = b => !b.paid && b.paidAmount > 0;
+  const dueAmount = b => b.remaining ?? b.amount;
+  const billFigure = b => b.paid ? b.paidAmount ?? b.amount : dueAmount(b);
+  const billMoney = n => (Number.isInteger(n) ? fmtCurrency0 : fmtCurrency2).format(n);
   var pays = data.cardPayments || [];
   var payOn = {};
   pays.forEach(function(p){ (payOn[p.date] = payOn[p.date] || []).push(p); });
@@ -311,7 +315,7 @@ export function billsCalendarHtml(data, ym, today, opts){
     // The card repayment first: it's the money actually leaving the bank that day.
     var chips = (payOn[key] || []).map(function(p){ return { what: p.card + " payment", amount: p.amount, cls: "card-pay " + st(p), title: p.card + " payment " + fmtCurrency0.format(p.amount) + (p.confirmed ? " — confirmed statement" : "") + (p.assumed ? " — paid by direct debit from " + p.autoPayFrom + " (not logged)" : p.paid ? " — paid" : p.logged > 0 ? " — part-paid, " + fmtCurrency0.format(p.logged) + " logged" : p.overdue ? " — not logged yet" : p.autoPayFrom ? " — by direct debit from " + p.autoPayFrom : "") }; })
       .concat((autoOn[key] || []).map(function(p){ return { what: p.what, amount: p.amount, cls: "auto-pay " + apSt(p), title: p.what + " " + fmtCurrency0.format(p.amount) + " — automatic, " + p.from + " → " + p.to + (p.status === "paid" ? " — paid" : p.status === "skipped" ? " — skipped" : p.status === "due" ? " — not confirmed yet" : "") }; }))
-      .concat((data.days[key] || []).map(function(b){ return { what: b.what, amount: b.amount, cls: (b.card ? "on-card " : "") + (b.agent ? "by-agent " : "") + st(b), title: b.what + " " + fmtCurrency0.format(b.amount) + (b.card ? " on the " + b.card + (b.payOn ? ", paid with the " + short(b.payOn) + " repayment" : "") : "") + (b.agent ? " — paid by " + b.agent + " from the rent" : "") + (b.paid ? " — paid" : b.dismissed ? " — reminder dismissed" : b.overdue ? " — not logged yet" : "") }; }));
+      .concat((data.days[key] || []).map(function(b){ return { what: b.what, amount: billFigure(b), cls: (b.card ? "on-card " : "") + (b.agent ? "by-agent " : "") + st(b), title: b.what + " " + billMoney(billFigure(b)) + (b.card ? " on the " + b.card + (b.payOn ? ", paid with the " + short(b.payOn) + " repayment" : "") : "") + (b.agent ? " — paid by " + b.agent + " from the rent" : "") + (b.paid ? " — paid" : b.dismissed ? " — reminder dismissed" : partial(b) ? " still due" : b.overdue ? " — not logged yet" : "") }; }));
     cells.push('<div class="bc-cell' + (key === today ? " is-today" : "") + (chips.length ? " has-bills" : "") + '"><span class="bc-day">' + d + '</span>' +
       chips.slice(0, 3).map(function(c){ return '<span class="bc-bill ' + c.cls.trim() + '" title="' + escapeAttr(c.title) + '">' + escapeAttr(c.what) + '</span>'; }).join("") +
       (chips.length > 3 ? '<span class="bc-more">+' + (chips.length - 3) + '</span>' : '') +
@@ -324,7 +328,7 @@ export function billsCalendarHtml(data, ym, today, opts){
   // `extra`: any further action button HTML for the row (MO-11/MO-12).
   function row(date, name, sub, st, amount, pay, extra){
     return '<li class="' + st + '"><span class="bc-list-date">' + short(date) + '</span><span class="bc-list-name">' + name + (sub ? '<small>' + sub + '</small>' : '') + '</span>' +
-      '<span class="bc-list-state">' + (st === "paid" ? "paid ✓" : st === "dismissed" ? "dismissed" : st === "part-paid" ? "part-paid" : st === "overdue" ? "not logged" : date === today ? "today" : "due") + '</span><b>' + fmtCurrency0.format(amount) + '</b>' +
+      '<span class="bc-list-state">' + (st === "paid" ? "paid ✓" : st === "dismissed" ? "dismissed" : st === "part-paid" || (pay && partial(pay)) ? "part-paid" : st === "overdue" ? "not logged" : date === today ? "today" : "due") + '</span><b>' + billMoney(amount) + '</b>' +
       (pay && st !== "paid" && st !== "dismissed" ? '<button type="button" class="bc-list-paid" data-review-bill="' +
         escapeAttr(pay.id + ":" + date) + '" aria-label="Review ' + escapeAttr(pay.what) + '">Review</button>' : '') +
       // MO-29: an overdue occurrence can be dismissed here, not only from the Catch-up panel
@@ -333,7 +337,10 @@ export function billsCalendarHtml(data, ym, today, opts){
   }
   // A computed mortgage is a bank debit: it shows on its day, but with no Review button — there
   // is no transaction to log against a computed line (T-4).
-  var direct = all.filter(function(b){ return !b.card && !b.agent; }).map(function(b){ return { date: b.date, html: row(b.date, escapeAttr(b.what), b.computed ? "Taken by the bank" : "", st(b), b.amount, b.id && !b.computed ? b : null) }; })
+  var direct = all.filter(function(b){ return !b.card && !b.agent; }).map(function(b){
+    return { date:b.date, html:row(b.date, escapeAttr(b.what), b.computed ? "Taken by the bank" :
+      partial(b) ? billMoney(b.paidAmount) + " paid so far" : "", st(b), billFigure(b), b.id && !b.computed ? b : null) };
+  })
     .concat(pays.map(function(p){
       var parts = [];
       if(p.split){
@@ -374,10 +381,13 @@ export function billsCalendarHtml(data, ym, today, opts){
     var bills = onCard.filter(function(b){ return b.card === c; });
     var sum = bills.reduce(function(s, b){ return s + b.amount; }, 0);
     var paidN = bills.filter(function(b){ return b.paid; }).length, toCome = bills.filter(function(b){ return !b.paid && !b.dismissed; });
-    var toComeSum = toCome.reduce(function(s, b){ return s + b.amount; }, 0);
+    var toComeSum = toCome.reduce(function(s, b){ return s + dueAmount(b); }, 0);
     list += '<details class="bc-card-fold"><summary><span class="bc-card-fold-k"><b>On the ' + escapeAttr(c) + ' · ' + bills.length + ' bill' + (bills.length === 1 ? '' : 's') + '</b>' +
       '<small>' + (paidN ? paidN + ' charged' : 'none charged yet') + (toCome.length ? ' · ' + toCome.length + ' still to come, ' + fmtCurrency0.format(toComeSum) : '') + (noPayDay[c] ? ' — no repayment day set' : ' — paid with the card') + '</small></span><b class="bc-card-fold-v">' + fmtCurrency0.format(sum) + '</b></summary>' +
-      '<ul class="bc-list is-card">' + toCome.concat(bills.filter(function(b){ return b.paid || b.dismissed; })).map(function(b){ return row(b.date, escapeAttr(b.what), b.payOn ? 'with the ' + short(b.payOn) + ' payment' : '', st(b), b.amount); }).join("") + '</ul></details>';
+      '<ul class="bc-list is-card">' + toCome.concat(bills.filter(function(b){ return b.paid || b.dismissed; })).map(function(b){
+        return row(b.date, escapeAttr(b.what), partial(b) ? billMoney(b.paidAmount) + " paid so far" :
+          b.payOn ? 'with the ' + short(b.payOn) + ' payment' : '', st(b), billFigure(b), partial(b) ? b : null);
+      }).join("") + '</ul></details>';
   });
   // v3.101.0: what the property manager pays out of the rent — on the statement, not a debit.
   var byAgent = all.filter(function(b){ return b.agent; });
@@ -402,26 +412,26 @@ export function billsCalendarHtml(data, ym, today, opts){
   // What's still to leave your accounts this month: unpaid bills from them, unpaid card payments, automatic payments
   // not yet confirmed. Paid is said beside it.
   var direct2 = all.filter(function(b){ return !b.card && !b.agent; });
-  var left = direct2.filter(function(b){ return !b.paid; }).map(function(b){ return b.amount; })
+  var left = direct2.filter(function(b){ return !b.paid; }).map(dueAmount)
     .concat(pays.filter(function(p){ return !p.paid; }).map(function(p){ return p.amount; }))
     .concat(autos.filter(function(p){ return p.status !== "paid" && p.status !== "skipped"; }).map(function(p){ return p.amount; }));
   var leftSum = left.reduce(function(s, v){ return s + v; }, 0);
   // MO-7: a part-paid card payment has already had money leave the account — its logged
   // amount counts as paid so far, or the hero would say "$150 paid" when $690 went out.
   // A paid card payment's amount is its transfer, counted once; an unpaid one counts its logged.
-  var paidSum = direct2.filter(function(b){ return b.paid; }).reduce(function(s, b){ return s + b.amount; }, 0) +
+  var paidSum = direct2.reduce(function(s, b){ return s + (b.paidAmount ?? (b.paid ? b.amount : 0)); }, 0) +
     pays.reduce(function(s, p){ return s + (p.paid ? p.amount : (Number(p.logged) || 0)); }, 0) +
     autos.filter(function(p){ return p.status === "paid"; }).reduce(function(s, p){ return s + p.amount; }, 0);
   // Round 3, board H: what's due in the next 14 days, when the month shown is this one.
   var soonEnd = new Date(Date.parse(today + "T00:00:00Z") + 14 * 86400000).toISOString().slice(0, 10);
-  var soon = ym === today.slice(0, 7) ? direct2.filter(function(b){ return !b.paid; }).map(function(b){ return { date: b.date, amount: b.amount }; })
+  var soon = ym === today.slice(0, 7) ? direct2.filter(function(b){ return !b.paid; }).map(function(b){ return { date: b.date, amount: dueAmount(b) }; })
     .concat(pays.filter(function(p){ return !p.paid; }).map(function(p){ return { date: p.date, amount: p.amount }; }))
     .concat(autos.filter(function(p){ return p.status !== "paid" && p.status !== "skipped"; }).map(function(p){ return { date: p.date, amount: p.amount }; }))
     .filter(function(x){ return x.date >= today && x.date <= soonEnd; }) : [];
   var soonSum = soon.reduce(function(s, x){ return s + x.amount; }, 0);
-  var hero = '<div class="bc-hero"><span class="bc-hero-k">Still to pay in ' + mon + '</span><b class="bc-hero-v">' + fmtCurrency0.format(leftSum) + '</b>' +
-    '<span class="bc-hero-sub">' + (left.length ? left.length + ' payment' + (left.length === 1 ? '' : 's') : 'nothing left') + (paidSum > 0 ? ' · ' + fmtCurrency0.format(paidSum) + ' paid so far' : '') + '</span>' +
-    (soon.length ? '<span class="bc-hero-soon"><b>' + fmtCurrency0.format(soonSum) + '</b> due in the next 14 days · ' + soon.length + ' payment' + (soon.length === 1 ? '' : 's') + '</span>' : '') + '</div>';
+  var hero = '<div class="bc-hero"><span class="bc-hero-k">Still to pay in ' + mon + '</span><b class="bc-hero-v">' + billMoney(Math.round(leftSum * 100) / 100) + '</b>' +
+    '<span class="bc-hero-sub">' + (left.length ? left.length + ' payment' + (left.length === 1 ? '' : 's') : 'nothing left') + (paidSum > 0 ? ' · ' + billMoney(Math.round(paidSum * 100) / 100) + ' paid so far' : '') + '</span>' +
+    (soon.length ? '<span class="bc-hero-soon"><b>' + billMoney(Math.round(soonSum * 100) / 100) + '</b> due in the next 14 days · ' + soon.length + ' payment' + (soon.length === 1 ? '' : 's') + '</span>' : '') + '</div>';
   var seg = function(key, label){ return '<button type="button" class="seg-option' + (view === key ? ' active' : '') + '" aria-pressed="' + (view === key) + '" data-bills-view="' + key + '">' + label + '</button>'; };
   var switcher = '<div class="seg-control bc-views" role="group" aria-label="Show bills as">' + seg("list", "List") + seg("calendar", "Calendar") + '</div>';
   var legend = '<ul class="bc-key" aria-label="Key"><li><i class="bc-key-due"></i>due</li><li><i class="bc-key-paid"></i>paid</li><li><i class="bc-key-overdue"></i>not logged yet</li><li><i class="bc-key-card"></i>card payment</li>' +

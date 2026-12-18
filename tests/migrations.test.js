@@ -693,3 +693,11 @@ test("step 65: keeps a saved shortfall reminder and defaults an older backup", (
   assert.equal(run(65,{shortfallPlan:{ ...plan, due:"2026-06-13" }}).shortfallPlan,null);
   assert.equal(run(65,{}).shortfallPlan,null);
 });
+
+test("step 66: keeps legacy bill matches and validates their optional settlement details", () => {
+  const legacy = { lineId:"rates", due:"2026-12-20" };
+  const settled = { ...legacy, expected:480, settled:true };
+  const saved = [{ billOccurrence:legacy }, { billOccurrence:settled }, { billOccurrence:{ ...legacy, expected:-1, settled:"yes" } }, {}];
+  step(66).run({ transactions:saved });
+  assert.deepEqual(saved, [{ billOccurrence:legacy }, { billOccurrence:settled }, { billOccurrence:legacy }, {}]);
+});

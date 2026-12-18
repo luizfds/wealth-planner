@@ -159,18 +159,23 @@ export function forecastInputs(st, account, today, days, opts){
   for(const payment of confirmedCardPayments){
     if(!payment.paid && !payment.superseded && payment.date <= end) appendCard(payment, payment.date < today ? today : payment.date, payment.from);
   }
-  for(var ym = today.slice(0, 7); ym <= end.slice(0, 7); ym = addMonthsYm(ym, 1)){
+  const oldestPartial = addDays(today, -62);
+  const hasEarlierPayment = (st.transactions || []).some(tx => tx.billOccurrence?.due >= oldestPartial && tx.billOccurrence.due < today);
+  for(var ym = (hasEarlierPayment ? oldestPartial : today).slice(0, 7); ym <= end.slice(0, 7); ym = addMonthsYm(ym, 1)){
     var m = billsForMonth(items, st.transactions, ym, today, { accounts: st.accounts, transfers: st.transfers, monthReviews:st.monthReviews, confirmedCardPayments });
     Object.keys(m.days).forEach(function(d){
-      if(d < today || (d === today && !opts.commitmentsDueToday) || d > end) return;
+      if(d < oldestPartial || d > end) return;
       m.days[d].forEach(function(b){
         if(b.paid || b.card || b.agent) return;
+        const overdueBalance = d <= today && b.paidAmount > 0;
+        if((d < today || (d === today && !opts.commitmentsDueToday)) && !overdueBalance) return;
         if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === b.account)){
           if(!unassignedBills.length) firstUnassignedBillId = b.id;
           unassignedBills.push(b.what);
         }
         if(b.account !== name) return;
-        events.push({ date: d, amount: -b.amount, what: b.what, kind: "bill", id: b.id, includeToday:!!opts.commitmentsDueToday }); billCount++;
+        events.push({ date: overdueBalance ? today : d, amount: -b.remaining, what: b.what, kind: "bill", id: b.id,
+          includeToday:overdueBalance || !!opts.commitmentsDueToday, ...(overdueBalance && d < today ? { dueDate:d } : {}) }); billCount++;
       });
     });
     m.cardPayments.forEach(function(p){

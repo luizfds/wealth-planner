@@ -6761,3 +6761,9 @@ forecast, skip an occurrence or manage the habit. Exercise the workflow in the p
 
 `[~]` Compare two payments together against the existing account cash forecast, save the
 reviewed schedule as a planned purchase, and show the next due payment in Today’s existing list.
+
+## Forecast confidence, Plan payments and first statement
+
+`[~]` Show the scope and missing inputs of the payday, account and household forecasts.
+Keep unconverted holdings visible in native currency while net worth awaits an exchange rate.
+Manage scheduled payments from Plan and carry successful first-statement reviews into forecast setup.

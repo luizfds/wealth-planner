@@ -60,7 +60,7 @@ function goalPreviewHtml(g, gid){
     fieldHtml({ id:gid + "-more", label:"Extra savings each month", type:"number", unit:"$", value:additional ?? "",
       attrs:{ name:"additional", min:"0.01", step:"0.01", required:true, inputmode:"decimal" } }) +
     '<button type="submit" class="btn">Compare dates</button></form>' +
-    '<button type="button" class="link-btn" data-pip-goal="' + escapeAttr(g.id) + '">Ask Pip about this goal</button></details>';
+    '<button type="button" class="link-btn" data-pip-goal="' + escapeAttr(g.id) + '">Ask Kit about this goal</button></details>';
 }
 
 export async function openGoalScenario(id, additional){

@@ -15,7 +15,7 @@ var KIND = { steady: "repeats", category: "everyday spending", merchant: "adds u
 export function budgetFromHistoryHtml(r){
   var reviews = r?.reviews || [];
   var reviewHtml = reviews.length ? '<details class="bh-reviews"><summary>Review purchases (' + reviews.length + ')</summary>' +
-    '<p class="ledger-note">Check whether these purchases belong in your budget. Pip hasn’t estimated a recurring amount.</p>' +
+    '<p class="ledger-note">Check whether these purchases belong in your budget. Kit hasn’t estimated a recurring amount.</p>' +
     '<div class="bh-list">' + reviews.map(function(p){
       return '<div class="bh-row"><span class="bh-name">' + escapeAttr(p.what) + '<small>' + escapeAttr(p.reason) +
         ' · Last logged ' + escapeAttr(shortDate(p.last)) + '</small></span><span class="bh-amt">' +

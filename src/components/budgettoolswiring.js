@@ -607,8 +607,8 @@ export function wireBudgetSplit(){
     if(saved && line.pipCost?.kind) saved.open = true;
     const target = saved?.querySelector("summary") || body.querySelector("#pip-cost-title, [data-inbox-toggle]");
     target?.focus({ preventScroll: true });
-    const message = { later: "Pip will wait a week before asking again about this cost", reset: "Pip forgot this answer" };
-    showUndoToast(message[answer.kind] || "Pip saved your answer", function(){ undo(); commit(["shared"]); });
+    const message = { later: "Kit will wait a week before asking again about this cost", reset: "Kit forgot this answer" };
+    showUndoToast(message[answer.kind] || "Kit saved your answer", function(){ undo(); commit(["shared"]); });
   }
   body.addEventListener("change", function(e){
     const form = e.target.closest("form[data-pip-cost]");

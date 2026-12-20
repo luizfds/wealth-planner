@@ -65,7 +65,7 @@ var LINES = [
 // The property, its loan and its manager's costs.
 var IP_ID = "demo-ip", LOAN_ID = "demo-ip-loan";
 
-export function demoHousehold(today,{pipTrial = false, billReviewTrial = false} = {}){
+export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false} = {}){
   var rand = rng(20260301);
   var start = monthStart(today, MONTHS_BACK);
   var months = [];
@@ -84,7 +84,10 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false} 
     var jitter = function(){ return line.fixed ? line.amount : line.amount * (0.8 + rand() * 0.4); };
     if(line.freq === "Weekly" || line.freq === "Fortnightly"){
       var step = line.freq === "Weekly" ? 7 : 14;
-      for(var d = addDays(start, li % 6); d < today; d = addDays(d, step)) spend(line, d, jitter());
+      const habitGroceries = habitTrial && line.id === "demo-groceries";
+      const offset = habitGroceries ? (6 - parse(start).getDay() + 7) % 7 : li % 6;
+      const source = habitGroceries ? { ...line, account:"Everyday Account" } : line;
+      for(var d = addDays(start, offset); d < today; d = addDays(d, step)) spend(source, d, jitter());
     } else if(line.irregular){
       // Two or three lumps a year, in the same months each year.
       // Shares of the year's budget by month, adding up to about the line's amount.
@@ -99,6 +102,16 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false} 
       });
     }
   });
+  if(habitTrial){
+    const friday = addDays(today, (5 - parse(today).getDay() + 7) % 7);
+    const petSupplies = addDays(today, 2);
+    for(let visit = 1; visit <= 6; visit++){
+      transactions.push(
+        { id:"demo-training-" + visit, date:addDays(friday,-7 * visit), what:"Example Training", amount:60, account:"Everyday Account" },
+        { id:"demo-pet-" + visit, date:addDays(petSupplies,-14 * visit), what:"Example Pet Food", amount:45 + visit * 2, account:"Everyday Account" }
+      );
+    }
+  }
   // Leave the most recent phone bill’s bank charge ready to match in the sample household.
   if(billReviewTrial){
     const phoneMonth = Number(today.slice(8, 10)) >= 14 ? today.slice(0, 7) : monthStart(today, 1).slice(0, 7);
@@ -111,7 +124,7 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false} 
       transactions.push({ id:"demo-phone-bank-charge", date:phoneDue, what:"Wavelink Mobile", amount:70, account:"Credit Card", reviewed:false });
     }
   }
-  // A stable budget example for the Pip phone trial, dated relative to today.
+  // A stable budget example for the Kit phone trial, dated relative to today.
   if(pipTrial){
     var friday = addDays(today,-((parse(today).getDay()+2)%7));
     var current = today.slice(0,7), includesFriday = friday.startsWith(current);
@@ -236,6 +249,7 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false} 
     shared: LINES.map(function(l){
       var o = Object.assign({}, l);
       if(pipTrial && o.id === "demo-eating"){ o.amount = 400; o.freq = "Monthly"; }
+      if(habitTrial && o.id === "demo-groceries"){ o.account = "Everyday Account"; o.billKind = "spending"; }
       delete o.merchants; delete o.day; delete o.month; delete o.fixed;
       return o;
     }),

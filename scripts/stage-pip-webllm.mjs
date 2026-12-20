@@ -38,4 +38,4 @@ const marker = new URL("ready.json", destination);
 await rm(marker, { force:true });
 for(const [name,asset] of Object.entries(manifest)) await stage(name,asset);
 await writeFile(marker, JSON.stringify({ version:1 }) + "\n");
-console.log("Pip WebLLM assets are ready.");
+console.log("Kit WebLLM assets are ready.");

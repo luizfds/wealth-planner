@@ -701,3 +701,10 @@ test("step 66: keeps legacy bill matches and validates their optional settlement
   step(66).run({ transactions:saved });
   assert.deepEqual(saved, [{ billOccurrence:legacy }, { billOccurrence:settled }, { billOccurrence:legacy }, {}]);
 });
+
+test("step 67: older backups have no habits and saved choices survive", () => {
+  const rule = { status:"active", label:"Market run", amount:72, skipped:"2026-06-06" };
+  assert.deepEqual(run(67,{}).spendingHabits,{});
+  assert.deepEqual(run(67,{ spendingHabits:{ groceries:rule, "merchant:empty":{ amount:-1 }, unexpected:{ status:"active" } } }).spendingHabits,
+    { groceries:rule });
+});

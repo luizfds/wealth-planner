@@ -1,4 +1,4 @@
-// Ask Pip's conversation, kept for the browser session so closing the dialog —
+// Ask Kit's conversation, kept for the browser session so closing the dialog —
 // or reloading the page — does not lose it. sessionStorage only: the
 // conversation ends with the session, it never lands in a backup, and a
 // different household never inherits it (the fingerprint must still match).

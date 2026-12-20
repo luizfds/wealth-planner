@@ -43,7 +43,7 @@ export function balanceForecastHtml(account, today){
     (list ? '<ul class="fc-list">' + list + '</ul>' : '') +
     '<p class="ledger-note" style="margin:6px 0 0">From today\'s balance: pay on the rhythm it has landed here before' + (f.payFound ? '' : ' (none logged into this account yet, so none is counted)') +
     ', ' + (f.billCount ? 'the bills paid from this account and card repayments it makes, on their days' : 'bills on their days (none paid from this account are on the calendar)') +
-    ', and day-to-day spending of about ' + money(f.spendDaily) + ' a day. Property and savings-funded event purchases are counted separately from day-to-day spending. Dated event and settlement payments appear here when assigned to this account.</p>';
+    ', and day-to-day spending of about ' + money(f.spendDaily) + ' a day.' + (upcoming.some(e => e.kind === "habit") ? ' Confirmed spending habits are counted on their expected dates.' : '') + ' Property and savings-funded event purchases are counted separately from day-to-day spending. Dated event and settlement payments appear here when assigned to this account.</p>';
 }
 export function renderBalanceForecastChart(account, today){
   var host = typeof document !== "undefined" && document.getElementById("acctForecastChart");

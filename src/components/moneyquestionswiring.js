@@ -93,7 +93,7 @@ function goalReply(question, today, goalId){
   const goals = state.savingsGoals.filter(goal => !goalId || goal.id === goalId)
     .map(goal => goalStatus(goal, today)).filter(goal => goal.tracked && !goal.missing.length && goal.left > 0);
   if(goals.length !== 1) return { title:"Choose a savings goal",
-    detail:"Open a specific goal in Plan and use Ask Pip about this goal to compare its dates." };
+    detail:"Open a specific goal in Plan and use Ask Kit about this goal to compare its dates." };
   const goal = goals[0];
   const trial = monthlyGoalScenario(goal, Number(match[1].replaceAll(",","")), today);
   if(!trial) return { title:goal.name, detail:"I need a positive monthly amount and enough balance history to compare dates." };
@@ -111,19 +111,19 @@ export function openMoneyQuestions(opener, context = {}){
   const dialog = document.createElement("dialog");
   dialog.className = "app-dialog money-questions";
   dialog.setAttribute("aria-labelledby","moneyQuestionsTitle");
-  dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle"><span class="pip-avatar" aria-hidden="true"></span>Ask Pip</h2>' +
-    '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask Pip">✕</button></div>' +
+  dialog.innerHTML = '<div class="money-questions-head"><h2 id="moneyQuestionsTitle"><span class="pip-avatar" aria-hidden="true"></span>Ask Kit</h2>' +
+    '<button type="button" class="icon-btn" data-money-question-close aria-label="Close Ask Kit">✕</button></div>' +
     '<p class="money-questions-private">Questions and answers stay on this device. Spending answers use logged spending after refunds.</p>' +
     '<div class="money-questions-log" role="log" aria-label="Conversation" tabindex="0">' +
     '<p class="money-question-intro">Hi! What’s on your mind about your money?</p></div>' +
     '<div class="money-questions-model" hidden><button class="link-btn" type="button" data-pip-model>Enable local model</button><small role="status"></small></div>' +
-    '<section id="pipCommands" class="pip-commands" aria-label="Pip commands" hidden><h3>Commands</h3>' +
+    '<section id="pipCommands" class="pip-commands" aria-label="Kit commands" hidden><h3>Commands</h3>' +
     '<p class="visually-hidden" role="status"></p><ul></ul>' +
     '<div data-pip-no-commands hidden><p>No matching commands.</p><button type="button" class="link-btn">Show all commands</button></div></section>' +
     '<form class="money-questions-form"><button type="button" class="btn btn-ghost pip-command-toggle" data-pip-commands aria-label="Browse commands" ' +
     'aria-expanded="false" aria-controls="pipCommands" title="Browse commands (/)">/</button>' +
     '<label for="moneyQuestionInput" class="visually-hidden">Your question</label>' +
-    '<input id="moneyQuestionInput" class="field-control" placeholder="Message Pip" maxlength="240" required autocomplete="off">' +
+    '<input id="moneyQuestionInput" class="field-control" placeholder="Message Kit" maxlength="240" required autocomplete="off">' +
     '<button type="submit" class="btn btn-primary">Send</button></form>';
   const log = dialog.querySelector("[role=log]");
   const form = dialog.querySelector("form");
@@ -142,7 +142,7 @@ export function openMoneyQuestions(opener, context = {}){
     webllmDeviceUnsuitable = true;
     modelRow.hidden = false;
     modelButton.hidden = true;
-    modelStatus.textContent = "This device can’t run the local model. Pip still works without it.";
+    modelStatus.textContent = "This device can’t run the local model. Kit still works without it.";
     testDetail?.("Variant",modelApi?.variant || "—");
     testDetail?.("Setup","Device unsuitable — disabled for this session");
   } else testDetail?.("Setup","Checking device support");
@@ -196,7 +196,7 @@ export function openMoneyQuestions(opener, context = {}){
         testDetail("Setup",failedStep + (!signal.aborted && error?.message ? " — " + error.message : ""));
         testDetail("Weights","—");
       }
-      modelStatus.textContent = signal.aborted ? "Model setup stopped." : "Local model unavailable. You can still ask Pip or browse commands.";
+      modelStatus.textContent = signal.aborted ? "Model setup stopped." : "Local model unavailable. You can still ask Kit or browse commands.";
     }finally{
       download = null;
       if(!model) modelButton.textContent = enableLabel;
@@ -215,7 +215,7 @@ export function openMoneyQuestions(opener, context = {}){
           "assets-missing":"WebLLM’s download is unavailable on this site.",
           "gpu-limits":"This device’s WebGPU limits are too low for the local model."
         };
-        modelStatus.textContent = (reason[status] || "WebLLM needs a WebGPU device.") + " Pip still works without it.";
+        modelStatus.textContent = (reason[status] || "WebLLM needs a WebGPU device.") + " Kit still works without it.";
         const limit = modelApi.failedLimit;
         testDetail("Setup",limit ?
           limitLabel[limit.name]+" needs "+limit.required.toLocaleString()+" · available "+(limit.available?.toLocaleString() ?? "unknown") :
@@ -300,7 +300,7 @@ export function openMoneyQuestions(opener, context = {}){
           webllmDeviceUnsuitable = true;
           try{ pipSessionStore?.setItem(PIP_WEBLLM_UNSUITABLE_KEY,"1"); }catch{}
           modelButton.hidden = true;
-          modelStatus.textContent = "This device can’t run the local model. Pip still works without it.";
+          modelStatus.textContent = "This device can’t run the local model. Kit still works without it.";
           testDetail?.("Setup","Device unsuitable — disabled for this session");
         }else{
           modelButton.textContent = enableLabel;
@@ -359,7 +359,7 @@ export function openMoneyQuestions(opener, context = {}){
     const card = append(exchange,"div",null,"money-question-answer");
     const speaker = append(card,"div",null,"money-question-speaker");
     append(speaker,"span",null,"pip-avatar").setAttribute("aria-hidden","true");
-    append(speaker,"span","Pip");
+    append(speaker,"span","Kit");
     const exchanges = log.querySelectorAll(".money-questions-exchange");
     if(exchanges.length > PIP_HISTORY_LIMIT) exchanges[0].remove();
     return card;

@@ -21,6 +21,7 @@ import { adviceFor } from "../calc/advice.js";
 import { partAllows } from "../calc/parts.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { todayVerdictHtml } from "./todayverdict.js";
+import { habitPromptHtml, savedHabitsHtml } from "./spendinghabits.js";
 import { keepUi } from "../lib/keepui.js";
 
 // ---------------- Home (v3.58.0) ----------------
@@ -253,10 +254,11 @@ function homeSummaryParts(today, opts){
     (later || coming.length > 2 ? 'See all upcoming bills' : 'Bills calendar') + '</button></div>';
 
   const shortfall = opts.lowBalance === false ? "" : cashShortfallCardHtml(today) || lowBalanceCardHtml(today);
+  const habitItems = opts.items || budgetLineItems(currentScenario());
   const period = isPeriodToday() ? "" : '<p class="home-period-note">Cash and balances are always as of today.</p>';
   return {
-    daily: todayVerdictHtml(today) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>',
-    snapshot: (opts.position === false ? '' : householdPositionHtml(r, today)) + period + monthCard +
+    daily: todayVerdictHtml(today) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems),
+    snapshot: (opts.position === false ? '' : householdPositionHtml(r, today)) + period + monthCard + savedHabitsHtml(today, habitItems) +
       (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) +
       (opts.week === false ? '' : weekCardHtml(today))
   };

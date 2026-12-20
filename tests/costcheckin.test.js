@@ -5,7 +5,7 @@ import { costCheckIn, saveCostAnswer } from "../src/calc/costcheckin.js";
 import { lineKind } from "../src/calc/bills.js";
 import { trimReport } from "../src/calc/trim.js";
 
-test("Pip asks one question and remembers Later for a week", () => {
+test("Kit asks one question and remembers Later for a week", () => {
   const lines = [{ id: "a" }, { id: "b" }, { id: "ended", endDate: "2026-10-31" }];
   const reviews = [{ id: "ended" }, { id: "a" }, { id: "b" }];
   assert.equal(costCheckIn(lines, reviews, "2026-12-09").id, "a");
@@ -14,7 +14,7 @@ test("Pip asks one question and remembers Later for a week", () => {
   assert.equal(costCheckIn(lines, reviews, "2026-12-16").id, "a");
 });
 
-test("an answer changes how Pip treats a cost and can be corrected or forgotten", () => {
+test("an answer changes how Kit treats a cost and can be corrected or forgotten", () => {
   const line = { id: "drop-in", amount: 20, freq: "Weekly" };
   const transactions = ["2026-08-11", "2026-09-19", "2026-10-24"].map(date =>
     ({ date, amount: 10, linkedExpenseId: line.id }));

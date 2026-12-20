@@ -443,7 +443,7 @@ body:is([data-current-page="networth"], [data-current-page="accounts"], [data-cu
 .avatar-version{ font: var(--fs-xs) var(--font-num); color: var(--ink-soft); margin:2px 8px 4px; }
 
 /* ---------------- A phone's header (v3.140.0) ----------------
-   The page title is the header, with Search, Pip, notifications and the profile beside it.
+   The page title is the header, with Search, Kit, notifications and the profile beside it.
    It shrinks to a slim bar once the page scrolls. The net worth pill and the saved chip stay off a
    phone — Home says net worth, and the avatar's dot says when a save failed. */
 #askPipBtn .pip-avatar{ --pip-size:34px; }

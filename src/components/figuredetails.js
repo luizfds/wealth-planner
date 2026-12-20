@@ -9,6 +9,7 @@ export function openFigureDetails(opener, figure, actions){
   dialog.innerHTML = '<div class="figure-details-head"><h2 id="figureDetailsTitle">' + esc(figure.title) + '</h2>' +
     '<button type="button" class="icon-btn" aria-label="Close">✕</button></div>' +
     '<div class="figure-details-value"><strong>' + esc(figure.value) + '</strong><span>' + esc(figure.label) + '</span></div>' +
+    (figure.rowsLabel ? '<h3 class="figure-details-rows-label">' + esc(figure.rowsLabel) + '</h3>' : '') +
     '<dl class="figure-details-rows">' + figure.rows.map(row => '<div' + (row.reference ? ' class="figure-reference"' : '') +
       '><dt>' + esc(row.label) + (row.note ? '<small>' + esc(row.note) + '</small>' : '') +
       '</dt><dd>' + esc(row.value) + '</dd></div>').join("") + '</dl>' +

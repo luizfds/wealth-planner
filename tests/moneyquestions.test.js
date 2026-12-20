@@ -46,15 +46,15 @@ test("slash commands browse by name and use the same saved records as typed ques
   assert.equal(ask("How much did I spend in total?").title,"$170.00 spent");
 });
 
-test("Pip can greet, describe its commands and offer the source from the last answer",()=>{
+test("Kit can greet, describe its commands and offer the source from the last answer",()=>{
   const source = {kind:"transactions",from:"2026-11-01",to:"2026-11-05"};
-  assert.match(pipConversationReply("Hi, Pip!").detail,/mind/);
+  assert.match(pipConversationReply("Hi, Kit!").detail,/mind/);
   assert.equal(pipConversationReply("Thanks for that").detail,"Anytime.");
   assert.equal(pipConversationReply("What can you help me with?").commands,true);
   assert.match(pipConversationReply("So, what can you do?").detail,/spending, budgets, bills/);
   assert.equal(pipConversationReply("So what can you do?").commands,true);
-  for(const question of ["Who are you?","Who is Pip?"]){
-    assert.match(pipConversationReply(question).detail,/I’m Pip, your Wealth Planner assistant/);
+  for(const question of ["Who are you?","Who is Kit?","Who is Pip?"]){
+    assert.match(pipConversationReply(question).detail,/I’m Kit, your Wealth Planner assistant/);
   }
   assert.deepEqual(pipConversationReply("Where did that come from?",source).source,source);
   assert.equal(pipConversationReply("How much did I spend?",source),null);
@@ -177,7 +177,7 @@ test("shows recorded income and the rolled account balance, including the source
   assert.match(ask("Show my credit card balance",null,opts).rows[0].value,/No current balance/);
 });
 
-test("the Pip trial carries the budget and transaction source through a purchase comparison",()=>{
+test("the Kit trial carries the budget and transaction source through a purchase comparison",()=>{
   const today = "2026-12-05";
   const household = demoHousehold(today,{pipTrial:true});
   const opts = { household,lines:household.shared,today };
@@ -200,7 +200,7 @@ test("the Pip trial carries the budget and transaction source through a purchase
   }).title,/Which budget line/);
 });
 
-test("Pip routes shorthand to the intended calculation before falling back to the classifier",()=>{
+test("Kit routes shorthand to the intended calculation before falling back to the classifier",()=>{
   const household = {...options.household,
     accounts:[{id:"debit",name:"Example Debit",type:"everyday"}],
     incomeLog:[{date:"2026-11-04",what:"Sample pay",amount:600,account:"Example Debit"}]};
@@ -218,7 +218,7 @@ test("Pip routes shorthand to the intended calculation before falling back to th
   }
 });
 
-test("Pip's local classifier grounds names and dates in the question and keeps source links and follow-ups",()=>{
+test("Kit's local classifier grounds names and dates in the question and keeps source links and follow-ups",()=>{
   const merchant = "Fern Grocer";
   const other = "Paper Boat Café";
   const household = {...options.household, transactions:[
@@ -277,7 +277,7 @@ test("Pip's local classifier grounds names and dates in the question and keeps s
   ]) assert.ok(!answerPipQuestion(phrase,opts).answer.canInterpret,phrase);
 });
 
-test("Pip asks which Monday, then answers the original merchant and keeps the original source",()=>{
+test("Kit asks which Monday, then answers the original merchant and keeps the original source",()=>{
   const opts = {...options,household:{...options.household,transactions:[
     {what:"Fern Grocer",date:"2026-11-02",amount:42},
     {what:"Fern Grocer",date:"2026-11-03",amount:20},
@@ -345,7 +345,7 @@ test("Pip asks which Monday, then answers the original merchant and keeps the or
   assert.equal(answerPipCommand(command.command,command.args,opts,null).title,"Which Monday?");
 });
 
-test("Pip answers 'when did I last visit' and 'when was the first time', two days at once, and a merchant label never carries the question's punctuation",()=>{
+test("Kit answers 'when did I last visit' and 'when was the first time', two days at once, and a merchant label never carries the question's punctuation",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today);
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -409,7 +409,7 @@ test("Pip answers 'when did I last visit' and 'when was the first time', two day
   assert.equal(answerPipQuestion("When did I first eat at Fern Café?",opts).answer.title,"First visit · 30 Jul 2025 · Fern Café");
 });
 
-test("Pip resolves written and bare days when answering the general date prompt",()=>{
+test("Kit resolves written and bare days when answering the general date prompt",()=>{
   const opts = {...options,household:{...options.household,transactions:[
     {what:"Fern Grocer",date:"2026-11-02",amount:20},
     {what:"Fern Grocer",date:"2026-11-12",amount:42},
@@ -461,7 +461,7 @@ test("Pip resolves written and bare days when answering the general date prompt"
   }
 });
 
-test("Pip reads a date written without a year instead of inventing a shop from it",()=>{
+test("Kit reads a date written without a year instead of inventing a shop from it",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -511,7 +511,7 @@ test("Pip reads a date written without a year instead of inventing a shop from i
   }
 });
 
-test("Pip answers a named period instead of returning the current month's total for it",()=>{
+test("Kit answers a named period instead of returning the current month's total for it",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -524,7 +524,7 @@ test("Pip answers a named period instead of returning the current month's total 
   assert.equal(year.source.from,"2025-01-01");
   assert.equal(year.source.to,"2025-12-31");
   assert.equal(ask("How much did I spend in 2025?").title,"$39,018.90 spent");
-  // "Financial year" is the household year Pip already uses for "this year".
+  // "Financial year" is the household year Kit already uses for "this year".
   const financial = ask("How much did I spend this financial year?");
   assert.equal(financial.title,"$32,732.79 spent");
   assert.equal(financial.source.from,"2026-07-01");
@@ -567,7 +567,7 @@ test("Pip answers a named period instead of returning the current month's total 
   assert.equal(since.source,null);
 });
 
-test("Pip answers a 'went to' shop and two budget lines at once",()=>{
+test("Kit answers a 'went to' shop and two budget lines at once",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today);
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -593,7 +593,7 @@ test("Pip answers a 'went to' shop and two budget lines at once",()=>{
   assert.equal(answerPipQuestion("Groceries",opts,null,spent.clarification).answer.title,"$311.01 spent · Groceries");
 });
 
-test("Pip carries a merchant and its dates through account filters, account choices and clearing a filter",()=>{
+test("Kit carries a merchant and its dates through account filters, account choices and clearing a filter",()=>{
   const accounts = [{id:"a",name:"Example Credit",type:"credit"},{id:"b",name:"Example Debit",type:"everyday"}];
   const household = {...options.household,accounts,transactions:[
     {what:"Fern Grocer",date:"2026-11-02",amount:30,account:"Example Credit"},
@@ -636,7 +636,7 @@ test("Pip carries a merchant and its dates through account filters, account choi
   assert.equal(resolved.source.from,"2026-11-02");
 });
 
-test("Pip resumes a weekday clarification for a shop without recorded transactions",()=>{
+test("Kit resumes a weekday clarification for a shop without recorded transactions",()=>{
   const opts = {...options,household:{...options.household,accounts:[{id:"card",name:"Example Credit",type:"credit"}]}};
   const clarification = answerPipQuestion("What did I shell out at Glimmer Café on Monday?",opts).answer;
   assert.equal(clarification.title,"Which Monday?");
@@ -649,7 +649,7 @@ test("Pip resumes a weekday clarification for a shop without recorded transactio
   assert.deepEqual(filtered.source,{...completed.source,account:"Example Credit"});
 });
 
-test("Pip extracts one date range, one shop and one card without broadening the source filters",()=>{
+test("Kit extracts one date range, one shop and one card without broadening the source filters",()=>{
   const accounts = [{id:"card",name:"Example Credit",type:"credit"},{id:"bank",name:"Example Debit",type:"everyday"}];
   const transactions = [
     {date:"2026-11-02",what:"Fern Grocer",amount:42,account:"Example Credit"},
@@ -697,7 +697,7 @@ test("Pip extracts one date range, one shop and one card without broadening the 
     "$42.00 spent · Fern Grocer · Example Credit");
 });
 
-test("Pip keeps the user's dates when an optional model supplies a different period",()=>{
+test("Kit keeps the user's dates when an optional model supplies a different period",()=>{
   const question = "What amount did my records put against Glimmer Café last month?";
   assert.equal(groundPipInterpretation(question,"How much did I spend at Glimmer Café this month?",options),
     "How much did I spend at Glimmer Café 2026-10?");
@@ -790,7 +790,7 @@ test("bills due this week stop on Sunday and omit bills already overdue",()=>{
   assert.deepEqual(answerPipCommand(slash.command,slash.args,opts,null),answer);
 });
 
-test("Pip forgives typos, matches purchase names and asks when names are close",()=>{
+test("Kit forgives typos, matches purchase names and asks when names are close",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -827,7 +827,7 @@ test("Pip forgives typos, matches purchase names and asks when names are close",
   assert.equal(answerPipQuestion("Eating out",twoLines,null,close.clarification).answer.title,"$80.00 spent · Eating out");
 });
 
-test("Pip reports card spending since the last repayment from the ledger",()=>{
+test("Kit reports card spending since the last repayment from the ledger",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -904,7 +904,7 @@ test("Pip reports card spending since the last repayment from the ledger",()=>{
   assert.equal(empty.rows[0].value,"No current balance");
 });
 
-test("Pip corrects the merchant or budget line, and says so when the correction names nothing",()=>{
+test("Kit corrects the merchant or budget line, and says so when the correction names nothing",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -928,7 +928,7 @@ test("Pip corrects the merchant or budget line, and says so when the correction 
   assert.equal(answerPipQuestion("What about Fern Café",opts,fern.context).answer.title,"$230.00 spent · Fern Café");
 });
 
-test("Pip answers how the month is going from the plan, the biggest line and the bills due soon",()=>{
+test("Kit answers how the month is going from the plan, the biggest line and the bills due soon",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -953,7 +953,7 @@ test("Pip answers how the month is going from the plan, the biggest line and the
   assert.equal(answerPipQuestion("and last month?",opts,summary.context).answer.title,"$5,418.65 spent");
 });
 
-test("Pip answers bills before payday now the demo household has pay days",()=>{
+test("Kit answers bills before payday now the demo household has pay days",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -970,7 +970,7 @@ test("Pip answers bills before payday now the demo household has pay days",()=>{
   assert.equal(household.income.find(line=>line.id==="demo-pay-sam").payDay,16);
 });
 
-test("Pip names a shop as typed when it has no recorded name, and keeps the refunds note out of answers",()=>{
+test("Kit names a shop as typed when it has no recorded name, and keeps the refunds note out of answers",()=>{
   const today = "2026-12-06";
   const household = demoHousehold(today,{pipTrial:true});
   const categories = [...new Set(household.shared.map(line=>line.category))];
@@ -988,7 +988,7 @@ test("Pip names a shop as typed when it has no recorded name, and keeps the refu
   }
 });
 
-// ---- Pip continued (review 2, items 297–305 / P3–P11) ----
+// ---- Kit continued (review 2, items 297–305 / P3–P11) ----
 //
 // The demo household is "today" Sunday 6 Dec 2026. Ledger figures below
 // were checked against the demo ledger by hand, not copied from the review:

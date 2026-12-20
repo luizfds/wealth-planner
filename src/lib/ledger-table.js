@@ -372,7 +372,7 @@ export function modernPlainRowHtml(item, idx, section, openState, opts){
   const unit = item.pipCost?.kind === "pack" ? "pack" : "visit";
   const usage = price == null ? "" : '<details class="m-edit-field span3 f-usage-estimate"' +
     (supportsExpectedSpend(item) ? '' : ' hidden') + '><summary>Estimate from ' + unit + 's</summary>' +
-    '<p class="field-help">Pip remembers ' + fmtCurrency2.format(price) + ' per ' + unit +
+    '<p class="field-help">Kit remembers ' + fmtCurrency2.format(price) + ' per ' + unit +
     '. Enter how many you expect in one budget period. You can use a fraction for an average.</p>' +
     field("f-usagequantity", "Expected " + unit + "s per budget period", { type:"number", value:item.usageBasis?.quantity ?? (item.usageOnce?.month === localDateStr().slice(0, 7) ? item.usageOnce.quantity : ""), attrs:{ min:"0", step:"any" } }) +
     '<button class="btn btn-sm" type="button" data-apply-usage="ongoing">Use as expected spend</button>' +

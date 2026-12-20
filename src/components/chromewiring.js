@@ -623,7 +623,7 @@ export function wireShortcuts(){
     if(document.querySelector('.row-dialog[open]')) return;
     // A2: a sheet is open — no shortcut navigates or opens anything. "?" is blocked too
     // while a sheet is on top, but still works when a native dialog sits above the sheet
-    // (the dialog's own carve-out, kept). Other overlays (Pip, first run) block
+    // (the dialog's own carve-out, kept). Other overlays (Kit, first run) block
     // everything but "?".
     if(document.querySelector("dialog[open]") && e.key !== "?") return;
     if(sheetTrapOpen() && !(e.key === "?" && document.querySelector("dialog[open]"))) return;

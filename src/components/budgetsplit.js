@@ -152,7 +152,7 @@ var REVIEW_GROUPS = [
   { key: "receipts", title: "Needs filing", icon: "receipt", rowName: "receipt" },
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },
   { key: "tidy", title: "Tidy up", icon: "txreview", rowName: "tidy item" },
-  { key: "suggestions", title: "Pip suggests", icon: "budgetsuggest", rowName: "suggestion" },
+  { key: "suggestions", title: "Kit suggests", icon: "budgetsuggest", rowName: "suggestion" },
   // MO-19: these are notices worth knowing about, not checks to perform — "Checks" promised
   // an action where there is only information.
   { key: "checks", title: "Worth knowing", icon: "data", rowName: "notice" }
@@ -257,19 +257,19 @@ function costCheckInHtml(question, saved){
   const promptKey = question ? "pip-cost-question:" + question.id : "";
   const prompt = question ? '<details class="bh-cost-prompt" data-review-row="' + escapeAttr(promptKey) + '"' +
     (budgetSplitUi.reviewRows.has(promptKey) ? ' open' : '') + '><summary id="pip-cost-title">' +
-    '<span class="pip-avatar" aria-hidden="true"></span><span><small>Pip asks</small><strong>How do you pay for ' +
+    '<span class="pip-avatar" aria-hidden="true"></span><span><small>Kit asks</small><strong>How do you pay for ' +
     escapeAttr(question.what) + ' these days?</strong></span></summary><div class="bh-cost">' +
     '<p class="ledger-note">The last payment I can see was ' +
     escapeAttr(fmtDate(question.last, { year: true })) + '. A typical logged payment was ' +
     fmtCurrency2.format(question.typicalPayment) + '.</p>' + costAnswerForm(question.id) +
     '<button type="button" class="link-btn" data-pip-cost-review="' + escapeAttr(question.id) + '">Review transactions →</button></div></details>' : '';
   return prompt + (saved?.length ? '<details class="bh-cost-saved" data-review-row="pip-cost-check-in"' + (open ? ' open' : '') +
-    '><summary>What Pip remembers about your costs</summary>' + saved.map(line => {
+    '><summary>What Kit remembers about your costs</summary>' + saved.map(line => {
       const answer = line.pipCost;
       const cost = answer.amount ? fmtCurrency2.format(answer.amount) : "";
       const detail = answer.kind === "visit" ? (cost ? cost + ' per visit. Two visits would cost ' + fmtCurrency2.format(2 * answer.amount) + '.' : 'You pay when you go.') :
         answer.kind === "pack" ? (cost ? cost + ' per pack.' : 'You buy packs as needed.') :
-        answer.kind === "regular" ? 'Pip treats this as a regular bill.' : 'Pip treats this as paused.';
+        answer.kind === "regular" ? 'Kit treats this as a regular bill.' : 'Kit treats this as paused.';
       return '<div class="bh-cost"><p><b>' + escapeAttr(line.what || "Budget line") + '</b></p><p class="ledger-note">' +
         escapeAttr(detail) + ' Your budget target is still in place.</p>' + costAnswerForm(line.id, answer) + '</div>';
     }).join("") + '</details>' : '');

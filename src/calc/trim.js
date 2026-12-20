@@ -180,7 +180,7 @@ export function trimReport(opts){
   };
 }
 
-// The same comparisons feed Checks and Pip, in the same order.
+// The same comparisons feed Checks and Kit, in the same order.
 export function spendingDrift(r){
   return (r.over || []).concat(r.under || []);
 }

@@ -6750,3 +6750,9 @@ Use that payment and any recorded partial repayments in Bills and the daily cash
 
 `[x]` Show the first projected account shortfall on Today. Compare eligible funding accounts after their own
 bills, buffers and earmarks, estimate the interest cost, and recheck a saved reminder as the forecast changes.
+
+## Kit and spending habits
+
+`[~]` Rename the assistant to Kit. Learn likely spending from local transaction history, show one
+timely Today prompt with its evidence, and let the household include confirmed habits in the account
+forecast, skip an occurrence or manage the habit. Exercise the workflow in the private preview.

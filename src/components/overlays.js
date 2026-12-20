@@ -51,6 +51,10 @@ function wireSheetViewport(){
     const panel = field?.matches("input, textarea") &&
       field.closest(".review-panel, .m-row.open, .app-dialog, .add-flow, .scen-override-panel, .lock-card");
     if(!panel) return;
+    // Measure the sheet where it settles. If the keyboard opens during the slide,
+    // scrolling against the translated bounds can leave the field above the sheet.
+    const entrance = panel.getAnimations?.().find(animation => animation.animationName === "sheetUp");
+    if(entrance && entrance.playState !== "finished") entrance.finish();
     const box = panel.getBoundingClientRect(), rect = field.getBoundingClientRect();
     const header = panel.matches(".m-row.open") ? panel.querySelector(".m-row-summary") : null;
     const above = Math.max(box.top, top, header?.getBoundingClientRect().bottom || 0) + 4;

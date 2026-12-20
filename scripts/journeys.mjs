@@ -199,7 +199,7 @@ async function fresh(opts){
   const errors = [];
   page.on("pageerror", e => errors.push("page error: " + e.message));
   // A console error fails the journey — except a deliberately logged diagnostic.
-  // A WebLLM inference failure is handled (Pip falls back) and its message is the
+  // A WebLLM inference failure is handled (Kit falls back) and its message is the
   // diagnosis, so the webllmspike journey exercises it on purpose.
   page.on("console", m => { if(m.type() === "error" && !/Failed to load resource|^WebLLM inference failed/.test(m.text())) errors.push("console: " + m.text()); });
   if(opts.cpu){ const cdp = await ctx.newCDPSession(page); await cdp.send("Emulation.setCPUThrottlingRate", { rate: opts.cpu }); }
@@ -4913,11 +4913,11 @@ const JOURNEYS = {
     check(await budget.locator('.bh-pace-words').isHidden(), 'the forecast is shown beside logged spending');
     const pipQuestion = budget.locator('.bh-cost-prompt');
     if(await pipQuestion.count()){
-      check(!await pipQuestion.evaluate(el => el.open), 'Pip’s question opens above the budget');
+      check(!await pipQuestion.evaluate(el => el.open), 'Kit’s question opens above the budget');
       await pipQuestion.locator('summary').click();
       await pipQuestion.getByLabel('How do you pay?').waitFor({ state: 'visible' });
       await page.evaluate(async () => (await import('/src/components/budgetsplit.js')).renderBudgetSplit());
-      check(await pipQuestion.evaluate(el => el.open), 'updating the budget closed Pip’s question');
+      check(await pipQuestion.evaluate(el => el.open), 'updating the budget closed Kit’s question');
       await pipQuestion.locator('summary').click();
     }
     for(const width of [320,390,768,1280]){
@@ -11502,9 +11502,9 @@ const JOURNEYS = {
       'recurring suggestion linked an excluded event transaction');
     const steady = section.locator('[data-review-row="inbox:drift|sample-steady"]');
     await steady.locator(':scope > summary').click();
-    check((await steady.innerText()).includes('Recent (3 payments)'), 'Pip did not show the bill evidence');
+    check((await steady.innerText()).includes('Recent (3 payments)'), 'Kit did not show the bill evidence');
     await steady.getByRole('button',{name:'Make the plan $28.75 a month'}).click();
-    check(await st(page,'state.shared.find(l => l.id==="sample-steady").amount') === 28.75,'Pip saved a different amount from its button');
+    check(await st(page,'state.shared.find(l => l.id==="sample-steady").amount') === 28.75,'Kit saved a different amount from its button');
     await page.getByRole('button',{name:'Undo',exact:true}).last().click();
     check(await st(page,'state.shared.find(l => l.id==="sample-steady").amount') === 45,'Undo did not restore the plan');
   },
@@ -11529,31 +11529,31 @@ const JOURNEYS = {
     const folder = process.env.PIP_SHOTS;
     await page.locator('#moneyReviewInbox').click();
     const suggestions = page.locator('[data-review-section="suggestions"]');
-    await suggestions.getByRole('heading',{name:/Pip suggests/}).waitFor();
+    await suggestions.getByRole('heading',{name:/Kit suggests/}).waitFor();
     const suggestion = suggestions.locator('[data-review-row="hint:essential-lifestyle|question-streaming"]');
     await suggestion.locator('summary').click();
     await suggestion.getByRole('button',{name:'Make it Lifestyle'}).waitFor();
     check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Needs',
-      'Pip applied the suggestion before confirmation');
+      'Kit applied the suggestion before confirmation');
     if(folder){
       await suggestions.evaluate(el=>el.scrollIntoView({block:'center'}));
       await page.screenshot({path:path.join(folder,'pip-suggests-mobile.png'),style:'#toastWrap{visibility:hidden}'});
     }
     await suggestion.getByRole('button',{name:'Make it Lifestyle'}).click();
-    check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Wants','confirming Pip’s suggestion did not update the budget');
+    check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Wants','confirming Kit’s suggestion did not update the budget');
     await page.getByRole('button',{name:'Undo',exact:true}).last().click();
     check(await st(page,'state.shared.find(line=>line.id==="question-streaming").classification')==='Needs','undo did not restore the prior budget class');
     const requests = [];
     page.on('request',request=>{if(['xhr','fetch'].includes(request.resourceType())) requests.push(request.url());});
     const before = await st(page,'JSON.stringify(state.transactions)');
-    const opener = page.locator('.app-topbar').getByRole('button',{name:'Ask Pip',exact:true});
+    const opener = page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true});
     await opener.click();
-    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const dialog = page.getByRole('dialog',{name:'Ask Kit'});
     const input = dialog.getByLabel('Your question');
     const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
     await ask('How did Lifestyle spending change?');
     await dialog.getByText('$15.00 more spent · Lifestyle',{exact:true}).waitFor();
-    await dialog.locator('.money-question-speaker').getByText('Pip',{exact:true}).waitFor();
+    await dialog.locator('.money-question-speaker').getByText('Kit',{exact:true}).waitFor();
     await ask('How much did I spend on groceries this month?');
     await dialog.getByText('$80.00 spent · Groceries',{exact:true}).waitFor();
     await ask('What about last month?');
@@ -11614,10 +11614,32 @@ const JOURNEYS = {
     const amount = quick.locator("#quickLogAmount");
     await amount.fill("24.50");
     const note = quick.locator("#quickLogNote");
-    await note.evaluate(el=>el.focus({preventScroll:true}));
-    await keyboard(36,390);
+    await note.evaluate(el=>{
+      el.focus({preventScroll:true});
+      const panel = el.closest(".qlog-panel");
+      // A long sheet can still be sliding up when the keyboard starts resizing.
+      panel.style.animation = "none";
+      void panel.offsetHeight;
+      panel.style.removeProperty("animation");
+      const entry = panel.getAnimations().find(animation => animation.animationName === "sheetUp");
+      entry.pause();
+      entry.currentTime = 0;
+      const extraContent = document.createElement("div");
+      extraContent.style.height = "380px";
+      panel.append(extraContent);
+      window.keyboardViewport(36,390);
+      return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        entry.finish();
+        resolve();
+      })));
+    });
     await fits(".qlog-panel",36,426);
-    await fits("#quickLogNote",36,426);
+    await waited(page, ()=>{
+      const field = document.querySelector("#quickLogNote"), panel = field?.closest(".qlog-panel");
+      if(!panel) return false;
+      const fieldBounds = field.getBoundingClientRect(), panelBounds = panel.getBoundingClientRect();
+      return fieldBounds.top >= panelBounds.top && fieldBounds.bottom <= panelBounds.bottom;
+    }, "Log spend keeps the focused note inside the sheet when the keyboard opens during entry");
     check(await note.evaluate(el=>document.activeElement===el),'resizing the sheet lost input focus');
     await note.fill("Example purchase");
     check(await amount.inputValue()==="24.50",'keyboard resizing lost the amount');
@@ -11645,8 +11667,8 @@ const JOURNEYS = {
     await received.waitFor({state:"hidden"});
     await keyboard(0,0);
 
-    await page.getByRole("button",{name:"Ask Pip",exact:true}).tap();
-    const dialog = page.getByRole("dialog",{name:"Ask Pip"});
+    await page.getByRole("button",{name:"Ask Kit",exact:true}).tap();
+    const dialog = page.getByRole("dialog",{name:"Ask Kit"});
     const message = dialog.getByLabel("Your question");
     await message.fill("How much did I spend this month?");
     await keyboard(0,400);
@@ -11657,7 +11679,7 @@ const JOURNEYS = {
     await fits("#moneyQuestionInput",28,388);
     await keyboard(0,0);
     await waited(page,()=>document.querySelector(".money-questions").getBoundingClientRect().bottom >= innerHeight - 1,
-      'Pip returns to the bottom after closing the keyboard');
+      'Kit returns to the bottom after closing the keyboard');
     check(await message.inputValue()==="How much did I spend this month?",'closing the keyboard lost the draft');
 
     // Chromium can shrink the layout viewport itself. That path needs no second inset.
@@ -11755,8 +11777,8 @@ const JOURNEYS = {
     await quiet(page);
     check(await page.evaluate(()=>matchMedia("(pointer: coarse)").matches),'the browser did not emulate a touch pointer');
     // The sample URL still provides the dining fixture, but cannot enable WebLLM.
-    const opener = page.getByRole("button",{name:"Ask Pip",exact:true});
-    const dialog = page.getByRole("dialog",{name:"Ask Pip"});
+    const opener = page.getByRole("button",{name:"Ask Kit",exact:true});
+    const dialog = page.getByRole("dialog",{name:"Ask Kit"});
     await opener.tap();
     check(!await dialog.getByText("Phone test details",{exact:true}).count(),"the sample URL enabled WebLLM without an opt-in");
     await dialog.locator("[data-money-question-close]").tap();
@@ -11771,11 +11793,11 @@ const JOURNEYS = {
     await opener.tap();
     const row = dialog.locator(".money-questions-model");
     await row.waitFor();
-    check(!await row.locator("[data-pip-model]").isVisible(),'Pip showed an Enable button without WebGPU');
+    check(!await row.locator("[data-pip-model]").isVisible(),'Kit showed an Enable button without WebGPU');
     check((await row.locator("[role=status]").textContent()).includes("WebGPU"),'the WebLLM row did not say why it is unavailable');
     await dialog.getByLabel("Your question").fill("How much did I spend this month?");
     await dialog.getByRole("button",{name:"Send"}).tap();
-    await waited(page,()=>document.querySelector(".money-question-answer"),'Pip did not answer without a model');
+    await waited(page,()=>document.querySelector(".money-question-answer"),'Kit did not answer without a model');
     const ask = async question=>{
       await dialog.getByLabel("Your question").fill(question);
       await dialog.getByRole("button",{name:"Send"}).tap();
@@ -11826,8 +11848,8 @@ const JOURNEYS = {
       };
     });
     await opener.tap();
-    await row.getByText("WebLLM’s download is unavailable on this site. Pip still works without it.",{exact:true}).waitFor();
-    check(!await row.locator("[data-pip-model]").isVisible(),"Pip showed an Enable button without model files");
+    await row.getByText("WebLLM’s download is unavailable on this site. Kit still works without it.",{exact:true}).waitFor();
+    check(!await row.locator("[data-pip-model]").isVisible(),"Kit showed an Enable button without model files");
     await dialog.locator("[data-money-question-close]").tap();
     modelFilesHosted = true;
     await opener.tap();
@@ -11849,7 +11871,7 @@ const JOURNEYS = {
     await dialog.getByText("WebLLM ready · runs on this device").waitFor();
     for(const [question,reply] of [
       ["So, what can you do?",/^I can look up your spending/],
-      ["Who are you?",/^I’m Pip, your Wealth Planner assistant/]
+      ["Who are you?",/^I’m Kit, your Wealth Planner assistant/]
     ]){
       await ask(question);
       await dialog.locator(".money-question-answer").last().getByText(reply).waitFor();
@@ -11929,7 +11951,7 @@ const JOURNEYS = {
       await other.close();
     }
     await opener.tap();
-    check(!await dialog.getByText("Phone test details",{exact:true}).count(),"Pip still offered WebLLM after opt-out");
+    check(!await dialog.getByText("Phone test details",{exact:true}).count(),"Kit still offered WebLLM after opt-out");
     await dialog.locator("[data-money-question-close]").tap();
   },
   async pipansweraccuracy(page){
@@ -11938,9 +11960,9 @@ const JOURNEYS = {
     await page.evaluate(()=>{
       Object.defineProperty(globalThis,'LanguageModel',{value:undefined,configurable:true});
     });
-    const opener = page.getByRole('button',{name:'Ask Pip',exact:true});
+    const opener = page.getByRole('button',{name:'Ask Kit',exact:true});
     await opener.click();
-    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const dialog = page.getByRole('dialog',{name:'Ask Kit'});
     const input = dialog.getByLabel('Your question');
     const latest = ()=>dialog.locator('.money-question-answer').last();
     const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
@@ -11957,7 +11979,7 @@ const JOURNEYS = {
     await latest().getByText('Counted on the budget',{exact:true}).waitFor();
     await ask('What did I spend at Fern Grocer on 12?');
     await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
-    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await dialog.getByRole('button',{name:'Close Ask Kit',exact:true}).click();
     await opener.click();
     await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
     await ask('November 2026');
@@ -12050,7 +12072,7 @@ const JOURNEYS = {
     // there, not only at the root.
     await ask('What did I spend at Fern Grocer on 12?');
     await latest().getByText('Which dates should I use?',{exact:true}).waitFor();
-    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await dialog.getByRole('button',{name:'Close Ask Kit',exact:true}).click();
     await go(page,'expenses','data-expenses-sub','spending');
     await page.reload();
     await ready(page, 'the app after a reload');
@@ -12096,9 +12118,9 @@ const JOURNEYS = {
     await quiet(page);
     await page.setViewportSize({width:390,height:844});
     await page.evaluate(()=>Object.defineProperty(globalThis,'LanguageModel',{value:undefined,configurable:true}));
-    const opener = page.getByRole('button',{name:'Ask Pip',exact:true});
+    const opener = page.getByRole('button',{name:'Ask Kit',exact:true});
     await opener.click();
-    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const dialog = page.getByRole('dialog',{name:'Ask Kit'});
     const latest = ()=>dialog.locator('.money-question-answer').last();
     const ask = async question=>{
       const input = dialog.getByLabel('Your question');
@@ -12109,7 +12131,7 @@ const JOURNEYS = {
     // In the stock sample household, Glimmer Café has no transactions.
     await ask('What did I shell out at Glimmer Café on Monday?');
     await latest().getByText('Which Monday?',{exact:true}).waitFor();
-    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await dialog.getByRole('button',{name:'Close Ask Kit',exact:true}).click();
     await opener.click();
     await latest().getByText('Which Monday?',{exact:true}).waitFor();
     await ask('last Monday.');
@@ -12138,11 +12160,54 @@ const JOURNEYS = {
     await table.getByRole('button',{name:'Remove filter Merchant: Fern Grocer',exact:true}).waitFor();
     const exactRow = table.getByRole('button',{name:/^Fern Grocer One-off.*Credit Card/});
     await exactRow.waitFor();
-    check((await exactRow.textContent()).includes('$42.00'),'the source row should match the amount Pip answered');
+    check((await exactRow.textContent()).includes('$42.00'),'the source row should match the amount Kit answered');
     check(await table.getByText('Fern Grocer',{exact:true}).count()===2,'the merchant chip and one transaction should identify Fern Grocer');
     check(!await table.getByText('Fern Grocer Express',{exact:true}).count(),'a similarly named shop appeared in the source view');
     await table.getByRole('button',{name:'Remove filter Merchant: Fern Grocer',exact:true}).click();
     await table.getByText('Fern Grocer Express',{exact:true}).waitFor();
+  },
+  async kitSpendingHabits(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:800});
+    await go(page,'dashboard');
+    await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).waitFor();
+    const row = page.locator('[data-habit-prompt]');
+    await row.getByText('Example Training',{exact:true}).waitFor();
+    check(await row.count()===1,'Today surfaced more than one habit');
+    await row.click();
+    const details = page.getByRole('dialog',{name:'Example Training'});
+    await details.getByText('About $60',{exact:true}).waitFor();
+    await details.getByRole('heading',{name:'Recent transactions'}).waitFor();
+    check(await details.locator('dt').filter({hasText:'Example Training'}).count()===4,'habit is missing its recent evidence');
+    await details.getByRole('button',{name:'Yes, expect it'}).click();
+    const event = async () => page.evaluate(async () => {
+      const { state } = await import('/src/state.js');
+      const { forecastInputs } = await import('/src/calc/dailyforecast.js');
+      const account = state.accounts.find(row => row.id === 'demo-acct-everyday');
+      return forecastInputs(state, account, '2026-12-17', 3).events.find(row => row.kind === 'habit')?.amount ?? null;
+    });
+    check(await event()===-60,'confirming the habit did not change the cash forecast');
+    await row.click();
+    await details.getByRole('button',{name:'Edit habit'}).click();
+    const estimate = page.getByRole('dialog',{name:'Edit spending habit'});
+    await estimate.getByRole('textbox',{name:'Expected amount'}).fill('75');
+    await estimate.getByRole('button',{name:'Save estimate'}).click();
+    check(await event()===-75,'editing the estimate did not change the cash forecast');
+    await row.click();
+    await details.getByRole('button',{name:'Skip this time'}).click();
+    await row.waitFor();
+    check(await event()===null,'the forecast still counts a skipped occurrence');
+    check(!(await row.textContent()).includes('Example Training'),'the skipped visit still appears on Today');
+    await page.reload(); await quiet(page);
+    await openTodayOverview(page);
+    await page.locator('#savedSpendingHabits summary').click();
+    const saved = page.locator('#savedSpendingHabits [data-habit-manage]');
+    await saved.getByText('Example Training',{exact:true}).waitFor();
+    await saved.click();
+    await details.getByText('About $75',{exact:true}).waitFor();
+    await details.getByRole('button',{name:'Pause habit'}).click();
+    await saved.getByText('Paused',{exact:true}).waitFor();
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'the habits flow overflowed on a narrow phone');
   },
   async pipbroaderquestions(page){
     await quiet(page);
@@ -12162,14 +12227,14 @@ const JOURNEYS = {
     });
     await go(page,'plan','data-plan-sub','scenarios');
     const planUrl = page.url();
-    const opener = page.locator('.app-topbar').getByRole('button',{name:'Ask Pip',exact:true});
+    const opener = page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true});
     await opener.click();
-    const dialog = page.getByRole('dialog',{name:'Ask Pip'});
+    const dialog = page.getByRole('dialog',{name:'Ask Kit'});
     const input = dialog.getByLabel('Your question');
     const ask = async question=>{ await input.fill(question); await input.press('Enter'); };
-    check(!await dialog.getByRole('button',{name:'Biggest purchases',exact:true}).count(),'Pip opens with suggested questions');
+    check(!await dialog.getByRole('button',{name:'Biggest purchases',exact:true}).count(),'Kit opens with suggested questions');
     const folder = process.env.PIP_COMMAND_SHOTS;
-    const commands = dialog.getByRole('region',{name:'Pip commands'});
+    const commands = dialog.getByRole('region',{name:'Kit commands'});
     await dialog.locator('[data-pip-commands]').click();
     await commands.getByRole('button',{name:/\/budget/}).waitFor();
     if(folder) await page.screenshot({path:path.join(folder,'pip-commands-mobile.png'),style:'#toastWrap{visibility:hidden}'});
@@ -12196,7 +12261,7 @@ const JOURNEYS = {
     const latest = ()=>dialog.locator('.money-question-answer').last();
     await ask('What about Monday?');
     await latest().getByText('Which Monday?',{exact:true}).waitFor();
-    check(!await latest().getByRole('button',{name:'See transactions'}).count(),'Pip answered before the date was resolved');
+    check(!await latest().getByRole('button',{name:'See transactions'}).count(),'Kit answered before the date was resolved');
     await ask('2026-11-02');
     await latest().getByText('$35.00 spent · Glimmer Café',{exact:true}).waitFor();
     await ask('What about this month?');
@@ -12214,13 +12279,13 @@ const JOURNEYS = {
     await ask('Where did that come from?');
     const evidence = dialog.locator('.money-question-answer').last();
     await evidence.getByText('Here’s the view behind my last answer.',{exact:true}).waitFor();
-    check(page.url()===planUrl && await page.locator('#planSub-scenarios').isVisible(),'opening Pip navigated away from Plan');
+    check(page.url()===planUrl && await page.locator('#planSub-scenarios').isVisible(),'opening Kit navigated away from Plan');
     check(!await dialog.getByRole('button',{name:'Enable local model'}).isVisible(),'an unsupported browser offered model setup');
     if(folder) await page.screenshot({path:path.join(folder,'pip-conversation-mobile.png'),style:'#toastWrap{visibility:hidden}'});
     await evidence.getByRole('button',{name:'See transactions',exact:true}).click();
     await page.locator('#expensesSub-spending').waitFor();
     await page.locator('#transactionsTable .cf-in').getByText('+$200.00',{exact:true}).waitFor();
-    check(!await page.locator('#transactionsTable').getByText('Glimmer Café',{exact:true}).count(),'Pip’s income link did not scope Money in');
+    check(!await page.locator('#transactionsTable').getByText('Glimmer Café',{exact:true}).count(),'Kit’s income link did not scope Money in');
 
     await go(page,'expenses','data-expenses-sub','budget');
     await page.evaluate(()=>{
@@ -12243,16 +12308,16 @@ const JOURNEYS = {
     await opener.click();
     const enable = dialog.getByRole('button',{name:'Enable local model',exact:true});
     await enable.waitFor();
-    check(await page.evaluate(()=>globalThis.pipBrowserTest.created===0),'Pip started a model download before activation');
+    check(await page.evaluate(()=>globalThis.pipBrowserTest.created===0),'Kit started a model download before activation');
     await enable.click();
     await dialog.getByText('Local model ready',{exact:true}).waitFor();
     await ask('What amount did my records put against Glimmer Café?');
     await latest().getByText(/I read this as/).waitFor();
     await latest().getByText('$50.00 spent · Glimmer Café',{exact:true}).waitFor();
     check(await page.evaluate(()=>globalThis.pipBrowserTest.prompted===1),'the browser model did not interpret the question');
-    await dialog.getByRole('button',{name:'Close Ask Pip',exact:true}).click();
+    await dialog.getByRole('button',{name:'Close Ask Kit',exact:true}).click();
     await dialog.waitFor({state:'hidden'});
-    check(await page.evaluate(()=>globalThis.pipBrowserTest.closed===1),'closing Pip did not destroy the local session');
+    check(await page.evaluate(()=>globalThis.pipBrowserTest.closed===1),'closing Kit did not destroy the local session');
   },
   async simplifybudget(page){
     await quiet(page);
@@ -14289,8 +14354,8 @@ if(process.env.SHARD){
 }
 if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
-  const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : undefined;
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : name === "kitSpendingHabits" ? "2026-12-17T10:00:00" : undefined;
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

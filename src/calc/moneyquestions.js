@@ -91,7 +91,7 @@ function dateWords(raw, base, today, yearWindow, household){
     })
     // Dates without a year ("the 10th", "December 2nd", "2nd December",
     // "2nd of December", "December 6, 2026") used to fall through to the
-    // merchant name, so Pip invented a shop named after a date. Read them
+    // merchant name, so Kit invented a shop named after a date. Read them
     // with the same most-recent-date rule the date prompt already uses.
     // A bare number with only "on" ("on 12") is deliberately not read here:
     // it still prompts, as before.
@@ -1049,7 +1049,7 @@ function answerCardQuestion(text,household,today,raw){
   return answerCardSince(card,household,today,asksOwed && !sinceRepayment);
 }
 
-// "How am I doing this month?" — a short summary from the calculations Pip
+// "How am I doing this month?" — a short summary from the calculations Kit
 // already has: this month's spending against the monthly plan, the biggest
 // spending line, and the bills due in the next 7 days. The context is a plain
 // spending answer, so follow-ups ("and last month?", "only on the credit
@@ -1277,7 +1277,7 @@ export function answerMoneyQuestion(raw, { household, lines, categories, today, 
     return answerBills(full,household,lines.filter(line=>!line.computed),today);
   }
   // Card spending since the last repayment is answered from the ledger, and
-  // "since I paid it" is not a date range Pip can parse — so this runs before
+  // "since I paid it" is not a date range Kit can parse — so this runs before
   // the invalid-date reply below.
   const cardAnswer = answerCardQuestion(text,household,today,raw);
   if(cardAnswer) return cardAnswer;

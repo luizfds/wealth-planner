@@ -1,3 +1,4 @@
+import { openSpendingHabit } from "./spendinghabits.js";
 import { openFigureDetails } from "./figuredetails.js";
 import { billPayingAccounts, receivingAccounts, todayCashModel } from "./todayverdict.js";
 import { accountFor } from "../calc/accountlinks.js";
@@ -428,6 +429,8 @@ export function wireHomeSummary(){
   setInterval(rollHomeOverIfNewDay, 60000);
   // ---------------- Home (v3.58.0): the summary's links and to-dos ----------------
   document.getElementById("homeSummary").addEventListener("click", function(e){
+    const habit = e.target.closest("[data-habit-prompt], [data-habit-manage]");
+    if(habit){ openSpendingHabit(habit); return; }
     const setup = e.target.closest("[data-payday-setup]");
     if(setup){
       const today = localDateStr();
@@ -448,7 +451,7 @@ export function wireHomeSummary(){
       const cash = todayCashModel(localDateStr());
       if(cash.figure) openFigureDetails(paydayForecast, cash.figure, [
         { label:"Open daily account forecast", run:() => openAccountForecast(cash.account.id) },
-        { label:"Ask Pip", run:() => openMoneyQuestions(paydayForecast, { initialQuestion:"How is my payday forecast worked out?" }) }
+        { label:"Ask Kit", run:() => openMoneyQuestions(paydayForecast, { initialQuestion:"How is my payday forecast worked out?" }) }
       ]);
       return;
     }

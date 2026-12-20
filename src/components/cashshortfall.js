@@ -32,7 +32,7 @@ function fundingText({ reason,unknown }){
   if(reason === "commitment") return "Confirm pending payment amounts before comparing transfers.";
   if(reason === "balance") return "Update your funding account balances to check how much you can move.";
   if(reason === "buffer") return "Set a buffer on a funding account so its own payments stay covered.";
-  if(reason === "eligible") return "Choose which accounts Pip can use in automatic suggestions.";
+  if(reason === "eligible") return "Choose which accounts Kit can use in automatic suggestions.";
   return "The available funding accounts don’t have enough room after their bills, buffers and saved plans.";
 }
 

@@ -5,7 +5,7 @@ import { purchaseCheck, purchaseCheckQuestion, purchaseProject } from "../src/ca
 import { accountForecast } from "../src/calc/dailyforecast.js";
 
 const today = "2026-06-09";
-test("Pip prefills a dated purchase without taking over monthly budget questions", () => {
+test("Kit prefills a dated purchase without taking over monthly budget questions", () => {
   assert.deepEqual(purchaseCheckQuestion("Can I afford $800 for tyres this Friday?", today),
     { amount:800, date:"2026-06-12", name:"tyres" });
   assert.equal(purchaseCheckQuestion("Can I spend $20 on dinner this month?", today),null);

@@ -13,7 +13,7 @@ const store = ()=>{
   return { getItem:key=>data.has(key) ? data.get(key) : null, setItem:(key,value)=>data.set(key,value), removeItem:key=>data.delete(key) };
 };
 
-test("a Pip conversation round-trips through session storage and restores its pending question",()=>{
+test("a Kit conversation round-trips through session storage and restores its pending question",()=>{
   const storage = store();
   assert.equal(savePipConversation(storage,conversation,fingerprint),true);
   assert.deepEqual(loadPipConversation(storage,fingerprint),conversation);
@@ -27,7 +27,7 @@ test("a Pip conversation round-trips through session storage and restores its pe
   assert.equal(loadPipConversation(storage,fingerprint),null);
 });
 
-test("a Pip conversation from another household, or damaged data, does not restore",()=>{
+test("a Kit conversation from another household, or damaged data, does not restore",()=>{
   const other = pipConversationFingerprint({...state,shared:[{id:"x"}]});
   const raw = serializePipConversation(conversation,fingerprint);
   assert.equal(parsePipConversation(raw,other),null);
@@ -42,7 +42,7 @@ test("a Pip conversation from another household, or damaged data, does not resto
   clearPipConversation(broken);
 });
 
-test("Pip restores history only for the same ledger and scenario", () => {
+test("Kit restores history only for the same ledger and scenario", () => {
   const household = { ...state, scenarios:["Renting","Buying"], transactions:[{ id:"tx", amount:50 }] };
   const fingerprint = pipConversationFingerprint(household,"Renting");
   const raw = serializePipConversation(conversation,fingerprint);

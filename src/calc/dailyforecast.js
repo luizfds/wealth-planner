@@ -10,7 +10,7 @@ import { confirmedCardRepayments } from "./cardstatement.js";
 // It says where the balance is lowest and whether that's under the buffer the person set (account.buffer).
 // dailyBalance is pure; accountForecast gathers its inputs from a state.
 
-import { billsForMonth, usualCardSource, lineKind } from "./bills.js";
+import { billsForMonth, usualCardSource } from "./bills.js";
 import { accountFor } from "./accountlinks.js";
 import { rolledBalance } from "./accounts.js";
 import { cadenceOf } from "./recurring.js";
@@ -19,6 +19,7 @@ import { autoPayEvents, autoPayLineIds } from "./autopay.js";
 import { eventPaymentSchedule, purchaseBillCommitments, settlementCommitments } from "./liquidity.js";
 import { isPropertyMoney, propertyCache } from "./propertymoney.js";
 import { isActiveOn, nextPayDate } from "./ledger.js";
+import { habitForecast, spendingBillLines } from "./spendinghabits.js";
 
 const FORECAST_DAYS = 90;
 function r2(n){ return Math.round(n * 100) / 100; }
@@ -191,14 +192,13 @@ export function forecastInputs(st, account, today, days, opts){
   var billKeys = new Set(events.filter(function(e){ return e.kind === "bill" || e.kind === "card"; }).map(function(e){ return e.date + "|" + e.amount; }));
   events = events.filter(function(e){ return (e.kind !== "transfer" && e.kind !== "spend") || !billKeys.has(e.date + "|" + e.amount); });
   // Day-to-day spending: the last 90 days on this account, less what went to bills.
-  var byLine = {};
-  (st.transactions || []).forEach(function(t){ if(t.linkedExpenseId) (byLine[t.linkedExpenseId] = byLine[t.linkedExpenseId] || []).push(t); });
-  var billLine = {};
-  items.forEach(function(i){ if(i && i.id && lineKind(i, byLine[i.id] || []) === "bill") billLine[i.id] = true; });
+  const billLines = spendingBillLines(items, st.transactions);
+  const habits = habitForecast(st, account, today, end, items, billLines, accountOf);
+  events = events.concat(habits.events);
   var from = addDays(today, -90), spent = 0, property = propertyCache(st);
   (st.transactions || []).forEach(function(t){
     if(!t || !t.date || t.date <= from || t.date > today || accountOf(t) !== name) return;
-    if(t.project || isPropertyMoney(t, st, property) || (t.linkedExpenseId && billLine[t.linkedExpenseId])) return;
+    if(t.project || isPropertyMoney(t, st, property) || billLines.has(t.linkedExpenseId) || habits.replaced.has(t)) return;
     spent += Number(t.amount) || 0;
   });
   return { start: start, events: events, spendDaily: r2(Math.max(0, spent) / 90), buffer: account.buffer, payFound: payFound,

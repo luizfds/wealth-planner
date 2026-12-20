@@ -38,9 +38,9 @@ import { THEME_KEY, THEME_MODES, applyTheme, getThemePref } from "../lib/theme.j
 
 // Sample data (v3.104.0): one fixed, invented household with about eighteen months of history —
 // calc/demo.js. Pay and rent received are added once recalc has made the take-home rows.
-function buildDemoState(pipTrial = false){
+function buildDemoState(pipTrial = false, habitTrial = false){
   var today = localDateStr();
-  setState(migrateState(demoHousehold(today,{ pipTrial, billReviewTrial:!pipTrial })));
+  setState(migrateState(demoHousehold(today,{ pipTrial, billReviewTrial:!pipTrial, habitTrial })));
   recalcComputedItems();
   demoReceipts(state, today, incomeTargets());
 }

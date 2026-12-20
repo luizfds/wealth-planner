@@ -1,4 +1,4 @@
-// Opt-in WebLLM provider for Ask Pip. The worker owns the model so it can stop a
+// Opt-in WebLLM provider for Ask Kit. The worker owns the model so it can stop a
 // download immediately and release GPU resources without blocking the chat.
 export const PIP_WEBLLM_KEY = "wealthPlanner.pipWebLLM";
 

@@ -1,7 +1,7 @@
 import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { state } from "../src/state.js";
+import { state, setState } from "../src/state.js";
 import { categoryIconHtml, categoryColorClass } from "../src/lib/caticons.js";
 import { modernPlainRowHtml, modernRowShellHtml, optionsHtml, historyTrendHtml } from "../src/lib/ledger-table.js";
 import { transactionAccountOptionsHtml, budgetLineOptgroupsHtml, quickLogChipOrder, sortedCategories } from "../src/components/expenses-lines.js";
@@ -3445,9 +3445,9 @@ test("Budget home: what's left for Lifestyle, the pace in words, the inbox, link
   const inbox = m.inbox.concat(Object.assign({}, card, { id: "c3" }), Object.assign({}, card, { id: "c4", kind: "drift" }));
   const withNotices = budgetSplitHtml(Object.assign({}, m, { inbox, notices }));
   // MO-19: the "Checks" group is retitled "Worth knowing".
-  assert.match(withNotices, /7 to look at<\/b><small>Tidy up · Pip suggests · Worth knowing/);
+  assert.match(withNotices, /7 to look at<\/b><small>Tidy up · Kit suggests · Worth knowing/);
   assert.match(withNotices, /Tidy up <span>3<\/span>/);
-  assert.match(withNotices, /<h3 id="budgetReview-suggestions"><span class="pip-avatar" aria-hidden="true"><\/span>Pip suggests <span>2<\/span>/);
+  assert.match(withNotices, /<h3 id="budgetReview-suggestions"><span class="pip-avatar" aria-hidden="true"><\/span>Kit suggests <span>2<\/span>/);
   assert.match(withNotices, /Worth knowing <span>2<\/span>/);
   assert.equal((withNotices.match(/data-review-row=/g) || []).length, 7);
   assert.match(withNotices, /Show 1 more tidy item<\/span>/);
@@ -3662,4 +3662,18 @@ test("Today: the account cash warning counts rent from the home block", async fu
     assert.match(html, /data-home-account-forecast="a1"[\s\S]*Everyday[\s\S]*datetime="2027-01-28"[\s\S]*\$660<\/b> projected · \$1,000 buffer/);
     assert.doesNotMatch(html, /−\$3,060/, "the later low is shown in the account forecast");
   } finally { setState(keep); }
+});
+
+
+test("Kit renders one escaped habit row and the saved controls in Household overview", async function(){
+  const { habitPromptHtml, savedHabitsHtml } = await import("../src/components/spendinghabits.js");
+  const previous = state;
+  setState({ ...previous, accounts:[{ id:"cash",name:"Example Cash",type:"everyday" }],
+    transactions:[8,15,22,29].map(day => ({ what:"Example Training", date:"2026-05-" + String(day).padStart(2,"0"), amount:50, account:"Example Cash" })),
+    spendingHabits:{ "merchant:example training":{ status:"active", label:"<Example training>" } } });
+  try{
+    assert.match(habitPromptHtml("2026-06-04",[]), /Kit · Upcoming habit/);
+    assert.match(habitPromptHtml("2026-06-04",[]), /&lt;Example training&gt;/);
+    assert.match(savedHabitsHtml("2026-06-04",[]), /In the account forecast/);
+  } finally { setState(previous); }
 });

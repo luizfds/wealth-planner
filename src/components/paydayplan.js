@@ -140,13 +140,14 @@ export function renderPaydayPlan(){
   const option = chosen || CASH;
   const amount = reviewed ? Math.min(saved.amount, option.max) : option.max;
   const editing = openPayId === pay.id;
+  const upcomingHabits = window.bills.some(entry => entry.kind === "habit");
   const delta = reviewed ? Math.round((window.total - saved.bills) * 100) / 100 : 0;
   const timingChanged = reviewed && (saved.accountId !== account.id || saved.next !== next);
   const risk = reviewed && (timingChanged || !chosen || amount < saved.amount);
   const available = window.available;
   const detail = '<dl class="payday-amounts"><div><dt>Keep from this pay</dt><dd>' + money(Number(pay.amount) - available) +
     '</dd></div><div><dt>Available to allocate</dt><dd>' + money(available) + '</dd></div></dl>' +
-    '<p class="planning-note">' + money(window.total) + ' in bills through ' + esc(fmtDate(next)) + ' · ' +
+    '<p class="planning-note">' + money(window.total) + (upcomingHabits ? ' in upcoming payments through ' : ' in bills through ') + esc(fmtDate(next)) + ' · ' +
     money(window.buffer) + ' account buffer' + (window.daily > 0 ? ' · about ' + money(window.daily) + '/day in usual spending' : '') + '</p>' +
     (window.limitedByReserve ? '<p class="planning-note">Your household reserve limits what’s available.</p>' : '') +
     (window.committed > 0 ? '<p class="planning-note">' + money(window.committed) + ' is already planned from this account.</p>' : '');
@@ -158,10 +159,10 @@ export function renderPaydayPlan(){
     (option.kind === "goal" ? 'Set aside ' + money(amount) + ' for ' : 'Move ' + money(amount) + ' to ') + esc(option.label) +
     (estimatedSaving > 0 ? '. About ' + money(estimatedSaving) + ' in estimated after-tax savings over a year.' : '.') + '</p>' :
     '<p>' + (reviewed && !risk ? '<strong>Saved plan</strong> · ' : '') + 'Keep the remaining cash available.</p>';
-  const change = delta ? '<p class="planning-note">Bills before payday are ' + money(Math.abs(delta)) +
+  const change = delta ? '<p class="planning-note">' + (upcomingHabits ? 'Expected payments before payday are ' : 'Bills before payday are ') + money(Math.abs(delta)) +
     (delta > 0 ? ' higher' : ' lower') + ' since you saved this plan.</p>' : '';
   const rows = window.bills.slice().sort((a,b) => a.date.localeCompare(b.date));
-  const bills = rows.length ? '<details class="payday-bills"><summary>See upcoming bills</summary><ul>' +
+  const bills = rows.length ? '<details class="payday-bills"><summary>' + (upcomingHabits ? 'See upcoming payments' : 'See upcoming bills') + '</summary><ul>' +
     rows.map(bill => '<li>' + esc(fmtDate(bill.date)) + ' · ' + esc(bill.what) + ' · ' + money(-bill.amount) + '</li>').join("") +
     '</ul></details>' : '';
   root.innerHTML = header + detail + explanation + change + (risk ? '<p class="payday-warning">Your saved plan needs review. ' +

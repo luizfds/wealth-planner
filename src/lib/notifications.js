@@ -57,7 +57,7 @@ function todayStr(){ return localDateStr(); }
 // behind; its reads show unread once rather than being carried into another household.
 // Household scope for the read key, hashed locally. Do NOT route this through
 // the shared contentHash() (calc/syncfile.js): it also hashes the whole household
-// state for folder sync and the Pip ledger fingerprint, and CodeQL traces that
+// state for folder sync and the Kit ledger fingerprint, and CodeQL traces that
 // shared function into this localStorage write, flagging it as clear-text storage
 // of sensitive information (js/clear-text-storage-of-sensitive-data, PR #648).
 // What is actually stored here is only notification ids (e.g. "acctstale:<id>"),

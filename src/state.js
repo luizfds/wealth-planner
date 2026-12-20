@@ -1,3 +1,4 @@
+import { habitSettings } from "./calc/spendinghabits.js";
 import { validPaydayPlan } from "./calc/payday.js";
 import { validShortfallPlan } from "./calc/cashshortfall.js";
 import { validCardStatement, validStatementRepayment } from "./calc/cardstatement.js";
@@ -108,6 +109,7 @@ export function defaultState(){
     // budgeted for it; unlinked (linkedExpenseId: null) covers a one-off that has no matching
     // budget line at all. See expenses.js's renderTransactions()/renderActualVsPlannedPanel().
     transactions: [],
+    spendingHabits: {},
     receiptInbox: [],
     recurringRules: [], // User-approved local schedules; never auto-post transactions.
     // Money received against an income line, a property's rent or (as payouts) a holding — see
@@ -1261,6 +1263,9 @@ export var MIGRATION_STEPS = [
       if(!Number.isFinite(occurrence.expected) || occurrence.expected <= 0) delete occurrence.expected;
       if(occurrence.settled !== true) delete occurrence.settled;
     });
+  } },
+  { n: 67, name: "spending habit preferences", run: function(s){
+    s.spendingHabits = habitSettings(s.spendingHabits);
   } }
 ];
 
@@ -1577,6 +1582,13 @@ export function commit(touched, opts){
   }
   notifyCommit(t, opts?.views);
   return t;
+}
+export function saveSpendingHabit(key, rule){
+  const previous = state.spendingHabits;
+  state.spendingHabits = habitSettings({ ...previous, [key]:rule });
+  let saved = true;
+  commit(["spendingHabits"], { rollback(){ saved = false; state.spendingHabits = previous; } });
+  return saved;
 }
 export function commitAppendedTransactions(previousLength){
   let saved = true;

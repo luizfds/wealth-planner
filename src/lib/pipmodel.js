@@ -25,7 +25,7 @@ export function createPipModel(api, signal, progress){
   }, initialPrompts:[{role:"system",content:PIP_CLASSIFY_SYSTEM}] });
 }
 
-// The browser's model can select only a read-only question supported by Pip. Keep dates bounded
+// The browser's model can select only a read-only question supported by Kit. Keep dates bounded
 // and accept a named subject only when the person actually included it in their question.
 export function pipModelQuestion(raw, original){
   try{

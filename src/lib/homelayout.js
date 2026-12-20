@@ -16,6 +16,7 @@ export var HOME_CARDS = [
   // Needs you is the bills due this week and the to-dos in one card (it was "Bills — next 2 weeks" and "To do").
   { key: "needs", label: "Needs you — bills, automatic payments and to-dos", group: "cards" },
   { key: "coming", label: "Coming up — scheduled bills", group: "cards" },
+  { key: "habit", label: "Upcoming spending habit", group: "strip" },
   { key: "month", label: "This month", group: "strip" },
   { key: "yearreview", label: "Year in review (once a year has finished)", group: "strip" },
   { key: "week", label: "Your week (expandable recap)", group: "strip" },

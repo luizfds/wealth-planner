@@ -18,7 +18,7 @@ onStateReplaced(() => { draft = null; savedId = ""; shownResult = ""; });
 const money = amount => (Number.isInteger(amount) ? fmtCurrency0 : fmtCurrency2).format(amount);
 const accountChoices = () => state.accounts.filter(account => account.id && supportsDailyForecast(account));
 
-function suggestedAccount(today){
+export function suggestedPurchaseAccount(today){
   const payAccount = latestPay(state, today)?.account;
   if(supportsDailyForecast(payAccount)) return payAccount.id;
   const accounts = accountChoices();
@@ -58,7 +58,7 @@ function resultFor(expense, today){
   return { ...result, impact:paydayImpact(expense, result, today) };
 }
 
-function issueText(issue, label){
+export function purchaseCheckIssueText(issue, label){
   if(issue === "account") return "Choose the account that will pay for this purchase.";
   if(issue === "balance") return "Record a recent balance for the paying account to check this purchase.";
   if(issue === "buffer") return "Set a buffer for the paying account in Accounts. Use $0 if you have no minimum.";
@@ -84,10 +84,10 @@ function resultText(result, date){
 export function purchaseCheckReply(question, today){
   const expense = purchaseCheckQuestion(question, today);
   if(!expense) return null;
-  const source = { kind:"purchase", ...expense, accountId:suggestedAccount(today) };
+  const source = { kind:"purchase", ...expense, accountId:suggestedPurchaseAccount(today) };
   if(!source.accountId) return { title:"Which account would pay?", detail:"Open the purchase check to choose an account and review the figures.", source };
   const result = resultFor(source, today);
-  if(result.issue) return { title:"Check this purchase", detail:issueText(result.issue, result.label), source };
+  if(result.issue) return { title:"Check this purchase", detail:purchaseCheckIssueText(result.issue, result.label), source };
   const detail = [resultText(result, source.date), result.dependsOnPay ? "This estimate depends on forecast pay arriving." : "",
     impactText(result.impact)].filter(Boolean).join(" ");
   return { title:"Checking " + money(expense.amount) + (expense.name ? " for " + expense.name : ""), detail, source,
@@ -96,7 +96,7 @@ export function purchaseCheckReply(question, today){
 }
 
 function summaryHtml(expense, result){
-  if(result.issue) return '<p class="payday-warning" role="status">' + esc(issueText(result.issue, result.label)) + '</p>';
+  if(result.issue) return '<p class="payday-warning" role="status">' + esc(purchaseCheckIssueText(result.issue, result.label)) + '</p>';
   const conditional = result.dependsOnPay ? '<p class="planning-note">This timing depends on forecast pay arriving. Check your balance before paying.</p>' : '';
   const earlier = result.earlyLow ? '<p class="payday-warning">' + esc(result.account.name) + ' is already forecast to dip below its buffer before this purchase.</p>' : '';
   const payday = result.impact ? '<p class="payday-warning">' + esc(impactText(result.impact)) + '</p>' : '';
@@ -119,7 +119,7 @@ export function renderPurchaseCheck(){
   const today = localDateStr();
   const editing = root.querySelector("details")?.open;
   const accounts = accountChoices();
-  const fields = draft || { name:"", amount:"", date:today, accountId:suggestedAccount(today) };
+  const fields = draft || { name:"", amount:"", date:today, accountId:suggestedPurchaseAccount(today) };
   const saved = savedId && state.projects.find(project => project.id === savedId);
   const options = accounts.map(account => '<option value="' + esc(account.id) + '"' + (account.id === fields.accountId ? ' selected' : '') +
     '>' + esc(account.name) + '</option>').join("");
@@ -143,7 +143,7 @@ export function renderPurchaseCheck(){
 export async function openPurchaseCheck(source){
   const today = localDateStr();
   draft = { name:String(source.name || "").slice(0, 80), amount:Number(source.amount),
-    date:source.date >= today ? source.date : today, accountId:source.accountId || suggestedAccount(today) };
+    date:source.date >= today ? source.date : today, accountId:source.accountId || suggestedPurchaseAccount(today) };
   savedId = "";
   await showPage("dashboard");
   showDashboardSubpage("overview", { replace:true });

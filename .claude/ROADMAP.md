@@ -6756,3 +6756,8 @@ bills, buffers and earmarks, estimate the interest cost, and recheck a saved rem
 `[~]` Rename the assistant to Kit. Learn likely spending from local transaction history, show one
 timely Today prompt with its evidence, and let the household include confirmed habits in the account
 forecast, skip an occurrence or manage the habit. Exercise the workflow in the private preview.
+
+## Check a deposit and balance with Kit
+
+`[~]` Compare two payments together against the existing account cash forecast, save the
+reviewed schedule as a planned purchase, and show the next due payment in Today’s existing list.

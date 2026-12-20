@@ -3677,3 +3677,20 @@ test("Kit renders one escaped habit row and the saved controls in Household over
     assert.match(savedHabitsHtml("2026-06-04",[]), /In the account forecast/);
   } finally { setState(previous); }
 });
+
+test("the Plan schedule renders pending and paid staged purchases safely", async function(){
+  const { scheduledPurchasesHtml } = await import("../src/components/splitpurchase.js");
+  const today = "2026-06-09";
+  const project = { id:"test-plan", name:"Desk <example>", kind:"Scheduled purchase", items:[
+    { id:"example-deposit", name:"Deposit", budget:25, paymentDate:today },
+    { id:"example-balance", name:"Balance", budget:75, paymentDate:"2026-06-20" }
+  ] };
+  const html = scheduledPurchasesHtml({ projects:[project], transactions:[
+    { project:project.id, eventItemId:"example-deposit", date:today, amount:25 },
+    { project:project.id, eventItemId:"example-balance", date:"2026-06-20", amount:75 }
+  ] },today);
+  assert.match(html,/Desk &lt;example&gt;/);
+  assert.match(html,/>Paid</);
+  assert.match(html,/>\$75 due</);
+  assert.equal(scheduledPurchasesHtml({ projects:[{ ...project, archived:true }] },today),"");
+});

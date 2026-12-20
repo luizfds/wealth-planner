@@ -65,7 +65,7 @@ var LINES = [
 // The property, its loan and its manager's costs.
 var IP_ID = "demo-ip", LOAN_ID = "demo-ip-loan";
 
-export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false} = {}){
+export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false, purchaseTrial = false} = {}){
   var rand = rng(20260301);
   var start = monthStart(today, MONTHS_BACK);
   var months = [];
@@ -261,7 +261,7 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
     },
     accounts: [
       { id: "demo-acct-everyday", name: "Everyday Account", type: "everyday", statementStartDay: 1, buffer:1000, link: "asset:demo-cash-everyday" },
-      { id: "demo-acct-savings", name: "High Interest Savings", type: "savings", statementStartDay: 1, link: "asset:demo-cash-savings" },
+      { id: "demo-acct-savings", name: "High Interest Savings", type: "savings", statementStartDay: 1, link: "asset:demo-cash-savings", ...(purchaseTrial ? { buffer:1000 } : {}) },
       { id: "demo-acct-card", name: "Credit Card", type: "credit", statementStartDay: 12, payDay:5, limit: 12000 },
       { id: "demo-acct-offset", name: "Offset", type: "offset", statementStartDay: 1, link: "offset:" + LOAN_ID },
       { id: "demo-acct-loan", name: "Investment loan", type: "loan", statementStartDay: 1, link: "loan:" + LOAN_ID }

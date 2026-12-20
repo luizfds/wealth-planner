@@ -1,3 +1,4 @@
+import { mountSplitPurchase, openScheduledPurchase, splitPurchaseReply } from "./splitpurchase.js";
 import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
 import { state, onStateReplaced } from "../state.js";
 import { answerMoneyQuestion, answerPipBudgetTrial, answerPipCommand, answerPipQuestion, groundPipInterpretation } from "../calc/moneyquestions.js";
@@ -63,6 +64,7 @@ function openSource(source){
   if(source.kind === "cashAccount") return openDetail("account",source.id);
   if(source.kind === "goalScenario") return openGoalScenario(source.id, source.additional);
   if(source.kind === "purchase") return openPurchaseCheck(source);
+  if(source.kind === "scheduledPurchase") return openScheduledPurchase(source.id);
   if(source.kind === "transactions"){
     return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
       line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "", merchant:source.merchant || "" });
@@ -267,7 +269,7 @@ export function openMoneyQuestions(opener, context = {}){
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
     const contextual = !slash && !conversational ? paydayPipReply(question,today) || goalReply(question,today,context.goalId) : null;
-    const purchase = !slash && !conversational && !contextual ? purchaseCheckReply(question,today) : null;
+    const purchase = !slash && !conversational && !contextual ? splitPurchaseReply(question) || purchaseCheckReply(question,today) : null;
     const budget = !slash && !conversational && !contextual && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
     const builtIn = conversational || contextual || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
@@ -378,7 +380,10 @@ export function openMoneyQuestions(opener, context = {}){
         append(item,"dd",row.value);
       }
     }
-    if(answer.source){
+    if(answer.source?.kind === "splitPurchase"){
+      const checks = append(card,"div");
+      mountSplitPurchase(checks,answer.source,()=>{ nextSource = { kind:"scheduledPurchase", id:answer.source.id }; close(); });
+    }else if(answer.source){
       const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn");
       button.type = "button";
       button.addEventListener("click",()=>{ nextSource = answer.source; close(); });

@@ -11614,10 +11614,32 @@ const JOURNEYS = {
     const amount = quick.locator("#quickLogAmount");
     await amount.fill("24.50");
     const note = quick.locator("#quickLogNote");
-    await note.evaluate(el=>el.focus({preventScroll:true}));
-    await keyboard(36,390);
+    await note.evaluate(el=>{
+      el.focus({preventScroll:true});
+      const panel = el.closest(".qlog-panel");
+      // A long sheet can still be sliding up when the keyboard starts resizing.
+      panel.style.animation = "none";
+      void panel.offsetHeight;
+      panel.style.removeProperty("animation");
+      const entry = panel.getAnimations().find(animation => animation.animationName === "sheetUp");
+      entry.pause();
+      entry.currentTime = 0;
+      const extraContent = document.createElement("div");
+      extraContent.style.height = "380px";
+      panel.append(extraContent);
+      window.keyboardViewport(36,390);
+      return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        entry.finish();
+        resolve();
+      })));
+    });
     await fits(".qlog-panel",36,426);
-    await fits("#quickLogNote",36,426);
+    await waited(page, ()=>{
+      const field = document.querySelector("#quickLogNote"), panel = field?.closest(".qlog-panel");
+      if(!panel) return false;
+      const fieldBounds = field.getBoundingClientRect(), panelBounds = panel.getBoundingClientRect();
+      return fieldBounds.top >= panelBounds.top && fieldBounds.bottom <= panelBounds.bottom;
+    }, "Log spend keeps the focused note inside the sheet when the keyboard opens during entry");
     check(await note.evaluate(el=>document.activeElement===el),'resizing the sheet lost input focus');
     await note.fill("Example purchase");
     check(await amount.inputValue()==="24.50",'keyboard resizing lost the amount');

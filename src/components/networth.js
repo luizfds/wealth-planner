@@ -1,16 +1,15 @@
 import { hiddenPartsLineHtml } from "./parts.js";
 import { state } from "../state.js";
 import { netWorthList } from "../calc/networthlist.js";
-import { netWorthComponents, toAudAmount, totalNetWorthValue } from "../calc/engine.js";
+import { netWorthComponents, toAudAmount, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
 import { accountBalance, loggedSinceRecorded } from "../calc/accounts.js";
 import { estimatesUplift } from "../calc/estimates.js";
 import { localDateStr, fmtDate } from "../lib/format.js";
 import { detailLinkHtml } from "./detail.js";
-import { fmtCurrency0 } from "../lib/format.js";
+import { fmtCurrency0, fmtCurrency2For } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { openFigureDetails } from "./figuredetails.js";
-import { MARKET_CURRENCY } from "../constants.js";
 import { recordedBalanceHtml, recordBalanceButtonHtml } from "./recordedbalance.js";
 import { keepUi } from "../lib/keepui.js";
 
@@ -56,22 +55,24 @@ function everydayCashHtml(accounts, today){
 }
 export function netWorthPageHtml(){
   var today = localDateStr();
-  var l = netWorthList(state, toAudAmount, loggedSinceRecorded(today).byRecord);
+  const unconverted = new Set(unconvertedHoldings());
+  const assets = unconverted.size ? state.assets.filter(asset => !unconverted.has(asset)) : state.assets;
+  var l = netWorthList({ ...state, assets }, toAudAmount, loggedSinceRecorded(today).byRecord);
   var est = estimatesUplift(state, today);
   const everyday = (state.accounts || []).filter(account => account?.id && account.type === "everyday");
   const spotlight = everydayCashHtml(everyday, today);
-  if(!l.groups.length) return (spotlight ? '<div class="nw-primary">' + spotlight + '</div>' : '') +
+  if(!l.groups.length && !unconverted.size) return (spotlight ? '<div class="nw-primary">' + spotlight + '</div>' : '') +
     emptyStateHtml("Add an account balance, a holding or a property to see your net worth here.", { go: "accounts", label: "Go to Bank accounts →" }) + hiddenPartsLineHtml();
   var owned = l.groups.filter(function(g){ return g.key !== "debts"; }).reduce(function(s, g){ return s + g.total; }, 0);
   var owed = l.groups.filter(function(g){ return g.key === "debts"; }).reduce(function(s, g){ return s - g.total; }, 0);
-  var nw = totalNetWorthValue();
-  var head = '<section class="nw-overview" aria-labelledby="nwOverviewTitle"><div class="nw-head"><div class="nw-current"><h2 id="nwOverviewTitle">Net worth</h2><b>' + money(nw) + '</b>' +
-      (est.items.length && Math.abs(est.total) >= 1 ? '<small class="nw-est" title="' + escapeAttr(est.items.map(function(i){ return i.name + ": " + money(i.recorded) + " on record (" + i.from + "), about " + money(i.estimate) + " now"; }).join("\n")) + '">about ' + money(nw + est.total) + ' with estimates for ' + escapeAttr(est.items.map(function(i){ return i.name; }).join(", ")) + '</small>' : '') + '</div>' +
+  var nw = unconverted.size ? null : totalNetWorthValue();
+  var head = '<section class="nw-overview" aria-labelledby="nwOverviewTitle"><div class="nw-head"><div class="nw-current"><h2 id="nwOverviewTitle">Net worth</h2><b>' + (nw == null ? "Incomplete" : money(nw)) + '</b>' +
+      (nw != null && est.items.length && Math.abs(est.total) >= 1 ? '<small class="nw-est" title="' + escapeAttr(est.items.map(function(i){ return i.name + ": " + money(i.recorded) + " on record (" + i.from + "), about " + money(i.estimate) + " now"; }).join("\n")) + '">about ' + money(nw + est.total) + ' with estimates for ' + escapeAttr(est.items.map(function(i){ return i.name; }).join(", ")) + '</small>' : '') + '</div>' +
     '</div>';
   var parts = l.groups.filter(function(g){ return g.key !== "debts" && g.total > 0; });
   var pct = function(g){ var p = g.total / owned * 100; return p >= 1 ? Math.round(p) + "%" : "<1%"; };
   // v3.138.0: the bar says what its colours are, under it — not only in each group's dot further down.
-  var bar = owned > 0 ? '<div class="nw-bar" role="img" aria-label="' + escapeAttr("What you own before loans: " + parts.map(function(g){ return g.label + " " + pct(g); }).join(", ")) + '">' + parts.map(function(g, i){
+  var bar = !unconverted.size && owned > 0 ? '<div class="nw-bar" role="img" aria-label="' + escapeAttr("What you own before loans: " + parts.map(function(g){ return g.label + " " + pct(g); }).join(", ")) + '">' + parts.map(function(g, i){
     return '<span class="series-color-' + i + '" style="width:' + (g.total / owned * 100).toFixed(2) + '%" title="' + escapeAttr(g.label + " " + money(g.total) + (g.key === "property" ? " before loans" : "")) + '"></span>'; }).join("") + '</div>' +
     '<ul class="nw-legend" aria-hidden="true">' + parts.map(function(g, i){ return '<li><i class="nw-dot series-color-' + i + '"></i>' + escapeAttr(g.label) + ' <b>' + pct(g) + '</b></li>'; }).join("") + '</ul>' : '';
   // Each group's dot is its colour in the bar above.
@@ -80,7 +81,7 @@ export function netWorthPageHtml(){
   if(nwFilter !== "all" && !l.groups.some(function(g){ return g.key === nwFilter; })) nwFilter = "all";
   const showCash = nwFilter === "all" || nwFilter === "cash";
   const shownAccounts = new Set(everyday.map(account => account.link));
-  head += '<details class="nw-breakdown"><summary>Net worth breakdown</summary><dl class="nw-components"><div><dt>Assets</dt><dd>' + money(owned) +
+  if(!unconverted.size) head += '<details class="nw-breakdown"><summary>Net worth breakdown</summary><dl class="nw-components"><div><dt>Assets</dt><dd>' + money(owned) +
     '</dd></div><div><dt>Debts</dt><dd>' + money(owed) + '</dd></div></dl>' + bar +
     '<button type="button" class="link-btn nw-calculation" data-networth-calculation aria-haspopup="dialog">How net worth is calculated</button></details></section>';
   var chips = l.groups.length > 1 ? '<div class="nw-chips" role="group" aria-label="Show">' + [{ key: "all", label: "All" }].concat(l.groups).map(function(g){
@@ -88,13 +89,11 @@ export function netWorthPageHtml(){
     return '<button type="button" class="nw-chip' + (on ? ' is-on' : '') + '" data-nw-filter="' + escapeAttr(g.key) + '" aria-pressed="' + on + '">' + escapeAttr(g.label) + '</button>';
   }).join("") + '</div>' : '';
   var groups = nwFilter === "all" ? l.groups : l.groups.filter(function(g){ return g.key === nwFilter; });
-  // IN-6: the Shares page warns when US$ holdings are counted as A$ with no rate set — Accounts
-  // feeds the same figures into net worth, Owned and both allocation bars, and said nothing.
-  var hasUsdHoldings = (state.assets || []).some(function(a){ return a && a.category === "Shares" && (MARKET_CURRENCY[a.market] || "AUD") !== "AUD"; });
-  var fxWarn = hasUsdHoldings && !(state.fx && state.fx.usdAud)
-    ? '<div class="fx-warn" role="note"><p><b>US$ holdings are being counted as A$.</b> No exchange rate is set, so net worth and the figures below add US dollars as if they were Australian.</p>' +
-      '<p><button type="button" class="nw-foot-link" data-go="assets/Shares">Set the rate on Investments → Shares<span aria-hidden="true">›</span></button></p></div>'
-    : '';
+  const fxWarn = unconverted.size ? '<section class="fx-warn" aria-label="Holdings awaiting conversion"><p><b>Exchange rate needed</b></p>' +
+    '<p>These holdings are shown in US dollars. Set the USD to AUD rate to complete net worth and allocation.</p><ul>' +
+    [...unconverted].map(asset => '<li>' + escapeAttr(asset.what || asset.symbol || "Holding") + ' · ' +
+      escapeAttr(fmtCurrency2For("USD").format(Number(asset.amount))) + '</li>').join("") +
+    '</ul><button type="button" class="nw-foot-link" data-go="assets/Shares">Set the rate in Shares <span aria-hidden="true">›</span></button></section>' : "";
   return '<div class="nw-primary">' + (showCash ? spotlight : "") + head + '</div>' + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
     const rows = g.key === "cash" && showCash ? g.rows.filter(row => !shownAccounts.has((row.kind === "loan" ? "offset:" : "asset:") + row.id)) : g.rows;
     if(!rows.length) return '<div class="nw-cash-manage">' + footHtml(g) + '</div>';

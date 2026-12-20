@@ -4,7 +4,7 @@ import { setupProgress, shouldShowSetup } from "../lib/setup.js";
 import { firstRun } from "./firstrun.js";
 import { sumByAccount, resolveSharedAmount, appendHistorySnapshot } from "../calc/ledger.js";
 import { ipExpenseItemsForClassification, homeMortgageBudgetRows, loanBalance, ipProperties } from "../calc/property.js";
-import { scenarioTotals, currentScenario, computeNetWorthSeries, totalNetWorthValue, actualAssetGrowthLastMonth, staleAssets, toAudAmount } from "../calc/engine.js";
+import { scenarioTotals, currentScenario, computeNetWorthSeries, totalNetWorthValue, actualAssetGrowthLastMonth, staleAssets, toAudAmount, unconvertedHoldings } from "../calc/engine.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { liquidityForecast } from "../calc/liquidity.js";
 import { accountBalance, rolledBalances } from "../calc/accounts.js";
@@ -418,7 +418,12 @@ function renderCashFlowForecastPanel(){
   var spendingNote = fullBudget ? '<p class="fire-note help">Uses your expected spending where you’ve entered an amount.' +
     (fullBudget.lowest ? ' If you use the full budget, the lowest projected balance is ' + liquidityMoney(fullBudget.lowest.balance) +
       ' ' + liquidityLowWhen(fullBudget.lowest) + '.' : '') + '</p>' : '';
-  panel.innerHTML = '<h2 class="section-title">12-month cash flow forecast</h2>' + spendingNote + liquidityHtml(liquidity) +
+  const coverage = liquidity.missing.length ? '<div class="forecast-coverage"><strong>Partial forecast</strong><p>' +
+    escapeAttr(liquidity.missing[0]) + '</p><button type="button" class="link-btn" data-go="' +
+    (liquidity.startCash == null ? 'networth' : 'properties') + '">' +
+    (liquidity.startCash == null ? 'Review cash balances' : 'Review purchase details') + '</button></div>' : '';
+  panel.innerHTML = '<h2 class="section-title">12-month cash flow forecast</h2>' +
+    '<p class="forecast-scope">Household cash and offsets · month-end balances</p>' + coverage + spendingNote + liquidityHtml(liquidity) +
     '<h3 class="liq-sub">What each month adds or takes</h3>' +
     '<p class="fire-note help" style="margin-bottom:10px">Steady baseline ' + fmtCurrency0.format(forecast.baselineNet) + '/mo, adjusted below for annual/quarterly items landing in their actual month.</p>' +
     rows + reserveNote;
@@ -720,6 +725,7 @@ export function setProjectionReference(){
 // history, since those get logged whenever the user happens to update each item, not necessarily
 // together or on any particular cadence.
 export function logNetWorthSnapshot(){
+  if(unconvertedHoldings().length){ showToast("Set the USD to AUD rate in Shares before recording net worth."); return; }
   var value = totalNetWorthValue();
   var dateStr = appendHistorySnapshot(state.netWorthLog, value);
   renderDashboardStats();

@@ -1,3 +1,4 @@
+import { wireScheduledPurchases } from "./components/splitpurchase.js";
 import { wireNetWorthFigures } from "./components/networth.js";
 import { wirePurchaseCheck } from "./components/purchasecheck.js";
 import { wirePaydayPlan } from "./components/paydayplan.js";
@@ -128,6 +129,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wireMonthReview();
   wirePaydayPlan();
   wirePurchaseCheck();
+  wireScheduledPurchases();
   wireSubpages();
 
 

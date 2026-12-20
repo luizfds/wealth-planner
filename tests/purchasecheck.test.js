@@ -87,3 +87,14 @@ test("the Today reminder respects its window and clears the matched deposit", ()
   split.archived = true;
   assert.equal(upcomingSplitPayment(st,"2026-06-16"),null);
 });
+
+
+test("staged comparison distinguishes an existing gap from extra shortfall caused by a purchase", () => {
+  const st = example();
+  st.accounts[0].buffer = 1000;
+  const result = checkSplitPurchase(st,splitPurchaseProject(staged,"example-payment",today),today);
+  assert.equal(result.baselineBelow.date,"2026-06-19");
+  assert.equal(result.baselineBelow.balance,950);
+  assert.equal(result.shortfall,250);
+  assert.equal(result.addedShortfall,200);
+});

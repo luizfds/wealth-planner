@@ -3,7 +3,7 @@ import { budgetTransactions } from "./eventsplits.js";
 import { state } from "../state.js";
 import { budgetMonthsInWindow, periodsOf, plannedBudgetInWindow, resolveSharedAmount, selectedYearWindow } from "./ledger.js";
 import { getTaxPeople, computePersonTax, currentTaxFy } from "./tax.js";
-import { totalNetWorthValue, toAudAmount, currentScenario } from "./engine.js";
+import { totalNetWorthValue, toAudAmount, currentScenario, unconvertedHoldings } from "./engine.js";
 import { ipProperties, propertyTaxResultBreakdown, fyLabel } from "./property.js";
 import { localDateStr, fmtDate } from "../lib/format.js";
 import { netWorthOn, shiftDate } from "./nwhistory.js";
@@ -171,6 +171,7 @@ export function netWorthReport(opts){
   var dates = [today, shiftDate(today, -1), shiftDate(today, -12)];
   var snaps = dates.map(function(d){ return netWorthOn(d, today); });
   var now = snaps[0];
+  const fxMissing = unconvertedHoldings(state,true).length > 0;
   var cats = {};
   snaps.forEach(function(sn){ Object.keys(sn.parts.assets).forEach(function(c){ cats[c] = true; }); });
   var col = function(fn){ var cells = {}; ["now", "month", "year"].forEach(function(k, i){ cells[k] = fn(snaps[i]); }); return cells; };
@@ -185,14 +186,14 @@ export function netWorthReport(opts){
   if(now.parts.property) rows.push({ cells: Object.assign({ item: "Property" }, col(function(sn){ return r2(sn.parts.property); })) });
   if(now.parts.offsets) rows.push({ cells: Object.assign({ item: "Offset accounts" }, col(function(sn){ return r2(sn.parts.offsets); })) });
   rows.push({ cls: "total", cells: Object.assign({ item: "Total owned" }, totalCol(function(sn){
-    return r2(Object.keys(sn.parts.assets).reduce(function(s, k){ return s + sn.parts.assets[k]; }, 0) + sn.parts.property + sn.parts.offsets); })) });
+    return fxMissing ? null : r2(Object.keys(sn.parts.assets).reduce(function(s, k){ return s + sn.parts.assets[k]; }, 0) + sn.parts.property + sn.parts.offsets); })) });
   rows.push({ cls: "head", cells: { item: "What you owe" } });
   if(now.parts.loans) rows.push({ cells: Object.assign({ item: "Property loans" }, col(function(sn){ return r2(-sn.parts.loans); })) });
   if(now.parts.debts) rows.push({ cells: Object.assign({ item: "Other debts" }, col(function(sn){ return r2(-sn.parts.debts); })) });
   rows.push({ cls: "total", cells: Object.assign({ item: "Total owed" }, totalCol(function(sn){ return r2(-(sn.parts.loans + sn.parts.debts)); })) });
   var engineNow = totalNetWorthValue();
   var diff = r2(engineNow - now.total);
-  if(Math.abs(diff) >= 1){
+  if(!fxMissing && Math.abs(diff) >= 1){
     // The gap is the live amounts against the last recorded values — and, where an offset sits
     // above its loan, the part of it the statement caps away (the engine counts the whole offset).
     // Name the part that's actually there: on the demo it's the car's live value against its last
@@ -206,13 +207,13 @@ export function netWorthReport(opts){
   }
   // A total that leaves out something held today isn't comparable — blank rather than a fake "change".
   var cmp = function(sn){ return sn.partial.length ? null : sn.total; };
-  var chg = function(sn){ return sn.partial.length ? null : r2(engineNow - sn.total); };
-  rows.push({ cls: "total", cells: { item: "Net worth", now: r2(engineNow), month: cmp(snaps[1]), year: cmp(snaps[2]) } });
+  var chg = function(sn){ return fxMissing || sn.partial.length ? null : r2(engineNow - sn.total); };
+  rows.push({ cls: "total", cells: { item: "Net worth", now: fxMissing ? null : r2(engineNow), month: cmp(snaps[1]), year: cmp(snaps[2]) } });
   rows.push({ cells: { item: "Change to today", now: null, month: chg(snaps[1]), year: chg(snaps[2]) } });
   var partial = snaps[2].partial.length ? snaps[2].partial : snaps[1].partial;
   return { key: "networth", frame: { range: true }, title: "Net worth statement", subtitle: "as at " + fmtDate(today, { year: true }),
     columns: [{ key: "item", label: "" }, { key: "now", label: "Today", num: true }, { key: "month", label: "A month ago", num: true }, { key: "year", label: "A year ago", num: true }], rows: rows,
-    note: "Earlier columns use the last value recorded on or before each date; loans use their recorded balance where there is one, otherwise today's." +
+    note: (fxMissing ? "Net worth is incomplete. Set the USD to AUD rate in Shares to include the outstanding holdings. " : "") + "Earlier columns use the last value recorded on or before each date; loans use their recorded balance where there is one, otherwise today's." +
       (partial.length ? " Some of what you hold today wasn't recorded yet back then (" + partial.slice(0, 3).join(", ") + (partial.length > 3 ? " and " + (partial.length - 3) + " more" : "") + "), so those columns' totals are left blank rather than compared." : "") };
 }
 

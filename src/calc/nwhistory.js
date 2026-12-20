@@ -1,6 +1,6 @@
 import { state } from "../state.js";
 import { valueOn } from "./history.js";
-import { toAudAmount } from "./engine.js";
+import { toAudAmount, unconvertedHoldings } from "./engine.js";
 import { loanBalance } from "./property.js";
 
 // ---------------- Net worth on a past date (v3.67.0) ----------------
@@ -18,8 +18,10 @@ function at(history, current, date, today){
 export function netWorthOn(date, today){
   var parts = { assets: {}, property: 0, offsets: 0, loans: 0, debts: 0 };
   var partial = [];
+  const unconverted = new Set(unconvertedHoldings(state,true));
   (state.assets || []).forEach(function(a){
     var v = at(a.history, a.amount, date, today);
+    if(v && unconverted.has(a)){ partial.push(a.what || a.symbol || "A holding awaiting conversion"); return; }
     if(v == null){ if(Number(a.amount)) partial.push(a.what || a.category || "an asset"); return; }
     var c = a.category || "Other";
     parts.assets[c] = (parts.assets[c] || 0) + toAudAmount(a, v);

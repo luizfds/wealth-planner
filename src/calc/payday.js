@@ -1,4 +1,4 @@
-import { forecastInputs, dailyBalance, payEvents, supportsDailyForecast } from "./dailyforecast.js";
+import { forecastInputs, dailyBalance, payEvents, supportsDailyForecast, forecastBalanceStatus, forecastPaymentIssue, hasForecastBuffer } from "./dailyforecast.js";
 import { accountBalance } from "./accounts.js";
 import { isActiveOn, nextPayDate } from "./ledger.js";
 import { daysBetween } from "../lib/calendar.js";
@@ -39,13 +39,12 @@ export function paydayWindow(st, receipt, today, opts){
   if(!supportsDailyForecast(account)) return { issue:"account" };
   if(!next) return { issue:"schedule" };
   const balance = accountBalance(account, st);
-  if(balance.balance == null || !balance.date || balance.date > today || daysBetween(today, balance.date) > 35) return { issue:"balance" };
-  if(account.buffer == null || account.buffer === "" || !Number.isFinite(Number(account.buffer)) || Number(account.buffer) < 0) return { issue:"buffer" };
+  if(forecastBalanceStatus(st,account,today) !== "current") return { issue:"balance" };
+  if(!hasForecastBuffer(account)) return { issue:"buffer" };
   const days = daysBetween(next, today);
   const forecast = forecastInputs(st, account, today, days, { ...opts, commitmentsDueToday:true });
-  if(forecast.unassignedCards.length) return { issue:"card", label:forecast.unassignedCards[0] };
-  if(forecast.unassignedBills.length) return { issue:"bill", label:forecast.unassignedBills[0], lineId:forecast.firstUnassignedBillId };
-  if(forecast.unpricedPurchaseBills.length) return { issue:"commitment" };
+  const paymentIssue = forecastPaymentIssue(forecast);
+  if(paymentIssue) return paymentIssue;
   // Protect bills on payday too. The next expected deposit can arrive after a debit.
   const pendingTransfers = dueAutoPays(st, today).filter(payment => payment.from === account.name &&
     st.accounts.some(row => row.name === payment.to && row.type !== "credit"));

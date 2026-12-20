@@ -2,7 +2,7 @@ import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { state, setState, migrateState } from "../src/state.js";
-import { dailyBalance, payEvents, accountForecast, forecastWarnings, purchaseCashCheck } from "../src/calc/dailyforecast.js";
+import { dailyBalance, payEvents, accountForecast, forecastWarnings, purchaseCashCheck, forecastBalanceStatus } from "../src/calc/dailyforecast.js";
 
 test("Buying checks the paying account and shares its daily forecast with linked event payments", function(){
   const today = "2026-11-03";
@@ -242,4 +242,18 @@ test("a scheduled transfer lands in the forecast; a card repayment transfer does
     var on20 = f.points.find(function(p){ return p.date === "2026-12-20"; }).events;
     assert.deepEqual(on20, [], "a transfer to a credit card is the card repayment's business, not this forecast's");
   } finally { setState(keep); }
+});
+
+
+test("an account forecast keeps its estimate and identifies a missing payer or stale balance", () => {
+  const today = "2026-11-03";
+  const account = { id:"bank", type:"everyday", name:"Example Account", link:"asset:cash", buffer:500 };
+  const st = { accounts:[account], assets:[{ id:"cash", category:"Cash", amount:2000, history:[{ date:"2026-09-20", value:2000 }] }],
+    shared:[{ id:"bill", what:"Example Bill", amount:90, freq:"Quarterly", billKind:"bill", dueMonth:11, dueDay:10 }] };
+  assert.equal(forecastBalanceStatus(st,account,today),"stale");
+  const result = accountForecast(st,account,today,30);
+  assert.equal(result.lowest.balance,2000);
+  assert.equal(result.paymentIssue.label,"Example Bill");
+  st.shared[0].account = account.name;
+  assert.equal(accountForecast(st,account,today,30).paymentIssue,null);
 });

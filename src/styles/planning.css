@@ -312,5 +312,12 @@
 .plan-purchase-entry + .plan-purchase-entry { border-top: 1px solid var(--border); }
 .plan-purchase-entry h3 { overflow-wrap: anywhere; }
 .plan-purchase-entry ul { margin: .4rem 0; padding: 0; list-style: none; }
-.plan-purchase-entry li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; padding: .4rem 0; }
+.plan-purchase-entry li { padding: .55rem 0; }
+.plan-payment-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; }
+.plan-new-purchase { margin-block: .45rem; }
+.plan-purchase-entry [data-payment-date-form][hidden] { display: none; }
 .plan-purchase-entry small { display: block; color: var(--ink-soft); font-size: var(--fs-xs); }
+
+.forecast-scope { margin: .25rem 0; color: var(--ink-soft); font-size: var(--fs-sm); }
+.forecast-coverage { margin-block: .6rem; padding: .55rem .75rem; border-inline-start: 2px solid var(--warn-ink); }
+.forecast-coverage p { margin: .2rem 0; }

@@ -3692,5 +3692,6 @@ test("the Plan schedule renders pending and paid staged purchases safely", async
   assert.match(html,/Desk &lt;example&gt;/);
   assert.match(html,/>Paid</);
   assert.match(html,/>\$75 due</);
-  assert.equal(scheduledPurchasesHtml({ projects:[{ ...project, archived:true }] },today),"");
+  assert.doesNotMatch(scheduledPurchasesHtml({ projects:[{ ...project, archived:true }] },today), /Desk/);
+  assert.match(html, /Edit date for Balance/);
 });

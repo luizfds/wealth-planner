@@ -1,5 +1,4 @@
-import { accountBalance } from "./accounts.js";
-import { dailyBalance, forecastInputs, supportsDailyForecast } from "./dailyforecast.js";
+import { dailyBalance, forecastInputs, supportsDailyForecast, forecastBalanceStatus, forecastPaymentIssue, hasForecastBuffer } from "./dailyforecast.js";
 import { transferTiming } from "./offsetplanner.js";
 import { parseImportDate } from "./importparse.js";
 import { daysBetween } from "../lib/calendar.js";
@@ -55,14 +54,12 @@ export function purchaseProject(draft, id){
 function purchaseInputs(st, accountId, today, opts){
   const account = (st.accounts || []).find(row => row.id === accountId);
   if(!supportsDailyForecast(account)) return { issue:"account" };
-  const balance = accountBalance(account, st);
-  if(balance.balance == null || !balance.date || balance.date > today || daysBetween(today, balance.date) > 35) return { issue:"balance" };
-  if(account.buffer == null || account.buffer === "" || !Number.isFinite(Number(account.buffer)) || Number(account.buffer) < 0) return { issue:"buffer" };
+  if(forecastBalanceStatus(st,account,today) !== "current") return { issue:"balance", account };
+  if(!hasForecastBuffer(account)) return { issue:"buffer", account };
 
   const input = forecastInputs(st, account, today, PURCHASE_CHECK_DAYS, { ...opts, commitmentsDueToday:true });
-  if(input.unassignedCards.length) return { issue:"payment", label:input.unassignedCards[0] };
-  if(input.unassignedBills.length) return { issue:"payment", label:input.unassignedBills[0] };
-  if(input.unpricedPurchaseBills.length) return { issue:"commitment" };
+  const payment = forecastPaymentIssue(input);
+  if(payment) return { issue:payment.issue === "commitment" ? "commitment" : "payment", label:payment.label };
   return { account, input };
 }
 
@@ -128,7 +125,9 @@ export function checkSplitPurchase(st, project, today, opts){
   const fits = withPurchase.lowest.balance >= buffer;
   const dependsOnPay = fits && existing.some(event => event.kind === "pay") &&
     forecast(existing.filter(event => event.kind !== "pay").concat(proposed)).lowest.balance < buffer;
-  return { account, buffer, fits, baseline:baseline.lowest, low:withPurchase.lowest, below:withPurchase.below,
+  const beforeLow = baseline.points.find(point => point.date === withPurchase.lowest.date).balance;
+  const addedShortfall = round(Math.max(0, buffer - withPurchase.lowest.balance) - Math.max(0, buffer - beforeLow));
+  return { account, buffer, fits, baseline:baseline.lowest, baselineBelow:baseline.below, addedShortfall, low:withPurchase.lowest, below:withPurchase.below,
     shortfall:round(Math.max(0, buffer - withPurchase.lowest.balance)), dependsOnPay, daily:input.spendDaily,
     payments:project.items.map(item => ({ name:item.name, amount:item.budget, date:item.paymentDate,
       closing:withPurchase.points.find(point => point.date === item.paymentDate).balance })),

@@ -1619,6 +1619,16 @@ export function savePlannedProject(project){
   return state.projects === projects;
 }
 
+export function updatePlannedPaymentDate(project, item, date){
+  const previous = state.projects;
+  if(!previous.includes(project) || project.archived || !project.items?.includes(item)) return false;
+  const next = { ...project, items:project.items.map(row => row === item ? { ...row, paymentDate:date } : row) };
+  const updated = previous.map(row => row === project ? next : row);
+  state.projects = updated;
+  commit(["projects"], { rollback:() => { state.projects = previous; } });
+  return state.projects === updated;
+}
+
 export function storeCashWhatIfs(rows){
   const previous = state.cashWhatIfs;
   state.cashWhatIfs = rows;

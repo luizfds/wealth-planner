@@ -12,7 +12,7 @@ import { confirmedCardRepayments } from "./cardstatement.js";
 
 import { billsForMonth, usualCardSource } from "./bills.js";
 import { accountFor } from "./accountlinks.js";
-import { rolledBalance } from "./accounts.js";
+import { accountBalance, rolledBalance } from "./accounts.js";
 import { cadenceOf } from "./recurring.js";
 import { nextCharge } from "./subscriptions.js";
 import { autoPayEvents, autoPayLineIds } from "./autopay.js";
@@ -148,8 +148,9 @@ export function forecastInputs(st, account, today, days, opts){
   var billCount = 0;
   let firstUnassignedBillId;
   const unassignedCards = [], unassignedBills = [];
+  const trackCoverage = opts.trackCoverage || opts.commitmentsDueToday;
   const appendCard = (payment, date, payer) => {
-    if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === payer)) unassignedCards.push(payment.card);
+    if(trackCoverage && !st.accounts?.some(row => row.name === payer)) unassignedCards.push(payment.card);
     if(payer === name){
       events.push({ date, amount:-payment.amount, what:payment.card + " payment", kind:"card",
         includeToday:!!opts.commitmentsDueToday || !!payment.confirmed });
@@ -170,7 +171,7 @@ export function forecastInputs(st, account, today, days, opts){
         if(b.paid || b.card || b.agent) return;
         const overdueBalance = d <= today && b.paidAmount > 0;
         if((d < today || (d === today && !opts.commitmentsDueToday)) && !overdueBalance) return;
-        if(opts.commitmentsDueToday && !st.accounts?.some(row => row.name === b.account)){
+        if(trackCoverage && !st.accounts?.some(row => row.name === b.account)){
           if(!unassignedBills.length) firstUnassignedBillId = b.id;
           unassignedBills.push(b.what);
         }
@@ -205,13 +206,30 @@ export function forecastInputs(st, account, today, days, opts){
     billCount: billCount + autoPays.length, unpricedPurchaseBills, unassignedCards, unassignedBills, firstUnassignedBillId };
 }
 
+export function forecastBalanceStatus(st, account, today){
+  const balance = accountBalance(account, st);
+  if(balance.balance == null || !balance.date || balance.date > today) return "missing";
+  return balance.date < addDays(today, -35) ? "stale" : "current";
+}
+
+export function hasForecastBuffer(account){
+  return account.buffer != null && account.buffer !== "" && Number.isFinite(Number(account.buffer)) && Number(account.buffer) >= 0;
+}
+
+export function forecastPaymentIssue(input){
+  if(input.unassignedCards.length) return { issue:"card", label:input.unassignedCards[0] };
+  if(input.unassignedBills.length) return { issue:"bill", label:input.unassignedBills[0], lineId:input.firstUnassignedBillId };
+  if(input.unpricedPurchaseBills.length) return { issue:"commitment" };
+  return null;
+}
+
 export function accountForecast(st, account, today, days, opts){
   days = days || FORECAST_DAYS;
-  var inp = forecastInputs(st, account, today, days, opts);
+  var inp = forecastInputs(st, account, today, days, { ...opts, trackCoverage:true });
   if(inp.start == null) return null;
   var f = dailyBalance({ start: inp.start, today: today, days: days, events: inp.events, spendDaily: inp.spendDaily, buffer: inp.buffer });
   f.spendDaily = inp.spendDaily; f.payFound = inp.payFound; f.billCount = inp.billCount; f.account = account.name;
-  return { ...f, unpricedPurchaseBills:inp.unpricedPurchaseBills };
+  return { ...f, paymentIssue:forecastPaymentIssue(inp), unpricedPurchaseBills:inp.unpricedPurchaseBills };
 }
 // Everyday accounts whose lowest point in the next 90 days is under their buffer.
 export function supportsDailyForecast(account){

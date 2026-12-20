@@ -4,6 +4,7 @@ import { transferTiming } from "./offsetplanner.js";
 import { parseImportDate } from "./importparse.js";
 import { daysBetween } from "../lib/calendar.js";
 import { addDays } from "./weekrecap.js";
+import { eventPaymentSchedule } from "./liquidity.js";
 
 export const PURCHASE_CHECK_DAYS = 90;
 const round = value => Math.round(value * 100) / 100;
@@ -32,10 +33,17 @@ export function purchaseCheckQuestion(question, today){
   return { name, amount, date };
 }
 
+function validDate(date, today){
+  return date && parseImportDate(date, "DMY") === date && date >= today &&
+    daysBetween(date, today) <= PURCHASE_CHECK_DAYS;
+}
+
+function validAmount(amount){
+  return Number.isFinite(amount) && amount > 0 && Number.isSafeInteger(Math.round(amount * 100)) && round(amount) === amount;
+}
+
 export function validPurchaseCheck(draft, today){
-  return draft && draft.date && parseImportDate(draft.date, "DMY") === draft.date && draft.date >= today &&
-    daysBetween(draft.date, today) <= PURCHASE_CHECK_DAYS && Number.isFinite(draft.amount) && draft.amount > 0 &&
-    Number.isSafeInteger(Math.round(draft.amount * 100)) && round(draft.amount) === draft.amount;
+  return draft && validDate(draft.date, today) && validAmount(draft.amount);
 }
 
 export function purchaseProject(draft, id){
@@ -44,9 +52,8 @@ export function purchaseProject(draft, id){
     items:[{ id:id + "-expense", name, budget:draft.amount, paymentDate:draft.date, paymentAccountId:draft.accountId }] };
 }
 
-export function purchaseCheck(st, draft, today, opts){
-  if(!validPurchaseCheck(draft, today)) return { issue:"input" };
-  const account = (st.accounts || []).find(row => row.id === draft.accountId);
+function purchaseInputs(st, accountId, today, opts){
+  const account = (st.accounts || []).find(row => row.id === accountId);
   if(!supportsDailyForecast(account)) return { issue:"account" };
   const balance = accountBalance(account, st);
   if(balance.balance == null || !balance.date || balance.date > today || daysBetween(today, balance.date) > 35) return { issue:"balance" };
@@ -56,6 +63,14 @@ export function purchaseCheck(st, draft, today, opts){
   if(input.unassignedCards.length) return { issue:"payment", label:input.unassignedCards[0] };
   if(input.unassignedBills.length) return { issue:"payment", label:input.unassignedBills[0] };
   if(input.unpricedPurchaseBills.length) return { issue:"commitment" };
+  return { account, input };
+}
+
+export function purchaseCheck(st, draft, today, opts){
+  if(!validPurchaseCheck(draft, today)) return { issue:"input" };
+  const setup = purchaseInputs(st, draft.accountId, today, opts);
+  if(setup.issue) return setup;
+  const { account, input } = setup;
   const forecast = events => dailyBalance({ ...input, today, days:PURCHASE_CHECK_DAYS, events });
   const original = forecast(input.events);
   const timingFor = view => transferTiming({ ...view, points:view.points.filter(point => point.date >= draft.date) },
@@ -70,4 +85,63 @@ export function purchaseCheck(st, draft, today, opts){
     earlyLow:original.points.find(point => point.date < draft.date && point.balance < Number(account.buffer)),
     dependsOnPay:!!(withoutPay && (!withoutPay.first || withoutPay.first > first)),
     laterBill:timing.debit, fullLow:Math.min(original.lowest.balance, low.balance) };
+}
+
+
+export const SPLIT_PURCHASE_KIND = "Scheduled purchase";
+
+export function splitPurchaseQuestion(question){
+  if(!/^(?:(?:can|could|would) (?:i|we)|check|compare|plan|schedule|help me)\b/i.test(question.trim()) ||
+    !/\bdeposit\b/i.test(question) || !/\b(balance|rest|remainder|before delivery)\b/i.test(question)) return null;
+  const percent = /\b(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:as (?:a |the ))?deposit\b/i.exec(question);
+  const total = /(?:total(?: price| cost)?(?: is| of)?[: ]+\$([\d,.]+)|\$([\d,.]+)\s*(?:in )?total\b)/i.exec(question);
+  const amount = Number((total?.[1] || total?.[2] || "").replaceAll(",", "").replace(/\.$/, ""));
+  return { percent:percent && Number(percent[1]) > 0 ? Number(percent[1]) : "", amount:validAmount(amount) ? amount : "" };
+}
+
+export function splitPurchaseProject(draft, id, today){
+  const { amount, percent, depositDate, balanceDate, accountId } = draft;
+  if(!validAmount(amount) || !Number.isFinite(percent) || percent <= 0 || percent >= 100 ||
+    !validDate(depositDate, today) || !validDate(balanceDate, today) || balanceDate < depositDate) return null;
+  const cents = Math.round(amount * 100);
+  const deposit = Math.round(cents * percent / 100);
+  if(deposit <= 0 || deposit >= cents) return null;
+  const name = draft.name.trim() || "Planned purchase";
+  return { id, name, kind:SPLIT_PURCHASE_KIND, month:depositDate.slice(0, 7), budget:amount,
+    items:[
+      { id:id + "-deposit", name:"Deposit", budget:deposit / 100, paymentDate:depositDate, paymentAccountId:accountId },
+      { id:id + "-balance", name:"Balance", budget:(cents - deposit) / 100, paymentDate:balanceDate, paymentAccountId:accountId }
+    ] };
+}
+
+export function checkSplitPurchase(st, project, today, opts){
+  if(!project) return { issue:"input" };
+  const setup = purchaseInputs(st, project.items[0].paymentAccountId, today, opts);
+  if(setup.issue) return setup;
+  const { account, input } = setup;
+  const existing = input.events;
+  const proposed = eventPaymentSchedule(st, project, today).dated.map(event => ({ ...event, includeToday:true }));
+  const forecast = events => dailyBalance({ ...input, today, days:PURCHASE_CHECK_DAYS, events });
+  const baseline = forecast(existing);
+  const withPurchase = forecast(existing.concat(proposed));
+  const buffer = Number(account.buffer);
+  const fits = withPurchase.lowest.balance >= buffer;
+  const dependsOnPay = fits && existing.some(event => event.kind === "pay") &&
+    forecast(existing.filter(event => event.kind !== "pay").concat(proposed)).lowest.balance < buffer;
+  return { account, buffer, fits, baseline:baseline.lowest, low:withPurchase.lowest, below:withPurchase.below,
+    shortfall:round(Math.max(0, buffer - withPurchase.lowest.balance)), dependsOnPay, daily:input.spendDaily,
+    payments:project.items.map(item => ({ name:item.name, amount:item.budget, date:item.paymentDate,
+      closing:withPurchase.points.find(point => point.date === item.paymentDate).balance })),
+    drivers:withPurchase.points.find(point => point.date === withPurchase.lowest.date).events
+      .filter(event => event.amount < 0).sort((a,b) => a.amount - b.amount).slice(0, 3).map(event => event.what) };
+}
+
+export function upcomingSplitPayment(st, today){
+  const through = addDays(today, 7);
+  const earliest = (st.projects || []).filter(project => project.kind === SPLIT_PURCHASE_KIND && !project.archived)
+    .flatMap(project => eventPaymentSchedule(st, project, today).dated
+      .filter(event => event.date <= through)
+      .map(event => ({ ...event, project })))
+    .sort((a,b) => a.date.localeCompare(b.date));
+  return earliest[0] || null;
 }

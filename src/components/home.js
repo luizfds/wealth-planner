@@ -1,3 +1,4 @@
+import { upcomingSplitPayment } from "../calc/purchasecheck.js";
 import { homeTodoItems, attentionIconHtml } from "../lib/attention.js";
 import { getNotifications } from "../lib/notifications.js";
 import { lowBalanceCardHtml } from "./dailyforecast.js";
@@ -246,10 +247,15 @@ function homeSummaryParts(today, opts){
       (moreActions && otherTasks ? '<h3 class="today-other-label">Other tasks</h3>' : '') + otherTasks +
       (other.length > OTHER_TASKS ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All notifications</button>' : '') +
       '</details>' : '') + '</section>';
+  const upcomingPurchase = upcomingSplitPayment(state, today);
+  const paymentRow = upcomingPurchase ? '<div class="home-position home-planned-payment"><button type="button" data-go="plan" data-go-record="scheduled-purchase-' +
+    escapeAttr(upcomingPurchase.project.id) + '"><span><strong>' + escapeAttr(upcomingPurchase.what) + '</strong><small>' +
+    (upcomingPurchase.date < today ? 'Overdue · ' : 'Scheduled · ') + escapeAttr(shortDate(upcomingPurchase.date,today)) +
+    '</small></span><b>' + fmtCurrency2.format(-upcomingPurchase.amount) + '</b></button></div>' : '';
   var comingCard = '<div class="home-card home-needs home-coming" data-home-card="coming"><div class="home-card-heading">' +
-    '<h2 class="home-k">Upcoming bills</h2><small>Next 7 days</small></div>' +
+    '<h2 class="home-k">' + (upcomingPurchase ? 'Upcoming payments' : 'Upcoming bills') + '</h2><small>Next 7 days</small></div>' +
     (coming.length ? todayList(coming.slice(0, 2).map(billRow))
-      : '<p class="home-note">No more bills due this week.</p>') +
+      : upcomingPurchase ? '' : '<p class="home-note">No more bills due this week.</p>') + paymentRow +
     '<button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="bills">' +
     (later || coming.length > 2 ? 'See all upcoming bills' : 'Bills calendar') + '</button></div>';
 

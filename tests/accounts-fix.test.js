@@ -86,14 +86,17 @@ test("IN-5: a purchase with no deposit yet is not a $0 row in the Accounts list"
   });
 });
 
-test("IN-6: Accounts warns when US$ holdings are counted as A$ with no rate set", function(){
+test("Accounts leaves net worth incomplete and shows USD holdings in their own currency until a rate is set", function(){
   withDemo(function(){
-    assert.equal(netWorthPageHtml().indexOf("US$ holdings are being counted as A$"), -1, "the demo holds no USD");
-    state.assets.push({ what: "US fund", category: "Shares", symbol: "VOO", market: "US", quantity: 10, price: 500, amount: 5000 });
-    var warned = netWorthPageHtml();
-    assert.ok(warned.indexOf("US$ holdings are being counted as A$") !== -1);
-    assert.ok(warned.indexOf("assets/Shares") !== -1, "it points at where the rate is set");
-    state.fx = { usdAud: 1.52, usdAudUpdated: TODAY };
-    assert.equal(netWorthPageHtml().indexOf("US$ holdings are being counted as A$"), -1, "a rate set silences it");
+    assert.doesNotMatch(netWorthPageHtml(), /Exchange rate needed/);
+    state.assets.push({ id:"example-us-fund", what:"Example US Fund", category:"Shares", symbol:"EXA", market:"US",
+      quantity:10, price:500, amount:5000 });
+    const incomplete = netWorthPageHtml();
+    assert.match(incomplete, /Net worth<\/h2><b>Incomplete/);
+    assert.match(incomplete, /Exchange rate needed[\s\S]*Example US Fund · [\s\S]*5,000/);
+    assert.match(incomplete, /Set the rate in Shares/);
+    assert.doesNotMatch(incomplete, /What you own before loans/);
+    state.fx = { usdAud:1.52, usdAudUpdated:TODAY };
+    assert.doesNotMatch(netWorthPageHtml(), /Exchange rate needed|<b>Incomplete/);
   });
 });

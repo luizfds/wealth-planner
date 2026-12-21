@@ -5,7 +5,7 @@ import { textDialog, confirmDialog, choiceDialog, whenDialogsClosed } from "../l
 // The passcode, folder backups and sync through the folder or Dropbox.
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
-import { recalcComputedItems, totalNetWorthValue } from "../calc/engine.js";
+import { recalcComputedItems, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
 import { recordNetWorth, isAutoPoint } from "../calc/nwauto.js";
 import { thinPriceHistory } from "../calc/pricesheet.js";
 import { receiptRefsById, takeReceiptFiles } from "../calc/receipts.js";
@@ -240,6 +240,7 @@ export function openMergeDialog(conflicts, folder, savedAt, who, onChoose){
 // v3.139.0 (item 171): net worth keeps its own history — the day's figure as the app saves,
 // thinned as it ages. Recorded after a save, so it rides along with the next one.
 function keepNetWorthHistory(){
+  if(unconvertedHoldings().length) return false;
   if(!Array.isArray(state.netWorthLog)) state.netWorthLog = [];
   // Nothing owned or owed yet: no history of zeroes.
   if(!(state.assets || []).length && !(state.properties || []).length && !(state.debts || []).length) return false;

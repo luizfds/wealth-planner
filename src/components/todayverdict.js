@@ -1,3 +1,4 @@
+import { recordBalanceButtonHtml } from "./recordedbalance.js";
 import { state } from "../state.js";
 import { upcomingBills } from "../calc/bills.js";
 import { latestPay, paydayWindow } from "../calc/payday.js";
@@ -29,8 +30,9 @@ export function billPayingAccounts(accounts){
 export function todayCashModel(today){
   const receipt = latestPay(state, today);
   if(!receipt){
+    const hasPayPlan = state.income.some(row => !row.computed && !row.irregular && Number(row.amount) > 0);
     return { headline:"Check your next payday", detail:"Log your last pay or review your pay schedule.",
-      route:"expenses/income", action:"Review income", tone:"neutral" };
+      setup:hasPayPlan ? "received" : "", route:"expenses/income", action:hasPayPlan ? "Log last pay" : "Review income", tone:"neutral" };
   }
   const { pay, account, next, suggestedAccount } = receipt;
   const items = budgetLineItems(currentScenario());
@@ -53,7 +55,7 @@ export function todayCashModel(today){
   if(window.issue === "bill"){
     const line = window.lineId && items.find(row => row.id === window.lineId && !row.computed);
     const headline = "Check a bill’s paying account";
-    if(!line) return { headline, detail:"Review how " + window.label + " is paid.", route:"expenses/bills", action:"Review bills", tone:"neutral" };
+    if(!line) return { headline, account, detail:"Review how " + window.label + " is paid.", route:"expenses/bills", action:"Review bills", tone:"neutral" };
     if(!billPayingAccounts(state.accounts).length){
       return { headline, detail:"Add a paying account for " + window.label + ".", route:"accounts", action:"Open Bank accounts", tone:"neutral" };
     }
@@ -96,14 +98,15 @@ export function todayVerdictHtml(today){
   return '<section class="home-card today-verdict" data-tone="' + tone + '" data-home-card="verdict" aria-labelledby="todayCashTitle">' +
     '<div class="today-verdict-head"><span class="att-icon att-' + tone + '" aria-hidden="true">' +
     (cash.tone === "good" ? "✓" : cash.tone === "warn" ? "!" : "i") + '</span>' +
-    '<div><h2 id="todayCashTitle">' + esc(cash.headline) + '</h2><p class="home-note">' + detail + '</p></div></div>' +
+    '<div>' + (cash.figure ? '' : '<p class="forecast-scope">Cash through payday' + (cash.account ? ' · ' + esc(cash.account.name) : '') + '</p>') +
+    '<h2 id="todayCashTitle">' + esc(cash.headline) + '</h2><p class="home-note">' + detail + '</p></div></div>' +
     (cash.figure ? '<div class="today-verdict-forecast"><div class="today-forecast-figure"><dl><dt>' +
       (below ? 'Below your buffer by' : 'Lowest before payday') + '</dt><dd>' + esc(below ? money(-cash.bufferGap) : cash.figure.value) +
       '</dd></dl><p>' + esc(margin) + '</p></div>' +
       '<button type="button" class="' + forecastButton + '" data-payday-forecast aria-haspopup="dialog">View forecast</button></div>' :
       cash.setup ? '<button type="button" class="btn btn-sm btn-primary" data-payday-setup="' + cash.setup + '" aria-haspopup="dialog">' + esc(cash.action) + '</button>' :
       cash.account?.id && cash.route === "accounts"
-        ? '<button type="button" class="btn btn-sm btn-primary" data-detail="account" data-detail-id="' + esc(cash.account.id) + '">' + esc(cash.action) + '</button>'
+        ? recordBalanceButtonHtml(cash.account)
         : '<button type="button" class="btn btn-sm btn-primary" data-go="' + esc(cash.route) + '">' + esc(cash.action) + '</button>') +
     '</section>';
 }

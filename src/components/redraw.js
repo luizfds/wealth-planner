@@ -1,3 +1,4 @@
+import { renderDetailPage } from "./detail.js";
 import { renderScheduledPurchases } from "./splitpurchase.js";
 import { renderPurchaseCheck } from "./purchasecheck.js";
 import { renderPaydayPlan } from "./paydayplan.js";
@@ -11,7 +12,7 @@ import { renderCashDecision } from "./cashdecision.js";
 // Moved out of app.js as it was, listener for listener; app.js calls each wire…() where its listeners used to be
 // added, so they're added in the same order.
 import { renderNotifBadge } from "./notifpanel.js";
-import { recalcComputedItems, scenarioTotals, currentScenario, totalNetWorthValue } from "../calc/engine.js";
+import { recalcComputedItems, scenarioTotals, currentScenario, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
 import { sumField } from "../calc/ledger.js";
 import { effectiveIncomeItems, getTaxPeople } from "../calc/tax.js";
 import { syncOn } from "../lib/foldersync.js";
@@ -105,7 +106,7 @@ function renderGlobalMetrics(){
   var netWorthEl = document.getElementById("globalNetWorth");
   var cashFlowEl = document.getElementById("globalCashFlow");
   if(!netWorthEl || !cashFlowEl) return;
-  netWorthEl.textContent = fmtCurrency0.format(totalNetWorthValue());
+  netWorthEl.textContent = unconvertedHoldings().length ? "Incomplete" : fmtCurrency0.format(totalNetWorthValue());
   // v3.102.0: the household as it is (Current situation), not the scenario selected for a look —
   // picking a Buy scenario on Plan used to turn this headline, on every page, into a what-if.
   var cur = currentScenario();
@@ -183,6 +184,7 @@ function defineViews(){
   defineView("homeBody", ["plan", "scenario", "calc"], renderHomeBody, ["scenarioChanges", "scenarios", "purchase", "invest", "home", "shared", "properties", "scenarioNotes", "income"]);
   defineView("cards", ["plan", "dashboard"], renderCards, ["*"]);
   // Insights' panels, now on Plan and Money (the follow-up review); on Today only when pinned there (Arrange).
+  defineView("detailRecord", ["detail"], renderDetailPage, ["accounts", "transactions", "incomeLog", "transfers", "assets", "projects", "shared", "monthReviews", "spendingHabits"]);
   defineView("detail", ["dashboard", "plan", "expenses"], renderDetail, ["*"], { tabs: { plan: ["planSub-projections", "planSub-retirement"], expenses: ["expensesSub-bills"] } });
   // The cash forecast is Plan → Scenarios' now (the app assessment), drawn when that tab shows.
   defineView("cashStressProjection", ["plan"], renderCashStressProjection, ["*"], { tabs: { plan: ["planSub-projections"] } });

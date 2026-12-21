@@ -44,6 +44,15 @@ export function toAudAmount(item, amount){
   return rate > 0 ? amount * rate : amount;
 }
 
+export function unconvertedHoldings(st = state, withHistory = false){
+  const rate = Number(st.fx?.usdAud);
+  if(Number.isFinite(rate) && rate > 0) return [];
+  return (st.assets || []).filter(asset => asset?.category === "Shares" &&
+    (MARKET_CURRENCY[asset.market] || "AUD") === "USD" &&
+    ((Number(asset.amount) !== 0 && Number.isFinite(Number(asset.amount))) ||
+      (withHistory && (asset.history || []).some(row => Number(row?.value) !== 0 && Number.isFinite(Number(row?.value))))));
+}
+
 export function totalAssetsValue(){
   return state.assets.reduce(function(s, a){ return s + toAudAmount(a, a.amount); }, 0);
 }

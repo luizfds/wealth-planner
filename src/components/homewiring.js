@@ -436,6 +436,7 @@ export function wireHomeSummary(){
       const today = localDateStr();
       const cash = todayCashModel(today);
       if(cash.setup !== setup.dataset.paydaySetup) return;
+      if(cash.setup === "received") openReceivedSheetFor();
       if(cash.setup === "account") confirmPayAccount(cash, today);
       if(cash.setup === "buffer") setPaydayBuffer(cash, today);
       if(cash.setup === "bill") confirmBillPayer(cash.line, today);

@@ -65,6 +65,11 @@ function openSource(source){
   if(source.kind === "goalScenario") return openGoalScenario(source.id, source.additional);
   if(source.kind === "purchase") return openPurchaseCheck(source);
   if(source.kind === "scheduledPurchase") return openScheduledPurchase(source.id);
+  if(source.kind === "purchaseRecovery"){
+    if(source.where === "property") return showPage("properties");
+    showPage("expenses");
+    return showExpensesSubpage("bills", { replace:true });
+  }
   if(source.kind === "transactions"){
     return openFilteredTransactions({ direction:source.direction || "out", from:source.from, to:source.to,
       line:source.line || "", category:source.category || "", account:source.account || "", text:source.text || "", merchant:source.merchant || "" });
@@ -382,7 +387,8 @@ export function openMoneyQuestions(opener, context = {}){
     }
     if(answer.source?.kind === "splitPurchase"){
       const checks = append(card,"div");
-      mountSplitPurchase(checks,answer.source,()=>{ nextSource = { kind:"scheduledPurchase", id:answer.source.id }; close(); });
+      mountSplitPurchase(checks,answer.source,()=>{ nextSource = { kind:"scheduledPurchase", id:answer.source.id }; close(); },
+        where=>{ nextSource = { kind:"purchaseRecovery", where }; close(); });
     }else if(answer.source){
       const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn");
       button.type = "button";
@@ -423,6 +429,10 @@ export function openMoneyQuestions(opener, context = {}){
 export function wireMoneyQuestions(){
   const opener = document.getElementById("askPipBtn");
   opener.addEventListener("click",()=>openMoneyQuestions(opener));
+  document.getElementById("planScheduledPurchases").addEventListener("click",event => {
+    const button = event.target.closest("[data-kit-purchase]");
+    if(button) openMoneyQuestions(button,{ initialQuestion:"Can we plan a deposit and balance?" });
+  });
   document.getElementById("savingsGoalsBody").addEventListener("click", event => {
     const button = event.target.closest("[data-pip-goal]");
     if(button) openMoneyQuestions(button, { goalId:button.dataset.pipGoal });

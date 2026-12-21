@@ -1,3 +1,4 @@
+import { SPLIT_PURCHASE_KIND } from "../calc/purchasecheck.js";
 // ---------------- Quick log: the one-tap "I just spent money" sheet. Split out of components/expenses.js (item 272). ----------------
 import { state, genId } from "../state.js";
 import { eventBudgetTransactions, budgetTransactions } from "../calc/eventsplits.js";
@@ -82,6 +83,11 @@ export function openQuickLog(projectId, itemId, payment, receipt){
   var event = eventBudget(state, quickLog.projectId);
   var item = eventItem(event, itemId);
   if(item) quickLog.eventItemId = item.id;
+  if(item && event.kind === SPLIT_PURCHASE_KIND){
+    quickLog.scheduledPurchase = true;
+    quickLog.accountId = item.paymentAccountId;
+    quickLog.dateOpen = true;
+  }
   renderQuickLogSheet();
   if(payment?.amount > 0) document.getElementById("quickLogAmount").value = payment.amount;
   if(receipt){
@@ -281,7 +287,7 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
     var plannedItem = eventItem(eventBudget(state, eventId), itemId);
     if(plannedItem){
       t.eventItemId = itemId;
-      var paymentAccount = !sharedEvent && (state.accounts || []).find(row => row.id === plannedItem.paymentAccountId);
+      var paymentAccount = !sharedEvent && (state.accounts || []).find(row => row.id === (quickLog.scheduledPurchase ? quickLog.accountId : plannedItem.paymentAccountId));
       if(paymentAccount) setRowAccount(t, "account", paymentAccount.id);
     }
   }
@@ -554,13 +560,13 @@ export function renderQuickLogSheet(){
   var item = quickLog.linkedId && budgetLineItems().find(function(i){ return i.id === quickLog.linkedId; });
   var event = eventBudget(state, quickLog.projectId);
   var canShare = event?.splitWithFriends === true && quickLog.sign > 0;
-  var title = quickLog.payment ? "Log payment" : quickLog.sign < 0 ? "Log refund" : "Log spend";
+  var title = quickLog.sign < 0 ? "Log refund" : quickLog.payment || quickLog.scheduledPurchase ? "Log payment" : "Log spend";
   var creatingCost = quickLog.propertyMode && quickLog.costId === "new";
   var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment, quickLog.sign > 0) +
     (creatingCost ? '<p class="field-help">The new cost and its payment will be saved together under Buying.</p>' : '') +
     (quickLog.payment?.instalmentId ? '<p class="field-help">Instalment due ' + escapeAttr(fmtDate(quickLog.payment.dueDate)) + '</p>' : '') : "";
-  var paymentAccount = quickLog.propertyMode || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
-    '<option value="">' + (quickLog.propertyMode ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
+  var paymentAccount = quickLog.propertyMode || quickLog.scheduledPurchase || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
+    '<option value="">' + (quickLog.propertyMode || quickLog.scheduledPurchase ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
       (quickLog.accountId === a.id ? ' selected' : '') + '>' + escapeAttr(a.name) + '</option>').join("") + '</select></div></div>' : "";
   const noteLabel = creatingCost ? "Cost name" : "Merchant or note (optional)";
   root.innerHTML = '<div class="review-backdrop" data-qlog-backdrop>' +

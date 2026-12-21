@@ -4,8 +4,9 @@
 // lowest point, the buffer the person sets, and what lands when; on Home, a card when an account is
 // heading under its buffer.
 
+import { recordBalanceButtonHtml } from "./recordedbalance.js";
 import { state } from "../state.js";
-import { accountForecast, forecastWarnings } from "../calc/dailyforecast.js";
+import { accountForecast, forecastWarnings, forecastBalanceStatus } from "../calc/dailyforecast.js";
 import { cashSourceLinkHtml } from "./dashboard.js";
 import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
@@ -24,7 +25,16 @@ function fullOpts(){ return { accountOf: transactionAccount, items: budgetLineIt
 export function balanceForecastHtml(account, today){
   today = today || localDateStr();
   var f = accountForecast(state, account, today, 90, fullOpts());
-  if(!f) return '<p class="ledger-note">Record this account\'s balance once (on Accounts) and its next 90 days are worked out from there.</p>';
+  const balanceStatus = forecastBalanceStatus(state, account, today);
+  const scope = '<p class="forecast-scope">' + escapeAttr(account.name) + ' · daily forecast · next 90 days</p>';
+  if(!f) return scope + '<p class="ledger-note">Record a balance to start this forecast.</p>' + recordBalanceButtonHtml(account);
+  const payment = f.paymentIssue;
+  const coverage = balanceStatus !== "current" || payment ? '<div class="forecast-coverage"><strong>Partial forecast</strong>' +
+    (balanceStatus !== "current" ? '<p>Update the recorded balance to check this estimate.</p>' + recordBalanceButtonHtml(account) : '') +
+    (payment ? payment.issue === "commitment"
+      ? '<p>A property payment amount is pending.</p><button type="button" class="link-btn" data-go="properties">Review property payments</button>'
+      : '<p>Confirm the paying account for ' + escapeAttr(payment.label || "an upcoming payment") +
+        '.</p><button type="button" class="link-btn" data-go="expenses/bills">Review paying accounts</button>' : '') + '</div>' : "";
   var buf = account.buffer != null && account.buffer !== "" ? Number(account.buffer) : null;
   var head = f.below
     ? '<p class="fc-warn">' + (f.below.date === today ? 'Under your ' + money(buf) + ' buffer <b>' + (f.points[0].events.length ? 'today' : 'now') + '</b>' : 'Heading under your ' + money(buf) + ' buffer on <b>' + escapeAttr(fmtDate(f.below.date)) + '</b>') + ' — lowest <b>' + money(f.lowest.balance) + '</b> on ' + escapeAttr(fmtDate(f.lowest.date)) + '.</p>'
@@ -38,7 +48,7 @@ export function balanceForecastHtml(account, today){
     return '<li><span>' + escapeAttr(fmtDate(e.date)) + '</span><span class="fc-what">' + cashSourceLinkHtml(e, label) + '</span><b class="' +
       (!pending && e.amount >= 0 ? "up" : "") + '">' + (pending ? "Amount pending" : (e.amount >= 0 ? "+" : "") + money(e.amount)) + '</b></li>';
   }).join("");
-  return head + '<div class="dt-chart" id="acctForecastChart"></div>' +
+  return scope + coverage + head + '<div class="dt-chart" id="acctForecastChart"></div>' +
     '<label class="fc-buffer">Warn me below <input class="field-control" type="number" min="0" step="50" inputmode="decimal" data-acct-buffer="' + escapeAttr(account.id) + '" value="' + escapeAttr(buf == null ? "" : buf) + '" placeholder="a buffer, e.g. 500"></label>' +
     (list ? '<ul class="fc-list">' + list + '</ul>' : '') +
     '<p class="ledger-note" style="margin:6px 0 0">From today\'s balance: pay on the rhythm it has landed here before' + (f.payFound ? '' : ' (none logged into this account yet, so none is counted)') +

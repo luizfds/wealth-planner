@@ -29,8 +29,9 @@ import { renderCards, renderDetail } from "./dashboard.js";
 import { renderTransactions, renderActualVsPlannedPanel } from "./expenses-transactions.js";
 import { renderSharedGroups } from "./expenses-budget.js";
 import { renderHomeSummary } from "./home.js";
+import { escapeAttr } from "../lib/html.js";
 import { withholdingCheckHtml, payslipRead, salaryRowFor } from "./income.js";
-import { showPage, showExpensesSubpage, showTaxSubpage, appAssetUrl } from "./nav.js";
+import { showPage, showDashboardSubpage, showExpensesSubpage, showTaxSubpage, appAssetUrl } from "./nav.js";
 import { renderProjectionOutputs } from "./projections.js";
 import { renderReceived } from "./received.js";
 import { renderTotals, renderAll } from "./redraw.js";
@@ -399,10 +400,46 @@ export function wirePayslip(){  document.addEventListener("change", function(e){
   });
 }
 
+function clearForecastHandoff(){
+  const handoff = document.getElementById("bankForecastHandoff");
+  handoff.hidden = true;
+  handoff.replaceChildren();
+}
+
+function firstStatementForecast(result, accountName, hasBudgetSuggestion){
+  const handoff = document.getElementById("bankForecastHandoff");
+  handoff.hidden = false;
+  handoff.innerHTML = '<section class="forecast-coverage" aria-label="After importing your first statement">' +
+    '<p role="status"><strong>Statement saved</strong>' + (accountName ? ' · ' + escapeAttr(accountName) : '') + '</p>' +
+    (result.balanceSet ? '<p>Closing balance recorded on ' + escapeAttr(fmtDate(result.balanceSet.date)) + '.</p>' : '') +
+    '<div class="planning-actions"><button type="button" class="btn btn-sm btn-primary" data-bank-check-forecast>Check cash through payday</button>' +
+    (hasBudgetSuggestion ? '<button type="button" class="link-btn" data-go="expenses/budget" data-go-record="historyBudgetCard">Review suggested budget</button>' : '') +
+    '<button type="button" class="link-btn" data-bank-dismiss-forecast>Dismiss</button></div></section>';
+  handoff.querySelector("[data-bank-check-forecast]").focus({ preventScroll:true });
+  handoff.scrollIntoView({ block:"nearest" });
+}
+
 export function wireImports(){
+  let offeredForecast = false;
+  document.getElementById("bankForecastHandoff").addEventListener("click", async event => {
+    if(event.target.closest("[data-bank-dismiss-forecast]")){
+      clearForecastHandoff();
+      document.getElementById("bankImportPickBtn").focus({ preventScroll:true });
+      return;
+    }
+    if(!event.target.closest("[data-bank-check-forecast]")) return;
+    clearForecastHandoff();
+    if(await showPage("dashboard") === false) return;
+    showDashboardSubpage("overview", { replace:true });
+    const verdict = document.querySelector("#homeDaily .today-verdict button");
+    verdict?.scrollIntoView({ block:"center" });
+    verdict?.focus({ preventScroll:true });
+  });
   onStateReplaced(source => {
     if(source === "tab-merge" && bankImport?.saveFailed) return;
     cancelBankRead();
+    clearForecastHandoff();
+    offeredForecast = false;
     if(source !== "adopted" && source !== "tab-merge") discardBankReviewDraft();
   });
   document.getElementById("expenseDownloadTemplateBtn").addEventListener("click", exportExpensesImportTemplateCsv);
@@ -546,6 +583,10 @@ export function wireImports(){
     if(e.target.closest("[data-bank-save-export]")){ downloadBackupCopy().catch(function(){ showToast("Couldn’t download the unsaved copy. Keep this tab open and try again."); }); return; }
     if(e.target.closest("#bankImportCancelBtn, [data-bank-save-close]")){ cancelBankRead(); document.getElementById("bankImportPickBtn").focus(); return; }
     if(!e.target.closest("#bankImportConfirmBtn")) return;
+    const firstStatement = !offeredForecast && !(state.transactions || []).some(row => row?.bankWhat) &&
+      !Object.values(state.monthReviews || {}).some(review => Object.keys(review?.statements || {}).length ||
+        Object.keys(review?.cardStatements || {}).length);
+    const statementAccount = bankImport.account;
     var result = commitBankImport(!!inbox.current);
     if(!result.saved){
       if(result.problem){ renderBankImportPanel(); showToast(result.problem); return; }
@@ -553,6 +594,9 @@ export function wireImports(){
       renderBankImportPanel(); focusBankRead();
       return;
     }
+    const offerForecast = firstStatement && !!(result.balanceSet || result.receivedIds?.length || result.ids.length ||
+      result.reconciled?.length || result.cardStatementReview || result.statementReview);
+    if(offerForecast) offeredForecast = true;
     if(bankImport.draftId) discardBankReviewDraft(bankImport.draftId);
     bankRequest = null; clearBankImport();
     if(inbox.current) inboxFileDone(inbox.current);
@@ -584,6 +628,7 @@ export function wireImports(){
       function(){
         // Rules the import taught are left in place on purpose — they're a preference, not part of
         // the data being undone, and re-importing the same file is the usual reason to undo.
+        if(offerForecast){ clearForecastHandoff(); offeredForecast = false; }
         undoBankImport(result.ids, result.lineIds, result.receivedIds, result.transferIds, result.balanceSet, result.reconciled, result.loanSet, result.accountIds, result.statementReview, result.propertyUndos, result.receiptMoves, result.cardStatementReview);
         refreshAfterBankImport();
         renderAll();
@@ -591,15 +636,15 @@ export function wireImports(){
     );
     // v3.162.0 (item 192): a first statement with three months in it and nothing budgeted yet goes
     // straight on to the budget it suggests — the step a new household would otherwise have to find.
-    if(result.ids.length && !(state.shared || []).length){
-      var pb = currentHistoryBudget();
-      if(pb.ready && pb.proposals.length){
-        renderBudgetFromHistory();
-        showPage("expenses"); showExpensesSubpage("budget", { replace: true });
-        var hb = document.getElementById("historyBudgetCard");
-        var hbWrap = hb && hb.closest("details.bh-all-suggest"); if(hbWrap) hbWrap.open = true;
-        if(hb){ hb.open = true; setTimeout(function(){ hb.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); }
-      }
+    const budgetProposal = result.ids.length && !(state.shared || []).length ? currentHistoryBudget() : null;
+    const canSuggestBudget = budgetProposal?.ready && !!budgetProposal.proposals.length;
+    if(offerForecast) firstStatementForecast(result, statementAccount, canSuggestBudget);
+    else if(canSuggestBudget){
+      renderBudgetFromHistory();
+      showPage("expenses"); showExpensesSubpage("budget", { replace: true });
+      var hb = document.getElementById("historyBudgetCard");
+      var hbWrap = hb && hb.closest("details.bh-all-suggest"); if(hbWrap) hbWrap.open = true;
+      if(hb){ hb.open = true; setTimeout(function(){ hb.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120); }
     }
   });
   // ---------------- Statements from a folder (v3.142.0, item 181) ----------------

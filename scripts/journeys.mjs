@@ -10652,6 +10652,40 @@ const JOURNEYS = {
     check(await stored(page,"state.transactions.length")===2,"the first statement was not saved");
     console.log("First import timing · setup "+setupMs+"ms · landing through saved statement "+Math.round(performance.now()-started)+"ms");
   },
+  async firstStatementForecast(page){
+    await quiet(page);
+    await page.evaluate(async()=>{
+      const {state,commit}=await import('/src/state.js');
+      state.accounts = [{id:'example-pay-account',type:'everyday',name:'Example Everyday',buffer:500}];
+      state.income = [{id:'example-pay',incomeType:'Net',what:'Example Salary',amount:4200,freq:'Monthly',payDay:10,account:'Example Everyday'}];
+      state.shared = [{id:'example-bill',what:'Example Internet',amount:90,freq:'Quarterly',dueMonth:11,dueDay:8,billKind:'bill'}];
+      commit(['accounts','income','shared']);
+    });
+    await go(page,"expenses","data-expenses-sub","spending");
+    const started = performance.now();
+    const csv = "Date,Description,Debit,Credit,Balance\n2026-10-10,Example Salary,,4200,4500\n2026-11-03,Example Market,90,,4410";
+    await page.setInputFiles("#bankImportFile",{name:"Example first statement.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
+    const bank = page.locator('#bankImportPanel');
+    await bank.locator('[data-bank-account]').selectOption({label:'Example Everyday'});
+    const pay = bank.locator('.bank-import-group').filter({hasText:'Example Salary'}).locator('.bank-group-line');
+    await pay.selectOption("received:income:example-pay");
+    await bank.locator('#bankImportConfirmBtn').click();
+    const handoff = page.locator('#bankForecastHandoff');
+    await handoff.getByText("Statement saved",{exact:true}).waitFor();
+    await handoff.getByRole('button',{name:'Check cash through payday'}).click();
+    const verdict = page.locator('#homeDaily .today-verdict');
+    const fix = verdict.getByRole('button',{name:'Check paying account',exact:true});
+    await fix.click();
+    const payer = page.getByRole('dialog',{name:'Check paying account'});
+    await payer.getByLabel('Paying account').selectOption('example-pay-account');
+    await payer.getByRole('button',{name:'Save paying account'}).click();
+    await verdict.getByRole('button',{name:'View forecast'}).click();
+    const basis = page.getByRole('dialog',{name:'Cash through payday'});
+    await basis.locator("dt").filter({hasText:"Example Internet"}).waitFor();
+    check((await basis.textContent()).includes('$4,410'),'the forecast did not use the statement balance');
+    check(await stored(page,"state.incomeLog.filter(row=>row.target==='income:example-pay').length")===1,'statement imported duplicate income');
+    console.log('First statement through forecast evidence · '+Math.round(performance.now()-started)+'ms');
+  },
   async pdf(page){
     await go(page, "expenses", "data-expenses-sub", "spending");
     const before = await st(page, "state.transactions.length");
@@ -12207,6 +12241,25 @@ const JOURNEYS = {
     await coming.getByRole('button',{name:/Example furniture · Deposit/}).waitFor();
     check(!await coming.getByRole('button',{name:/Example furniture · Balance/}).count(),'Today shows the balance weeks early');
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Today overflowed at 320px');
+    await coming.getByRole('button',{name:/Example furniture · Deposit/}).click();
+    await schedule.getByRole('heading',{name:'Example furniture'}).waitFor();
+    const balance = schedule.locator('[data-plan-payment]').filter({hasText:'Balance'});
+    await balance.getByRole('button',{name:'Edit date for Balance'}).click();
+    await balance.getByLabel('Payment date').fill('2026-11-30');
+    await balance.getByRole('button',{name:'Save date'}).click();
+    await balance.getByText(/30 Nov/).waitFor();
+    const deposit = schedule.locator('[data-plan-payment]').filter({hasText:'Deposit'});
+    await deposit.getByRole('button',{name:'Log payment for Deposit'}).click();
+    const log = page.locator('#quickLogRoot').getByRole('dialog',{name:'Log payment'});
+    check(await log.locator('#quickLogAccount').inputValue()==='demo-acct-savings','Plan lost the paying account');
+    await log.locator('#quickLogAmount').fill('250');
+    await log.locator('[data-qlog-submit]').click();
+    await log.waitFor({state:'hidden'});
+    await deposit.getByText('Part-paid',{exact:true}).waitFor();
+    await deposit.getByText('$350 due',{exact:true}).waitFor();
+    await deposit.getByRole('button',{name:/\$250 ·/}).waitFor();
+    check(await stored(page,"state.projects.find(p=>p.name==='Example furniture').items[1].paymentDate")==='2026-11-30',
+      'Plan payment edit did not save the updated date');
   },
   async kitSpendingHabits(page){
     await quiet(page);
@@ -14397,7 +14450,8 @@ if(process.env.SHARD){
 if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
   const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : name === "kitSpendingHabits" ? "2026-12-17T10:00:00" : undefined;
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : undefined, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const seed = name === "firstStatementForecast" ? JSON.stringify({ ...(await import("../src/state.js")).defaultState(), firstRunDone:true }) : undefined;
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

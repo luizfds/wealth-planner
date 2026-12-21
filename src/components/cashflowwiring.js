@@ -29,7 +29,6 @@ import { state, persist, commit, commitAppendedTransactions, genId, onPendingWor
 import { billsView, transferForm } from "./cashflow.js";
 import { setBillOccurrenceDismissed } from "../calc/bills.js";
 import { autoPayConfirmationHtml } from "./autopay.js";
-import { renderDetailPage } from "./detail.js";
 import { renderTrips } from "./trips.js";
 import { loggableBudgetLineItems, budgetLineItems, transactionCategoryOptionsHtml } from "./expenses-lines.js";
 import { expenseReview, openExpenseReview, closeExpenseReview, renderExpenseReviewPanel, confirmReviewBills, reviewBillDismissal, reviewBillTitle, openBillPaid, isSingleBillReview, singleBillName, renderBillsCalendar } from "./expenses-bills.js";
@@ -403,9 +402,15 @@ function performQuickLog(full = false){
       return;
     }
   }
+  if(quickLog.scheduledPurchase && !state.accounts.some(account => account.id === quickLog.accountId)){
+    showToast("Choose the account you paid from.");
+    document.getElementById("quickLogAccount")?.focus();
+    return;
+  }
   var sharing = quickLog.sign > 0 && eventBudget(state, quickLog.projectId)?.splitWithFriends === true && !!document.getElementById("quickLogShare")?.checked;
   if(!sharing || (full && !receipt)) quickLog.submitting = true;
   var catEl = document.getElementById("quickLogCategory");
+  const transactionCount = state.transactions.length;
   var t = submitQuickLog(amount, noteEl ? noteEl.value : "", dateEl && dateEl.value ? dateEl.value : undefined, catEl ? catEl.value : "", sharing || full || !!receipt || creatingCost);
   if(!t) return;
   if(full && !receipt && !creatingCost){
@@ -427,6 +432,12 @@ function performQuickLog(full = false){
     showToast(creatingCost
       ? "Added " + t.what + " and logged " + fmtCurrency2.format(t.amount)
       : "Logged " + fmtCurrency2.format(Math.abs(t.amount)) + (t.amount < 0 ? " refund" : "") + " and attached the receipt");
+    return;
+  }
+  if(quickLog.scheduledPurchase){
+    if(!commitAppendedTransactions(transactionCount)){ quickLog.submitting = false; return; }
+    requestCloseActiveOverlay();
+    showToast("Logged " + fmtCurrency2.format(Math.abs(t.amount)) + (t.amount < 0 ? " refund" : " payment"));
     return;
   }
   requestCloseActiveOverlay();
@@ -651,7 +662,7 @@ export function wireCashflowSheets(){
     if(!e.target.classList.contains("bc-confirm-check")) return;
     if(!isSingleBillReview()) updateReviewSelection(e.currentTarget);
   });
-  document.addEventListener("click", function(e){ var book = e.target.closest("[data-book-trip]"); if(book) openQuickLogSheet(book.dataset.bookTrip, book.dataset.bookItem); });
+  document.addEventListener("click", function(e){ var book = e.target.closest("[data-book-trip]"); if(book) openQuickLogSheet(book.dataset.bookTrip, book.dataset.bookItem, null, book); });
   document.addEventListener("click", function(e){
     const button = e.target.closest('#quickLogBtn, [data-budget-log-spend]');
     if(!button) return;
@@ -992,8 +1003,12 @@ export function wireForecast(){
     var a = (state.accounts || []).find(function(x){ return x.id === id; });
     if(!a) return;
     var v = e.target.value.trim();
-    if(v === "" || isNaN(Number(v))) delete a.buffer; else a.buffer = Math.max(0, Number(v));
-    persist(); renderDetailPage(); renderHomeSummary();
+    const previous = a.buffer;
+    if(v === "" || !Number.isFinite(Number(v))) delete a.buffer; else a.buffer = Math.max(0, Number(v));
+    commit(["accounts"], { rollback(){
+      if(previous === undefined) delete a.buffer;
+      else a.buffer = previous;
+    } });
   });
   document.addEventListener("change", function(e){
     var k = e.target.getAttribute && e.target.getAttribute("data-sub-cancel");

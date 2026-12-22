@@ -708,3 +708,11 @@ test("step 67: older backups have no habits and saved choices survive", () => {
   assert.deepEqual(run(67,{ spendingHabits:{ groceries:rule, "merchant:empty":{ amount:-1 }, unexpected:{ status:"active" } } }).spendingHabits,
     { groceries:rule });
 });
+
+test("step 68: older households start without money decisions and valid choices survive", () => {
+  const saved = { id:"example-decision", mode:"cash", choice:"reserve", savedOn:"2026-12-12", reviewOn:"2027-01-12",
+    draft:{ priority:"access", years:1, sourceId:"example-bank", amount:1500 },
+    snapshot:{ cash:7500, ready:true, amount:1500 } };
+  assert.deepEqual(run(68,{}).moneyDecisions,[]);
+  assert.deepEqual(run(68,{ moneyDecisions:[null,{...saved, reviewOn:"2026-12-01"}, saved, saved] }).moneyDecisions,[saved]);
+});

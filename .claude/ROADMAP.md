@@ -6767,3 +6767,9 @@ reviewed schedule as a planned purchase, and show the next due payment in Todayâ
 `[~]` Show the scope and missing inputs of the payday, account and household forecasts.
 Keep unconverted holdings visible in native currency while net worth awaits an exchange rate.
 Manage scheduled payments from Plan and carry successful first-statement reviews into forecast setup.
+
+## Kit money decisions
+
+`[~]` Compare where to put spare cash and how to fund a scheduled purchase. Ask for the
+householdâ€™s priority, explain the trade-offs, save the choice for review, and surface changes
+that materially affect the saved comparison.

@@ -1,3 +1,4 @@
+import { savedMoneyDecisions } from "./calc/moneydecisions.js";
 import { habitSettings } from "./calc/spendinghabits.js";
 import { validPaydayPlan } from "./calc/payday.js";
 import { validShortfallPlan } from "./calc/cashshortfall.js";
@@ -110,6 +111,7 @@ export function defaultState(){
     // budget line at all. See expenses.js's renderTransactions()/renderActualVsPlannedPanel().
     transactions: [],
     spendingHabits: {},
+    moneyDecisions: [],
     receiptInbox: [],
     recurringRules: [], // User-approved local schedules; never auto-post transactions.
     // Money received against an income line, a property's rent or (as payouts) a holding — see
@@ -1266,6 +1268,9 @@ export var MIGRATION_STEPS = [
   } },
   { n: 67, name: "spending habit preferences", run: function(s){
     s.spendingHabits = habitSettings(s.spendingHabits);
+  } },
+  { n: 68, name: "saved money decisions", run: function(s){
+    s.moneyDecisions = savedMoneyDecisions(s.moneyDecisions);
   } }
 ];
 
@@ -1608,6 +1613,18 @@ export function storeGoalContribution(id, followup){
     else goal.contributionFollowup = previous;
   } });
   return goal.contributionFollowup === followup;
+}
+
+export function storeMoneyDecision(record, expected){
+  const previous = state.moneyDecisions;
+  const current = previous.find(row => row.id === record.id);
+  if(current !== expected) return false;
+  const revised = savedMoneyDecisions([record])[0];
+  if(!revised) return false;
+  const next = current ? previous.map(row => row === current ? revised : row) : previous.concat(revised);
+  state.moneyDecisions = next;
+  commit(["moneyDecisions"], { rollback:() => { state.moneyDecisions = previous; } });
+  return state.moneyDecisions === next;
 }
 
 export function savePlannedProject(project){

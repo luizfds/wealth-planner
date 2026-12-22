@@ -15,7 +15,19 @@ export function monthlyGoalScenario(goal, additional, today){
   };
 }
 
+/**
+ * @typedef {object} CashDecisionRow
+ * @property {string} kind
+ * @property {?number} cash
+ * @property {number} [amount]
+ * @property {?string} [originalDate]
+ * @property {?string} [goalDate]
+ * @property {number} [remaining]
+ * @property {number} [interest]
+ * @property {{allocations:Array<{amount:number,target:object}>, avoided:number, forgone:number, net:?number}} [offset]
+ */
 export function cashDecision({ amount, minimum, reserve, today, goal, mortgage, offset }){
+  /** @type {CashDecisionRow[]} */
   const rows = [{ kind: "reserve", cash: minimum }];
   if(goal && goal.left > 0){
     const allocation = Math.min(amount, goal.left);

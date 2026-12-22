@@ -1,3 +1,4 @@
+import { renderMoneyDecisions } from "./moneydecisions.js";
 import { renderDetailPage } from "./detail.js";
 import { renderScheduledPurchases } from "./splitpurchase.js";
 import { renderPurchaseCheck } from "./purchasecheck.js";
@@ -190,6 +191,7 @@ function defineViews(){
   defineView("cashStressProjection", ["plan"], renderCashStressProjection, ["*"], { tabs: { plan: ["planSub-projections"] } });
   defineView("cashStressRetirement", ["plan"], renderCashStressRetirement, ["*"], { tabs: { plan: ["planSub-retirement"] } });
   defineView("cashStress", ["plan"], renderCashStress, ["*"], { tabs: { plan: ["planSub-scenarios"] } });
+  defineView("moneyDecisions", ["plan"], renderMoneyDecisions, ["*"]);
   defineView("scheduledPurchases", ["plan"], renderScheduledPurchases, ["projects", "transactions", "accounts", "eventSharing"]);
   defineView("cashforecast", ["plan"], renderCashFlowForecastPanel, ["*"], { tabs: { plan: ["planSub-scenarios"] } });
   defineView("benchmarks", ["dashboard"], renderBenchmarks, ["*"]);

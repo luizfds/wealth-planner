@@ -1,3 +1,4 @@
+import { moneyDecisionAttention } from "./moneydecisions.js";
 import { upcomingSplitPayment } from "../calc/purchasecheck.js";
 import { homeTodoItems, attentionIconHtml } from "../lib/attention.js";
 import { getNotifications } from "../lib/notifications.js";
@@ -229,6 +230,10 @@ function homeSummaryParts(today, opts){
   const renderTodo = task => todoRow(task, today);
   const actionRows = late.map(billRow).concat(urgent.map(renderTodo), due.filter(b => b.days === 0).map(billRow),
     current.filter(t => t.type !== "txreview").map(renderTodo), current.filter(t => t.type === "txreview").map(renderTodo));
+  const decision = moneyDecisionAttention(today);
+  if(decision) actionRows.push('<li><button type="button" class="home-todo-btn" data-open-money-decision="' +
+    escapeAttr(decision.saved.id) + '"><span><strong>Review a saved money decision</strong><small>' +
+    escapeAttr(decision.message) + '</small></span><span aria-hidden="true">›</span></button></li>');
   const other = tasks.filter(t => !isTodayAction(t, today));
   const more = actionRows.slice(PRIMARY_TASKS);
   const moreLabel = [

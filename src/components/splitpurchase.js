@@ -168,7 +168,8 @@ export function scheduledPurchasesHtml(st, today = localDateStr()){
       const spent = itemSpending(project, recorded);
       return '<section class="plan-purchase-entry" id="scheduled-purchase-' + esc(project.id) + '" tabindex="-1"><h3 class="section-title">' +
         esc(project.name) + '</h3><ul>' + (project.items || []).map(item => paymentRowHtml(project,item,recorded,spent,st,today)).join("") +
-        '</ul><button type="button" class="link-btn" data-go="expenses/trips" data-go-record="event-budget-' +
+        '</ul><button type="button" class="btn btn-sm" data-compare-funding="' + esc(project.id) + '">Compare paying accounts</button>' +
+        '<button type="button" class="link-btn" data-go="expenses/trips" data-go-record="event-budget-' +
         esc(project.id) + '">Open event budget</button></section>';
     }).join("") + '<button class="link-btn plan-new-purchase" type="button" data-kit-purchase>Check a purchase with Kit</button></div></details>';
 }

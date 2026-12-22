@@ -1,3 +1,4 @@
+import { moneyDecisionReply, openMoneyDecision } from "./moneydecisions.js";
 import { mountSplitPurchase, openScheduledPurchase, splitPurchaseReply } from "./splitpurchase.js";
 import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
 import { state, onStateReplaced } from "../state.js";
@@ -22,7 +23,7 @@ import { openGoalScenario } from "./savegoals.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { monthlyGoalScenario } from "../calc/cashdecision.js";
 
-const SOURCE_LABELS = { transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
+const SOURCE_LABELS = { moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -61,6 +62,7 @@ const limitLabel = {
 };
 
 function openSource(source){
+  if(source.kind === "moneyDecision") return openMoneyDecision(source);
   if(source.kind === "cashAccount") return openDetail("account",source.id);
   if(source.kind === "goalScenario") return openGoalScenario(source.id, source.additional);
   if(source.kind === "purchase") return openPurchaseCheck(source);
@@ -274,7 +276,7 @@ export function openMoneyQuestions(opener, context = {}){
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
     const contextual = !slash && !conversational ? paydayPipReply(question,today) || goalReply(question,today,context.goalId) : null;
-    const purchase = !slash && !conversational && !contextual ? splitPurchaseReply(question) || purchaseCheckReply(question,today) : null;
+    const purchase = !slash && !conversational && !contextual ? splitPurchaseReply(question) || purchaseCheckReply(question,today) || moneyDecisionReply(question) : null;
     const budget = !slash && !conversational && !contextual && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
     const builtIn = conversational || contextual || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);

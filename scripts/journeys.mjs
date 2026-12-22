@@ -12200,6 +12200,42 @@ const JOURNEYS = {
     await table.getByRole('button',{name:'Remove filter Merchant: Fern Grocer',exact:true}).click();
     await table.getByText('Fern Grocer Express',{exact:true}).waitFor();
   },
+  async kitMoneyDecisions(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:800});
+    await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).click();
+    const kit = page.getByRole('dialog',{name:'Ask Kit'});
+    await kit.getByLabel('Your question').fill('Where should my $5,000 of spare cash go?');
+    await kit.getByLabel('Your question').press('Enter');
+    await kit.getByRole('button',{name:'Compare options in Plan'}).click();
+    const decisions = page.locator('#moneyDecisions');
+    await decisions.getByRole('heading',{name:'Money decisions'}).waitFor();
+    check(await decisions.getByLabel('Amount ($)',{exact:true}).inputValue()==='5000','Kit did not prefill the amount');
+    await decisions.getByLabel('Cash account',{exact:true}).selectOption({label:'High Interest Savings'});
+    await decisions.getByLabel('What matters most?',{exact:true}).selectOption('goal');
+    await decisions.getByLabel('When might you need it?',{exact:true}).selectOption('1');
+    await decisions.getByLabel('Goal to compare',{exact:true}).selectOption({label:'Renovation'});
+    await decisions.getByRole('button',{name:'Compare options',exact:true}).click();
+    await decisions.getByText(/Kit’s pick · Set aside for Renovation/).waitFor();
+    await decisions.getByText(/-15% →/).waitFor();
+    await decisions.getByLabel('Review on').fill('2026-11-03');
+    await decisions.getByRole('button',{name:'Save decision',exact:true}).click();
+    await decisions.getByText("Your review date is here.",{exact:true}).waitFor();
+    check(await stored(page,"state.moneyDecisions.filter(row=>row.choice==='goal').length")===1,'the recommendation did not save');
+    await go(page,'dashboard');
+    const review = page.locator('[data-open-money-decision]');
+    await review.waitFor({state:'attached'});
+    if(!await review.isVisible()) await page.locator('.home-other-tasks summary').click();
+    await review.click();
+    await decisions.getByText(/Kit’s pick · Set aside for Renovation/).waitFor();
+    await decisions.getByRole('button',{name:'Close comparison'}).click();
+    const schedule = page.locator('#planScheduledPurchases');
+    await schedule.getByRole('button',{name:'Compare paying accounts'}).click();
+    await decisions.getByRole('heading',{name:'Example furniture'}).waitFor();
+    await decisions.getByText(/estimated interest cost over 12 months/).first().waitFor();
+    check(await decisions.locator('.decision-option').count()>=2,'the purchase comparison did not show multiple accounts');
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Plan overflowed on a narrow phone');
+  },
   async kitDepositAndBalance(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:800});
@@ -14451,7 +14487,7 @@ if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
   const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : name === "kitSpendingHabits" ? "2026-12-17T10:00:00" : undefined;
   const seed = name === "firstStatementForecast" ? JSON.stringify({ ...(await import("../src/state.js")).defaultState(), firstRunDone:true }) : undefined;
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

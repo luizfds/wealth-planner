@@ -1,3 +1,4 @@
+import { wireMoneyDecisions } from "./components/moneydecisions.js";
 import { wireScheduledPurchases } from "./components/splitpurchase.js";
 import { wireNetWorthFigures } from "./components/networth.js";
 import { wirePurchaseCheck } from "./components/purchasecheck.js";
@@ -130,6 +131,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   wirePaydayPlan();
   wirePurchaseCheck();
   wireScheduledPurchases();
+  wireMoneyDecisions();
   wireSubpages();
 
 
@@ -290,7 +292,8 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   // revisited after setup, so the URL alone is never permission to discard saved data.
   var entryQuery = new URLSearchParams(location.search);
   var wantsSample = entryQuery.get("mock") === "1";
-  function fillSample(){ buildDemoState(entryQuery.get("webllm") === "1", entryQuery.get("habits") === "1", entryQuery.get("purchasecheck") === "1"); renderAll(); commit(["*"]); showToast("Sample data generated"); offerTour(); }
+  const demoOptions = ["webllm", "habits", "purchasecheck", "decisions"].map(name => entryQuery.get(name) === "1");
+  function fillSample(){ buildDemoState(...demoOptions); renderAll(); commit(["*"]); showToast("Sample data generated"); offerTour(); }
   if(wantsSample && !hasRealUserData()) fillSample();
   else if(wantsSample) queueMicrotask(function(){
     confirmDialog("Replace this household with sample data? Export a backup first to keep your data.", {title:"Use sample data",accept:"Replace with sample",danger:true})
@@ -301,6 +304,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
     if(wantsSample){
       entryQuery.delete("habits");
       entryQuery.delete("purchasecheck");
+      entryQuery.delete("decisions");
     }
     entryQuery.delete("start");
     var remainingQuery = entryQuery.toString();

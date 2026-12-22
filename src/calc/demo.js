@@ -65,7 +65,7 @@ var LINES = [
 // The property, its loan and its manager's costs.
 var IP_ID = "demo-ip", LOAN_ID = "demo-ip-loan";
 
-export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false, purchaseTrial = false} = {}){
+export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false, purchaseTrial = false, decisionTrial = false} = {}){
   var rand = rng(20260301);
   var start = monthStart(today, MONTHS_BACK);
   var months = [];
@@ -196,6 +196,13 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
     { id: "demo-car", what: "Family car", category: "Vehicle", purchasePrice: 32000, purchaseDate: yearsAgo(today, 3), depreciationRate: 12, amount: 21500, computed: true, computedNote: "auto: declining balance", history: series(function(i){ return 21500 * Math.pow(1.01, n - i); }) }
   ]);
 
+  if(decisionTrial){
+    assets.find(asset => asset.id === "demo-cash-savings").interestRate = 3.5;
+    assets.find(asset => asset.id === "demo-cash-savings").person = "Alex";
+    assets.push({ id:"demo-renovation-cash", what:"Renovation savings", category:"Cash", amount:6000,
+      history:[{ date:today, value:6000 }] });
+  }
+
   // Net worth on each snapshot date, from the same figures.
   function valueOn(hist, d){ var v = null; hist.forEach(function(p){ if(p.date <= d) v = p.value; }); return v == null ? 0 : v; }
   var netWorthLog = snapDates.map(function(d, i){
@@ -261,15 +268,16 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
     },
     accounts: [
       { id: "demo-acct-everyday", name: "Everyday Account", type: "everyday", statementStartDay: 1, buffer:1000, link: "asset:demo-cash-everyday" },
-      { id: "demo-acct-savings", name: "High Interest Savings", type: "savings", statementStartDay: 1, link: "asset:demo-cash-savings", ...(purchaseTrial ? { buffer:1000 } : {}) },
+      { id: "demo-acct-savings", name: "High Interest Savings", type: "savings", statementStartDay: 1, link: "asset:demo-cash-savings", ...(purchaseTrial || decisionTrial ? { buffer:1000 } : {}) },
       { id: "demo-acct-card", name: "Credit Card", type: "credit", statementStartDay: 12, payDay:5, limit: 12000 },
-      { id: "demo-acct-offset", name: "Offset", type: "offset", statementStartDay: 1, link: "offset:" + LOAN_ID },
-      { id: "demo-acct-loan", name: "Investment loan", type: "loan", statementStartDay: 1, link: "loan:" + LOAN_ID }
+      { id: "demo-acct-offset", name: "Offset", type: "offset", statementStartDay: 1, link: "offset:" + LOAN_ID, ...(decisionTrial ? { buffer:1000 } : {}) },
+      { id: "demo-acct-loan", name: "Investment loan", type: "loan", statementStartDay: 1, link: "loan:" + LOAN_ID },
+      ...(decisionTrial ? [{ id:"demo-renovation-savings",type:"savings",name:"Renovation savings",link:"asset:demo-renovation-cash" }] : [])
     ],
     assets: assets,
     // A home being bought (November 2026): the scenario's house, contract about to be signed — no deposit paid yet, so
     // nothing's held and net worth is as it was; the building and pest report's paid.
-    purchases: [{ id: "demo-buy", what: "2 Sample Rd", kind: "PPOR", price: 720000, deposit: "", loanAmount: 576000, rate: 6.1,
+    purchases: decisionTrial ? [] : [{ id: "demo-buy", what: "2 Sample Rd", kind: "PPOR", price: 720000, deposit: "", loanAmount: 576000, rate: 6.1,
       contractDate: "", settlementDate: addDays(today, 60), stateCode: "NSW", firstHome: false,
       costs: [
         { id: "demo-pc1", what: "Stamp duty", amount: 0, paid: false, auto: true },
@@ -309,7 +317,12 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
       amount:500, freq:"Monthly", start:today, asksFrom:today, answers:{} }],
     incomeLog: [],
     netWorthLog: netWorthLog,
-    savingsGoals: [{ id: "demo-goal-deposit", name: "House deposit", target: 180000, by: yearsAgo(today, -2), accounts: ["High Interest Savings", "Offset"] }],
+    projects:decisionTrial ? [{ id:"demo-furniture", kind:"Scheduled purchase", name:"Example furniture", budget:2400, month:today.slice(0,7), items:[
+      { id:"demo-furniture-deposit",name:"Deposit",budget:600,paymentDate:addDays(today,10),paymentAccountId:"demo-acct-savings" },
+      { id:"demo-furniture-balance",name:"Balance",budget:1800,paymentDate:addDays(today,35),paymentAccountId:"demo-acct-savings" }
+    ] }] : [],
+    savingsGoals: decisionTrial ? [{ id:"demo-renovation-goal", name:"Renovation", target:18000, plannedMonthly:1000,
+      by:addDays(today,365),accounts:["Renovation savings"] }] : [{ id: "demo-goal-deposit", name: "House deposit", target: 180000, by: yearsAgo(today, -2), accounts: ["High Interest Savings", "Offset"] }],
     projection: { horizonYears: 20, investReturnRate: 7, propertyAppreciationRate: 5, inflationRate: 3, rateShockPct: 0, incomeGrowthRate: 3, realTerms: true },
     tax: { sgRate: 12, settings: settings },
     lastBackupDate: addDays(today, -6),

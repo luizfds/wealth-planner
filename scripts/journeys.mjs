@@ -10875,13 +10875,46 @@ const JOURNEYS = {
     await event.locator('[data-payments]').click();
     await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
     const allocation=page.locator("dialog.manage-sheet");
-    await allocation.getByLabel("General spending").fill("460");
+    await allocation.getByLabel("General spending",{exact:true}).fill("460");
     await allocation.getByLabel("Moving and delivery").fill("490");
     await allocation.getByText("Review allocation").click();
     check(await allocation.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"allocation overflows");
     await allocation.getByText("Confirm allocation").click();
     await event.locator('.event-balance').getByText('$7,470',{exact:true}).waitFor();
     check(await stored(page,'state.transactions.filter(t=>t.splitGroup==="demo-home-payment-3").reduce((s,t)=>s+t.amount,0)===950'),"allocation changed the bank total");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import('/src/state.js');
+      const row=state.transactions.find(t=>t.id==="demo-home-payment-1");
+      state.transactions.push({...row,id:"another-charge",matched:true,amount:2450});
+      commit(["transactions"]);
+    });
+    for(const theme of ["light","dark"]){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await event.locator('[data-payments]').click();
+      const verify=async()=>check(await allocation.evaluate(d=>{
+        const test=document.createElement("span");
+        test.style.background="var(--paper-raised)";
+        d.append(test);
+        const ok=getComputedStyle(d).backgroundColor===getComputedStyle(test).backgroundColor;
+        test.remove();
+        return ok && d.scrollWidth<=d.clientWidth+1 && getComputedStyle(d.querySelector(".manage-row")).display==="grid";
+      }),"sheet layout or theme failed "+theme);
+      await verify();
+      await allocation.locator('[data-payment]:visible').first().click();
+      await verify();
+      const separate=allocation.getByText("These are separate purchases");
+      if(theme==="light"){
+        await separate.click();
+        check(await stored(page,'state.transactions.find(t=>t.id==="another-charge").separatePayments.length===1'),"separate decision missing");
+        await page.locator(".toast-undo-btn").last().click();
+      }else{
+        await allocation.locator("[data-match]").first().check();
+        await allocation.getByText("Review allocation").click();
+        check(await separate.isVisible(),"review changed the separate action");
+        await allocation.getByText("Confirm allocation").click();
+        check(await stored(page,'!state.transactions.some(t=>t.id==="demo-home-payment-1") && state.transactions.some(t=>t.id==="another-charge")'),"wrong payment replaced");
+      }
+    }
     await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).click();
     const kit=page.getByRole("dialog",{name:"Ask Kit"});
     await kit.getByLabel("Your question").fill("Show me any duplicates");

@@ -2786,3 +2786,55 @@
   font-weight: 600;
   color: var(--brass-strong);
 }
+
+.app-dialog.manage-sheet {
+  background: var(--paper-raised);
+  color: var(--ink);
+  padding: 0 var(--card-px) max(1rem, env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+.manage-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: inherit;
+  padding-block: .6rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: .9rem;
+}
+.manage-head h2 { margin: 0; color: var(--ink); }
+.manage-head button { min-width: 44px; min-height: 44px; color: var(--ink-soft); }
+.manage-sheet p, .manage-sheet small { color: var(--ink-soft); font-size: var(--fs-sm); }
+.manage-sheet summary, .manage-sheet h3 {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  margin: 1rem 0 0;
+  padding-block: .6rem;
+}
+.manage-sheet summary { cursor: pointer; color: var(--brass-strong); min-height: 44px; }
+.manage-sheet .manage-warning { color: var(--warn-ink); }
+.manage-sheet .manage-total strong { display: block; font-size: 1.65rem; color: var(--ink); }
+.manage-sheet strong, .manage-sheet .manage-row input { font-variant-numeric: tabular-nums; }
+.manage-sheet .manage-row input { width: min(32vw, 8rem); min-width: 0; text-align: right; font-size: 1rem; }
+.manage-sheet button.manage-row { cursor: pointer; min-height: 52px; }
+.manage-sheet button.manage-row:hover { background: var(--paper-sunken); }
+.manage-sheet label.manage-match {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+.manage-sheet .manage-match:has(:checked) { color: var(--brass-strong); }
+.manage-sheet .manage-match input { margin: 0; accent-color: var(--brass); }
+.manage-sheet footer { bottom: 0; background: var(--paper-raised); z-index: 1; }
+.manage-sheet footer button { min-height: 46px; }
+@media (max-width: 600px) {
+  .app-dialog.manage-sheet { width: 100%; max-height: 90dvh; border-radius: 20px 20px 0 0; }
+}

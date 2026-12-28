@@ -292,8 +292,15 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
   // revisited after setup, so the URL alone is never permission to discard saved data.
   var entryQuery = new URLSearchParams(location.search);
   var wantsSample = entryQuery.get("mock") === "1";
-  const demoOptions = ["webllm", "habits", "purchasecheck", "decisions"].map(name => entryQuery.get(name) === "1");
-  function fillSample(){ buildDemoState(...demoOptions); renderAll(); commit(["*"]); showToast("Sample data generated"); offerTour(); }
+  const demoOptions = ["webllm", "habits", "purchasecheck", "decisions", "eventbudget"].map(name => entryQuery.get(name) === "1");
+  function fillSample(){
+    buildDemoState(...demoOptions);
+    renderAll();
+    commit(["*"]);
+    showToast("Sample data generated");
+    if(demoOptions[4]) Promise.resolve(showPage("expenses")).then(ok => { if(ok !== false) showExpensesSubpage("trips",{replace:true}); });
+    else offerTour();
+  }
   if(wantsSample && !hasRealUserData()) fillSample();
   else if(wantsSample) queueMicrotask(function(){
     confirmDialog("Replace this household with sample data? Export a backup first to keep your data.", {title:"Use sample data",accept:"Replace with sample",danger:true})
@@ -305,6 +312,7 @@ import { closeActiveOverlayNow, handleOverlayHistory } from "./lib/overlaystack.
       entryQuery.delete("habits");
       entryQuery.delete("purchasecheck");
       entryQuery.delete("decisions");
+      entryQuery.delete("eventbudget");
     }
     entryQuery.delete("start");
     var remainingQuery = entryQuery.toString();

@@ -1,13 +1,13 @@
 import { eventSharingHtml, eventSharingSummaries, eventSettlementQueueHtml } from "./eventsplits.js";
 import { eventBudgetTransactions, hasSharedActivity } from "../calc/eventsplits.js";
-import { eventItemsHtml } from "./eventitems.js";
+import { eventItemsHtml, keepEventItemEditors } from "./eventitems.js";
 import { eventBudgetsHeadingHtml, eventEditorHtml, paymentEstimateHtml } from "./furnishing.js";
-import { projectSpent } from "../calc/projects.js";
+import { eventBudgetItems, projectSpent } from "../calc/projects.js";
 import { state } from "../state.js";
 import { escapeAttr } from "../lib/html.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { keepUi } from "../lib/keepui.js";
-import { periodsOf, householdYearWindow } from "../calc/ledger.js";
+import { periodsOf, reserveYearWindowFor } from "../calc/ledger.js";
 import { tripRefilePlan, tripSpend, tripStatus, tripLeft, tripPending, tripLineSplit } from "../calc/trips.js";
 import { budgetLineItems } from "./expenses-lines.js";
 
@@ -76,14 +76,23 @@ function eventMoney(amount){
   return (Number.isInteger(amount) ? fmtCurrency0 : fmtCurrency2).format(amount);
 }
 
-function eventFiguresHtml(spent, left){
-  var figure = '<div class="trip-figures"><b class="trip-spent">' + eventMoney(spent) + '</b>';
-  if(!left.budget) return figure + '<span>spent · no budget set</span></div>';
-  var pct = Math.max(0, Math.min(100, Math.round(spent / left.budget * 100)));
-  return figure + '<span>of ' + eventMoney(left.budget) + '</span></div>' +
-    '<div class="trip-bar' + (left.over ? ' is-over' : '') + '" role="img" aria-label="' + escapeAttr(eventMoney(spent) + ' of ' + eventMoney(left.budget)) + '"><span style="width:' + pct + '%"></span></div>' +
-    '<p class="trip-left' + (left.over ? " is-over" : "") + '">' + eventMoney(Math.abs(left.left)) + (left.over ? ' over' : ' left') +
-    (left.perDay != null ? ' · ' + eventMoney(left.perDay) + ' a day for ' + left.daysLeft + ' day' + (left.daysLeft === 1 ? '' : 's') : '') + '</p>';
+function eventFiguresHtml(left, items){
+  const planned = items.planned / 100;
+  const after = Math.round(left.left * 100 - items.planned) / 100;
+  const over = left.budget > 0 && after < 0;
+  const label = !left.budget ? "No budget set" : (over ? "Over budget" : "Left in budget") + (planned ? " after planned items" : "");
+  const spentWidth = Math.max(0, Math.min(100, left.spent / left.budget * 100));
+  const plannedWidth = Math.min(100 - spentWidth, planned / left.budget * 100);
+  return '<div class="event-figures' + (over ? ' is-over' : '') + '">' +
+    (left.budget ? '<div class="event-balance"><strong>' + eventMoney(Math.abs(after)) + '</strong><span>' + label + '</span></div>' :
+      '<p class="event-figure-note">' + label + '</p>') +
+    (left.budget ? '<div class="event-progress" aria-hidden="true"><span style="width:' + spentWidth + '%"></span><span style="width:' + plannedWidth + '%"></span></div>' : '') +
+    '<dl class="event-breakdown"><div><dt>Spent</dt><dd>' + eventMoney(left.spent) + '</dd></div>' +
+    '<div><dt>Still planned</dt><dd>' + eventMoney(planned) + '</dd></div>' +
+    (left.budget ? '<div><dt>Budget</dt><dd>' + eventMoney(left.budget) + '</dd></div>' : '') + '</dl>' +
+    (left.budget && planned ? '<p class="event-figure-note">' + eventMoney(Math.abs(left.left)) + (left.left < 0 ? ' already over budget' : ' left before planned items') + '</p>' : '') +
+    (left.perDay != null && after >= 0 ? '<p class="event-figure-note">' + eventMoney(Math.floor(after / left.daysLeft)) +
+      ' a day for ' + left.daysLeft + ' day' + (left.daysLeft === 1 ? '' : 's') + (planned ? ' after planned items' : '') + '</p>' : '') + '</div>';
 }
 
 function eventCardHtml(event, today, lineName, fromSavings, sharing){
@@ -91,9 +100,10 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
   var transactions = eventBudgetTransactions(state, event);
   var spent = fromSavings ? Math.round(projectSpent(event, transactions) * 100) / 100 : tripSpend(event, transactions);
   var left = tripLeft(event, spent, today);
+  const items = eventBudgetItems(event,transactions,spent);
   if(fromSavings) left.perDay = null;
   var funding = fromSavings ? "savings" : lineName[event.lineId] || "a missing budget line";
-  var timing = event.from || !fromSavings ? whenText(event, today) : "";
+  var timing = fromSavings ? [event.from && fmtDate(event.from), event.to && event.to !== event.from && fmtDate(event.to)].filter(Boolean).join(" – ") : whenText(event, today);
   var metadata = ['Paid from ' + funding, timing, event.propertyName].filter(Boolean).join(' · ');
   var pending = !fromSavings && status !== "planning" ? tripToConfirm(event) : [];
   var open = !event.archived && !fromSavings && tripsUi.confirming === event.id;
@@ -102,18 +112,22 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
     ? '<p class="trip-note">Before event · ' + fmtCurrency0.format(tripSpend(event, transactions.filter(function(tx){ return tx.date < event.from; }))) +
       ' · During event · ' + fmtCurrency0.format(tripSpend(event, transactions.filter(function(tx){ return tx.date >= event.from && tx.date <= (event.to || event.from); }))) + '</p>'
     : '';
-  return '<li id="event-budget-' + id + '" tabindex="-1" class="trip-row is-' + status + '" data-event-id="' + id + '"' + (fromSavings ? '' : ' data-trip-id="' + id + '"') + '>' +
+  return '<li id="event-budget-' + id + '" tabindex="-1" class="trip-row event-budget-card is-' + status + '" data-event-id="' + id + '"' + (fromSavings ? '' : ' data-trip-id="' + id + '"') + '>' +
     '<div class="trip-head"><div class="trip-main"><h3 class="section-title">' + name + '</h3><span>' + escapeAttr(metadata) + '</span></div>' +
     '<span class="trip-status is-' + status + '">' + (event.archived ? "Archived" : STATUS[status]) + '</span></div>' +
-    eventFiguresHtml(spent, left) + timingSpend +
+    eventFiguresHtml(left,items) +
+    '<div class="event-budget-actions">' +
+      (event.archived ? '' : '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button>') +
+      '<button type="button" class="btn btn-sm btn-ghost" data-project-edit="' + id + '">Edit budget<span class="visually-hidden"> for ' + name + '</span></button></div>' +
+    eventEditorHtml(event) +
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +
-    (fromSavings && !event.archived ? paymentEstimateHtml(event) : '') +
-    eventSharingHtml(event, sharing) + eventItemsHtml(event) + eventEditorHtml(event) +
-    '<div class="trip-actions">' +
-      (event.archived ? "" : '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button>') +
+    eventItemsHtml(event,items,today) +
+    '<div class="event-spending-links">' +
       '<button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-trip="' + id + '">Its transactions</button>' +
-      '<button type="button" class="btn btn-sm btn-ghost" data-project-edit="' + id + '">Edit budget<span class="visually-hidden"> for ' + name + '</span></button>' +
+      (items.unassigned > 0 && (items.open.length || items.covered.length) ? '<small>' + eventMoney(items.unassigned / 100) + ' spent without an item</small>' : '') + '</div>' + timingSpend +
+    (fromSavings && !event.archived ? paymentEstimateHtml(event) : '') + eventSharingHtml(event, sharing) +
+    '<div class="event-budget-actions event-manage">' +
       '<button type="button" class="btn btn-sm btn-ghost" data-event-archive="' + id + '">' +
         (event.archived ? 'Restore' : 'Archive') + '<span class="visually-hidden"> ' + name + '</span></button>' +
       (fromSavings || hasSharedActivity(state, event.id) ? '' : '<button type="button" class="btn btn-sm btn-danger" data-trip-del="' + id + '">Remove<span class="visually-hidden"> ' + name + '</span></button>') +
@@ -121,18 +135,19 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
 }
 
 // The line's year shared between its trips: one bar, a segment a trip, and what no trip has yet.
-function splitHtml(lineId, today, lineName){
+function splitHtml(lineId, lineName){
   var line = budgetLineItems().find(function(l){ return l.id === lineId; });
   if(!line) return "";
   var yearly = periodsOf(Number(line.amount) || 0, line.freq).yearly;
-  var win = householdYearWindow();
+  var win = reserveYearWindowFor(line);
+  var label = win.label === "this year" ? "Calendar " + win.start.slice(0,4) : win.label;
   var s = tripLineSplit(state.trips, lineId, yearly, win.start, win.end);
   if(!s.trips.length && !(yearly > 0)) return "";
   var segs = s.trips.filter(function(t){ return t.budget > 0; }).map(function(t, i){
     return '<span class="trip-split-seg tone-' + (i % 4) + '" style="flex:' + t.budget + '" title="' + escapeAttr(t.name + " · " + fmtCurrency0.format(t.budget)) + '"></span>';
   }).join("") + (s.unallocated > 0 ? '<span class="trip-split-seg is-free" style="flex:' + s.unallocated + '"></span>' : "");
   return '<div class="trip-split">' +
-    '<div class="trip-split-head"><b>' + escapeAttr(lineName[lineId] || "Trips") + '</b><span>' + fmtCurrency0.format(s.yearly) + ' a year · ' + escapeAttr(win.label || "") + '</span></div>' +
+    '<div class="trip-split-head"><b>' + escapeAttr(lineName[lineId] || "Trips") + '</b><span>' + fmtCurrency0.format(s.yearly) + ' a year · ' + escapeAttr(label) + '</span></div>' +
     (segs ? '<div class="trip-split-bar" role="img" aria-label="' + escapeAttr(fmtCurrency0.format(s.given) + " given to " + s.trips.length + " trips of " + fmtCurrency0.format(s.yearly)) + '">' + segs + '</div>' : '') +
     '<p class="ledger-note">' + (s.trips.length ? 'Split across ' + s.trips.length + ' event' + (s.trips.length === 1 ? '' : 's') + ': ' + fmtCurrency0.format(s.given) + ' · ' : '') +
       (s.unallocated >= 0 ? '<b>' + fmtCurrency0.format(s.unallocated) + ' available for other events</b>' : '<b class="is-over">' + fmtCurrency0.format(-s.unallocated) + ' more than the line has</b> — raise it on Budget, or trim a trip') + '</p>' +
@@ -158,7 +173,6 @@ export function tripsCardHtml(today){
   allTrips.forEach(function(t){ if(t.lineId && lines.indexOf(t.lineId) === -1) lines.push(t.lineId); });
   if(!lines.length && defaultTripLine()) lines.push(defaultTripLine());
   var pastSpent = past.reduce(function(s, t){ return s + tripSpend(t, eventBudgetTransactions(state, t)); }, 0);
-  var pastBudget = past.reduce(function(s, t){ return s + (Number(t.budget) || 0); }, 0);
   var allProjects = state.projects || [];
   var projects = allProjects.filter(event => !event.archived);
   var events = allProjects.concat(allTrips);
@@ -168,10 +182,10 @@ export function tripsCardHtml(today){
     (!now.length && !past.length && !projects.length ? '<p class="ledger-note">Add a budget for an event you’re saving or spending for.</p>' : '') +
     '<ul class="trip-list">' + projects.map(function(event){ return eventCardHtml(event, today, lineName, true, sharing.get(event.id)); }).join("") +
     now.map(function(event){ return eventCardHtml(event, today, lineName, false, sharing.get(event.id)); }).join("") + '</ul>' +
-    (past.length ? '<details class="trip-past"><summary><b>Past events</b><span>' + past.length + ' · ' + fmtCurrency0.format(pastSpent) + ' spent' + (pastBudget ? ' of ' + fmtCurrency0.format(pastBudget) : '') + '</span></summary><ul class="trip-list">' + past.map(function(t){ return eventCardHtml(t,today,lineName,false,sharing.get(t.id)); }).join("") + '</ul></details>' : '') +
+    (allTrips.length ? lines.map(line => splitHtml(line,lineName)).join("") : '') +
+    (past.length ? '<details class="trip-past"><summary><b>Past events</b><span>' + past.length + ' · ' + fmtCurrency0.format(pastSpent) + ' spent</span></summary><ul class="trip-list">' + past.map(function(t){ return eventCardHtml(t,today,lineName,false,sharing.get(t.id)); }).join("") + '</ul></details>' : '') +
     (archived.length ? '<details class="trip-past" data-archived-events><summary><b>Archived events</b><span>' + archived.length +
-      '</span></summary><ul class="trip-list">' + archived.map(event => eventCardHtml(event, today, lineName, !event.lineId, sharing.get(event.id))).join("") + '</ul></details>' : '') +
-    (allTrips.length ? lines.map(function(l){ return splitHtml(l,today,lineName); }).join("") : "");
+      '</span></summary><ul class="trip-list">' + archived.map(event => eventCardHtml(event, today, lineName, !event.lineId, sharing.get(event.id))).join("") + '</ul></details>' : '');
 
 }
 
@@ -179,6 +193,6 @@ export function renderTrips(){ return keepUi(drawTrips); }
 function drawTrips(){
   var el = typeof document !== "undefined" && document.getElementById("tripsBody");
   if(!el) return;
-  el.innerHTML = tripsCardHtml();
+  keepEventItemEditors(el, () => { el.innerHTML = tripsCardHtml(); });
 
 }

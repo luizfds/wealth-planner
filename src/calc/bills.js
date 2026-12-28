@@ -1,4 +1,4 @@
-import { confirmedCardRepayments } from "./cardstatement.js";
+import { cardStatementActivity, cardStatementsInMonth, cardStatementTotal, confirmedCardRepayments, validCardStatement } from "./cardstatement.js";
 import { periodsOf, isActiveOn } from "./ledger.js";
 import { daysBetween, freqStepMonths, isoDayNumber, occurrencesBetween, parseCalendarDate } from "../lib/calendar.js";
 import { localDateStr } from "../lib/format.js";
@@ -137,6 +137,22 @@ export function repaymentFor(date, startDay, payDay){
   var ym = end.slice(0, 7), d = clampDay(ym, payDay);
   return d > end ? d : clampDay(addMonths(ym, 1), payDay);
 }
+
+function matchedStatementPayment(card, cycle, transactions, transfers, monthReviews, today){
+  if(!card.id || !today) return null;
+  const paid = transfers.filter(row => row.date > cycle.end && row.date <= today)
+    .reduce((cents,row) => cents + Math.round(Number(row.amount) * 100),0);
+  if(!(paid > 0)) return null;
+  const ym = cycle.end.slice(0,7);
+  const statement = cardStatementsInMonth({ monthReviews },ym,card.id).find(row => row.end === cycle.end &&
+    row.override == null && Math.abs(daysBetween(row.start,cycle.start)) <= 3 && validCardStatement(row,ym) && row.entries?.length);
+  if(!statement) return null;
+  const amount = cardStatementTotal(statement);
+  if(!(amount > 0) || Math.round(amount * 100) !== paid) return null;
+  const activity = cardStatementActivity({transactions,monthReviews},card,statement,tx =>
+    tx.accountId ? (tx.accountId === card.id ? card.name : "") : tx.account);
+  return activity.missing || activity.extras.length ? null : { cycle:{start:statement.start,end:statement.end}, amount };
+}
 // The repayments due in a month for each credit card: { card, date, amount, paid, estimated,
 // cycle: {start,end}, charges }.
 // kindOf(lineId) → "bill" | "spending" | null splits the charges: everything on the card goes out
@@ -148,7 +164,7 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
     var payDay = cardRepaymentDay(card, transfers);
     if(!payDay) return;
     var date = clampDay(ym, payDay);
-    var paidTx = (transfers || []).filter(function(t){ return !appliedTransfers.has(t) && t.to === card.name && t.date && Math.abs(daysBetween(t.date, date)) <= PAID_WINDOW_DAYS; });
+    var paidTx = (transfers || []).filter(function(t){ return !appliedTransfers.has(t) && (t.toId && card.id ? t.toId === card.id : t.to === card.name) && t.date && Math.abs(daysBetween(t.date, date)) <= PAID_WINDOW_DAYS; });
     // The cycle this repayment settles: the one that closed most recently before it.
     var cycle = cycleFor(addDays(date, -1), card.statementStartDay);
     if(cycle.end >= date) cycle = cycleFor(addDays(cycle.start, -1), card.statementStartDay);
@@ -180,13 +196,16 @@ export function cardPaymentsForMonth(accounts, transactions, transfers, ym, toda
     // less leaves the remainder still due, and `amount` is that remainder — the same shape the
     // confirmed-statement rows already use (cardstatement.js: remaining/logged/paid).
     var chargesR = Math.round(charges * 100) / 100, paidR = Math.round(paid * 100) / 100;
-    var fullyPaid = paidTx.length > 0 && paidR + 0.005 >= chargesR;
+    const matched = paidR > 0 && paidR < chargesR ? matchedStatementPayment(card,cycle,transactions,paidTx,monthReviews,today) : null;
+    if(matched) chargesR = matched.amount;
+    var fullyPaid = !!matched || paidTx.length > 0 && paidR + 0.005 >= chargesR;
     var remaining = Math.max(0, Math.round((chargesR - paidR) * 100) / 100);
-    out.push({ card: card.name, date: date, payDay: payDay, cycle: cycle, autoPayFrom: card.autoPayFrom || "", assumed: autoPaid,
+    out.push({ card: card.name, date: date, payDay: payDay, cycle: matched?.cycle || cycle, autoPayFrom: card.autoPayFrom || "", assumed: autoPaid,
       // MO-12: where the repayment usually comes from, so Bills can pre-fill "Log repayment".
       from: usualCardSource(card, accounts, transfers),
       charges: chargesR,
-      split: { bills: Math.round(split.bill * 100) / 100, spending: Math.round(split.spending * 100) / 100, other: Math.round(split.other * 100) / 100 },
+      split: matched ? null : { bills: Math.round(split.bill * 100) / 100, spending: Math.round(split.spending * 100) / 100, other: Math.round(split.other * 100) / 100 },
+      matchedStatement:!!matched,
       amount: Math.round((paidTx.length ? (fullyPaid ? paidR : remaining) : chargesR) * 100) / 100,
       logged: paidR,
       paid: fullyPaid || autoPaid, overdue: !fullyPaid && !autoPaid && !!today && date < today,
@@ -518,7 +537,7 @@ export function unloggedCardRepayments(accounts, transactions, transfers, today,
       if(p.date > today || p.date < cutoff) return;
       if(!(p.assumed || p.overdue) || !(p.charges > 0)) return;
       var card = (accounts || []).find(function(a){ return a.name === p.card; });
-      out.push({ card: p.card, date: p.date, amount: p.confirmed ? p.amount : p.charges, from: p.confirmed ? p.from : card ? usualCardSource(card, accounts, transfers) : "", cycle: p.cycle, direct: !!p.assumed });
+      out.push({ card:p.card, date:p.date, amount:p.amount, logged:p.logged, from:p.confirmed ? p.from : card ? usualCardSource(card, accounts, transfers) : "", cycle:p.cycle, direct:!!p.assumed });
     });
   });
   return out;

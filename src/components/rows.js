@@ -198,6 +198,7 @@ function onLedgerInput(e){
   }
   else if(e.target.classList.contains("f-person")){ item.person = e.target.value; structural = true; }
   else if(e.target.classList.contains("f-incometype")){ item.incomeType = e.target.value; structural = true; }
+  else if(e.target.classList.contains("f-paid-with-salary")){ item.paidWithSalary = e.target.checked; structural = true; }
   else if(e.target.classList.contains("f-superincluded")){ item.superMode = e.target.value; }
   else if(e.target.classList.contains("f-sacrificemode")){ item.sacrificeMode = sacrificeLabelToMode(e.target.value); structural = true; }
   else if(e.target.classList.contains("f-sacrificevalue")){ var sacrificeRead = readField(e.target, RULES.sacrifice); if(!sacrificeRead) return; item.sacrificeValue = sacrificeRead.value; }

@@ -89,8 +89,9 @@ export function dataHealthChecks(opts){
   // statement and save it, from here (app.js data-hc-fix="card-log").
   unloggedCardRepayments(state.accounts, state.transactions, state.transfers, today, null, state.monthReviews).forEach(function(r){
     add({ id: "card-unlogged:" + r.card + ":" + r.date, severity: r.direct ? "info" : "warn",
-      title: r.card + " repayment on " + fmtDate(r.date) + " isn't logged",
-      detail: (r.direct ? "It comes out of " + r.from + " by direct debit, so it's taken as paid — logging it moves both balances. " : "If it's been paid, log it here; if not, it's overdue. ") +
+      title: r.card + " repayment on " + fmtDate(r.date) + (r.logged ? " is partly logged" : " isn't logged"),
+      detail: (r.direct ? "It comes out of " + r.from + " by direct debit, so it's taken as paid — logging it moves both balances. " :
+        r.logged ? "A payment is already recorded. The log action uses the remaining amount. " : "If it's been paid, log it here; if not, it's overdue. ") +
         "The amount is what was charged " + fmtDate(r.cycle.start) + " to " + fmtDate(r.cycle.end) + " — change it to the statement's closing balance if that's different.",
       where: { page: "expenses", sub: "bills", label: "Open Bills" },
       fix: r.from ? { label: "Save repayment", kind: "card-log", arg: r.card + "|" + r.date, amount: r.amount, amountLabel: "Statement balance $", from: r.from } : null });

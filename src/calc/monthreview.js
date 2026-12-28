@@ -149,7 +149,10 @@ export function monthReview(ym, opts){
   var rec = (state.monthReviews && state.monthReviews[ym]) || {};
   var today = opts.today || localDateStr();
 
-  var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; });
+  var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; }).map(row => {
+    const due = !row.rows.length && ym === today.slice(0,7) ? scheduledPaydays(row,today) : [];
+    return { ...row, expectedLater:due.length > 0 && due.every(last => last < ym + "-01") };
+  });
   var incReceived = income.reduce(function(s, r){ return s + r.received; }, 0);
   var incPlanned = income.reduce(function(s, r){ return s + r.planned; }, 0);
   // Pay still to come this month (current month only — for a past month it is overdue, not

@@ -18,6 +18,7 @@ import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/impor
 import { renderTaxYear } from "./taxyear.js";
 import { SHOW_AS, showAsOption, fromMonthly, DEFAULT_HOURS_PER_WEEK } from "../calc/showas.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { canIncludeInSalary } from "../calc/received.js";
 
 // ---- Show as (v3.138.0): the Income tab read per year, month, fortnight, week or hour ----
 // A way of reading, not data: kept per device, like the ⓘ preference. calc/showas.js converts.
@@ -553,7 +554,8 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
       (note ? '<div class="m-row-sub super-note">' + escapeAttr(note) + '</div>' : "") +
       noPersonWarn +
       (trendHtml ? '<div class="m-row-sub">' + trendHtml + '</div>' : "") +
-      (isComputed ? "" : (function(){ var n = nextPayNoteHtml(item); return n ? '<div class="m-row-sub">' + n + '</div>' : ""; })()) +
+      (isComputed ? "" : item.paidWithSalary && canIncludeInSalary(item) ? '<div class="m-row-sub">Included in take-home deposit</div>' :
+        (function(){ var n = nextPayNoteHtml(item); return n ? '<div class="m-row-sub">' + n + '</div>' : ""; })()) +
       (function(){ var e = endDateNoteHtml(item); return e ? '<div class="m-row-sub">' + e + '</div>' : ""; })() +
       // With its after-tax figure beside it (v3.152.0), "Ends 31 Dec" already says what goes.
       (after ? "" : (function(){ var t = endingNoteHtml(item); return t ? '<div class="m-row-sub">' + escapeAttr(t) + '</div>' : ""; })()) +
@@ -597,6 +599,9 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
         help:"Choose no sacrifice, a percentage of cash salary, or an amount per period."
       }) + sacrificeValueField +
       field("f-account", "Account", {value:item.account || "",attrs:{list:"acctSuggestions"}}, {className:"span3"}) +
+      (canIncludeInSalary(item) ? '<div class="m-edit-field span3"><label class="m-checkbox-field"><input type="checkbox" class="f-paid-with-salary"' +
+        (item.paidWithSalary === true ? ' checked' : '') + '> Included in take-home deposit</label>' +
+        '<p class="field-help">Use this when the bank receives one payment for salary and this amount.</p></div>' : '') +
       payScheduleFieldHtml(item, field) +
       '<div class="m-edit-field span3">' + payChangeControlsHtml(idx, item, field) + payHistoryHtml(item) + '</div>' +
     '</div>' +

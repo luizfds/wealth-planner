@@ -734,7 +734,15 @@ export function showAccountsSubpage(id, opts){
     var to = MOVED_SETTINGS[id];
     return afterNavigation(showPage(to[0], opts), function(){
       if(to[0] === "tax") showTaxSubpage(to[1], { replace: true, skipUrl: opts.skipUrl });
-      else { showDashboardSubpage(to[1], { replace: true, skipUrl: opts.skipUrl }); setTimeout(function(){ var c = document.getElementById("checksCard"); if(c && c.scrollIntoView) c.scrollIntoView({ block: "start", behavior: "smooth" }); }, 250); }
+      else {
+        showDashboardSubpage(to[1], { replace:true, skipUrl:opts.skipUrl });
+        const checks = document.querySelector("#checksCard details");
+        if(checks){
+          checks.open = true;
+          checks.querySelector("summary")?.focus({preventScroll:true});
+          checks.scrollIntoView({block:"start",behavior:"smooth"});
+        }
+      }
       return true;
     });
   }

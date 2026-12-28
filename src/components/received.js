@@ -1,6 +1,6 @@
 import { state } from "../state.js";
 import { periodsOf } from "../calc/ledger.js";
-import { incomeActuals, incomeTargets, expectedReceived, usualPayoutCreditRatio } from "../calc/received.js";
+import { incomeActuals, receiptTargets, receiptTargetKey, expectedReceived, usualPayoutCreditRatio } from "../calc/received.js";
 import { takeHomeDrifts } from "../calc/takehome.js";
 import { getTaxPeople, takeHomeAdjust } from "../calc/tax.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
@@ -53,7 +53,7 @@ export function receivedPanelHtml(monthStr){
       var diff = r.received - r.planned;
       // v3.151.1: take-home that's a little over by what an after-tax payment comes to — a phone
       // reimbursement paid with the salary — says so, rather than reading as a pay rise.
-      var inPay = r.kind === "net" && diff > 0 ? afterTaxInPay(String(r.key).slice(4), diff) : null;
+      var inPay = r.kind === "net" && diff > 0 && !r.included?.length ? afterTaxInPay(String(r.key).slice(4), diff) : null;
       var rounded = r.kind === "net" && Math.abs(diff) >= 1 ? roundTakeHome(String(r.key).slice(4)) : null;
       var status = !r.rows.length ? '<span class="rcv-status muted">nothing logged ' + escapeAttr(r.period) + '</span>'
         : inPay ? '<span class="rcv-status up">+' + fmtCurrency0.format(diff) + ' — ' + escapeAttr(inPay.what || "an after-tax payment") + ' in the same pay</span>'
@@ -104,15 +104,15 @@ export function takeHomeHtml(today){
 // ---------------- The sheet ----------------
 export var receivedSheet = null;
 export function openReceivedSheet(target, date){
-  var targets = incomeTargets();
-  receivedSheet = { target: target || (targets[0] && targets[0].key) || "", date: date || "" };
+  var targets = receiptTargets();
+  receivedSheet = { target: receiptTargetKey(target) || (targets[0] && targets[0].key) || "", date: date || "" };
 }
 export function closeReceivedSheet(){ receivedSheet = null; }
 export function setReceivedTarget(key){ if(receivedSheet) receivedSheet.target = key; }
 
 export function receivedSheetHtml(){
   if(!receivedSheet) return "";
-  var targets = incomeTargets();
+  var targets = receiptTargets();
   var chips = targets.map(function(t){
     var on = receivedSheet.target === t.key;
     return '<button type="button" class="qlog-chip' + (on ? " is-selected" : "") + '" data-rcv-chip="' + escapeAttr(t.key) + '" aria-pressed="' + on + '">' + escapeAttr(t.label) + '</button>';
@@ -145,7 +145,8 @@ export function receivedSheetHtml(){
       creditField +
       '<div class="qlog-section-label">What was it?</div>' +
       (targets.length ? '<div class="qlog-chips">' + chips + '</div>' : '<p class="qlog-empty">Add an income row first.</p>') +
-      (cur && cur.kind === "net" ? '<p class="qlog-context">The pay that landed in your account — after tax and super.</p>' : '') +
+      (cur && cur.kind === "net" ? '<p class="qlog-context">Enter the full amount that landed in your account.' +
+        (cur.included?.length ? ' Includes ' + escapeAttr(cur.included.map(row => row.label).join(', ')) + ' when paid together.' : '') + '</p>' : '') +
       (cur && cur.kind === "rent" ? '<p class="qlog-context">What the agent paid you, after their fees.</p>' : '') +
       (cur && cur.kind === "payout" ? '<p class="qlog-context">Recorded as a payment on this holding — it counts toward its return and the tax year.</p>' : '') +
       '<input type="text" id="rcvNote" class="qlog-note field-control" placeholder="Note (optional)" aria-label="Note (optional)">' +

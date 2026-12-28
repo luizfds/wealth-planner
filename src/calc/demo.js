@@ -65,7 +65,7 @@ var LINES = [
 // The property, its loan and its manager's costs.
 var IP_ID = "demo-ip", LOAN_ID = "demo-ip-loan";
 
-export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false, purchaseTrial = false, decisionTrial = false} = {}){
+export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, habitTrial = false, purchaseTrial = false, decisionTrial = false, eventBudgetTrial = false} = {}){
   var rand = rng(20260301);
   var start = monthStart(today, MONTHS_BACK);
   var months = [];
@@ -237,6 +237,21 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
   settings.Alex = { dateOfBirth: yearsAgo(today, 39) };
   settings.Sam = { dateOfBirth: yearsAgo(today, 36) };
 
+  const homeSetup = { id:"demo-home-setup", name:"Home Setup", budget:16000, from:addDays(today,-17), to:addDays(today,38),
+    month:today.slice(0,7), items:[
+      { id:"demo-sofa", name:"Modular sofa", budget:3200, store:"Oak & Co.", paymentDate:addDays(today,2) },
+      { id:"demo-table", name:"Dining table", budget:1200, store:"Oak & Co.", paymentDate:addDays(today,11) },
+      { id:"demo-fridge", name:"French door fridge", budget:2400, store:"Home Electric", paymentDate:addDays(today,-7) },
+      { id:"demo-washer", name:"Front load washing machine", budget:780, store:"Home Electric", paymentDate:addDays(today,-5) },
+      { id:"demo-delivery", name:"Moving and delivery", budget:490 }
+    ] };
+  if(eventBudgetTrial){
+    [{ item:"demo-sofa",amount:800 },{ item:"demo-fridge",amount:2400 },{ item:"demo-washer",amount:780 },{ item:null,amount:950 }].forEach(({item,amount},index) => {
+      transactions.unshift({ id:"demo-home-payment-" + index, project:homeSetup.id, ...(item ? {eventItemId:item} : {}),
+        date:addDays(today,-10+index), amount, what:item ? homeSetup.items.find(row => row.id === item).name : "Packing supplies",
+        account:"High Interest Savings" });
+    });
+  }
   return {
     activeScenario: "Renting", baselineScenario: "Renting",
     scenarios: ["Renting", "Buy a house", "Buy an apartment"],
@@ -244,7 +259,9 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
     income: [
       { id: "demo-pay-alex", what: "Alex's salary (Employer A)", classification: "", account: "Everyday Account", person: "Alex", incomeType: "Gross", amount: 9800, freq: "Monthly", payDay: 15 },
       { id: "demo-bonus-alex", what: "Alex's bonus", classification: "", account: "Everyday Account", person: "Alex", incomeType: "Gross", amount: 6000, freq: "Yearly", irregular: true, dueMonth: 8, sacrificeMode: "none", sacrificeValue: 0 },
-      { id: "demo-pay-sam", what: "Sam's salary (Employer B)", classification: "", account: "Everyday Account", person: "Sam", incomeType: "Gross", amount: 7400, freq: "Monthly", payDay: 16 }
+      { id: "demo-pay-sam", what: "Sam's salary (Employer B)", classification: "", account: "Everyday Account", person: "Sam", incomeType: "Gross", amount: 7400, freq: "Monthly", payDay: 16 },
+      ...(eventBudgetTrial ? [{ id:"demo-salary-extra",what:"Phone reimbursement",account:"Everyday Account",person:"Alex",
+        incomeType:"Net",amount:39,freq:"Monthly",paidWithSalary:true }] : [])
     ],
     ip: [],
     // November 2026: two trips out of the Holidays line — one coming up in a few weeks, one being planned with just a
@@ -320,7 +337,7 @@ export function demoHousehold(today,{pipTrial = false, billReviewTrial = false, 
     projects:decisionTrial ? [{ id:"demo-furniture", kind:"Scheduled purchase", name:"Example furniture", budget:2400, month:today.slice(0,7), items:[
       { id:"demo-furniture-deposit",name:"Deposit",budget:600,paymentDate:addDays(today,10),paymentAccountId:"demo-acct-savings" },
       { id:"demo-furniture-balance",name:"Balance",budget:1800,paymentDate:addDays(today,35),paymentAccountId:"demo-acct-savings" }
-    ] }] : [],
+    ] }] : eventBudgetTrial ? [homeSetup] : [],
     savingsGoals: decisionTrial ? [{ id:"demo-renovation-goal", name:"Renovation", target:18000, plannedMonthly:1000,
       by:addDays(today,365),accounts:["Renovation savings"] }] : [{ id: "demo-goal-deposit", name: "House deposit", target: 180000, by: yearsAgo(today, -2), accounts: ["High Interest Savings", "Offset"] }],
     projection: { horizonYears: 20, investReturnRate: 7, propertyAppreciationRate: 5, inflationRate: 3, rateShockPct: 0, incomeGrowthRate: 3, realTerms: true },

@@ -2628,15 +2628,48 @@
 .money-questions-form input{ flex:1; min-width:0; }
 @media(max-width:600px){ .app-dialog.money-questions{ width:100%; } }
 
-.event-items{ border-block:1px solid var(--border); }
-.event-items summary{ padding:10px 0; font-weight:600; cursor:pointer; }
-.event-items summary small{ margin-inline-start:4px; color:var(--ink-soft); }
+.event-budget-card{ gap:12px; }
+.event-budget-card > .trip-head{ flex-wrap:wrap; }
+.event-budget-card .trip-main{ flex:1 1 12rem; }
+.event-figures{ display:grid; gap:8px; }
+.event-balance{ display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; }
+.event-balance strong{ font-family:var(--font-num); font-size:var(--fs-2xl, 26px); font-weight:600; }
+.event-balance span, .event-figure-note{ color:var(--ink-soft); font-size:var(--fs-sm); margin:0; }
+.event-figures.is-over .event-balance strong{ color:var(--bad-ink); }
+.event-progress{ height:8px; display:flex; overflow:hidden; border-radius:999px; background:var(--paper-sunken); }
+.event-progress span:first-child{ background:var(--tab-icon); }
+.event-progress span + span{ background:var(--brass-strong); }
+.event-breakdown{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 12px; margin:0; }
+.event-breakdown dt{ font-size:var(--fs-sm); color:var(--ink-soft); }
+.event-breakdown dd{ margin:0; font-family:var(--font-num); font-weight:600; overflow-wrap:anywhere; }
+.event-budget-actions, .event-spending-links, .event-item-actions{ display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
+.event-spending-links small{ color:var(--ink-soft); }
+.event-manage{ border-top:1px solid var(--border); }
+.event-items{ border-top:1px solid var(--border); }
+.event-items-header{ display:flex; align-items:center; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; padding-block:6px; }
+.event-items-header h4, .event-items-label, .event-store h5, .event-item-form h5{ margin:0; font-size:var(--fs-md); }
+.event-items-label, .event-store h5{ font-size:var(--fs-sm); font-weight:600; }
+.event-items-label{ padding-block:8px; }
+.event-items-header h4 span, .event-items-label span, .event-covered summary span{ color:var(--ink-soft); margin-inline-start:4px; font-weight:400; }
+.event-store{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:5px 8px; border-radius:6px; background:var(--paper-sunken); color:var(--ink-soft); font-size:var(--fs-sm); }
+.event-store span{ font-weight:600; flex:none; }
+.event-store h5, .event-item-description{ min-width:0; overflow-wrap:anywhere; }
 .event-items ul{ margin:0; padding:0; list-style:none; }
-.event-items li{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid var(--border); }
-.event-items li small{ display:block; color:var(--ink-soft); }
-.event-items p{ margin:8px 0; color:var(--ink-soft); font-size:var(--fs-sm); }
-.event-items > button{ margin-bottom:8px; }
-.event-items form label{ display:grid; gap:4px; }
+.event-items ul + .event-store{ margin-top:8px; }
+.event-item-row{ padding-block:8px; border-bottom:1px solid var(--border); }
+.event-item-line{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:12px; }
+.event-item-line small{ display:block; color:var(--ink-soft); font-size:var(--fs-sm); }
+.event-item-line .event-payment-late{ color:var(--warn-ink); }
+.event-item-value{ text-align:right; }
+.event-item-value b{ font-family:var(--font-num); font-variant-numeric:tabular-nums; }
+.event-item-row > .event-item-actions{ justify-content:flex-end; margin-top:4px; }
+.event-items-note{ margin:8px 0; font-size:var(--fs-sm); color:var(--ink-soft); }
+.event-covered > summary, .event-budget-card > details > summary{ align-content:center; min-height:44px; cursor:pointer; }
+.event-covered > summary{ font-weight:600; }
+.event-item-form{ display:grid; gap:10px; margin-block:4px 8px; padding-block:10px; border-block:1px solid var(--border); }
+.event-item-fields{ display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%, 13rem),1fr)); }
+.event-item-fields label{ display:block; min-width:0; }
+.event-item-fields .field-control{ display:block; width:100%; margin-top:4px; min-width:0; }
 .qlog-item{ display:grid; gap:4px; }
 .qlog-item small:empty{ display:none; }
 .event-items [hidden], .tx-item-field[hidden]{ display:none; }

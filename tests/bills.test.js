@@ -4,8 +4,26 @@ import assert from "node:assert/strict";
 import { state } from "../src/state.js";
 import { occurrencesBetween, billsForMonth, billsToConfirm, billPaymentOccurrence } from "../src/calc/bills.js";
 import { forecastInputs } from "../src/calc/dailyforecast.js";
+import { cardStatementSnapshot } from "../src/calc/cardstatement.js";
 import { billsCalendarHtml } from "../src/components/cashflow.js";
 import { rulesPageHtml, setRuleField, ruleTest } from "../src/components/rules.js";
+
+test("a transfer matching reconciled statement activity clears an inferred repayment overestimate", () => {
+  const accounts = [{ id:"card",name:"Card",type:"credit",statementStartDay:8,payDay:21 }];
+  const month = "2026-12", today = "2026-12-28";
+  const cycle = { start:"2026-11-09",end:"2026-12-07" };
+  const statement = cardStatementSnapshot(cycle,[{ date:"2026-12-01",direction:"debit",amount:500,description:"Example store" }]);
+  const reviews = { [month]:{ cardStatements:{ card:[statement] } } };
+  const transactions = [{ date:"2026-11-08",account:"Card",amount:75,what:"Previous cycle" },
+    { date:"2026-12-01",account:"Card",amount:500,what:"Example store" }];
+  const transfer = { date:"2026-12-15",toId:"card",amount:500 };
+  const payment = (logs,opts = reviews) => cardPaymentsForMonth(accounts,transactions,logs,month,today,null,opts)[0];
+  assert.equal(payment([transfer],{}).amount,75);
+  assert.equal(payment([transfer]).paid,true);
+  assert.equal(payment([transfer]).matchedStatement,true);
+  assert.equal(payment([{ ...transfer,amount:499 }]).paid,false);
+  assert.equal(unloggedCardRepayments(accounts,transactions,[transfer],today,null,reviews).length,0);
+});
 
 test("part-payments leave the same remaining amount on Today, in Bills and in the account forecast", () => {
   const due = "2026-12-20", today = "2026-12-22";
@@ -147,7 +165,7 @@ test("import rules: list, test a description, edit a field", function(){
 });
 
 // ---------------- v3.83.0: bills vs spending budgets; card bills on the card payment ----------------
-import { lineKind, inferredLineKind, cycleFor, repaymentFor, cardRepaymentDay, cardPaymentsForMonth } from "../src/calc/bills.js";
+import { lineKind, inferredLineKind, cycleFor, repaymentFor, cardRepaymentDay, cardPaymentsForMonth, unloggedCardRepayments } from "../src/calc/bills.js";
 
 function weeklyShop(){
   // Three to five supermarket trips a week, all different amounts.

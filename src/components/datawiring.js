@@ -12,7 +12,7 @@ import { recalcComputedItems } from "../calc/engine.js";
 import { applyFirstRun, shouldOfferFirstRun } from "../calc/firstrun.js";
 import { fyLabel } from "../calc/property.js";
 import { takeReceiptFiles } from "../calc/receipts.js";
-import { incomeTargets } from "../calc/received.js";
+import { incomeTargets, receiptTargets } from "../calc/received.js";
 import { getTaxPeople, computePersonTax } from "../calc/tax.js";
 import { mergeTaxYearFile, matchPerson, taxYearRecord, TAX_YEAR_FILE_KIND } from "../calc/taxyear.js";
 import { downloadBackupCopy, readBackupSource, backupAttachmentSummary, missingBackupFilesText, doExport, doShare, canShareFiles } from "../lib/backup.js";
@@ -38,11 +38,11 @@ import { THEME_KEY, THEME_MODES, applyTheme, getThemePref } from "../lib/theme.j
 
 // Sample data (v3.104.0): one fixed, invented household with about eighteen months of history —
 // calc/demo.js. Pay and rent received are added once recalc has made the take-home rows.
-function buildDemoState(pipTrial = false, habitTrial = false, purchaseTrial = false, decisionTrial = false){
+function buildDemoState(pipTrial = false, habitTrial = false, purchaseTrial = false, decisionTrial = false, eventBudgetTrial = false){
   var today = localDateStr();
-  setState(migrateState(demoHousehold(today,{ pipTrial, billReviewTrial:!pipTrial, habitTrial, purchaseTrial, decisionTrial })));
+  setState(migrateState(demoHousehold(today,{ pipTrial, billReviewTrial:!pipTrial, habitTrial, purchaseTrial, decisionTrial, eventBudgetTrial })));
   recalcComputedItems();
-  demoReceipts(state, today, incomeTargets());
+  demoReceipts(state, today, eventBudgetTrial ? receiptTargets() : incomeTargets());
 }
 // "Have they actually started using the app" — not just "does localStorage have an entry",
 // since state.js's own load path writes a fresh defaultState() back to STORAGE_KEY on first

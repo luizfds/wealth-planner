@@ -349,7 +349,7 @@ export function billsCalendarHtml(data, ym, today, opts){
         if(p.split.other) parts.push(fmtCurrency0.format(p.split.other) + ' other');
       }
       var sub = p.confirmed ? 'Confirmed from statement' + (p.from ? ' · from ' + escapeAttr(p.from) : ' · confirm the paying account') +
-        (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '') : 'Everything charged ' + short(p.cycle.start) + ' – ' + short(p.cycle.end) + (p.paid ? '' : p.open ? ', so far' : '') + (parts.length ? ': ' + parts.join(' · ') : '') +
+        (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '') : (p.matchedStatement ? 'Matches imported statement · ' : 'Everything charged ') + short(p.cycle.start) + ' – ' + short(p.cycle.end) + (p.paid ? '' : p.open ? ', so far' : '') + (parts.length ? ': ' + parts.join(' · ') : '') +
         // MO-7: a part-paid repayment says so — what was logged, and that the bold figure beside
         // it is what is still owed, not the whole statement.
         (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '');

@@ -27,7 +27,7 @@ import { splitLoanStatement, bankRepaymentOf, loanRowKind, looksLikeLoanStatemen
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories, transactionAccount } from "./expenses-lines.js";
-import { incomeTargets, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
+import { incomeTargets, receiptTargets, receiptTargetKey, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
 import { INBOX_DIR, inboxMessage } from "../calc/inbox.js";
@@ -263,7 +263,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
     }
   }
   const importAsNew = row => !row.duplicate && (!row.possibleDuplicate || matchChoices.get(paymentRowKey(row))?.action === "new");
-  var targets = incomeTargets();
+  var targets = receiptTargets();
   var spend = suggested.filter(row => row.direction === "debit" && importAsNew(row));
   const credits = suggested.filter(row => row.direction === "credit" && importAsNew(row));
   bankImport = {
@@ -311,7 +311,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
       .map(function(g){
         // A learned income rule (v3.49.0) places the group, if what it points at still exists;
         // anything else starts unassigned, as before.
-        var learned = g.rows[0] && g.rows[0].suggestion && g.rows[0].suggestion.incomeTarget;
+        var learned = receiptTargetKey(g.rows[0]?.suggestion?.incomeTarget);
         var live = learned && targets.some(function(t){ return t.key === learned; });
         var tAcct = g.rows[0] && g.rows[0].suggestion && g.rows[0].suggestion.transferAccount;
         // November 2026: no rule yet, but its amount or words fit an income row — offered as that, marked.
@@ -1000,11 +1000,11 @@ export function confirmSavedPdfDates(){
   if(bankImport) bankImport.reviewSavedPdfDates = false;
 }
 function receivedOptgroupHtml(g){
-  var targets = incomeTargets();
+  var targets = receiptTargets();
   if(!targets.length) return "";
   return '<optgroup label="Income received">' + targets.map(function(t){
     var v = RECEIVED_PREFIX + t.key;
-    return '<option value="' + escapeAttr(v) + '"' + (g.choice.incomeTarget === t.key ? " selected" : "") + '>' + escapeAttr(t.label) + '</option>';
+    return '<option value="' + escapeAttr(v) + '"' + (receiptTargetKey(g.choice.incomeTarget) === t.key ? " selected" : "") + '>' + escapeAttr(t.label) + '</option>';
   }).join("") + '</optgroup>';
 }
 

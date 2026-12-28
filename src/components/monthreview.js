@@ -29,14 +29,14 @@ function money(n){ return fmtCurrency0.format(Number(n) || 0); }
 // summary only means something once the first four are answered). A short explanation shows the
 // first time, before any review has been marked done.
 var STEPS = [
-  { key: "income", title: "Did the money you expected arrive?" },
-  { key: "cards", title: "Do your card statements match?" },
-  { key: "balances", title: "Are your account balances current?" },
-  { key: "checks", title: "Anything to fix?" },
-  { key: "summary", title: "How did the month go?" }
+  { key: "income", label:"Income", title: "Did the money you expected arrive?" },
+  { key: "cards", label:"Cards", title: "Do your card statements match?" },
+  { key: "balances", label:"Balances", title: "Are your account balances current?" },
+  { key: "checks", label:"Checks", title: "What needs a look?" },
+  { key: "summary", label:"Summary", title: "How did the month go?" }
 ];
 // #400: with the plan check-in on and a planned goal, a step before the summary: next year's plan, as of today.
-var PLAN_STEP = { key: "plan", title: "Is the plan on track?" };
+var PLAN_STEP = { key: "plan", label:"Plan", title: "Is the plan on track?" };
 function steps(){ return planStepWanted() ? STEPS.slice(0, 4).concat([PLAN_STEP], STEPS.slice(4)) : STEPS; }
 var stepShown = 0;
 var stepMonth = null;
@@ -135,16 +135,21 @@ export function monthReviewHtml(ym, today){
   var progress = '<ol class="mr-steps" aria-label="Review steps">' + STEPS_NOW.map(function(st, i){
     var cls = (i === stepShown ? " is-current" : "") + " is-" + statuses[i];
     return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : " (to review)") + '">' +
-      '<span>' + (statuses[i] === "ok" ? "✓" : (i + 1)) + '</span></button></li>';
-  }).join("") + '</ol>' +
-    '<div class="mr-bar"><div style="width:' + Math.round((stepShown + 1) / STEPS_NOW.length * 100) + '%"></div></div>';
+      '<span class="mr-step-number" aria-hidden="true">' + (statuses[i] === "ok" ? "✓" : (i + 1)) + '</span><span class="mr-step-name">' + st.label + '</span></button></li>';
+  }).join("") + '</ol>';
 
   var key = STEPS_NOW[stepShown].key, body = "";
   if(key === "income"){
-    body = r.income.length ? '<p class="mr-lede">' + (r.missingIncome ? r.missingIncome + " of " + r.income.length + " regular income lines have nothing logged for " + escapeAttr(r.label) + ". Log what arrived — the amount on the payslip or statement." : "Everything regular arrived and is logged.") + '</p><div class="mr-rows">' + r.income.map(function(x){
-      var missing = !x.rows.length;
-      return '<div class="mr-row' + (missing ? " is-missing" : "") + '"><span>' + escapeAttr(x.label) + '</span><b>' + money(x.received) + '</b><small>of ' + money(x.planned) + '</small>' +
-        (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
+    const waitingForPay = r.income.some(row => row.expectedLater);
+    const ordered = r.income.slice().sort((a,b) => Number(!b.rows.length && !b.expectedLater) - Number(!a.rows.length && !a.expectedLater));
+    body = r.income.length ? '<p class="mr-lede">' + (r.missingIncome ? r.missingIncome + ' expected ' + (r.missingIncome === 1 ? 'payment needs' : 'payments need') +
+      ' a receipt. Log the amount that landed in your account.' : waitingForPay ? 'The remaining expected income is due later this month.' : 'All expected income has a receipt.') + '</p><div class="mr-rows">' + ordered.map(function(x){
+      var missing = !x.rows.length && !x.expectedLater;
+      return '<div class="mr-row' + (missing ? " is-missing" : "") + '"><span>' + escapeAttr(x.label) +
+        (x.included?.length ? '<small>Includes ' + escapeAttr(x.included.map(row => row.label).join(', ')) + '</small>' : '') + '</span><b>' +
+        (x.expectedLater ? '—' : money(x.received)) + '</b><small>of ' + money(x.planned) + '</small>' +
+        (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' :
+          x.expectedLater ? '<small>Due later</small>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
     }).join("") + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
   } else if(key === "cards"){
     body = r.statements.length ? '<p class="mr-lede">Import a card statement to check it here. You can also enter the total of purchases minus refunds.</p><div class="mr-rows">' + r.statements.map(function(st){
@@ -182,12 +187,12 @@ export function monthReviewHtml(ym, today){
   } else if(key === "plan"){
     body = '<p class="ledger-note pp-asof">As of today, ' + escapeAttr(fmtDate(today, { year: true })) + '.</p>' + planProgressHtml(plan);
   } else if(key === "checks"){
-    body = r.checks.length ? '<p class="mr-lede">' + r.checks.length + " thing" + (r.checks.length === 1 ? " looks" : "s look") + ' off in your data:</p><ul class="mr-checks">' + r.checks.slice(0, 6).map(function(c){ return '<li>' + escapeAttr(c.title) + '</li>'; }).join("") + '</ul>' +
-      '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="checks">Open Checks</button>' : '';
-    if(waiting) body += '<div class="mr-bank"><p class="mr-lede">' + transactionReviewTitle(waiting) + ' for ' + escapeAttr(r.label) + '.</p>' +
+    body = waiting ? '<div class="mr-review-action"><p class="mr-lede">' + transactionReviewTitle(waiting) + ' for ' + escapeAttr(r.label) + '.</p>' +
       '<button type="button" class="btn btn-sm btn-primary" data-txr-open data-txr-from="' + escapeAttr(range.start) +
-      '" data-txr-to="' + escapeAttr(range.end) + '">Review transactions</button></div>';
-    if(!body) body = '<p class="mr-lede">Nothing to fix.</p>';
+      '" data-txr-to="' + escapeAttr(range.end) + '">Review transactions</button></div>' : '<p class="mr-lede">No transactions to review for ' + escapeAttr(r.label) + '.</p>';
+    if(r.checks.length) body += '<div class="mr-review-action"><p class="ledger-note">' + r.checks.length +
+      (r.checks.length === 1 ? ' household check' : ' household checks') + ' to look at across your budget and accounts.</p>' +
+      '<button type="button" class="btn btn-sm' + (waiting ? ' btn-ghost' : '') + '" data-mr-go="checks">Open household checks</button></div>';
   } else {
     var saved = r.incomeReceived - r.spent, planSaved = r.incomePlanned - r.plannedSpend;
     const outstanding = STEPS_NOW.flatMap((step, i) => step.key !== "summary" && statuses[i] === "todo" ?
@@ -195,13 +200,13 @@ export function monthReviewHtml(ym, today){
     const checklist = outstanding.length ? '<div class="mr-bank"><h4>Still to review</h4><ul class="mr-bank-rows">' +
       outstanding.join("") + '</ul></div>' : '<p class="ledger-note">The checks for this month are up to date.</p>';
     const kept = "You kept " + money(saved) + (r.reserveRows.length ? " before set-asides" : "");
-    body = checklist + '<p class="mr-lede">' + (saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
+    body = '<p class="mr-lede">' + (saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>planned ' + money(r.incomePlanned) + '</small></div>' +
       '<div><span>Monthly spending</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
       '<div><span>' + (r.reserveRows.length ? 'Kept before set-asides' : 'Kept') + '</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +
       '<p class="ledger-note" style="margin:6px 0 0">From ' + r.transactions + ' transaction' + (r.transactions === 1 ? '' : 's') + ' logged in the month.' +
-        (r.reserveRows.length ? ' Set-aside spending for the month was ' + money(r.reserveSpent) + '. Its budget runs over the year.' : '') + '</p>' +
-      '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown →</button>';
+        (r.reserveRows.length ? ' After ' + money(r.reserveSpent) + ' in set-aside spending, you kept ' + money(saved - r.reserveSpent) + '.' : '') + '</p>' +
+      '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown</button>' + checklist;
   }
   var last = stepShown === STEPS_NOW.length - 1;
   var foot = '<div class="mr-foot">' +

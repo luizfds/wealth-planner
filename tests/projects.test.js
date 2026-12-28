@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableEventBudgets, canFileEvent, eventItem, fileProject, itemSpending, projectRemaining, projectSpent } from "../src/calc/projects.js";
+import { availableEventBudgets, canFileEvent, eventBudgetItems, eventItem, fileProject, itemSpending, projectRemaining, projectSpent } from "../src/calc/projects.js";
+
+test("event budget counts only unpaid amounts against the remaining budget and nets refunds", () => {
+  const event = { id:"example", budget:1000, items:[{id:"first",budget:450,paymentDate:"2026-12-21"},{id:"second",budget:150,paymentDate:"2026-12-19"},
+    {id:"paid",budget:120}] };
+  const tx = [{ project:event.id,eventItemId:"first",amount:220 },{ project:event.id,eventItemId:"first",amount:-10.10 },
+    { project:event.id,eventItemId:"paid",amount:129 },{ project:event.id,amount:50 }];
+  const total = projectSpent(event,tx);
+  const figures = eventBudgetItems(event,tx,total);
+  assert.deepEqual(figures.open.map(r=>r.item.id),["second","first"]);
+  assert.equal(figures.planned,39010);
+  assert.equal(figures.unassigned,5000);
+  assert.equal(figures.covered[0].remaining,0);
+  assert.equal(Math.round((event.budget - total) * 100) - figures.planned,22100);
+});
 
 test("event spending includes bookings made early and subtracts refunds", () => {
   const event = { id: "home", budget: "1000", spent: "100", startDate: "2026-10-01", items: [{ id: "sofa", amount: 450 }] };

@@ -1,7 +1,7 @@
 import { state, genId } from "../state.js";
 import { incomeTargets } from "./received.js";
 import { cleanMerchantName } from "./merchantbook.js";
-import { fileProject, sharedEventForTransaction } from "./projects.js";
+import { eventBudget, eventItem, fileProject, sharedEventForTransaction } from "./projects.js";
 import { splitPurchases } from "./splitpurchases.js";
 import { attachReceipt, detachReceipt } from "./receipts.js";
 
@@ -246,7 +246,13 @@ export function bulkEditTransactions(indices, changes){
   indices.forEach(function(i){
     var t = state.transactions[i];
     if(!t) return;
+    if(changes.eventItemId && !eventItem(eventBudget(state,changes.eventId),changes.eventItemId)) return;
     if("eventId" in changes && !fileProject(state, t, changes.eventId)) return;
+    if(changes.eventItemId){
+      t.eventItemId=changes.eventItemId;
+      delete t.eventGeneral;
+      delete t.autoEventItem;
+    }
     if("linkedExpenseId" in changes) t.linkedExpenseId = changes.linkedExpenseId || null;
     if("account" in changes) t.account = changes.account || "";
     if("category" in changes) t.category = changes.category || "";

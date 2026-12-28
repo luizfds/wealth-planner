@@ -104,7 +104,11 @@ function habitsFor(st, today, items, billLines){
   }).filter(Boolean);
 }
 
-export function spendingHabitPrompt(st, today, items = st.shared || []){
+export function spendingHabitPrompt(st,today,items){
+  return upcomingHabits(st,today,items)[0] || null;
+}
+
+export function upcomingHabits(st, today, items = st.shared || []){
   const soon = addDays(today, 3);
   const options = habitsFor(st, today, items).flatMap(habit => {
     if(habit.settings.status === "paused") return [];
@@ -113,7 +117,7 @@ export function spendingHabitPrompt(st, today, items = st.shared || []){
   });
   return options.sort((a,b) => a.due.localeCompare(b.due) ||
     Number(b.settings.status === "active") - Number(a.settings.status === "active") ||
-    Number(!!b.account) - Number(!!a.account) || b.evidence.length - a.evidence.length)[0] || null;
+    Number(!!b.account) - Number(!!a.account) || b.evidence.length - a.evidence.length);
 }
 
 export function savedSpendingHabits(st, today, items){
@@ -141,4 +145,18 @@ export function habitForecast(st, account, today, end, items, billLines, account
     }
   }
   return { events, replaced };
+}
+
+// A weekend estimate can combine several stores. Never turn that total into a receipt.
+export function habitDraft(habit){
+  const rows=habit.evidence;
+  const agreed=read=>rows.every(entry=>read(entry)===read(rows[0])) ? read(rows[0]) : "";
+  const onePerVisit=new Set(rows.map(entry=>entry.date)).size===rows.length;
+  return {
+    amount:onePerVisit ? habit.amount : "",
+    note:agreed(entry=>entry.row.what?.trim() || ""),
+    linkedId:agreed(entry=>entry.row.linkedExpenseId),
+    accountId:agreed(entry=>entry.account?.id),
+    category:agreed(entry=>entry.row.category) || (habit.groceries?"Groceries":"")
+  };
 }

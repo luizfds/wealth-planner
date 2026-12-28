@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { savedSpendingHabits, spendingHabitPrompt } from "../src/calc/spendinghabits.js";
+import { savedSpendingHabits, spendingHabitPrompt, upcomingHabits, habitDraft } from "../src/calc/spendinghabits.js";
 import { forecastInputs } from "../src/calc/dailyforecast.js";
 
 const today = "2026-06-04";
@@ -75,4 +75,19 @@ test("identified bills and linked refunds stay separate, and mixed accounts only
   st.transactions = training.map((row,i) => ({ ...row, id:"test-" + i }));
   st.transactions.push(payment("Refund","2026-05-30",-60,{ refundOf:"test-3" }));
   assert.equal(spendingHabitPrompt(st,today),null);
+});
+
+test("upcoming routines prepare editable defaults without combining separate purchases",()=>{
+  const st={accounts:[cash],shared:[groceries],transactions:[...training,...pet,...shop]};
+  const habits=upcomingHabits(st,today);
+  assert.deepEqual(habits.map(h=>h.label),["Example Pet Food","Example Training","Weekend groceries"]);
+  const draft=habitDraft(habits[1]);
+  assert.equal(draft.note,"Example Training");
+  assert.equal(draft.amount,60);
+  assert.equal(draft.accountId,"cash");
+  const weekend=habitDraft(habits[2]);
+  assert.equal(weekend.amount,"");
+  assert.equal(weekend.note,"");
+  assert.equal(weekend.category,"Groceries");
+  assert.equal(st.transactions.length,16);
 });

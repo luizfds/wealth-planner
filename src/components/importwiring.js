@@ -20,7 +20,7 @@ import { savedFolder } from "../lib/safekeeping.js";
 import { showToast, showUndoToast, showPersistentToast } from "../lib/toast.js";
 import { state, persist, commit, onStateReplaced } from "../state.js";
 import { BANK_DRAFT_KEY, confirmSavedPdfDates, discardBankReviewDraft, renderBankReviewDraft, resumeBankReviewDraft, saveBankReviewDraft } from "./bank-import.js";
-import { useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, setBankCardPeriod, setBankCardRepayment, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
+import { chooseImportItem, useLoanForStatement, setBankRead, startBankImport, reparseBankImportWith, reparseBankImportYear, clearBankImport, setBankImportGroupLine, setBankImportGroupCategory, setBankImportGroupTrip, renderBankImportPanel, patchBankImportPanel, setIncludePossibleDuplicates, commitBankImport, undoBankImport, setStatementAccount, setStatementBalanceOn, setBankCardPeriod, setBankCardRepayment, inboxNoteHtml, bankImport, useBankPaymentMatch, useBankRepaymentMatch } from "./bank-import.js";
 import { setBankPropertyPayment, useBankPurchaseBillMatch, setBankReceiptChoice, setBankMatchChoice } from "./bank-import.js";
 import { keepUi } from "../lib/keepui.js";
 import { currentHistoryBudget, renderBudgetFromHistory } from "./budgethistory.js";
@@ -489,6 +489,14 @@ export function wireImports(){
     // reader's guess, so changing it re-dates those rows and re-reads the file.
     if(e.target.hasAttribute("data-bank-year")){ reparseBankImportYear(e.target.value); renderBankImportPanel(); return; }
     if(e.target.hasAttribute("data-bank-setbalance")){ setStatementBalanceOn(e.target.checked); return; }
+    if(e.target.hasAttribute("data-bank-item")){
+      const key=e.target.dataset.bankItem;
+      const group=e.target.closest(".bank-import-group");
+      chooseImportItem(key,e.target.value);
+      patchBankImportPanel(key);
+      group.querySelector("[data-bank-item]")?.focus({preventScroll:true});
+      return;
+    }
     var lineSel = e.target.closest(".bank-group-line");
     if(lineSel) setBankImportGroupLine(lineSel.getAttribute("data-bank-group"), lineSel.value);
     var catSel = e.target.closest(".bank-group-category");
@@ -496,6 +504,14 @@ export function wireImports(){
     if(lineSel || catSel) patchBankImportPanel((lineSel || catSel).getAttribute("data-bank-group"));
   });
   document.getElementById("bankImportPanel").addEventListener("click", function(e){
+    const item=e.target.closest("[data-use-item]");
+    if(item){
+      const group=item.closest(".bank-import-group");
+      chooseImportItem(group.dataset.bankGroup,item.dataset.useItem);
+      patchBankImportPanel(group.dataset.bankGroup);
+      group.querySelector("[data-bank-item]")?.focus();
+      return;
+    }
     const loggedMatch = e.target.closest("[data-bank-match-choice]");
     if(loggedMatch){
       const row = Number(loggedMatch.closest("[data-bank-match-row]").dataset.bankMatchRow);
@@ -613,6 +629,7 @@ export function wireImports(){
       ((result.statementReview || result.cardStatementReview) && !result.ids.length && !result.reconciled?.length && !result.loanSet && !transferCount &&
         !result.receivedIds?.length && !repaymentLabel ? (result.cardStatementReview ? "Card statement saved" : "Statement balance saved") : repaymentsOnly ? "Imported " + repaymentLabel :
         result.ids.length || !(result.reconciled && result.reconciled.length || result.loanSet) ? "Imported " + result.ids.length + " transaction" + (result.ids.length === 1 ? "" : "s") : result.loanSet ? "Loan statement recorded" : "Nothing new") +
+        (result.autoAssigned ? " · " + result.autoAssigned + " auto-assigned" : "") +
         (result.refunds ? " · " + result.refunds + " refund" + (result.refunds === 1 ? "" : "s") : "") +
         (result.receivedIds && result.receivedIds.length ? " · " + result.receivedIds.length + " income received" : "") +
         (repaymentLabel && !repaymentsOnly ? " · " + repaymentLabel : "") +

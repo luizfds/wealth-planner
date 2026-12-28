@@ -33,8 +33,8 @@ export function eventItemHint(event, itemId, amount){
     item.name + " · " + balance(asCents(item.budget) - spent - asCents(amount)) + " · " + balance(asCents(event.budget) - asCents(total) - asCents(amount)) + " overall";
 }
 
-export function eventItemOptions(event, selectedId){
-  return '<option value="">No item</option>' + ((event && event.items) || []).map(function(item){
+export function eventItemOptions(event, selectedId, emptyLabel="No item"){
+  return '<option value="">'+escapeAttr(emptyLabel)+'</option>' + ((event && event.items) || []).map(function(item){
     return '<option value="' + escapeAttr(item.id) + '"' + (item.id === selectedId ? " selected" : "") + '>' + escapeAttr(item.name) + '</option>';
   }).join("");
 }

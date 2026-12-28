@@ -1,3 +1,5 @@
+import { suggestedItem } from "../calc/eventreview.js";
+import { accountFor } from "../calc/accountlinks.js";
 import { SPLIT_PURCHASE_KIND } from "../calc/purchasecheck.js";
 // ---------------- Quick log: the one-tap "I just spent money" sheet. Split out of components/expenses.js (item 272). ----------------
 import { state, genId } from "../state.js";
@@ -73,7 +75,7 @@ export function lineMatchesFilter(item, needle, loggedTerms){
 }
 // the lines you log most often are by definition the ones you logged most recently.
 
-export function openQuickLog(projectId, itemId, payment, receipt){
+export function openQuickLog(projectId, itemId, payment, receipt, draft){
   // MO-6: tripYes used to sit here as a "Yes is the default" that nothing ever read — the
   // submit stamped tripNo instead. The answer state is now quickLog.tripNo (the trip id the
   // user tapped "No, everyday" for), set by the trip question's No button.
@@ -88,7 +90,18 @@ export function openQuickLog(projectId, itemId, payment, receipt){
     quickLog.accountId = item.paymentAccountId;
     quickLog.dateOpen = true;
   }
+  if(draft){
+    const line=loggableBudgetLineItems().find(l=>l.id===draft.linkedId && isActiveOn(l,localDateStr()));
+    quickLog.linkedId=line?.id || null;
+    quickLog.accountId=state.accounts.find(a=>a.id===draft.accountId)?.id || "";
+    quickLog.category=state.categories.includes(draft.category) ? draft.category : "";
+  }
   renderQuickLogSheet();
+  if(draft && document.getElementById("quickLogNote")){
+    document.getElementById("quickLogNote").value=draft.note;
+    document.getElementById("quickLogAmount").value=draft.amount;
+    patchQuickLogSuggestion();
+  }
   if(item?.store && !receipt) document.getElementById("quickLogNote").value=item.store;
   if(payment?.amount > 0) document.getElementById("quickLogAmount").value = payment.amount;
   if(receipt){
@@ -308,7 +321,10 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
 //
 // Scoped to the chosen budget line, because the useful chips under "Eating Out" are the places you
 function quickLogMerchantChipsHtml(item){
-  var recents = recentMerchants(state.transactions, item ? item.id : null, 5);
+  const event=eventBudget(state,quickLog.projectId);
+  const history=event ? state.transactions.filter(t=>(t.project||t.trip)===event.id && t.amount>0 &&
+    (!quickLog.eventItemId || t.eventItemId===quickLog.eventItemId)) : state.transactions;
+  var recents = recentMerchants(history, item ? item.id : null, 5);
   if(!recents.length) return "";
   return '<div class="qlog-merchants" role="group" aria-label="Recent places">' +
     recents.map(function(name){
@@ -377,23 +393,33 @@ export function quickLogMerchantSuggestion(note, date){
   return choice(rule.linkedExpenseId, rule.category);
 }
 
-export function usualMerchantAccount(note){
+export function usualMerchantAccount(note,date=localDateStr()){
   const key=merchantGroupKey(note || "");
   if(key.length<3) return null;
-  const recent=state.transactions.filter(t=>t.amount>0 && !t.splitGroup && merchantGroupKey(t.what || "")===key)
+  const recent=state.transactions.filter(t=>t.amount>0 && t.date && t.date<=date && !t.forProperty && !t.splitGroup &&
+    merchantGroupKey(t.what || t.bankWhat || "")===key)
     .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
-  if(recent.length<2 || !recent[0].account || !recent.every(t=>t.account===recent[0].account)) return null;
-  return state.accounts.find(a=>a.name===recent[0].account);
+  if(recent.length<2) return null;
+  const accounts=recent.map(t=>accountFor(t,"account",state));
+  return accounts[0]?.id && accounts.every(a=>a===accounts[0]) ? accounts[0] : null;
+}
+
+export function quickLogItemSuggestion(note){
+  const event=eventBudget(state,quickLog.projectId);
+  if(!event || quickLog.eventItemId || quickLog.sign<0 || quickLog.share) return null;
+  return suggestedItem(state,event,{project:event.id,what:note,date:quickLog.date || localDateStr()})?.item;
 }
 
 export function patchQuickLogSuggestion(){
   const slot = document.getElementById("quickLogSuggestion");
   if(!slot) return;
-  const choice = quickLogMerchantSuggestion(document.getElementById("quickLogNote").value, quickLog.date || localDateStr());
+  const note=document.getElementById("quickLogNote").value;
+  const choice = quickLog.projectId ? null : quickLogMerchantSuggestion(note, quickLog.date || localDateStr());
+  const suggested=quickLogItemSuggestion(note);
   const current = budgetLineItems().find(line => line.id === quickLog.linkedId);
-  const account = usualMerchantAccount(document.getElementById("quickLogNote").value);
+  const account = usualMerchantAccount(note,quickLog.date || localDateStr());
   const accountLabel = !quickLog.accountId && account ? account.name : "";
-  const label = [choice?.line?.id !== current?.id ? choice?.line?.what : "",
+  const label = [suggested?.name,choice?.line?.id !== current?.id ? choice?.line?.what : "",
     choice?.category !== (quickLog.category || current?.category) ? choice?.category : "",accountLabel].filter(Boolean).join(" · ");
   slot.innerHTML = label ? '<button type="button" class="qlog-chip" data-qlog-suggestion>Use ' + escapeAttr(label) + '</button>' : "";
 }
@@ -602,7 +628,7 @@ export function renderQuickLogSheet(){
       quickLogRefundChipsHtml(item) +
       '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + noteLabel + '" aria-label="' + noteLabel + '">' +
       (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) +
-        (canSplitQuickLog() ? '<div id="quickLogSuggestion"></div>' : '') + quickLogCategoryHtml(item)) +
+        (canSplitQuickLog() || (event && quickLog.sign>0 && !quickLog.scheduledPurchase) ? '<div id="quickLogSuggestion"></div>' : '') + quickLogCategoryHtml(item)) +
       quickLogDateRowHtml() +
       paymentAccount +
       '<div id="quickLogTrip">' + quickLogTripHtml(quickLog.date) + '</div>' +

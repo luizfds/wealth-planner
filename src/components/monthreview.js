@@ -48,10 +48,22 @@ export function showPlanStep(){ var i = steps().findIndex(function(st){ return s
 export function dismissReviewIntro(){ introDismissed = true; stepShown=0; }
 function anyReviewDone(){ return Object.keys(state.monthReviews || {}).some(function(k){ return state.monthReviews[k] && state.monthReviews[k].done; }); }
 
+function cardNeedsReview(s){
+  return s.gap !== 0 || s.missing || s.extras?.length;
+}
+
+function reviewRows(rows,needsAttention,label,render,bank=false){
+  const pending=[], settled=[];
+  for(const row of rows) (needsAttention(row)?pending:settled).push(render(row));
+  const list=entries=>bank && entries.length ? '<ul class="mr-bank-rows">'+entries.join("")+'</ul>' : entries.join("");
+  return list(pending)+(settled.length ? '<details class="mr-settled"><summary>'+label+' · '+settled.length+'</summary>'+
+    list(settled)+'</details>' : '');
+}
+
 function stepStatus(key, r, balances, bank, plan, waiting){
   if(key === "plan") return plan && plan.attention ? "todo" : "ok";
   if(key === "income") return !r.income.length ? "skip" : r.missingIncome ? "todo" : "ok";
-  if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(function(s){ return s.gap == null || s.gap !== 0 || s.missing || s.extras?.length; }) ? "todo" : "ok";
+  if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(cardNeedsReview) ? "todo" : "ok";
   if(key === "balances"){
     if(bank.some(b => b.statement && b.gap !== 0) || balances.some(b => b.stale)) return "todo";
     return balances.length || bank.some(b => b.statement) ? "ok" : "skip";
@@ -79,7 +91,7 @@ function statementTransactions(account, from, to){
 function bankBalancesHtml(bank, ym, today){
   if(!bank.length) return "";
   const statements = bank.filter(row => row.statement);
-  const rows = statements.map(row => {
+  const rows = reviewRows(statements,row=>row.gap!==0,"Matching statements",row => {
     const { account, statement, gap, calculated, opening, from, movements } = row;
     const status = gap == null ? "Earlier balance needed" : gap === 0 ? "Matches" :
       fmtCurrency2.format(Math.abs(gap)) + " difference";
@@ -93,10 +105,10 @@ function bankBalancesHtml(bank, ym, today){
       (calculated == null ? '' : ' · From logged activity ' + fmtCurrency2.format(calculated)) + '</p>' +
       '<span class="mr-status' + (gap === 0 ? " ok" : " warn") + '" data-mr-gap="' + escapeAttr(account.id) + '">' + status + '</span>' +
       breakdown + statementTransactions(account.name, from || monthBounds(ym).start, statement.date) + '</li>';
-  }).join("");
+  },true);
   const bounds = monthBounds(ym), latest = today < bounds.end ? today : bounds.end;
   return '<section class="mr-bank" aria-labelledby="mr-bank-title"><h4 id="mr-bank-title">Statement balances</h4>' +
-    (rows ? '<ul class="mr-bank-rows">' + rows + '</ul>' : '<p class="ledger-note">Import a statement with a closing balance or enter one here.</p>') +
+    (rows || '<p class="ledger-note">Import a statement with a closing balance or enter one here.</p>') +
     '<details id="mr-bank-form"><summary>Record a statement balance</summary><form data-mr-bank-form><div class="fgrid">' +
     fieldHtml({ id:"mr-bank-account", label:"Account", type:"select", required:true,
       options:[{ value:"", label:"Choose an account" }].concat(bank.map(row => ({ value:row.account.id, label:row.account.name }))) }) +
@@ -135,18 +147,18 @@ export function monthReviewHtml(ym, today){
   var key = STEPS_NOW[stepShown].key, body = "";
   if(key === "income"){
     const waitingForPay = r.income.some(row => row.expectedLater);
-    const ordered = r.income.slice().sort((a,b) => Number(!b.rows.length && !b.expectedLater) - Number(!a.rows.length && !a.expectedLater));
+
     body = r.income.length ? '<p class="mr-lede">' + (r.missingIncome ? r.missingIncome + ' expected ' + (r.missingIncome === 1 ? 'payment needs' : 'payments need') +
-      ' a receipt. Log the amount that landed in your account.' : waitingForPay ? 'The remaining expected income is due later this month.' : 'All expected income has a receipt.') + '</p><div class="mr-rows">' + ordered.map(function(x){
+      ' a receipt. Log the amount that landed in your account.' : waitingForPay ? 'The remaining expected income is due later this month.' : 'All expected income has a receipt.') + '</p><div class="mr-rows">' + reviewRows(r.income,x=>!x.rows.length || x.expectedLater || Math.abs(x.received-x.planned)>=0.01,"Received as planned",function(x){
       var missing = !x.rows.length && !x.expectedLater;
       return '<div class="mr-row' + (missing ? " is-missing" : "") + '"><span>' + escapeAttr(x.label) +
         (x.included?.length ? '<small>Includes ' + escapeAttr(x.included.map(row => row.label).join(', ')) + '</small>' : '') + '</span><b>' +
         (x.expectedLater ? '—' : money(x.received)) + '</b><small>of ' + money(x.planned) + '</small>' +
         (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' :
           x.expectedLater ? '<small>Due later</small>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
-    }).join("") + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
+    }) + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
   } else if(key === "cards"){
-    body = r.statements.length ? '<p class="mr-lede">Import a card statement to check it here. You can also enter the total of purchases minus refunds.</p><div class="mr-rows">' + r.statements.map(function(st){
+    body = r.statements.length ? '<p class="mr-lede">Import a card statement to check it here. You can also enter the total of purchases minus refunds.</p><div class="mr-rows">' + reviewRows(r.statements,cardNeedsReview,"Matching cards",function(st){
       const extras = st.extras || [];
       const needsReview = st.gap || st.missing || extras.length;
       var gap = st.gap == null ? '<small>Waiting for the total</small>'
@@ -168,14 +180,14 @@ export function monthReviewHtml(ym, today){
           (!st.verified ? '<small>Logged total uses transaction dates.' + (st.statement == null ? ' Enter the statement total to compare.' : '') + '</small>' : '') +
           (st.missing ? '<small>' + st.missing + (st.missing === 1 ? ' statement item still unmatched' : ' statement items still unmatched') + '</small>' : '') +
           extraText + '</div>' : '') + (needsReview ? statementTransactions(st.account, st.from || st.start, st.end) : '') + '</div>';
-    }).join("") + '</div><button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import a card statement</button>'
+    }) + '</div><button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import a card statement</button>'
       : '<p class="mr-lede">No credit cards set up — add one on Accounts to reconcile its statement here.</p>';
   } else if(key === "balances"){
     var stale = balances.filter(function(b){ return b.stale; });
-    body = balances.length ? '<p class="mr-lede">' + (stale.length ? stale.length + " balance" + (stale.length === 1 ? " was" : "s were") + " last updated before the month ended. Update them from your bank app so net worth is right." : "Every balance has been updated since the month ended.") + '</p><div class="mr-rows">' + balances.map(function(b){
+    body = balances.length ? '<p class="mr-lede">' + (stale.length ? stale.length + " balance" + (stale.length === 1 ? " was" : "s were") + " last updated before the month ended. Update them from your bank app so net worth is right." : "Every balance has been updated since the month ended.") + '</p><div class="mr-rows">' + reviewRows(balances,b=>b.stale,"Current balances",function(b){
       return '<div class="mr-row' + (b.stale ? " is-missing" : "") + '"><span>' + escapeAttr(b.name) + '<small>' + (b.date ? "updated " + escapeAttr(fmtDate(b.date, { year: true })) : "never updated") + '</small></span><b>' + (b.owed && b.balance > 0 ? "−" : "") + money(Math.abs(b.balance)) + '</b><small></small>' +
         (b.stale ? '<span></span>' : '<span class="mr-tick" aria-label="Current">✓</span>') + '</div>';
-    }).join("") + '</div>' + (stale.length ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Open Accounts</button><button class="btn btn-sm" data-review-balances>Update balances</button>' : '')
+    }) + '</div>' + (stale.length ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Open Accounts</button><button class="btn btn-sm" data-review-balances>Update balances</button>' : '')
       : '<p class="mr-lede">No account has a balance yet — give each one its balance on Accounts and it\'s checked here every month.</p><button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Open Accounts</button>';
     body += bankBalancesHtml(bank, ym, today);
   } else if(key === "plan"){
@@ -194,19 +206,20 @@ export function monthReviewHtml(ym, today){
     const checklist = outstanding.length ? '<div class="mr-bank"><h4>Still to review</h4><ul class="mr-bank-rows">' +
       outstanding.join("") + '</ul></div>' : '<p class="ledger-note">The checks for this month are up to date.</p>';
     const kept = "You kept " + money(saved) + (r.reserveRows.length ? " before set-asides" : "");
-    body = '<p class="mr-lede">' + (saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
+    body = checklist + '<p class="mr-lede">' + (saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>planned ' + money(r.incomePlanned) + '</small></div>' +
       '<div><span>Monthly spending</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
       '<div><span>' + (r.reserveRows.length ? 'Kept before set-asides' : 'Kept') + '</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +
       '<p class="ledger-note" style="margin:6px 0 0">From ' + r.transactions + ' transaction' + (r.transactions === 1 ? '' : 's') + ' logged in the month.' +
         (r.reserveRows.length ? ' After ' + money(r.reserveSpent) + ' in set-aside spending, you kept ' + money(saved - r.reserveSpent) + '.' : '') + '</p>' +
-      '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown</button>' + checklist;
+      '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown</button>';
   }
   var last = stepShown === STEPS_NOW.length - 1;
+  const next=STEPS_NOW.findIndex((step,i)=>i>stepShown && (statuses[i]==="todo" || step.key==="summary"));
   var foot = '<div class="mr-foot">' + (last ? guide +
     '<button type="button" class="btn ' + (r.done ? "btn-ghost" : "btn-primary") + '" data-mr-done="' + escapeAttr(ym) + '">' + (r.done ? "Reviewed ✓ — undo" : "Mark " + escapeAttr(r.label) + " reviewed") + '</button>'
     : '<button class="btn btn-ghost" data-mr-to="'+(STEPS_NOW.length-1)+'">Summary</button>'+
-      '<button class="btn btn-primary" data-mr-to="'+(stepShown+1)+'">'+(statuses[stepShown]==="todo"?"Skip for now":"Next")+'</button>') + '</div>';
+      '<button class="btn btn-primary" data-mr-to="'+next+'">'+(statuses[stepShown]==="todo"?"Skip for now":"Next")+'</button>') + '</div>';
   return head + progress + '<section class="mr-stepcard">' + (last ? '' : '<div class="mr-step-k">Step ' + (stepShown + 1) + ' of ' + STEPS_NOW.length + '</div>') +
     '<h3>' + STEPS_NOW[stepShown].title + '</h3>' + body + '</section>' + foot +
     '<button class="link-btn" data-review-all>Review inbox · all dates →</button>';

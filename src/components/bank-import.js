@@ -1,8 +1,9 @@
+import { applyImportItem, suggestedItem } from "../calc/eventreview.js";
 import { cardStatementSnapshot, cardStatementTotal, cardStatementsInMonth, validCardPeriod, setCardStatement, cardFundingAccounts, validStatementRepayment } from "../calc/cardstatement.js";
 import { genId as defaultId } from "../lib/ids.js";
 import { eventPaymentSchedule } from "../calc/liquidity.js";
 import { canReviewBankBalance, recordBankStatement, setBankStatement } from "../calc/monthreview.js";
-import { availableEventBudgets, eventBudget, fileProject } from "../calc/projects.js";
+import { availableEventBudgets, eventBudget, eventItem, fileProject } from "../calc/projects.js";
 import { cents, HOUSEHOLD, participants, recordRepayment, sharingSummary, suggestEventRepayment } from "../calc/eventsplits.js";
 // The bank-import review screen: drop a statement in, check what it worked out, confirm.
 //
@@ -341,6 +342,7 @@ function rebuildReview(parsed = bankImport.parsed, account = bankImport.account,
     const group = findGroup(prior.key), choice = groupLineValue(prior.choice);
     if(!group || !restoredChoice(group, choice, lines, targets)) continue;
     setBankImportGroupLine(group.key, choice);
+    if(prior.choice.itemId) chooseImportItem(group.key,prior.choice.itemId);
     if(catApplies(group)) setBankImportGroupCategory(group.key, prior.choice.category);
   }
   refreshPlannedPaymentMatches();
@@ -593,7 +595,7 @@ export function saveBankReviewDraft(fromInbox = false){
     propertyPayments:[...bankImport.propertyPayments],
     receiptSelections:[...bankImport.receiptSelections],
     assignments:groups.filter(g => g.source === "chosen").map(g => ({
-      key:g.key, value:groupLineValue(g.choice), category:g.choice.category || ""
+      key:g.key, value:groupLineValue(g.choice), itemId:g.choice.itemId, category:g.choice.category || ""
     })) };
   try { localStorage.setItem(BANK_DRAFT_KEY, JSON.stringify(draft)); }
   catch { return "This device couldn’t save the review. It’s still open."; }
@@ -694,6 +696,7 @@ export function resumeBankReviewDraft(id){
       continue;
     }
     setBankImportGroupLine(g.key, assignment.value);
+    if(assignment.itemId && !chooseImportItem(g.key,assignment.itemId)) changed++;
     if(catApplies(g)) setBankImportGroupCategory(g.key, categories.has(assignment.category) ? assignment.category : "");
   }
   const receiptReview = bankReceiptReview(), reserved = new Set();
@@ -820,6 +823,7 @@ export function setBankImportGroupLine(key, expenseId){
   const payment = expenseId?.startsWith(PAYMENT_PREFIX) ? bankImport.paymentMatches.get(key) : null;
   if(expenseId?.startsWith(PAYMENT_PREFIX) && payment?.value !== expenseId) return;
   if(isRepayment && !repaymentChoices(g).some(choice => choice.value === expenseId)) return;
+  delete g.choice.itemId;
   delete g.choice.project;
   delete g.choice.payment;
   delete g.choice.repayment;
@@ -1365,6 +1369,7 @@ function groupRowHtml(g, billMatches, receiptReview){
       '</details>' +
       newLineNoteHtml(g) +
       tripQuestionHtml(g) +
+      '<div data-item-slot>'+importItemHtml(g)+'</div>' +
       (!g.isCredit && receiptReview.rows.size ? g.rows.map(row => receiptSlotHtml(row, receiptReview)).join("") : "") +
       (g.isCredit ? "" : '<div data-bank-purchase-hints' + (billHint ? "" : " hidden") + '>' + billHint + '</div>') +
       bankPropertyPaymentsHtml(g) +
@@ -1381,6 +1386,44 @@ function categorySummaryHtml(category){
 // November 2026: a group on a trip's days asks — part of the trip? Yes (the default) keeps it on the trip's line and
 // counts it to the trip; No puts back where it would have gone. Answered by the line it ends on: still the trip's line
 // at Import is yes (commitBankImport).
+function groupEvent(g){
+  if(g.isCredit || g.isRefund || g.choice.payment || g.choice.repayment || g.choice.transferAccount) return null;
+  const id=g.choice.project || (g.tripId && g.choice.linkedExpenseId===g.tripLineId && g.tripId);
+  const event=id && eventBudget(state,id);
+  return event?.items?.length && !event.archived ? event : null;
+}
+
+function validItemChoice(g,id){
+  const event=groupEvent(g);
+  return event && (id==="__general" || eventItem(event,id));
+}
+
+export function chooseImportItem(key,id){
+  const g=findGroup(key);
+  if(!g || (id && !validItemChoice(g,id))) return false;
+  g.choice.itemId=id;
+  g.source="chosen";
+  return true;
+}
+
+function importItemHtml(g){
+  const event=groupEvent(g);
+  if(!event) return "";
+  const row=g.rows.length===1 && g.rows[0];
+  const hint=row && suggestedItem(state,event,{project:event.id,what:row.description,amount:row.amount,
+    date:row.date,account:g.choice.account || bankImport.account,reviewed:false});
+  const auto=event.autoItems===true;
+  const fallback=auto && hint?.days>=3 ? "Auto · "+hint.item.name :
+    auto && !row ? "Auto where eligible" : "Choose later";
+  return '<label class="field-label">'+(row?"Event item":"Event item for all "+g.rows.length+" payments")+
+    '<select class="field-control" data-bank-item="'+escapeAttr(g.key)+'"><option value="">'+escapeAttr(fallback)+'</option>'+
+    '<option value="__general"'+(g.choice.itemId==="__general"?' selected':'')+'>General spending</option>'+
+    event.items.map(item=>'<option value="'+escapeAttr(item.id)+'"'+(g.choice.itemId===item.id?' selected':'')+'>'+
+      escapeAttr(item.name)+(hint?.item===item?' · Suggested':'')+'</option>').join("")+'</select></label>'+
+    (hint && !g.choice.itemId && !(auto && hint.days>=3) ?
+      '<button type="button" class="btn btn-sm" data-use-item="'+escapeAttr(hint.item.id)+'">Use '+escapeAttr(hint.item.name)+' · past purchases</button>':'');
+}
+
 function tripQuestionHtml(g){
   if(!g.tripId || g.choice.repayment || g.choice.payment) return "";
   var yes = g.choice.linkedExpenseId === g.tripLineId;
@@ -1392,6 +1435,7 @@ function tripQuestionHtml(g){
 export function setBankImportGroupTrip(key, yes){
   var g = findGroup(key);
   if(!g || !g.tripId || g.choice.payment) return;
+  delete g.choice.itemId;
   if(yes){
     g.choice.linkedExpenseId = g.tripLineId; g.choice.category = ""; g.choice.newLine = null; g.choice.transferAccount = "";
   } else {
@@ -1754,6 +1798,8 @@ export function patchBankImportPanel(groupKey){
     else if(hintHtml) row.querySelector(".bank-import-assign")?.insertAdjacentHTML("afterbegin", hintHtml);
     const paymentHint = row.querySelector("[data-bank-payment-hint]");
     if(paymentHint) paymentHint.outerHTML = paymentHintHtml(g);
+    const slot=row.querySelector("[data-item-slot]");
+    if(slot) slot.innerHTML=importItemHtml(g);
     var tripQ = row.querySelector(".bank-import-trip");
     if(tripQ) tripQ.hidden = !!g.choice.payment;
     if(tripQ && !tripQ.hidden) tripQ.outerHTML = tripQuestionHtml(g);
@@ -1882,6 +1928,9 @@ export function commitBankImport(inboxSource){
   }
   const debits = otherDebitGroups();
   const groups = debits.concat(bankImport.creditGroups);
+  if(groups.some(g=>g.choice.itemId && !validItemChoice(g,g.choice.itemId))){
+    return {saved:false,problem:"An event item changed. Choose the item again before importing."};
+  }
   // Check every group before writing anything. Multiple groups may be assigned
   // to the same balance and their combined amount must still fit.
   const paymentChoices = plannedPaymentMatches();
@@ -1909,6 +1958,7 @@ export function commitBankImport(inboxSource){
     });
     watchingBankSaves = true;
   }
+  let autoAssigned=0;
   var created = [];
   const inbox = state.receiptInbox;
   const receiptMoves = [];
@@ -1924,6 +1974,7 @@ export function commitBankImport(inboxSource){
   const statementCard = cardImportAccount();
   function storeTransaction(t, row){
     if(statementCard) setRowAccount(t, "account", statementCard.id);
+    if(applyImportItem(state,t)) autoAssigned++;
     state.transactions.push(t);
     created.push(t.id);
     fileSelectedReceipt(row, t);
@@ -2026,6 +2077,8 @@ export function commitBankImport(inboxSource){
         t.eventItemId = paymentChoices.get(g.key).itemId;
         t.account = stAcct || t.account;
       }
+      if(g.choice.itemId==="__general") t.eventGeneral=true;
+      else if(g.choice.itemId) t.eventItemId=g.choice.itemId;
       storeTransaction(t, row);
     });
     // Confirming the import is confirming the suggestion, so a group the user never touched still
@@ -2101,7 +2154,7 @@ export function commitBankImport(inboxSource){
   });
   var saved = bankSaveRevision !== saveRevision;
   bankImport.saveFailed = saved ? null : { inboxSource:!!inboxSource, revision:saveRevision, receipts:receiptMoves.length };
-  return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet, statementReview, cardStatementReview,
+  return { saved: saved, loanSet: loanSet, loanCharges: loanSet ? loanSet.ids.length : 0, ids: created, autoAssigned, learned: learned, groups: bankImport.groups.length, transferIds: transferIds, repaymentCount: repayments.reduce((n, row) => n + row.g.rows.length, 0), skippedCredits, balanceSet: balanceSet, statementReview, cardStatementReview,
            lineIds: createdLineIds, linesCreated: createdLineIds.length, receivedIds: receivedIds, reconciled: reconciled, accountIds: accountIds, propertyUndos,
            receiptMoves:saved ? receiptMoves : [], refunds: refundGroups.reduce(function(n, g){ return n + g.rows.length; }, 0) };
 }

@@ -10875,8 +10875,17 @@ const JOURNEYS = {
     await event.locator('[data-payments]').click();
     await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
     const allocation=page.locator("dialog.manage-sheet");
-    await allocation.getByLabel("General spending",{exact:true}).fill("460");
+    const move=allocation.getByRole("button",{name:"Moving and delivery"});
+    await move.click();
+    check(await move.getAttribute("aria-pressed")==="true" && !await allocation.locator("input:visible").count(),"single allocation needs no typing");
+    await allocation.getByText("Save allocation").click();
+    check(await stored(page,'state.transactions.find(t=>t.id==="demo-home-payment-3").eventItemId'),"destination missing");
+    await page.locator(".toast-undo-btn").last().click();
+    await event.locator('[data-payments]').click();
+    await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
+    await allocation.getByText("Split payment").click();
     await allocation.getByLabel("Moving and delivery").fill("490");
+    check(await allocation.getByLabel("General spending",{exact:true}).inputValue()==="460","automatic remainder incorrect");
     await allocation.getByText("Review allocation").click();
     check(await allocation.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"allocation overflows");
     await allocation.getByText("Confirm allocation").click();

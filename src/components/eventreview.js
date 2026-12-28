@@ -52,16 +52,21 @@ function editPayment(event,t){
   const rest=event.items.filter(i=>!related.includes(i));
   const items=[...related,...rest,{id:"",name:"General spending"}];
   const total = Math.round(t.amount*100);
+  const generalIndex=items.length-1;
+  const current=items.findIndex(item=>item.id===t.eventItemId);
+  let destination=current<0?generalIndex:current;
+  let split=false;
   const d = panel("Allocate payment",'<form><p class="manage-total"><strong>'+money(t.amount)+'</strong>'+esc(t.what || "Purchase")+' · '+esc(fmtDate(t.date))+'</p>'+
     (matches.length?'<h3 class="manage-warning">Possible duplicates</h3><p>Select only payments already included in this charge. You’ll review the change before saving.</p>':'')+
     matches.map((r,i)=>'<label class="manage-match"><input type="checkbox" data-match="'+i+'" '+(!canAllocate(state,r)||r.receipts?.length?'disabled':'')+
       '><span>'+name(event,r)+'</span><strong>'+money(r.amount)+'</strong></label>').join("")+
-    '<h3>Allocate to items</h3>'+
-    items.map((item,i)=>(i===related.length && related.length && rest.length ? '<details><summary>More items · '+rest.length+'</summary>' : '')+
-      (i===items.length-1 && related.length && rest.length ? '</details>' : '')+
-      '<label class="manage-row"><span>'+esc(item.name)+'</span><input class="field-control" data-part="'+i+'" type="number" min="0" step=".01" inputmode="decimal" placeholder="0.00" value="'+
-      ((t.eventItemId||"")===item.id ? Number(t.amount) : "")+'"></label>').join("")+
-    '<label>New item for general spending (optional)<input class="field-control" maxlength="70" name="extra" placeholder="e.g. Delivery"></label>'+
+    '<h3>Where should this go?</h3>'+
+    '<div class="allocation-mode"><button type="button" data-single>One item</button><button type="button" data-split>Split payment</button></div>'+
+    '<div data-choices>'+items.map((item,i)=>'<button type="button" class="manage-row" data-choice="'+i+'"><span>'+esc(item.name)+'</span></button>').join("")+
+    '<button type="button" class="manage-row" data-choice="'+items.length+'">＋ New item</button></div>'+
+    '<div data-amounts hidden><p data-hint></p>'+
+    items.map((item,i)=>'<label class="manage-row"><span>'+esc(item.name)+'</span><input class="field-control" data-part="'+i+'" type="number" min="0" step=".01" inputmode="decimal" placeholder="0.00"></label>').join("")+'</div>'+
+    '<div data-create hidden><label><span data-new-label>New item name</span><input class="field-control" maxlength="70" name="extra" placeholder="e.g. Delivery"></label></div>'+
     '<footer><output aria-live="polite"></output><button class="btn btn-primary">Review allocation</button></footer></form>');
   const form = d.querySelector("form");
   if(matches.length){
@@ -80,21 +85,69 @@ function editPayment(event,t){
   const inputs = [...form.querySelectorAll("[data-part]")];
   const parts = ()=>inputs.map((input,i)=>({id:items[i].id,cents:Math.round(input.valueAsNumber*100)})).filter(p=>p.cents);
   const selected = ()=>[...form.querySelectorAll(":checked")].map(el=>matches[Number(el.dataset.match)]);
+  const single=form.querySelector("[data-single]");
+  const multiple=form.querySelector("[data-split]");
+  const choices=form.querySelector("[data-choices]");
+  const amounts=form.querySelector("[data-amounts]");
+  const create=form.querySelector("[data-create]");
+  const extraInput=form.elements.extra;
+  const base=()=>Math.min(destination,generalIndex);
   let ready = false;
+  function display(){
+    const replacing=selected().length>0;
+    single.disabled=replacing;
+    single.setAttribute("aria-pressed",String(!split));
+    multiple.setAttribute("aria-pressed",String(split));
+    choices.hidden=split;
+    amounts.hidden=!split;
+    create.hidden=!split && destination!==items.length;
+    create.querySelector("span").textContent=split?"New item for general spending (optional)":"New item name";
+    extraInput.required=!create.hidden && !split;
+    choices.querySelectorAll("button").forEach((b,i)=>b.setAttribute("aria-pressed",String(i===destination)));
+    inputs.forEach((input,i)=>{
+      input.readOnly=split && !replacing && i===base();
+      if(!replacing) input.value=i===base()?String(total/100):"";
+    });
+    if(split){
+      const label=inputs[base()].closest("label");
+      amounts.querySelector("[data-hint]").textContent=replacing?"Check the amounts before replacing payments.":"Enter amounts for other items. The rest goes to "+items[base()].name+".";
+      if(!replacing) amounts.querySelector("[data-hint]").after(label);
+    }
+    update();
+  }
+  choices.onclick=e=>{
+    const button=e.target.closest("[data-choice]");
+    if(!button) return;
+    destination=Number(button.dataset.choice);
+    if(destination!==items.length) extraInput.value="";
+    display();
+    if(!create.hidden) extraInput.focus();
+  };
+  single.onclick=()=>{if(split){split=false;display();}};
+  multiple.onclick=()=>{if(!split){split=true;display();}};
   function update(){
     ready=false;
+    if(split && !selected().length){
+      const remainder=inputs.reduce((sum,input,i)=>i===base()?sum:sum-Math.round((input.valueAsNumber||0)*100),total);
+      inputs[base()].value=String(Math.max(0,remainder)/100);
+    }
     const left = total-parts().reduce((s,p)=>s+p.cents,0);
     form.querySelector("output").textContent = left ? money(Math.abs(left)/100)+(left>0?" left":" over") : "Fully allocated";
     const b=form.querySelector("footer button");
     b.disabled=!!left;
-    b.textContent="Review allocation";
+    if(!split) form.querySelector("output").textContent="";
+    b.textContent=split?"Review allocation":"Save allocation";
   }
   form.oninput=e=>{
     if(e.target.matches("[data-match]") && !selected().length){
-      inputs.forEach(el=>{el.value=el.defaultValue;});
+      split=false;
+      display();
     }else if(e.target.matches("[data-match]")){
+      split=true;
+      display();
       const sums=items.map(item=>selected().filter(r=>r.eventItemId===item.id).reduce((s,r)=>s+Math.round(r.amount*100),0));
       const left=total-sums.reduce((a,b)=>a+b,0);
+      if(left<0) inputs.forEach(el=>{el.value="";});
       if(left>=0){
         sums[sums.length-1]=left;
         inputs.forEach((el,i)=>{el.value=sums[i]?String(sums[i]/100):"";});
@@ -102,19 +155,19 @@ function editPayment(event,t){
     }
     update();
   };
-  update();
+  display();
   form.onsubmit=e=>{
     e.preventDefault();
     const out=form.querySelector("output");
     if(!state.transactions.includes(t) || before!==snapshot()){ out.textContent="Records changed. Reopen this payment."; return; }
     const remove=selected();
-    const extra=form.elements.extra.value.trim();
+    const extra=create.hidden?"":extraInput.value.trim();
     const general=parts().find(p=>!p.id);
     if(extra && !general){ out.textContent="Enter the new item amount under General spending."; return; }
     if(extra && event.items.some(i=>i.name.toLowerCase()===extra.toLowerCase())){out.textContent="This item exists. Use the row above.";return;}
     const rows=allocatePayment(state,event,t,parts(),remove);
     if(!rows){ out.textContent="Allocate each replaced amount to its original item, or leave it unchecked."; return; }
-    if(!ready){
+    if(split && !ready){
       out.textContent=remove.length ? "Remove "+remove.length+" manual payment(s) and reduce spending by "+money(remove.reduce((s,r)=>s+Number(r.amount),0))+"?" : "Total spending stays the same.";
       form.querySelector("footer button").textContent="Confirm allocation";
       ready=true;

@@ -1,3 +1,5 @@
+import { canAllocate } from "../calc/eventreview.js";
+import { openAllocation } from "./eventreview.js";
 import { eventItemOptions } from "./eventitems.js";
 import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransaction } from "../calc/projects.js";
 // ---------------- Spending, wired (v3.206.1, item 237) ----------------
@@ -236,7 +238,14 @@ function onCashflowListClick(e){
       if(eventId && !eventBudget(state, eventId)){ showToast("Choose an event budget that still exists"); return; }
       if(eventId && lineSel !== "__keep"){ showToast("Set Line to keep when assigning an event budget"); return; }
       changes.eventId = eventId;
-      const eligible = idxs.filter(i => canFileEvent(state, state.transactions[i], eventId));
+      const itemId=document.querySelector('#transactionsTable [data-cf-bulk="item"]')?.value;
+      if(itemId){
+        const event=eventBudget(state,eventId);
+        if(event?.archived || !eventItem(event,itemId)){ showToast("Choose an available event item"); return; }
+        changes.eventItemId=itemId;
+      }
+      const eligible = idxs.filter(i => canFileEvent(state, state.transactions[i], eventId) &&
+        (!itemId || (state.transactions[i].amount>0 && canAllocate(state,state.transactions[i]))));
       skipped = idxs.length - eligible.length;
       idxs = eligible;
     }
@@ -244,12 +253,12 @@ function onCashflowListClick(e){
     if(acctSel !== "__keep") changes.account = acctSel;
     if(classSel !== "__keep") changes.classification = classSel;
     if(!Object.keys(changes).length){ showToast("Choose a line, event budget, account or classification to set"); return; }
-    if(!idxs.length){ showToast(skipped ? "These transactions belong to a property or a shared split" : "Select transactions to update"); return; }
+    if(!idxs.length){ showToast(skipped ? "No eligible purchases selected" : "Select transactions to update"); return; }
     var before = idxs.map(function(i){ return { row: state.transactions[i], values: { ...state.transactions[i] } }; });
     var n = bulkEditTransactions(idxs, changes);
     txSelect.picked = {};
     afterTransactionsChange();
-    showUndoToast("Updated " + n + " transaction" + (n === 1 ? "" : "s") + (skipped ? " · " + skipped + " with property or split links skipped" : ""), function(){
+    showUndoToast("Updated " + n + " transaction" + (n === 1 ? "" : "s") + (skipped ? " · " + skipped + " ineligible skipped" : ""), function(){
       before.forEach(function(x){ const i = state.transactions.indexOf(x.row); if(i !== -1) state.transactions[i] = x.values; });
       afterTransactionsChange();
     });
@@ -438,6 +447,17 @@ export function wireSpending(){
   // rebuilds the control itself on every change.
   // v3.144.0: the transfer form's word about a card repayment's From, as the accounts are picked.
   document.getElementById("transactionsTable").addEventListener("change", function(e){
+    if(e.target.matches('[data-cf-bulk="event"]')){
+      const event=eventBudget(state,e.target.value);
+      const bar=e.target.closest(".cf-bulk");
+      bar.querySelector("[data-bulk-item-field]")?.remove();
+      if(event?.items?.length && !event.archived){
+        e.target.closest("label").insertAdjacentHTML("afterend",
+          '<label class="cf-filter" data-bulk-item-field><span id="cfBulkItemLabel">Event item</span><select class="field-control" aria-labelledby="cfBulkItemLabel" data-cf-bulk="item">'+
+          eventItemOptions(event,null,"Keep if already in this event")+'</select></label>');
+      }
+      return;
+    }
     var k = e.target.getAttribute && e.target.getAttribute("data-tf");
     if(k !== "from" && k !== "to") return;
     var q = function(x){ var el = document.querySelector('#transactionsTable [data-tf="' + x + '"]'); return el ? el.value : ""; };
@@ -491,8 +511,11 @@ export function wireSpending(){
     var phone = window.matchMedia("(max-width: 880px)"), sw = null, shown = null, TRAY = 216;
     function trayHtml(idx, disclosure = false){
       var t = state.transactions[idx] || {};
+      const event=eventBudget(state,t.project||t.trip);
+      const assign=event?.items?.length && !event.archived && t.amount>0 && canAllocate(state,t);
       return (disclosure ? '<div class="tx-action-list">' : '<div class="row-swipe-tray" inert>') +
         '<button type="button" class="btn btn-sm" data-swipe-edit>Edit</button>' +
+        (assign ? '<button type="button" class="btn btn-sm" data-swipe-item>Item</button>' : '') +
         (t.splitGroup ? '<button type="button" class="btn btn-sm" data-tx-unsplit="' + escapeAttr(t.splitGroup) + '">Merge</button>'
           : '<button type="button" class="btn btn-sm" data-tx-split="' + idx + '">Split</button>') +
         '<button type="button" class="btn btn-sm btn-danger" data-tx-del="' + idx + '">Delete</button></div>';
@@ -552,6 +575,12 @@ export function wireSpending(){
         return;
       }
       if(!shown) return;
+      if(e.target.closest("[data-swipe-item]")){
+        const payment=state.transactions[Number(shown.dataset.index)];
+        putAway();
+        if(payment) openAllocation(payment);
+        return;
+      }
       var edit = e.target.closest("[data-swipe-edit]");
       if(edit){
         const row = shown;
@@ -712,6 +741,7 @@ export function wireSpending(){
       if(eventItem(eventBudget(state, t.project || t.trip), e.target.value)) t.eventItemId = e.target.value;
       else delete t.eventItemId;
       delete t.eventGeneral;
+      delete t.autoEventItem;
       setTimeout(function(){ commit(["transactions"]); }, 0);
       return;
     }

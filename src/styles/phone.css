@@ -99,6 +99,7 @@
   .m-row.tx-row.swiped:not(.open) > .m-row-summary{ transform:translateX(-216px); }
   .row-swipe-tray{ position:absolute; top:0; right:0; bottom:0; display:flex; }
   .row-swipe-tray .btn{ width:72px; height:100%; border-radius:0; border:0; border-left:1px solid var(--border); background: var(--paper-sunken); }
+  .row-swipe-tray:has([data-swipe-item]) .btn{ width:54px; min-width:0; padding-inline:0; }
   .row-swipe-tray .btn-danger{ background: var(--bad-wash); }
   /* The page itself takes the pull, not the browser's own pull-to-reload. */
   html, body{ overscroll-behavior-y:contain; }

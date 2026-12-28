@@ -1,6 +1,6 @@
 import { state, saveBatch, genId } from "../state.js";
 import { eventBudget, eventItem } from "../calc/projects.js";
-import { allocatePayment, pairKey, eventPayments, canAllocate, overlaps } from "../calc/eventreview.js";
+import { suggestedItem, allocatePayment, pairKey, eventPayments, canAllocate, overlaps } from "../calc/eventreview.js";
 import { escapeAttr as esc } from "../lib/html.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
 import { panel } from "./manage.js";
@@ -24,15 +24,26 @@ export function openPayments(id){
     const enabled=canAllocate(state,t);
     const warning=enabled && overlaps(state,event,t).length;
     const order=warning ? 0 : enabled && !t.eventGeneral && !eventItem(event,t.eventItemId) ? 1 : 2;
+    const hint=order===1 && suggestedItem(state,event,t);
+    const detail=hint?"Suggested · "+esc(hint.item.name):name(event,t)+(t.autoEventItem?" · Auto-assigned":"");
     groups[order].push('<button class="manage-row" data-payment="'+i+'" '+(enabled?'':'disabled')+'><b>'+esc(t.what || "Purchase")+
-      '</b><strong>'+money(t.amount)+'</strong><small>'+esc(fmtDate(t.date))+' · '+name(event,t)+
+      '</b><strong>'+money(t.amount)+'</strong><small>'+esc(fmtDate(t.date))+' · '+detail+
       (enabled?'':' · Manage in Transactions')+'</small></button>');
   });
   const pending=groups[0].length+groups[1].length;
   const d=panel("Review payments",'<p>'+esc(event.name)+' · Already included in spending</p>'+
     (groups[0].length?'<h3 class="manage-warning">Possible duplicates</h3>'+groups[0].join(""):"")+
     (groups[1].length?'<h3>Choose an item or keep as general</h3>'+groups[1].join(""):"")+
-    (groups[2].length?'<details '+(pending?'':'open')+'><summary>Other payments · '+groups[2].length+'</summary>'+groups[2].join("")+'</details>':''));
+    (groups[2].length?'<details '+(pending?'':'open')+'><summary>Other payments · '+groups[2].length+'</summary>'+groups[2].join("")+'</details>':'')+
+    '<label class="manage-match"><input type="checkbox" data-auto-items '+(event.autoItems===true?'checked':'')+'><span>Auto-assign future imports<small>Only for this event, after the same merchant goes to one item on three different days.</small></span></label>');
+  d.querySelector("[data-auto-items]").onchange=e=>{
+    if(eventBudget(state,id)!==event || event.archived){ d.close(); return; }
+    const enabled=e.target.checked;
+    saveBatch([event.lineId?"trips":"projects"],enabled?"Auto-assignment on":"Auto-assignment off",()=>{
+      event.autoItems=enabled;
+    });
+    d.close();
+  };
   d.onclick = e=>{
     const b=e.target.closest("[data-payment]");
     if(b){ d.close(); editPayment(event,rows[Number(b.dataset.payment)]); }
@@ -48,18 +59,20 @@ function editPayment(event,t){
   const snapshot = ()=>JSON.stringify([eventBudget(state,event.id),state.transactions,state.eventSharing]);
   const before = snapshot();
   const matches = overlaps(state,event,t);
-  const related=event.items.filter(i=>i.id===t.eventItemId || matches.some(r=>r.eventItemId===i.id));
+  const hint=suggestedItem(state,event,t);
+  const related=event.items.filter(i=>i===hint?.item || i.id===t.eventItemId || matches.some(r=>r.eventItemId===i.id));
   const rest=event.items.filter(i=>!related.includes(i));
   const items=[...related,...rest,{id:"",name:"General spending"}];
   const total = Math.round(t.amount*100);
   const generalIndex=items.length-1;
   const current=items.findIndex(item=>item.id===t.eventItemId);
-  let destination=current<0?generalIndex:current;
+  let destination=hint?items.indexOf(hint.item):current<0?generalIndex:current;
   let split=false;
   const d = panel("Allocate payment",'<form><p class="manage-total"><strong>'+money(t.amount)+'</strong>'+esc(t.what || "Purchase")+' · '+esc(fmtDate(t.date))+'</p>'+
     (matches.length?'<h3 class="manage-warning">Possible duplicates</h3><p>Select only payments already included in this charge. You’ll review the change before saving.</p>':'')+
     matches.map((r,i)=>'<label class="manage-match"><input type="checkbox" data-match="'+i+'" '+(!canAllocate(state,r)||r.receipts?.length?'disabled':'')+
-      '><span>'+name(event,r)+'</span><strong>'+money(r.amount)+'</strong></label>').join("")+
+      '><span>'+name(event,r)+'<small>'+esc(fmtDate(r.date))+'</small></span><strong>'+money(r.amount)+'</strong></label>').join("")+
+    (hint?'<p>Suggested <strong>'+esc(hint.item.name)+'</strong> from past payments to this merchant.</p>':'')+
     '<h3>Where should this go?</h3>'+
     '<div class="allocation-mode"><button type="button" data-single>One item</button><button type="button" data-split>Split payment</button></div>'+
     '<div data-choices>'+items.map((item,i)=>'<button type="button" class="manage-row" data-choice="'+i+'"><span>'+esc(item.name)+'</span></button>').join("")+

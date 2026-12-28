@@ -10448,9 +10448,11 @@ const JOURNEYS = {
     await bulk.getByRole("button",{name:"Select all shown",exact:true}).click();
     await bulk.getByText("3 selected",{exact:true}).waitFor();
     await bulk.getByLabel("Event budget",{exact:true}).selectOption("home-setup");
+    await bulk.getByLabel("Event item",{exact:true}).selectOption("sofa");
     await audit(bulk);
     await bulk.getByRole("button",{name:"Apply",exact:true}).click();
     const filed = await stored(page,'state.transactions.filter(tx=>tx.id.startsWith("bulk-")).map(tx=>[tx.id,tx.project,tx.forProperty])');
+    check(await stored(page,'state.transactions.filter(tx=>tx.eventItemId==="sofa" && tx.project==="home-setup").length===2'),"bulk item assignment failed");
     check(filed.filter(row=>row[1]==="home-setup").length===2 && !filed.find(row=>row[0]==="bulk-property")[1],
       "unexpected bulk event assignments: "+JSON.stringify(filed)+" · "+await page.locator("#toastWrap").innerText());
     await page.locator("#toastWrap").getByRole("button",{name:"Undo",exact:true}).click();
@@ -10463,6 +10465,8 @@ const JOURNEYS = {
     const review = page.locator("#bankImportPanel");
     const sofa = review.locator(".bank-import-group").filter({hasText:/Example sofa/i});
     await sofa.getByLabel("Goes to").selectOption("project:home-setup");
+    await sofa.locator("[data-bank-item]").selectOption("sofa");
+    check(await sofa.locator("[data-bank-item]").inputValue()==="sofa","statement item choice lost");
     await review.getByRole("button",{name:"Save review for later",exact:true}).click();
     await page.getByRole("button",{name:"Resume review",exact:true}).waitFor();
     await page.evaluate(async () => {
@@ -10481,10 +10485,15 @@ const JOURNEYS = {
     await audit(review);
     await review.getByRole("button",{name:"Import 1 transaction",exact:true}).click();
     check(!await page.evaluate(()=>localStorage.getItem("wealthPlanner.bankReviewDraft")),"successful import left a saved review");
-    check(await stored(page,'state.transactions.some(tx=>tx.project==="home-setup" && tx.amount===680)'),"resumed statement did not preserve its destination");
+    check(await stored(page,'state.transactions.some(tx=>tx.project==="home-setup" && tx.amount===680 && tx.eventItemId==="sofa")'),"resumed statement did not preserve its destination");
 
     await go(page,"expenses","data-expenses-sub","trips");
     const event = page.locator('[data-event-id="home-setup"]');
+    await event.locator("[data-payments]").click();
+    const auto=page.locator("dialog [data-auto-items]");
+    check(!await auto.isChecked(),"automatic filing must start off");
+    await auto.click();
+    check(await stored(page,'state.projects.find(p=>p.id==="home-setup").autoItems')===true,"opt-in missing");
     await event.getByRole("button",{name:"Edit Sofa",exact:true}).click();
     const itemForm = event.locator("[data-event-item-form]");
     const funding = itemForm.getByLabel("Pay from",{exact:true});
@@ -10527,15 +10536,37 @@ const JOURNEYS = {
     await payment.click();
     await event.waitFor({ state:"visible" });
     await event.getByRole("button",{name:"Log payment for Sofa",exact:true}).click();
-    await page.locator("#quickLogAmount").fill("1500");
+    await page.locator("#quickLogAmount").fill("820");
     await page.locator("[data-qlog-submit]").click();
-    const posted = 'state.transactions.find(tx=>tx.project==="home-setup" && tx.eventItemId==="sofa")';
+    const posted = 'state.transactions.find(tx=>tx.project==="home-setup" && tx.eventItemId==="sofa" && tx.accountId==='+JSON.stringify(accountId)+')';
     await waited(page, id => JSON.parse(localStorage.getItem("wealthPlanner.v1")).transactions.some(tx=>
       tx.project==="home-setup" && tx.eventItemId==="sofa" && tx.accountId===id), "the recorded item and funding account", accountId);
-    check(await stored(page,posted + ".amount")===1500,"the recorded amount is different");
+    check(await stored(page,posted + ".amount")===820,"the recorded amount is different");
+    check(await stored(page,'state.transactions.filter(t=>t.project==="home-setup" && t.eventItemId==="sofa").reduce((total,t)=>total+t.amount,0)')===1500,"import and final payment did not cover the plan");
     await page.evaluate(async id => (await import("/src/components/searchwiring.js")).openDetail("account", id), accountId);
     await page.locator("#acctForecastChart").waitFor();
     check(!await payment.count(),"a recorded event payment remained in the daily forecast");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      const event=state.projects.find(p=>p.id==="home-setup");
+      event.items.push({id:"tolls",name:"Tolls",budget:100});
+      for(const day of [1,2,3]){
+        state.transactions.push({id:"road-"+day,project:event.id,what:"Sample toll road",amount:8,
+          date:"2026-11-0"+day,eventItemId:"tolls"});
+      }
+      commit(["projects","transactions"]);
+    });
+    await go(page,"expenses","data-expenses-sub","spending");
+    if(!await bank.evaluate(el=>el.open)) await bank.locator("summary").first().click();
+    await page.setInputFiles("#bankImportFile",{name:"Sample toll.csv",mimeType:"text/csv",
+      buffer:Buffer.from("Date,Description,Debit,Credit\n2026-11-09,Sample toll road,10,\n")});
+    const toll=review.locator(".bank-import-group").filter({hasText:/Sample toll road/i});
+    await toll.getByLabel("Goes to").selectOption("project:home-setup");
+    check(await toll.locator("[data-bank-item] option:checked").textContent()==="Auto · Tolls","missing import preview");
+    await review.getByRole("button",{name:"Import 1 transaction",exact:true}).click();
+    check(await stored(page,'state.transactions.some(t=>t.autoEventItem && t.eventItemId==="tolls" && t.amount===10)'),"missing automatic allocation");
+    await page.locator("#toastWrap .toast").filter({hasText:"1 auto-assigned"}).getByRole("button",{name:"Undo",exact:true}).click();
+    check(!await stored(page,'state.transactions.some(t=>t.autoEventItem && t.eventItemId==="tolls")'),"undo left automatic allocation");
   },
   async monthlyreconciliation(page){
     await page.clock.setFixedTime(new Date("2026-12-04T10:00:00"));

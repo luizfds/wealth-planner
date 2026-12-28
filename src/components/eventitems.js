@@ -41,6 +41,12 @@ export function eventItemOptions(event, selectedId){
 
 const storeName = value => typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 
+function inferredStore(event,item){
+  const matches=state.transactions.filter(t=>(t.project||t.trip)===event.id && t.eventItemId===item.id && t.amount>0);
+  const name=storeName(matches[0]?.what);
+  return name && matches.every(t=>storeName(t.what)===name) && item.name?.toLowerCase().startsWith(name.toLowerCase()+" - ") ? name : "";
+}
+
 function vendorGroups(rows){
   const groups = new Map();
   for(const row of rows){
@@ -52,6 +58,7 @@ function vendorGroups(rows){
 }
 
 function rowsHtml(rows, event, accounts, today, covered){
+  rows=rows.map(row=>row.item.store ? row : {...row,item:{...row.item,store:inferredStore(event,row.item)}});
   const grouped = rows.some(row => storeName(row.item.store));
   return vendorGroups(rows).map(group => {
     const heading = grouped ? '<div class="event-store"><h5>' + escapeAttr(group.name || "Store not set") + '</h5><span>' +
@@ -64,7 +71,7 @@ function rowsHtml(rows, event, accounts, today, covered){
       const schedule = [when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
       const id = escapeAttr(item.id);
       return '<li class="event-item-row" data-event-item-row="' + id + '"><div class="event-item-line"><div class="event-item-description"><b>' +
-        escapeAttr(item.name || "Unnamed item") + '</b>' +
+        escapeAttr((group.name && item.name?.toLowerCase().startsWith(group.name.toLowerCase()+" - ") ? item.name.slice(group.name.length+3) : item.name) || "Unnamed item") + '</b>' +
         (remaining ? '<small>' + (paid ? money(paid) + ' logged · ' : '') + money(estimate) + ' estimated</small>' : '') +
         (schedule ? '<small' + (due && due < today ? ' class="event-payment-late"' : '') + '>' + escapeAttr(schedule) + '</small>' : '') +
         '</div><div class="event-item-value"><b>' + money(covered ? paid : remaining) + '</b><small>' +
@@ -192,7 +199,7 @@ export function wireEventItems(body){
     form.reset();
     form.elements.name.setCustomValidity("");
     form.elements.name.value = item?.name || "";
-    form.elements.store.value = storeName(item?.store);
+    form.elements.store.value = storeName(item?.store) || (item ? inferredStore(event,item) : "");
     form.elements.budget.value = item?.budget ?? "";
     if(form.elements.paymentDate) form.elements.paymentDate.value = item?.paymentDate || "";
     if(form.elements.paymentAccountId){

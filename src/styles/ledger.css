@@ -2768,3 +2768,15 @@
   background: inherit;
 }
 .manage-sheet form { background: inherit; }
+.m-takehome > [data-deposit] {
+  grid-column: 1 / -1;
+  justify-self: start;
+  white-space: normal;
+  margin-block: .4rem;
+}
+.manage-sheet label:not(.manage-row) { display: block; padding: .65rem 0; }
+.manage-sheet [data-match] { width: 1.2rem; height: 1.2rem; vertical-align: middle; }
+.manage-sheet .manage-row:disabled { opacity: .7; }
+.manage-sheet .manage-row:focus-visible { outline: 2px solid var(--brass); }
+.manage-sheet output { font-weight: 600; }
+.manage-sheet footer { border-top: 1px solid var(--border); }

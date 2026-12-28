@@ -11,10 +11,16 @@ export function eventPayments(st,event){
 // Evidence only. A repeated merchant can equally be two genuine purchases.
 export function overlaps(st,event,t){
   if(!bank(t) || t.splitGroup || !shop(t)) return [];
-  return eventPayments(st,event).filter(p => !bank(p) && !p.splitGroup && p.date === t.date &&
+  const sameDay=eventPayments(st,event).filter(p => !bank(p) && !p.splitGroup && p.date === t.date &&
     (!p.account || !t.account || p.account === t.account) && p.amount <= t.amount && shop(p).length >= 4 &&
-    (" "+shop(t)+" ").includes(" "+shop(p)+" ") && p.eventItemId &&
-    (t.eventItemId === p.eventItemId || Math.abs(t.amount-p.amount) <= t.amount*.15));
+    (" "+shop(t)+" ").includes(" "+shop(p)+" ") && p.eventItemId);
+  const candidates=sameDay.filter(p=>t.eventItemId===p.eventItemId || cents(p.amount)>=cents(t.amount)*.85 ||
+    sameDay.some(q=>p!==q && cents(q.amount)+cents(p.amount)<=cents(t.amount) && cents(q.amount)+cents(p.amount)>=cents(t.amount)*.95));
+  return candidates.filter(p=>!t.separatePayments?.includes(pairKey(t,p)));
+}
+
+export function pairKey(t,p){
+  return JSON.stringify([t.id,t.date,t.amount,t.eventItemId,p.id,p.amount,p.eventItemId]);
 }
 
 export function canAllocate(st,t){

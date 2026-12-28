@@ -1,3 +1,8 @@
+import { openQuickLogSheet } from "./cashflowwiring.js";
+import { recordReply } from "../calc/kitrecords.js";
+import { openBalances } from "./balancesheet.js";
+import { openPayments } from "./eventreview.js";
+import { showDuplicates } from "./duplicates.js";
 import { moneyDecisionReply, openMoneyDecision } from "./moneydecisions.js";
 import { mountSplitPurchase, openScheduledPurchase, splitPurchaseReply } from "./splitpurchase.js";
 import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
@@ -23,7 +28,7 @@ import { openGoalScenario } from "./savegoals.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { monthlyGoalScenario } from "../calc/cashdecision.js";
 
-const SOURCE_LABELS = { moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
+const SOURCE_LABELS = { duplicates:"Review possible duplicates", balances:"Update balances", eventLog:"Log event purchase", eventPayments:"Review payments", trips:"Open event budgets", payDraft:"Prepare pay change", moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -61,7 +66,30 @@ const limitLabel = {
   maxComputeInvocationsPerWorkgroup:"Invocations per workgroup"
 };
 
-function openSource(source){
+async function openSource(source){
+  if(source.kind==="balances") return openBalances();
+  if(source.kind==="duplicates") return showDuplicates();
+  if(source.kind==="eventLog" && [...state.projects,...state.trips].some(e=>e.id===source.id && !e.archived)) return openQuickLogSheet(source.id);
+  if(source.kind==="eventPayments") return openPayments(source.id);
+  if(source.kind==="payDraft"){
+    if(!await showPage("expenses")) return;
+    await showExpensesSubpage("income",{replace:true});
+    const index=state.income.findIndex(r=>r.id===source.id && r.person===source.person && r.freq===source.freq);
+    const selector='[data-section="income"][data-index="'+index+'"]';
+    const row=document.querySelector(selector);
+    if(!row) return;
+    for(let node=row.parentElement;node;node=node.parentElement) if(node.tagName==="DETAILS") node.open=true;
+    if(!row.classList.contains("open")) row.querySelector("[data-row-toggle]")?.click();
+    const field=document.querySelector(selector+" .pay-change-amount");
+    if(field){
+      field.value=String(source.amount);
+      field.focus();
+      field.scrollIntoView({block:"center"});
+      const date=document.querySelector(selector+" .pay-change-date");
+      if(date) date.value="";
+    }
+    return;
+  }
   if(source.kind === "moneyDecision") return openMoneyDecision(source);
   if(source.kind === "cashAccount") return openDetail("account",source.id);
   if(source.kind === "goalScenario") return openGoalScenario(source.id, source.additional);
@@ -274,7 +302,7 @@ export function openMoneyQuestions(opener, context = {}){
     const today = localDateStr();
     const opts = { household:state, lines:budgetLineItems(scenario), categories:state.categories || [], incomeLabels:incomeTargets,
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
-    const conversational = slash ? null : pipConversationReply(question,thread.lastSource);
+    const conversational = slash ? null : recordReply(question,today) || pipConversationReply(question,thread.lastSource);
     const contextual = !slash && !conversational ? paydayPipReply(question,today) || goalReply(question,today,context.goalId) : null;
     const purchase = !slash && !conversational && !contextual ? splitPurchaseReply(question) || purchaseCheckReply(question,today) || moneyDecisionReply(question) : null;
     const budget = !slash && !conversational && !contextual && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;

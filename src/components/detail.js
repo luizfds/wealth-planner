@@ -1,3 +1,5 @@
+import { eventBudget, eventItem } from "../calc/projects.js";
+import { canAllocate } from "../calc/eventreview.js";
 import { budgetTransactions, sharedCostsByLine } from "../calc/eventsplits.js";
 import { repaymentSummaryText } from "./eventsplits.js";
 import { ASSET_PAGE_TITLES } from "../constants.js";
@@ -105,11 +107,16 @@ export function detailView(kind, id, today){
   if(kind === "transaction"){
     var transaction = (state.transactions || []).find(function(t){ return t.id === id; });
     if(!transaction) return null;
+    const event=eventBudget(state,transaction.project || transaction.trip);
+    const actions='<div class="event-budget-actions"><button class="btn btn-sm" data-record-edit="'+escapeAttr(id)+'">Edit purchase</button>'+
+      (event?.items?.length && !event.archived && transaction.amount>0 && canAllocate(state,transaction) ? '<button class="btn btn-sm" data-record-allocate="'+escapeAttr(id)+'">Allocate</button>' : '')+
+      (transaction.receipts || []).map(ref=>'<button class="btn btn-sm" data-rc-open="'+escapeAttr(ref.id)+'">Open receipt</button>').join("")+'</div>';
     var linkedLine = budgetLineItems().find(function(l){ return l.id === transaction.linkedExpenseId; });
     return { title: transactionDisplayName(transaction, budgetLineItems()), kicker: "Transaction", history: null, edit: null,
-      html: facts([["Date", escapeAttr(fmtDate(transaction.date, { year: true }))], ["Amount", money(transaction.amount)],
+      html: facts([["Date", escapeAttr(fmtDate(transaction.date, { year: true }))], ["Amount", fmtCurrency2.format(transaction.amount)],
+        ["Bank description", escapeAttr(transaction.bankWhat || "")],["Event",escapeAttr(event?.name || "")],["Item",escapeAttr(eventItem(event,transaction.eventItemId)?.name || "")],
         ["Account", escapeAttr(transactionAccount(transaction) || "")], ["Category", escapeAttr(transactionCategory(transaction) || "")],
-        ["Budget line", linkedLine ? detailLinkHtml("line", linkedLine.id, linkedLine.what) : null], ["Notes", escapeAttr(transaction.notes || "")]]) };
+        ["Budget line", linkedLine ? detailLinkHtml("line", linkedLine.id, linkedLine.what) : null], ["Notes", escapeAttr(transaction.notes || "")]]) + actions };
   }
   if(kind === "income"){
     var income = (state.income || []).find(function(i){ return incomeSearchId(i) === id; });

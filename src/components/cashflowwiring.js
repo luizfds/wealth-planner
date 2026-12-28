@@ -1,3 +1,4 @@
+import { confirmDialog } from "../lib/dialogs.js";
 import { usualMerchantAccount } from "./expenses-quicklog.js";
 import { openEventSplit } from "./eventsplits.js";
 import { purchaseAllocations } from "../calc/cashflowlist.js";
@@ -362,7 +363,7 @@ function performQuickLogSplit(){
   renderActualVsPlannedPanel();
   showToast("Logged " + fmtCurrency2.format(amount) + " in " + rows.length + " parts");
 }
-function performQuickLog(full = false){
+async function performQuickLog(full = false){
   if(!quickLog || quickLog.submitting) return;
   if(quickLog.parts){ performQuickLogSplit(); return; }
   const creatingCost = quickLog.propertyMode && quickLog.costId === "new";
@@ -407,6 +408,22 @@ function performQuickLog(full = false){
     showToast("Choose the account you paid from.");
     document.getElementById("quickLogAccount")?.focus();
     return;
+  }
+  if(!full && quickLog.sign>0 && !quickLog.propertyMode && amount){
+    const date=dateEl?.value || quickLog.date || localDateStr();
+    const what=noteEl?.value.trim().toLowerCase();
+    const match=state.transactions.find(t=>t.date===date && Math.round(t.amount*100)===Math.round(amount*100) &&
+      (!quickLog.accountId || !t.accountId || t.accountId===quickLog.accountId) &&
+      ((what && t.what?.trim().toLowerCase()===what) ||
+        (quickLog.eventItemId && t.eventItemId===quickLog.eventItemId && (t.project||t.trip)===quickLog.projectId)));
+    if(match){
+      const draft=quickLog;
+      draft.submitting=true;
+      const proceed=await confirmDialog((match.what || "A purchase")+" for "+fmtCurrency2.format(match.amount)+" is already recorded on "+fmtDate(date)+". Is this another payment?",
+        {title:"Possible duplicate",accept:"Log another",cancel:"Go back"});
+      draft.submitting=false;
+      if(!proceed || draft!==quickLog || !state.transactions.includes(match)) return;
+    }
   }
   var sharing = quickLog.sign > 0 && eventBudget(state, quickLog.projectId)?.splitWithFriends === true && !!document.getElementById("quickLogShare")?.checked;
   if(!sharing || (full && !receipt)) quickLog.submitting = true;

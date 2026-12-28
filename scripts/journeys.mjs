@@ -10872,6 +10872,22 @@ const JOURNEYS = {
     await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Event Budgets overflow at 320px');
 
+    await event.locator('[data-payments]').click();
+    await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
+    const allocation=page.locator("dialog.manage-sheet");
+    await allocation.getByLabel("General spending").fill("460");
+    await allocation.getByLabel("Moving and delivery").fill("490");
+    await allocation.getByText("Review allocation").click();
+    check(await allocation.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"allocation overflows");
+    await allocation.getByText("Confirm allocation").click();
+    await event.locator('.event-balance').getByText('$7,470',{exact:true}).waitFor();
+    check(await stored(page,'state.transactions.filter(t=>t.splitGroup==="demo-home-payment-3").reduce((s,t)=>s+t.amount,0)===950'),"allocation changed the bank total");
+    await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).click();
+    const kit=page.getByRole("dialog",{name:"Ask Kit"});
+    await kit.getByLabel("Your question").fill("Show me any duplicates");
+    await kit.getByLabel("Your question").press("Enter");
+    await kit.getByText(/Possible overlaps|No matching duplicates found/).first().waitFor();
+    await page.keyboard.press("Escape");
     await page.evaluate(async()=>{
       const {state,commit} = await import('/src/state.js');
       state.yearBasis='financial';

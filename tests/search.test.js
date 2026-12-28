@@ -185,3 +185,12 @@ test("attachments match filenames and related records without opening the files"
     assert.equal(resolveSearchResult(key), null);
   });
 });
+
+test("search identifies cents, bank text and event items across words",()=>{
+  withState({projects:[{id:"abc",name:"Moving house",items:[{id:"chair",store:"Office Co",name:"Swivel chair"}]}],
+    transactions:[{id:"tx",project:"abc",eventItemId:"chair",amount:1260.44,date:"2026-11-01",what:"Desk",bankWhat:"OFFICE CO CITY"}]},()=>{
+    assert.equal(searchApp("1260.44 city chair")[0].extra.detail.id,"tx");
+    const result=searchApp("chair moving").find(r=>r.type==="Planned item");
+    assert.equal(resolveSearchResult(result.key).extra.itemId,"chair");
+  });
+});

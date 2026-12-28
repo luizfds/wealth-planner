@@ -1,5 +1,5 @@
 import { state } from "../state.js";
-import { fmtCurrency0, fmtDate } from "./format.js";
+import { fmtCurrency0, fmtCurrency2, fmtDate } from "./format.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
 import { receiptOwners } from "../calc/receipts.js";
@@ -99,14 +99,29 @@ function searchEntries(){
     add("Expense", item.what, fmtCurrency0.format(Number(item.amount) || 0) + " " + (item.freq || "").toLowerCase() + (item.account ? " · " + item.account : ""),
       "expenses", item.id ? { sub: "budget", lineId: item.id, detail: { kind: "line", id: item.id } } : { sub: "budget", lineId: item.id });
   });
+  const events=new Map();
+  for(const event of [...state.projects || [],...state.trips || []]){
+    events.set(event.id,event);
+    for(const item of [null,...event.items || []]){
+      const label=item?.name || event.name;
+      const sublabel=item ? [event.name,item.store].filter(Boolean).join(" · ") : "Event budget";
+      results.push({key:JSON.stringify(["event",event.id,item?.id]),type:item ? "Planned item" : "Event",label,sublabel,
+        terms:[label,sublabel].join(" ").toLowerCase(),page:"expenses",extra:{sub:"trips",scrollToId:"event-budget-"+event.id,itemId:item?.id}});
+    }
+  }
   (state.transactions || []).forEach(function(t){
     // Indexed by its display name, not t.what: a transaction logged against "Groceries" with no
     // description of its own is still expected to turn up when you search "groceries".
     // A dated Details destination avoids changing Spending filters to expose an older record.
     var linked = lines.find(function(l){ return l.id === t.linkedExpenseId; });
     var account = (t.account || "").trim() || (linked && linked.account) || "";
-    add("Transaction", transactionDisplayName(t, lines), fmtDate(t.date, { year: true }) + " · " + fmtCurrency0.format(Number(t.amount) || 0) + (account ? " · " + account : ""),
+    const event=events.get(t.project || t.trip);
+    const label=transactionDisplayName(t,lines) || t.bankWhat || "Transaction";
+    add("Transaction", label, fmtDate(t.date, { year: true }) + " · " + fmtCurrency2.format(Number(t.amount) || 0) + (account ? " · " + account : ""),
       "expenses", { sub: "spending", detail: t.id ? { kind: "transaction", id: t.id } : null });
+    const result=results.at(-1);
+    result.terms=[label,result.sublabel,t.date,t.bankWhat,t.what,Number(t.amount).toFixed(2),event?.name,
+      event?.items?.find(i=>i.id===t.eventItemId)?.name].join(" ").toLowerCase();
   });
   (state.income || []).forEach(function(i){
     var incomeId = incomeSearchId(i);
@@ -153,7 +168,7 @@ export function searchApp(query){
   if(!q) return [];
   const words = q.split(/\s+/);
   return searchEntries().filter(function(r){
-    return r.terms ? words.every(word => r.terms.includes(word)) : (r.label + " " + r.sublabel).toLowerCase().includes(q);
+    return r.terms ? words.every(word => r.terms.includes(word) || (r.type==="Transaction" && /^[$]?[0-9,]+(?:[.][0-9]+)?$/.test(word) && r.terms.includes(word.replace(/[$,]/g,"")))) : (r.label + " " + r.sublabel).toLowerCase().includes(q);
   });
 }
 

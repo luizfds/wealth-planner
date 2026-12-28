@@ -1,3 +1,6 @@
+import { state } from "../state.js";
+import { openFullTransaction } from "./spendingwiring.js";
+import { openAllocation } from "./eventreview.js";
 // ---------------- Search and detail pages, wired (v3.206.1, item 237) ----------------
 //
 // Cross-page search and the links that open a detail page.
@@ -50,6 +53,7 @@ function goToPlace(page, extra, opts){
       var el = extra.scrollToId
         ? document.getElementById(extra.scrollToId)
         : document.querySelector('#sharedGroups [data-line-id="' + (window.CSS && window.CSS.escape ? window.CSS.escape(extra.lineId) : extra.lineId) + '"]');
+      if(el && extra.itemId) el=el.querySelector('[data-event-item-row="'+CSS.escape(extra.itemId)+'"]') || el;
       // November 2026: Preferences' parts start folded — a setting found by search opens the fold it's in.
       for(var d = el && el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
       if(el) el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -142,6 +146,13 @@ export function wireSearch(){  document.getElementById("searchBtn").addEventList
     goToPlace(result.page, result.extra, { replace: true });
   });
   document.addEventListener("click", function(e){
+    const action=e.target.closest("[data-record-edit],[data-record-allocate]");
+    if(action){
+      const t=state.transactions.find(row=>row.id===(action.dataset.recordEdit || action.dataset.recordAllocate));
+      if(t && action.dataset.recordEdit) openFullTransaction(t,!!t.forProperty,t.forProperty,true);
+      else if(t) openAllocation(t);
+      return;
+    }
     var link = e.target.closest("[data-detail]");
     if(link){ e.preventDefault(); e.stopPropagation(); openDetail(link.getAttribute("data-detail"), link.getAttribute("data-detail-id")); return; }
     // Never history.length: it counts the other sites earlier in the tab, and Back would leave the app.

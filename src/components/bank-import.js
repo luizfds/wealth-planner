@@ -1673,6 +1673,12 @@ export function setBankCardPeriod(field, value){
   // Preserve the click target when the date input loses focus to Import.
   if(actions && !importableCount() && !bankImport.possibleDuplicates.length) actions.outerHTML = bankImportActionsHtml(true);
 }
+function followsEstablishedRule(row,g){
+  const s=row.suggestion;
+  return !!(s?.source==="rule" && s.ruleId && s.linkedExpenseId && s.linkedExpenseId===g.choice.linkedExpenseId &&
+    !g.tripId && !g.choice.project && !g.choice.transferAccount && !g.isRefund && !row.possibleDuplicate && !s.budgetRouting);
+}
+
 function bankImportActionsHtml(canImport){
   var n = canImport ? importableCount() : 0, loanN = canImport ? loanRowCount() : 0, txN = n - loanN;
   // Item 243: what goes on the loan is said apart from the transactions.
@@ -1682,7 +1688,9 @@ function bankImportActionsHtml(canImport){
     : "Record " + loanN + " on the loan";
   const pending = bankImport.possibleDuplicates.filter(row => bankMatchAction(row) === null).length;
   const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row)===null);
+  const routine=canImport ? bankImport.groups.reduce((count,g)=>count+g.rows.filter(row=>followsEstablishedRule(row,g)).length,0) : 0;
   return '<div class="bank-import-actions">' +
+    (routine ? '<p class="ledger-note">'+routine+' covered by existing rules. These skip the second review and stay editable in Transactions.</p>' : '') +
     (canImport && bankImport.reviewSavedPdfDates
       ? '<p class="ledger-note">This saved PDF review has no year information. Check the dates shown or reopen the original PDF to change them.</p>' +
         '<button type="button" class="btn btn-sm" data-bank-confirm-dates>Confirm these dates</button>' : "") +
@@ -2010,8 +2018,7 @@ export function commitBankImport(inboxSource){
         account: g.choice.account || bankImport.account || "",
         category: g.choice.linkedExpenseId && !(row.suggestion.budgetRouting && row.suggestion.linkedExpenseId === g.choice.linkedExpenseId)
           ? "" : (g.choice.category || ""),
-        // v3.163.0 (item 193): waits in the review queue until kept or refiled (calc/reviewqueue.js).
-        reviewed: !!(row.suggestion?.source === "rule" && row.suggestion.linkedExpenseId && row.suggestion.linkedExpenseId === g.choice.linkedExpenseId && !g.tripId && !g.choice.project && !row.possibleDuplicate)
+        reviewed: followsEstablishedRule(row,g)
       };
       // November 2026: on a trip's days, the answer — still on the trip's line is "part of the trip".
       if(g.tripId){ if(g.choice.linkedExpenseId && g.choice.linkedExpenseId === g.tripLineId) t.trip = g.tripId; else t.tripNo = g.tripId; }

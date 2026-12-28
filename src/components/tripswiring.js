@@ -1,3 +1,4 @@
+import { openPayments } from "./eventreview.js";
 import { eventBudget } from "../calc/projects.js";
 import { wireEventSharing } from "./eventsplits.js";
 import { wireEventItems } from "./eventitems.js";
@@ -17,6 +18,10 @@ export function wireTrips(){
   wireFurnishing(body, renderTrips);
   wireEventItems(body);
   wireEventSharing();
+  document.addEventListener("click", function(e){
+    const payments=e.target.closest("[data-payments]");
+    if(payments){ openPayments(payments.dataset.payments); return; }
+  });
   body.addEventListener("click", function(e){
     var conf = e.target.closest("[data-trip-confirm]");
     if(conf){

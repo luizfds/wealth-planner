@@ -94,6 +94,57 @@ export function incomeTargets(){
   return out;
 }
 
+export function canIncludeInSalary(item, income = state.income){
+  return !!item?.id && !!item.person && item.incomeType === "Net" && !item.computed && !item.irregular &&
+    (income || []).some(row => row.person === item.person && row.incomeType === "Gross" && !row.computed && !row.irregular);
+}
+
+function includedInSalary(key){
+  return (state.income || []).filter(row => row.paidWithSalary === true && "net:" + row.person === key && canIncludeInSalary(row));
+}
+
+export function receiptTargetKey(key){
+  if(!key?.startsWith("income:")) return key;
+  const row = (state.income || []).find(item => item.id === key.slice(7));
+  return row?.paidWithSalary === true && canIncludeInSalary(row) ? "net:" + row.person : key;
+}
+
+// Older backups can contain a salary receipt and its reimbursement on the same day.
+// Combine those for the forecast only. Preserve each actual payment in the ledger.
+export function salaryForecastReceipts(st){
+  const log = st.incomeLog || [];
+  const aliases = new Map((st.income || []).filter(row => row.paidWithSalary === true && canIncludeInSalary(row,st.income))
+    .map(row => ["income:" + row.id,"net:" + row.person]));
+  if(!aliases.size) return log;
+  const receiptKey = (row,target) => JSON.stringify([target,row.date,row.account || ""]);
+  const parts = new Map();
+  for(const row of log){
+    const target = aliases.get(row.target);
+    if(!target) continue;
+    const key = receiptKey(row,target);
+    parts.set(key,(parts.get(key) || 0) + (Number(row.amount) || 0));
+  }
+  return log.filter(row => !aliases.has(row.target)).map(row => {
+    const key = receiptKey(row,row.target), amount = parts.get(key);
+    parts.delete(key);
+    return amount ? { ...row, amount:r2(Number(row.amount) + amount) } : row;
+  });
+}
+
+function salaryPartsInMonth(key, month){
+  const window = monthBounds(month);
+  return includedInSalary(key).filter(row => (!row.startDate || row.startDate <= window.end) && (!row.endDate || row.endDate >= window.start));
+}
+
+export function receiptTargets(month = localDateStr().slice(0,7)){
+  return incomeTargets().filter(target => receiptTargetKey(target.key) === target.key).map(target => {
+    if(target.kind !== "net") return target;
+    const parts = salaryPartsInMonth(target.key,month);
+    return { ...target, monthly:target.monthly + parts.reduce((sum,row) => sum + periodsOf(Number(row.amount) || 0,row.freq).monthly,0),
+      included:parts.map(row => ({ key:"income:" + row.id, label:row.what || "an after-tax payment" })) };
+  });
+}
+
 function inWindow(date, start, end){ return !!date && date >= start && date <= end; }
 function monthBounds(monthStr){
   monthStr = monthStr || selectedMonth();
@@ -103,14 +154,16 @@ function monthBounds(monthStr){
 }
 
 // Everything received against one target in a window, newest first: [{id, date, amount, what, payout?}].
-export function receivedFor(key, start, end){
+export function receivedFor(key, start, end, includeSalaryParts = false){
   if(key.indexOf("payout:") === 0){
     var a = state.assets[Number(key.slice(7))];
     return ((a && a.payouts) || []).filter(function(p){ return inWindow(p.date, start, end); })
       .map(function(p){ return { id: p.id, date: p.date, amount: Number(p.cash) || 0, what: p.what || "", payout: true }; })
       .sort(function(x, y){ return x.date < y.date ? 1 : -1; });
   }
-  return (state.incomeLog || []).filter(function(r){ return r.target === key && inWindow(r.date, start, end); })
+  const keys = new Set([key]);
+  if(includeSalaryParts && key.startsWith("net:")) includedInSalary(key).forEach(row => keys.add("income:" + row.id));
+  return (state.incomeLog || []).filter(function(r){ return keys.has(r.target) && inWindow(r.date, start, end); })
     .slice().sort(function(x, y){ return x.date < y.date ? 1 : -1; });
 }
 
@@ -122,9 +175,9 @@ export function incomeActuals(monthStr){
   monthStr = monthStr || selectedMonth();
   var mb = monthBounds(monthStr);
   var yw = householdYearWindow();
-  return incomeTargets().map(function(t){
+  return receiptTargets(monthStr).map(function(t){
     var win = t.irregular ? { start: yw.start, end: yw.end } : mb;
-    var rows = receivedFor(t.key, win.start, win.end);
+    var rows = receivedFor(t.key, win.start, win.end, true);
     var received = rows.reduce(function(s, r){ return s + (Number(r.amount) || 0); }, 0);
     var planned = t.irregular ? (t.yearly != null ? t.yearly : t.monthly * 12) : t.monthly;
     return Object.assign({}, t, { period: t.irregular ? yw.label : (explicit ? "this month" : monthPhrase(monthStr)), planned: Math.round(planned * 100) / 100,
@@ -149,14 +202,16 @@ export function incomeActuals(monthStr){
 //   oneoff/refund/payout  irregular by nature: no prediction, and the sheet says so.
 function r2(n){ return Math.round(n * 100) / 100; }
 export function expectedReceived(key){
-  var t = incomeTargets().find(function(x){ return x.key === key; });
+  var t = receiptTargets().find(function(x){ return x.key === key; });
   if(!t) return null;
   if(t.kind === "net"){
     var today = localDateStr();
     var cutoff = new Date(Date.parse(today + "T00:00:00Z") - 62 * 86400000).toISOString().slice(0, 10);
     var logs = (state.incomeLog || []).filter(function(r){ return r.target === key && r.date; })
       .sort(function(a, b){ return a.date < b.date ? 1 : -1; });
-    if(logs.length >= 2 && logs[0].date >= cutoff && Number(logs[0].amount) > 0 && Number(logs[0].amount) === Number(logs[1].amount))
+    const separate = t.included?.length && logs.slice(0,2).some(log =>
+      receivedFor(key, log.date, log.date, true).some(row => row.target !== key));
+    if(!separate && logs.length >= 2 && logs[0].date >= cutoff && Number(logs[0].amount) > 0 && Number(logs[0].amount) === Number(logs[1].amount))
       return { amount: r2(Number(logs[0].amount)), why: "what your last two pays were" };
     if(t.monthly > 0) return { amount: r2(t.monthly), why: "the plan's take-home for the month" };
     return null;
@@ -188,7 +243,7 @@ export function usualPayoutCreditRatio(asset){
 
 // Records money received. Returns the record (or the payout) so the caller can undo it.
 export function logIncomeReceived(entry){
-  var key = String(entry.target || "");
+  var key = receiptTargetKey(String(entry.target || ""));
   var amount = Math.abs(Number(entry.amount) || 0);
   var date = entry.date || localDateStr();
   if(!key || !(amount > 0)) return null;

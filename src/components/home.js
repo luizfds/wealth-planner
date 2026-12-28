@@ -251,7 +251,7 @@ function homeSummaryParts(today, opts){
     (moreLabel ? '<details class="home-other-tasks"><summary>' + moreLabel + '</summary>' + moreActions +
       (moreActions && otherTasks ? '<h3 class="today-other-label">Other tasks</h3>' : '') + otherTasks +
       (other.length > OTHER_TASKS ? '<button type="button" class="link-btn home-todo-all" data-open-bell>All notifications</button>' : '') +
-      '</details>' : '') + '</section>';
+      '</details>' : '') + '<button class="link-btn home-todo-all" data-review-all>Open review inbox →</button></section>';
   const upcomingPurchase = upcomingSplitPayment(state, today);
   const paymentRow = upcomingPurchase ? '<div class="home-position home-planned-payment"><button type="button" data-go="plan" data-go-record="scheduled-purchase-' +
     escapeAttr(upcomingPurchase.project.id) + '"><span><strong>' + escapeAttr(upcomingPurchase.what) + '</strong><small>' +

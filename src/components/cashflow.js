@@ -114,7 +114,7 @@ export function filterBarHtml(entries, lines, options){
       inputHtml("to", "Date to", "date", txFilters.to) +
     '</div></div>' : '') + (opts.kinds || '') + chips +
     (txFiltersActive() || opts.scopeActive ? '<button type="button" class="btn btn-sm btn-ghost" data-cf-clear>Clear filters</button>' : '') +
-    (txSelect.on ? '<button type="button" class="btn btn-sm" data-cf-select>Done selecting</button>' : '') +
+    (txSelect.on ? '<button type="button" class="btn btn-sm" data-cf-select>Done selecting</button>' : txFiltersActive() ? '<button type="button" class="btn btn-sm btn-ghost" data-cf-select>Bulk edit results</button>' : '') +
   '</div>';
 }
 
@@ -349,7 +349,7 @@ export function billsCalendarHtml(data, ym, today, opts){
         if(p.split.other) parts.push(fmtCurrency0.format(p.split.other) + ' other');
       }
       var sub = p.confirmed ? 'Confirmed from statement' + (p.from ? ' · from ' + escapeAttr(p.from) : ' · confirm the paying account') +
-        (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '') : 'Everything charged ' + short(p.cycle.start) + ' – ' + short(p.cycle.end) + (p.paid ? '' : p.open ? ', so far' : '') + (parts.length ? ': ' + parts.join(' · ') : '') +
+        (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '') : (p.matchedStatement ? 'Matches imported statement · ' : 'Everything charged ') + short(p.cycle.start) + ' – ' + short(p.cycle.end) + (p.paid ? '' : p.open ? ', so far' : '') + (parts.length ? ': ' + parts.join(' · ') : '') +
         // MO-7: a part-paid repayment says so — what was logged, and that the bold figure beside
         // it is what is still owed, not the whole statement.
         (p.logged > 0 && !p.paid ? ' · ' + fmtCurrency0.format(p.logged) + ' already logged' : '');

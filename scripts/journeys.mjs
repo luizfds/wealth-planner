@@ -955,7 +955,7 @@ const JOURNEYS = {
     await box.check();
     check(await page.evaluate(async () => (await import('/src/state.js')).state.planCheckIn) === true, 'turning it on did not save');
     const steps = await reviewSteps();
-    check(steps.length === 6 && /Step 5: Is the plan on track\?/.test(steps[4]), 'no plan step before the summary: ' + JSON.stringify(steps));
+    check(steps.length === 6 && /Step 5 Plan: Is the plan on track\?/.test(steps[4]), 'no plan step before the summary: ' + JSON.stringify(steps));
     await page.locator('#monthReviewBody [data-mr-to="4"]').first().click();
     const body = page.locator('#monthReviewBody .mr-stepcard');
     await waited(page, () => /Is the plan on track/.test(document.querySelector('#monthReviewBody .mr-stepcard h3').textContent), 'the plan step');
@@ -3923,17 +3923,19 @@ const JOURNEYS = {
       await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
       await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
       await page.evaluate(() => [document.getElementById('headerAddBtn'), document.getElementById('quickFab')].find(b => b.getClientRects().length).click());
-      await page.locator('.qfab-panel [data-quick-action]', { hasText: 'Update a balance' }).click();
-      const chooser = page.getByRole('dialog', { name: 'Update which balance?' });
+      await page.locator('.qfab-panel [data-quick-action]', { hasText: 'Update balances' }).click();
+      const chooser = page.getByRole('dialog', { name: 'Update balances' });
       await chooser.waitFor();
-      const choice = chooser.locator('[data-bal-choice]').first();
-      const id = await choice.getAttribute('data-bal-choice');
-      await choice.click();
-      await page.waitForFunction(id => { const i = document.activeElement; return document.body.dataset.currentPage === 'accounts' && i && i.matches('.acct-bal-input') && i.closest('[data-acct-index]'); }, id, { timeout: 5000 });
-      check(await page.evaluate(id => { const i = document.activeElement, card = i.closest('.acct-card'); return !!card && !!card.querySelector('[data-acct-bal-save]') && JSON.stringify(window.__wp || null) !== 'x'; }, id), width + ': Update a balance did not open that account\'s balance form');
+      const fields = chooser.getByRole('spinbutton');
+      await fields.nth(0).fill(String(width));
+      await fields.nth(1).fill(String(width+1));
+      check((await chooser.locator("output").innerText()).includes("2 edited"),"balance preview missed an edit");
+      check(await chooser.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"balances overflow");
+      await chooser.getByText("Save changes").click();
+      await chooser.waitFor({state:"detached"});
       const split = await page.locator('#accountsTable .acct-layout-columns').evaluate(layout => layout.children[0].getBoundingClientRect().left < layout.children[1].getBoundingClientRect().left);
       check(split === (width >= 1100), width + ': account groups are in the wrong layout');
-      await page.locator('[data-acct-bal-cancel]').first().click();
+
     }
     // Categories, folded: fewer controls than one per name, delete and look each.
     await go(page, 'settings', 'data-accounts-sub', 'categories');
@@ -4813,6 +4815,8 @@ const JOURNEYS = {
         const group=r.locator('xpath=ancestor::*[contains(@class,"m-card")][1]').locator('[data-budget-group-toggle]');
         if(await group.getAttribute('aria-expanded')==='false') await group.click();
       }
+      const payGroup=r.locator("xpath=ancestor::details[contains(@class,'pay-components') and not(@open)][1]");
+      if(await payGroup.count()) await payGroup.locator("summary").first().press("Enter");
       if(!await r.locator('.f-amount').isVisible()){
         await r.locator('[data-row-toggle]').first().focus();await page.keyboard.press('Enter');
       }
@@ -7911,6 +7915,7 @@ const JOURNEYS = {
       m.commit(['purchase', 'purchases', 'properties', 'accounts', 'shared', 'transactions']);
     });
     await go(page, 'dashboard', 'data-dashboard-sub', 'review');
+    await page.locator('#checksCard summary').click();
     const fix = kind => page.locator('#healthBody [data-hc-fix="' + kind + '"]');
     for(const kind of ['loan-holds-fees', 'plan-from-purchase', 'budget-to-spending', 'agent-account'])
       check(await fix(kind).count() === 1, 'Checks offers no fix for ' + kind);
@@ -8921,7 +8926,6 @@ const JOURNEYS = {
     check(await costAmount.evaluate(input=>input===document.activeElement),'the cost link did not focus the exact cost');
     await phase('before').getByRole('button',{name:'Home setup · Sofa',exact:true}).click();
     const event = page.locator('[data-event-id="cashcheck-furnishing"]');
-    await event.getByText("Planned items",{exact:false}).click();
     await event.getByRole('button',{name:'Edit Sofa',exact:true}).click();
     const form = event.locator('[data-event-item-form]');
     await form.getByLabel('Payment date',{exact:false}).fill('2026-11-22');
@@ -10481,7 +10485,6 @@ const JOURNEYS = {
 
     await go(page,"expenses","data-expenses-sub","trips");
     const event = page.locator('[data-event-id="home-setup"]');
-    await event.getByText("Planned items",{exact:false}).click();
     await event.getByRole("button",{name:"Edit Sofa",exact:true}).click();
     const itemForm = event.locator("[data-event-item-form]");
     const funding = itemForm.getByLabel("Pay from",{exact:true});
@@ -10607,7 +10610,7 @@ const JOURNEYS = {
     const spent = await summary.locator("b").innerText();
     const planned = (await summary.locator("small").innerText()).replace("planned ", "");
     await month.getByRole("heading", {name:"Still to review",exact:true}).waitFor();
-    await month.getByRole("button", {name:"See spending breakdown →",exact:true}).click();
+    await month.getByRole("button", {name:"See spending breakdown",exact:true}).click();
     await page.waitForURL("**/reports/budget");
     const spending = page.locator("#reportSheet");
     check(await spending.getByLabel("Review month",{exact:true}).inputValue() === "2026-11", "the report lost the review month");
@@ -10839,6 +10842,140 @@ const JOURNEYS = {
   },
   // November 2026: trips planned with their own budget on Money → Trips, and every purchase on a trip's days asked
   // about — the plan form, the purchases already logged, Log spend (yes and no), an import, and Today's To do.
+  async eventBudgetUx(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:850});
+    await go(page,"expenses","data-expenses-sub","trips");
+    const event = page.locator('[data-event-id="demo-home-setup"]');
+    await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
+    check((await event.locator('.event-breakdown').innerText()).includes('$4,090'),'the outstanding plans were not visible');
+    check(await event.getByText('Oak & Co.',{exact:true}).isVisible(),'the two quotes were not grouped by store');
+    check(!await event.getByText('French door fridge',{exact:true}).isVisible(),'covered items competed with payments to make');
+    await event.getByText('Covered items',{exact:false}).click();
+    await event.getByText('French door fridge',{exact:true}).waitFor();
+    await event.getByRole('button',{name:'+ Add item',exact:true}).click();
+    const form = event.locator('[data-event-item-form]');
+    await form.getByLabel('Item name').fill('Entry bench');
+    await form.getByLabel('Store').fill('  Oak & Co.  ');
+    await form.getByLabel('Planned amount ($)').fill('345.50');
+    await page.evaluate(async()=>{(await import('/src/components/trips.js')).renderTrips();});
+    check(await form.getByLabel('Store').inputValue()==='  Oak & Co.  ','redrawing lost the store draft');
+    await form.getByRole('button',{name:'Save item'}).click();
+    await event.locator('.event-balance').getByText('$6,634.50',{exact:true}).waitFor();
+    await event.getByRole('button',{name:'Edit Entry bench'}).click();
+    check(await form.getByLabel('Store').inputValue()==='Oak & Co.','the store was not saved and cleaned');
+    await form.getByRole('button',{name:'Remove item',exact:true}).click();
+    await page.getByRole('dialog',{name:'Remove planned item'}).getByRole('button',{name:'Remove item',exact:true}).click();
+    await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
+    await event.getByRole('button',{name:'Log payment for Modular sofa',exact:true}).click();
+    check(await page.locator('#quickLogAmount').inputValue()==='2400','the item action did not prefill the remaining payment');
+    await page.locator('[data-qlog-submit]').click();
+    await event.locator('.event-breakdown').getByText('$1,690',{exact:true}).waitFor();
+    await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Event Budgets overflow at 320px');
+
+    await event.locator('[data-payments]').click();
+    await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
+    const allocation=page.locator("dialog.manage-sheet");
+    const move=allocation.getByRole("button",{name:"Moving and delivery"});
+    await move.click();
+    check(await move.getAttribute("aria-pressed")==="true" && !await allocation.locator("input:visible").count(),"single allocation needs no typing");
+    await allocation.getByText("Save allocation").click();
+    check(await stored(page,'state.transactions.find(t=>t.id==="demo-home-payment-3").eventItemId'),"destination missing");
+    await page.locator(".toast-undo-btn").last().click();
+    await event.locator('[data-payments]').click();
+    await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
+    await allocation.getByText("Split payment").click();
+    await allocation.getByLabel("Moving and delivery").fill("490");
+    check(await allocation.getByLabel("General spending",{exact:true}).inputValue()==="460","automatic remainder incorrect");
+    await allocation.getByText("Review allocation").click();
+    check(await allocation.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"allocation overflows");
+    await allocation.getByText("Confirm allocation").click();
+    await event.locator('.event-balance').getByText('$7,470',{exact:true}).waitFor();
+    check(await stored(page,'state.transactions.filter(t=>t.splitGroup==="demo-home-payment-3").reduce((s,t)=>s+t.amount,0)===950'),"allocation changed the bank total");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import('/src/state.js');
+      const row=state.transactions.find(t=>t.id==="demo-home-payment-1");
+      state.transactions.push({...row,id:"another-charge",matched:true,amount:2450});
+      commit(["transactions"]);
+    });
+    for(const theme of ["light","dark"]){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await event.locator('[data-payments]').click();
+      const verify=async()=>check(await allocation.evaluate(d=>{
+        const test=document.createElement("span");
+        test.style.background="var(--paper-raised)";
+        d.append(test);
+        const ok=getComputedStyle(d).backgroundColor===getComputedStyle(test).backgroundColor;
+        test.remove();
+        return ok && d.scrollWidth<=d.clientWidth+1 && getComputedStyle(d.querySelector(".manage-row")).display==="grid";
+      }),"sheet layout or theme failed "+theme);
+      await verify();
+      await allocation.locator('[data-payment]:visible').first().click();
+      await verify();
+      const separate=allocation.getByText("These are separate purchases");
+      if(theme==="light"){
+        await separate.click();
+        check(await stored(page,'state.transactions.find(t=>t.id==="another-charge").separatePayments.length===1'),"separate decision missing");
+        await page.locator(".toast-undo-btn").last().click();
+      }else{
+        await allocation.locator("[data-match]").first().check();
+        await allocation.getByText("Review allocation").click();
+        check(await separate.isVisible(),"review changed the separate action");
+        await allocation.getByText("Confirm allocation").click();
+        check(await stored(page,'!state.transactions.some(t=>t.id==="demo-home-payment-1") && state.transactions.some(t=>t.id==="another-charge")'),"wrong payment replaced");
+      }
+    }
+    await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).click();
+    const kit=page.getByRole("dialog",{name:"Ask Kit"});
+    await kit.getByLabel("Your question").fill("Show me any duplicates");
+    await kit.getByLabel("Your question").press("Enter");
+    await kit.getByText(/Possible overlaps|No matching duplicates found/).first().waitFor();
+    await page.keyboard.press("Escape");
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      state.yearBasis='financial';
+      state.shared.find(row=>row.id==='demo-travel').reserveYear='calendar';
+      state.trips = [{id:'sample-q1',name:'Summer trip',lineId:'demo-travel',budget:610,from:'2026-02-01',to:'2026-02-06'},
+        {id:'sample-q3',name:'Spring trip',lineId:'demo-travel',budget:730,from:'2026-09-01',to:'2026-09-04'},
+        {id:'sample-next',name:'Next year',lineId:'demo-travel',budget:1200,from:'2027-02-01',to:'2027-02-03'}];
+      commit(['yearBasis','shared','trips']);
+    });
+    const summary = page.locator('.trip-split').filter({hasText:'Calendar 2026'});
+    await summary.getByText(/Split across 2 events: \$1,340/).waitFor();
+  },
+  async monthlyReviewUx(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:850});
+    await page.evaluate(async()=>{
+      const {state,commit} = await import('/src/state.js');
+      const account = state.income.find(row=>row.person==='Alex' && row.incomeType==='Gross').account;
+      state.income.push({id:'sample-reimbursement',what:'Phone reimbursement',person:'Alex',incomeType:'Net',amount:39,freq:'Monthly',account});
+      commit(['income']);
+    });
+    await go(page,'expenses','data-expenses-sub','income');
+    const line = page.locator('[data-section="income"]').filter({hasText:'Phone reimbursement'});
+    await line.evaluate(el=>{for(let node=el.parentElement; node; node=node.parentElement) if(node.tagName==='DETAILS') node.open=true;});
+    await line.locator('[data-row-toggle]').click();
+    await line.getByRole('checkbox',{name:'Included in take-home deposit'}).check();
+    check(await stored(page,'state.income.find(row=>row.id==="sample-reimbursement").paidWithSalary'), 'the receipt option did not save');
+    await go(page,'dashboard','data-dashboard-sub','review');
+    const month = page.locator('#monthReviewBody');
+    const start = month.getByRole('button',{name:'Start the review'});
+    if(await start.isVisible()) await start.click();
+    await month.getByText('Includes Phone reimbursement',{exact:true}).waitFor();
+    check(await month.locator('.mr-row').filter({hasText:'Phone reimbursement'}).count()===1,'Monthly Review duplicated the included payment');
+    check(!await page.locator('#checksCard details').evaluate(el=>el.open),'household checks took over the review');
+    await month.locator('.mr-steps [data-mr-to="3"]').click();
+    const checks = month.getByRole('button',{name:'Open household checks'});
+    if(await checks.isVisible()){
+      await checks.click();
+      check(await page.locator('#checksCard details').evaluate(el=>el.open),'the link did not open household checks');
+    }
+    await month.locator('.mr-steps [data-mr-to="4"]').last().click();
+    await month.getByText('Money in',{exact:true}).waitFor();
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Monthly Review overflows at 320px');
+  },
   async trips(page){
     await go(page, "expenses", "data-expenses-sub", "trips");
     await page.locator('[data-project-edit="new"]').click();
@@ -10854,7 +10991,7 @@ const JOURNEYS = {
     const trip = await stored(page, 'state.trips.find(t => t.name === "Beach weekend")');
     check(trip.budget === 900 && trip.lineId === "demo-travel" && trip.from === "2026-11-01" && trip.to === "2026-11-05", "the trip didn't save its dates, budget and line: " + JSON.stringify(trip));
     const card = page.locator('.trip-row[data-trip-id="' + trip.id + '"]');
-    check(/In progress/.test(await card.innerText()) && /of \$900/.test(await card.innerText()), "the trip's card doesn't show it's on, against its budget");
+    check(/In progress/.test(await card.innerText()) && (await card.locator('.event-breakdown').innerText()).includes('$900'), "the trip's card doesn't show it's on, against its budget");
     // What's already logged on its days is asked about, one at a time; a "No" is remembered and never asked again.
     const pending = await stored(page, 'state.transactions.filter(t => t.date >= "2026-11-01" && t.date <= "2026-11-05" && !t.trip && !t.tripNo && t.amount > 0).length');
     if(pending){
@@ -10972,7 +11109,9 @@ const JOURNEYS = {
     await sheet.getByRole("button",{name:"Save split"}).click();
     await sheet.waitFor({state:"detached"});
     await card.getByText("You’re owed $340",{exact:true}).waitFor();
-    check((await card.textContent()).includes("$140 left"),"event budget did not count the household share");
+    const householdBalance=async()=>await card.locator(".event-balance strong").textContent()==="$140" &&
+      await card.locator(".event-balance span").textContent()==="Left in budget";
+    check(await householdBalance(),"event budget did not count the household share");
     await card.getByRole("button",{name:"Settle up",exact:true}).click();
     await sheet.locator("li",{hasText:"Ben → You"}).getByRole("button",{name:"Record repayment"}).click();
     const option = await sheet.locator('#repaySource option').filter({hasText:"Ben weekend repayment"}).getAttribute("value");
@@ -10982,7 +11121,7 @@ const JOURNEYS = {
     await sheet.getByRole("button",{name:"Done",exact:true}).click();
     await sheet.waitFor({state:"detached"});
     await card.getByText("You’re owed $240",{exact:true}).waitFor();
-    check((await card.textContent()).includes("$140 left"),"repayment changed the event budget");
+    check(await householdBalance(),"repayment changed the event budget");
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("wealthPlanner.v1")));
     check(saved.transactions.find(row=>row.what==="Example Hotel")?.amount===600,"bank purchase changed");
     check(!saved.transactions.some(row=>row.what==="Dinner"),"guest purchase leaked into household transactions");
@@ -14487,7 +14626,7 @@ if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
   const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : name === "kitSpendingHabits" ? "2026-12-17T10:00:00" : undefined;
   const seed = name === "firstStatementForecast" ? JSON.stringify({ ...(await import("../src/state.js")).defaultState(), firstRunDone:true }) : undefined;
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : name === "eventBudgetUx" ? "?mock=1&eventbudget=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

@@ -1,12 +1,15 @@
 import { focusOnOpen } from "../lib/formfocus.js";
 import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { tripSpend } from "../calc/trips.js";
-import { state, commit, genId } from "../state.js";
+import { state, commit, genId, onStateReplaced } from "../state.js";
 import { eventBudget, eventItem, itemSpending, projectSpent } from "../calc/projects.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate } from "../lib/format.js";
 import { fieldHtml } from "../lib/field.js";
 import { forecastAccountOptions } from "../calc/dailyforecast.js";
 import { escapeAttr } from "../lib/html.js";
+import { confirmDialog } from "../lib/dialogs.js";
+import { showToast } from "../lib/toast.js";
+import { SPLIT_PURCHASE_KIND } from "../calc/purchasecheck.js";
 
 function asCents(amount){
   return Math.round((Number(amount) || 0) * 100);
@@ -36,47 +39,169 @@ export function eventItemOptions(event, selectedId){
   }).join("");
 }
 
-export function eventItemsHtml(event){
-  var items = event.items || [];
-  var spent = itemSpending(event, eventBudgetTransactions(state, event));
-  var allocated = items.reduce(function(sum, item){ return sum + asCents(item.budget); }, 0);
-  var free = asCents(event.budget) - allocated;
-  const accounts = forecastAccountOptions(state);
-  var rows = items.map(function(item){
-    var used = spent.get(item.id) || 0;
-    var account = accounts.find(option => item.paymentAccountId && option.value === item.paymentAccountId);
-    var date = !event.lineId && item.paymentDate ? '<small>Payment planned for ' + escapeAttr(fmtDate(item.paymentDate, {year:true})) +
-      (item.paymentAccountId ? ' · ' + escapeAttr(account?.label || "Account unavailable") : '') + '</small>'  : "";
-    return '<li><span><b>' + escapeAttr(item.name) + '</b><small>' +
-      (used ? money(used) + ' spent · ' + balance(asCents(item.budget) - used) : money(asCents(item.budget)) + ' planned') +
-      '</small>' + date + '</span><div class="trip-actions">' +
-      (!event.archived && asCents(item.budget) > used ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) + '" data-book-item="' + escapeAttr(item.id) + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') + '<button type="button" class="btn btn-sm btn-ghost" data-edit-event-item="' + escapeAttr(item.id) + '" aria-label="Edit ' + escapeAttr(item.name) + '">Edit</button></div></li>';
+const storeName = value => typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+
+function inferredStore(event,item){
+  const matches=state.transactions.filter(t=>(t.project||t.trip)===event.id && t.eventItemId===item.id && t.amount>0);
+  const name=storeName(matches[0]?.what);
+  return name && matches.every(t=>storeName(t.what)===name) && item.name?.toLowerCase().startsWith(name.toLowerCase()+" - ") ? name : "";
+}
+
+function vendorGroups(rows){
+  const groups = new Map();
+  for(const row of rows){
+    const name = storeName(row.item.store), key = name.toLocaleLowerCase("en-AU");
+    if(!groups.has(key)) groups.set(key, { name, rows:[] });
+    groups.get(key).rows.push(row);
+  }
+  return [...groups.values()];
+}
+
+function rowsHtml(rows, event, accounts, today, covered){
+  rows=rows.map(row=>row.item.store ? row : {...row,item:{...row.item,store:inferredStore(event,row.item)}});
+  const grouped = rows.some(row => storeName(row.item.store));
+  return vendorGroups(rows).map(group => {
+    const heading = grouped ? '<div class="event-store"><h5>' + escapeAttr(group.name || "Store not set") + '</h5><span>' +
+      money(group.rows.reduce((sum,row) => sum + (covered ? row.paid : row.remaining), 0)) + '</span></div>' : '';
+    return heading + '<ul>' + group.rows.map(row => {
+      const { item, paid, estimate, remaining } = row;
+      const account = accounts.find(option => item.paymentAccountId && option.value === item.paymentAccountId);
+      const due = !covered && !event.lineId && item.paymentDate;
+      const when = due ? (due < today ? "Past planned date · " : "Planned for ") + fmtDate(due, {year:true}) : "";
+      const schedule = [when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
+      const id = escapeAttr(item.id);
+      return '<li class="event-item-row" data-event-item-row="' + id + '"><div class="event-item-line"><div class="event-item-description"><b>' +
+        escapeAttr((group.name && item.name?.toLowerCase().startsWith(group.name.toLowerCase()+" - ") ? item.name.slice(group.name.length+3) : item.name) || "Unnamed item") + '</b>' +
+        (remaining ? '<small>' + (paid ? money(paid) + ' logged · ' : '') + money(estimate) + ' estimated</small>' : '') +
+        (schedule ? '<small' + (due && due < today ? ' class="event-payment-late"' : '') + '>' + escapeAttr(schedule) + '</small>' : '') +
+        '</div><div class="event-item-value"><b>' + money(covered ? paid : remaining) + '</b><small>' +
+        (covered ? (paid > estimate ? money(paid - estimate) + ' over estimate' : 'Logged') : 'left to pay') + '</small></div></div>' +
+        '<div class="event-item-actions">' +
+        (!event.archived && remaining > 0 ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) +
+          '" data-book-item="' + id + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') +
+        '<button type="button" class="btn btn-sm btn-ghost" data-edit-event-item="' + id + '" aria-label="Edit ' +
+        escapeAttr(item.name) + '">Edit</button></div></li>';
+    }).join("") + '</ul>';
   }).join("");
-  return '<details class="event-items" data-event-items="' + escapeAttr(event.id) + '"><summary>Planned items' +
-    (items.length ? ' <small>' + items.length + '</small>' : '') + '</summary>' +
-    (rows ? '<ul>' + rows + '</ul><p>' + (free < 0 ? money(-free) + ' planned above the event budget' : money(free) + ' not allocated to items') + '</p>' : '') +
-    '<button type="button" class="btn btn-sm" data-add-event-item>+ Add item</button>' +
-    '<form class="trip-form" data-event-item-form hidden><label>Item name<input class="field-control" name="name" required maxlength="70"></label>' +
-    '<label>Planned amount ($)<input class="field-control" name="budget" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>' +
-    (!event.lineId ? '<label>Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' +
-      fieldHtml({ id: "event-payment-account-" + event.id, label: "Pay from", type: "select", options: accounts,
-        help: "Add a date and an account to include the payment in that account’s 90-day forecast.", attrs: { name: "paymentAccountId" } }) : "") +
-    '<div class="trip-actions"><button class="btn btn-sm btn-primary" type="submit">Save item</button> <button class="btn btn-sm" type="button" data-cancel-event-item>Cancel</button></div></form></details>';
+}
+
+export function eventItemsHtml(event, summary, today){
+  const accounts = forecastAccountOptions(state);
+  const stores = [...new Set((event.items || []).map(item => storeName(item.store)).filter(Boolean))];
+  const fieldId = "event-item-stores-" + escapeAttr(event.id);
+  const id = escapeAttr(event.id);
+  const { open, covered } = summary;
+  return '<section role="group" class="event-items" data-event-items="' + id + '" aria-labelledby="event-items-title-' + id + '">' +
+    '<div class="event-items-header"><h4 id="event-items-title-' + id + '">Planned items <span>' + (open.length + covered.length) + '</span></h4>' +
+    (event.archived ? '' : '<button type="button" class="btn btn-sm" data-add-event-item>+ Add item</button>') + '</div>' +
+    '<div data-new-event-item><form class="event-item-form" data-event-item-form hidden><h5 data-item-form-title>Add item</h5>' +
+    '<div class="event-item-fields"><label class="field-label">Item name<input class="field-control" name="name" required maxlength="70"></label>' +
+    '<label class="field-label">Store <span class="label-optional">(optional)</span><input class="field-control" name="store" maxlength="70" list="' +
+    fieldId + '"></label><datalist id="' + fieldId + '">' + stores.map(name => '<option value="' + escapeAttr(name) + '"></option>').join("") + '</datalist>' +
+    '<label class="field-label">Planned amount ($)<input class="field-control" name="budget" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>' +
+    (!event.lineId ? '<label class="field-label">Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' +
+      fieldHtml({ id:"event-payment-account-" + event.id, label:"Pay from", type:"select", options:accounts,
+        help:"Add an account and a date to include the payment in its 90-day forecast.", attrs:{ name:"paymentAccountId" } }) : "") +
+    '</div><div class="event-item-actions"><button class="btn btn-sm btn-primary" type="submit">Save item</button>' +
+    '<button class="btn btn-sm btn-ghost" type="button" data-cancel-event-item>Cancel</button>' +
+    '<button class="btn btn-sm btn-danger" type="button" data-remove-event-item hidden>Remove item</button></div></form></div>' +
+    (open.length ? '<h5 class="event-items-label">To pay <span>' + open.length + '</span></h5>' + rowsHtml(open,event,accounts,today,false) :
+      '<p class="event-items-note">' + (covered.length ? 'All planned amounts are covered.' : 'Add an item to set aside part of this budget.') + '</p>') +
+    (covered.length ? '<details class="event-covered" data-event-covered="' + id + '"><summary>Covered items <span>' + covered.length +
+      '</span></summary>' + rowsHtml(covered,event,accounts,today,true) + '</details>' : '') + '</section>';
+}
+
+function eventSection(body, id){
+  return body.querySelector('[data-event-items="' + CSS.escape(id) + '"]');
+}
+
+function itemRow(section, id){
+  return id ? section.querySelector('[data-event-item-row="' + CSS.escape(id) + '"]') : null;
+}
+
+// Keep the whole editor, including the store and account, through background redraws.
+export function keepEventItemEditors(body, draw){
+  const editing = Array.from(body.querySelectorAll("[data-event-item-form]:not([hidden])")).map(form => ({
+    form, eventId:form.closest("[data-event-items]").dataset.eventItems
+  }));
+  const focused = document.activeElement;
+  draw();
+  for(const { form, eventId } of editing){
+    const section = eventSection(body, eventId);
+    const row = section && itemRow(section, form.dataset.itemId);
+    if(!section || (form.dataset.itemId && !row)) continue;
+    const replacement = section.querySelector("[data-event-item-form]");
+    const stores = replacement.querySelector("datalist");
+    form.querySelector("datalist").replaceWith(stores);
+    replacement.replaceWith(form);
+    if(row) row.append(form);
+    if(form.contains(focused)) focused.focus({preventScroll:true});
+  }
+}
+
+function closeEditor(section, form, itemId){
+  form.hidden = true;
+  section.querySelector("[data-new-event-item]").append(form);
+  if(!itemId) section.querySelector("[data-add-event-item]")?.focus({preventScroll:true});
+  else {
+    const row = itemRow(section, itemId);
+    if(row?.closest("details")?.open === false) row.closest("details").querySelector("summary").focus({preventScroll:true});
+    else (row?.querySelector("[data-edit-event-item]") || section.querySelector("[data-add-event-item]"))?.focus({preventScroll:true});
+  }
+}
+
+function hasItemTransactions(event, item){
+  return state.transactions.some(tx => (tx.project || tx.trip) === event.id && tx.eventItemId === item.id);
+}
+
+function isRemovable(event, item){
+  return item && !event.archived && event.kind !== SPLIT_PURCHASE_KIND && !hasItemTransactions(event, item);
+}
+
+function saveItems(event, items){
+  const previous = event.items;
+  event.items = items;
+  commit([event.lineId ? "trips" : "projects"], { rollback:() => { event.items = previous; } });
+  return event.items === items;
 }
 
 export function wireEventItems(body){
-  body.addEventListener("click", function(e){
-    var button = e.target.closest("[data-add-event-item], [data-edit-event-item], [data-cancel-event-item]");
+  onStateReplaced(() => {
+    body.querySelectorAll("[data-event-item-form]").forEach(form => { form.hidden = true; });
+  });
+  body.addEventListener("click", async e => {
+    const button = e.target.closest("[data-add-event-item], [data-edit-event-item], [data-cancel-event-item], [data-remove-event-item]");
     if(!button) return;
-    var details = button.closest("[data-event-items]");
-    var form = details.querySelector("form");
-    var add = details.querySelector("[data-add-event-item]");
-    var item = eventItem(eventBudget(state, details.dataset.eventItems), button.dataset.editEventItem);
-    var cancel = button.hasAttribute("data-cancel-event-item");
+    const section = button.closest("[data-event-items]");
+    const id = section.dataset.eventItems;
+    const form = section.querySelector("[data-event-item-form]");
+    if(button.hasAttribute("data-cancel-event-item")){
+      closeEditor(section,form,form.dataset.itemId);
+      return;
+    }
+    const event = eventBudget(state,id);
+    if(!event) return;
+    if(button.hasAttribute("data-remove-event-item")){
+      const item = eventItem(event,form.dataset.itemId);
+      if(!isRemovable(event,item) || !await confirmDialog("Remove “" + item.name + "” from this event budget?",
+        { title:"Remove planned item", accept:"Remove item", danger:true })) return;
+      if(eventBudget(state,id) !== event || eventItem(event,item.id) !== item || !isRemovable(event,item)) return;
+      if(saveItems(event,event.items.filter(row => row !== item))){
+        const next = eventSection(body,id);
+        if(next) closeEditor(next,next.querySelector("[data-event-item-form]"),"");
+        showToast("Item removed");
+      }
+      return;
+    }
+    const item = eventItem(event,button.dataset.editEventItem);
+    const target = item ? itemRow(section,item.id) : section.querySelector("[data-new-event-item]");
+    if(!item && event.archived) return;
+    form.reset();
     form.elements.name.setCustomValidity("");
-    form.elements.name.value = item ? item.name : "";
-    form.elements.budget.value = item ? item.budget : "";
-    if(form.elements.paymentDate) form.elements.paymentDate.value = item ? item.paymentDate || "" : "";
+    form.elements.name.value = item?.name || "";
+    form.elements.store.value = storeName(item?.store) || (item ? inferredStore(event,item) : "");
+    form.elements.budget.value = item?.budget ?? "";
+    if(form.elements.paymentDate) form.elements.paymentDate.value = item?.paymentDate || "";
     if(form.elements.paymentAccountId){
       const select = form.elements.paymentAccountId;
       const selected = item?.paymentAccountId || "";
@@ -85,47 +210,43 @@ export function wireEventItems(body){
       }
       select.value = selected;
     }
-    form.dataset.itemId = item ? item.id : "";
-    form.hidden = cancel;
-    add.hidden = !cancel;
-    if(cancel) add.focus();
-    else focusOnOpen(form.elements.name, form.querySelector("[data-cancel-event-item]"), { preventScroll:true });
+    form.dataset.itemId = item?.id || "";
+    form.querySelector("[data-item-form-title]").textContent = item ? "Edit item" : "Add item";
+    form.querySelector("[data-remove-event-item]").hidden = !isRemovable(event,item);
+    target.append(form);
+    form.hidden = false;
+    focusOnOpen(form.elements.name,form.querySelector("[data-cancel-event-item]"),{preventScroll:true});
+    form.scrollIntoView({block:"nearest"});
   });
-  body.addEventListener("input", function(e){
+  body.addEventListener("input", e => {
     if(e.target.matches('[data-event-item-form] [name="name"]')) e.target.setCustomValidity("");
   });
-  body.addEventListener("submit", function(e){
-    var form = e.target.closest("[data-event-item-form]");
+  body.addEventListener("submit", e => {
+    const form = e.target.closest("[data-event-item-form]");
     if(!form) return;
     e.preventDefault();
-    var name = form.elements.name.value.trim();
+    const name = form.elements.name.value.trim();
     if(!name){
       form.elements.name.setCustomValidity("Enter an item name.");
       form.reportValidity();
       return;
     }
-    var id = form.closest("[data-event-items]").dataset.eventItems;
-    var event = eventBudget(state, id);
-    if(!event || !form.reportValidity()) return;
-    var item = eventItem(event, form.dataset.itemId);
-    if(!item){
-      item = { id: genId("item") };
-      if(!event.items) event.items = [];
-      event.items.push(item);
+    const id = form.closest("[data-event-items]").dataset.eventItems;
+    const event = eventBudget(state,id);
+    const existing = eventItem(event,form.dataset.itemId);
+    if(!event || (form.dataset.itemId && !existing) || (event.archived && !existing) || !form.reportValidity()) return;
+    const item = { ...existing, id:existing?.id || genId("item"), name, budget:asCents(form.elements.budget.value) / 100 };
+    const fields = { store:storeName(form.elements.store.value) };
+    if(form.elements.paymentDate) fields.paymentDate = form.elements.paymentDate.value;
+    if(form.elements.paymentAccountId) fields.paymentAccountId = form.elements.paymentAccountId.value;
+    for(const [field,value] of Object.entries(fields)){
+      if(value) item[field] = value;
+      else delete item[field];
     }
-    item.name = name;
-    item.budget = asCents(form.elements.budget.value) / 100;
-    if(form.elements.paymentDate){
-      if(form.elements.paymentDate.value) item.paymentDate = form.elements.paymentDate.value;
-      else delete item.paymentDate;
-    }
-    if(form.elements.paymentAccountId){
-      if(form.elements.paymentAccountId.value) item.paymentAccountId = form.elements.paymentAccountId.value;
-      else delete item.paymentAccountId;
-    }
-    form.hidden = true;
-    form.parentElement.querySelector("[data-add-event-item]").hidden = false;
-    commit([event.lineId ? "trips" : "projects"]);
-    body.querySelector('[data-event-items="' + CSS.escape(id) + '"] [data-add-event-item]')?.focus({preventScroll:true});
+    const items = existing ? event.items.map(row => row === existing ? item : row) : (event.items || []).concat(item);
+    if(!saveItems(event,items)) return;
+    const next = eventSection(body,id);
+    if(next) closeEditor(next,next.querySelector("[data-event-item-form]"),existing?.id || "");
+    showToast(existing ? "Item updated" : "Item added");
   });
 }

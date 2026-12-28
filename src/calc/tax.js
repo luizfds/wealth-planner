@@ -955,6 +955,7 @@ export function effectiveIncomeItems(){
 // `amount`, nothing filtered — which is what keeps the Income page, the FIRE module and the tax
 // panels working unchanged.
 function rowAmountFor(row, opts){
+  if(opts?.payPreview && row.id===opts.payPreview.id) return opts.payPreview.amount;
   return resolveSharedAmount(row, opts && opts.scenario);
 }
 // v3.149.0: the share of the tax year a pay row runs. An allowance that ends on 31 December is six

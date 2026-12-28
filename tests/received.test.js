@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { incomeTargets, incomeActuals, logIncomeReceived, deleteIncomeReceived, receivedFor, expectedReceived, usualPayoutCreditRatio } from "../src/calc/received.js";
+import { incomeTargets, incomeActuals, logIncomeReceived, deleteIncomeReceived, receiptTargets, receivedFor, expectedReceived, salaryForecastReceipts, usualPayoutCreditRatio } from "../src/calc/received.js";
 import { localDateStr } from "../src/lib/format.js";
 
 function daysAgo(n){ var d = new Date(Date.parse(localDateStr() + "T00:00:00Z") - n * 86400000); return d.toISOString().slice(0, 10); }
@@ -31,6 +31,22 @@ function withState(fn){
   keys.forEach(function(k){ keep[k] = state[k]; });
   try { Object.assign(state, household()); fn(); } finally { keys.forEach(function(k){ state[k] = keep[k]; }); }
 }
+
+test("a reimbursement included in one salary deposit shares the receipt target and preserves older entries", () => {
+  withState(() => {
+    state.income.push({ id:"phone",what:"Phone reimbursement",person:"Alex",incomeType:"Net",freq:"Monthly",amount:39,paidWithSalary:true });
+    state.incomeLog.push({id:"old-pay",date:"2026-11-20",target:"net:Alex",amount:6000},
+      {id:"old-extra",date:"2026-11-20",target:"income:phone",amount:39});
+    assert.equal(receiptTargets("2026-11").some(row=>row.key==="income:phone"),false);
+    const previous = incomeActuals("2026-11").find(row=>row.key==="net:Alex");
+    assert.deepEqual([previous.planned,previous.received,previous.rows.length],[6039,6039,2]);
+    const next = logIncomeReceived({ target:"net:Alex",amount:6039,date:"2026-12-20" });
+    const current = incomeActuals("2026-12").find(row=>row.key==="net:Alex");
+    assert.deepEqual([current.planned,current.received,current.rows[0].id],[6039,6039,next.id]);
+    assert.deepEqual(salaryForecastReceipts(state).map(row=>row.amount),[6039,6039]);
+    assert.equal(state.incomeLog.find(row=>row.id==="old-extra").target,"income:phone");
+  });
+});
 
 test("targets: take-home per person, Net rows, rent after the agent's fee, holdings", function(){
   withState(function(){

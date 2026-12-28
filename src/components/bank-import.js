@@ -27,7 +27,7 @@ import { splitLoanStatement, bankRepaymentOf, loanRowKind, looksLikeLoanStatemen
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { loggableBudgetLineItems, budgetLineOptgroupsHtml, sortedCategories, transactionAccount } from "./expenses-lines.js";
-import { incomeTargets, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
+import { incomeTargets, receiptTargets, receiptTargetKey, logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { tripOn, tripTakes } from "../calc/trips.js";
 import { tripProtectedLineIds } from "./trips.js";
 import { INBOX_DIR, inboxMessage } from "../calc/inbox.js";
@@ -263,7 +263,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
     }
   }
   const importAsNew = row => !row.duplicate && (!row.possibleDuplicate || matchChoices.get(paymentRowKey(row))?.action === "new");
-  var targets = incomeTargets();
+  var targets = receiptTargets();
   var spend = suggested.filter(row => row.direction === "debit" && importAsNew(row));
   const credits = suggested.filter(row => row.direction === "credit" && importAsNew(row));
   bankImport = {
@@ -311,7 +311,7 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
       .map(function(g){
         // A learned income rule (v3.49.0) places the group, if what it points at still exists;
         // anything else starts unassigned, as before.
-        var learned = g.rows[0] && g.rows[0].suggestion && g.rows[0].suggestion.incomeTarget;
+        var learned = receiptTargetKey(g.rows[0]?.suggestion?.incomeTarget);
         var live = learned && targets.some(function(t){ return t.key === learned; });
         var tAcct = g.rows[0] && g.rows[0].suggestion && g.rows[0].suggestion.transferAccount;
         // November 2026: no rule yet, but its amount or words fit an income row — offered as that, marked.
@@ -1000,11 +1000,11 @@ export function confirmSavedPdfDates(){
   if(bankImport) bankImport.reviewSavedPdfDates = false;
 }
 function receivedOptgroupHtml(g){
-  var targets = incomeTargets();
+  var targets = receiptTargets();
   if(!targets.length) return "";
   return '<optgroup label="Income received">' + targets.map(function(t){
     var v = RECEIVED_PREFIX + t.key;
-    return '<option value="' + escapeAttr(v) + '"' + (g.choice.incomeTarget === t.key ? " selected" : "") + '>' + escapeAttr(t.label) + '</option>';
+    return '<option value="' + escapeAttr(v) + '"' + (receiptTargetKey(g.choice.incomeTarget) === t.key ? " selected" : "") + '>' + escapeAttr(t.label) + '</option>';
   }).join("") + '</optgroup>';
 }
 
@@ -1673,6 +1673,12 @@ export function setBankCardPeriod(field, value){
   // Preserve the click target when the date input loses focus to Import.
   if(actions && !importableCount() && !bankImport.possibleDuplicates.length) actions.outerHTML = bankImportActionsHtml(true);
 }
+function followsEstablishedRule(row,g){
+  const s=row.suggestion;
+  return !!(s?.source==="rule" && s.ruleId && s.linkedExpenseId && s.linkedExpenseId===g.choice.linkedExpenseId &&
+    !g.tripId && !g.choice.project && !g.choice.transferAccount && !g.isRefund && !row.possibleDuplicate && !s.budgetRouting);
+}
+
 function bankImportActionsHtml(canImport){
   var n = canImport ? importableCount() : 0, loanN = canImport ? loanRowCount() : 0, txN = n - loanN;
   // Item 243: what goes on the loan is said apart from the transactions.
@@ -1682,7 +1688,9 @@ function bankImportActionsHtml(canImport){
     : "Record " + loanN + " on the loan";
   const pending = bankImport.possibleDuplicates.filter(row => bankMatchAction(row) === null).length;
   const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row)===null);
+  const routine=canImport ? bankImport.groups.reduce((count,g)=>count+g.rows.filter(row=>followsEstablishedRule(row,g)).length,0) : 0;
   return '<div class="bank-import-actions">' +
+    (routine ? '<p class="ledger-note">'+routine+' covered by existing rules. These skip the second review and stay editable in Transactions.</p>' : '') +
     (canImport && bankImport.reviewSavedPdfDates
       ? '<p class="ledger-note">This saved PDF review has no year information. Check the dates shown or reopen the original PDF to change them.</p>' +
         '<button type="button" class="btn btn-sm" data-bank-confirm-dates>Confirm these dates</button>' : "") +
@@ -2010,8 +2018,7 @@ export function commitBankImport(inboxSource){
         account: g.choice.account || bankImport.account || "",
         category: g.choice.linkedExpenseId && !(row.suggestion.budgetRouting && row.suggestion.linkedExpenseId === g.choice.linkedExpenseId)
           ? "" : (g.choice.category || ""),
-        // v3.163.0 (item 193): waits in the review queue until kept or refiled (calc/reviewqueue.js).
-        reviewed: false
+        reviewed: followsEstablishedRule(row,g)
       };
       // November 2026: on a trip's days, the answer — still on the trip's line is "part of the trip".
       if(g.tripId){ if(g.choice.linkedExpenseId && g.choice.linkedExpenseId === g.tripLineId) t.trip = g.tripId; else t.tripNo = g.tripId; }

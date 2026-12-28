@@ -82,13 +82,14 @@ export function openQuickLog(projectId, itemId, payment, receipt){
   if(receipt) Object.assign(quickLog, { receipt, date:receipt.details.date || localDateStr(), dateOpen:true });
   var event = eventBudget(state, quickLog.projectId);
   var item = eventItem(event, itemId);
-  if(item) quickLog.eventItemId = item.id;
+  if(item){ quickLog.eventItemId = item.id; quickLog.accountId=item.paymentAccountId || ""; }
   if(item && event.kind === SPLIT_PURCHASE_KIND){
     quickLog.scheduledPurchase = true;
     quickLog.accountId = item.paymentAccountId;
     quickLog.dateOpen = true;
   }
   renderQuickLogSheet();
+  if(item?.store && !receipt) document.getElementById("quickLogNote").value=item.store;
   if(payment?.amount > 0) document.getElementById("quickLogAmount").value = payment.amount;
   if(receipt){
     document.getElementById("quickLogAmount").value = receipt.details.amount ?? "";
@@ -291,7 +292,7 @@ export function submitQuickLog(amount, note, dateStr, category, draft){
       if(paymentAccount) setRowAccount(t, "account", paymentAccount.id);
     }
   }
-  if(quickLog.receipt && quickLog.accountId) setRowAccount(t, "account", quickLog.accountId);
+  if(quickLog.accountId && !sharedEvent) setRowAccount(t, "account", quickLog.accountId);
   if(!draft) state.transactions.push(t);
   return t;
 }
@@ -376,13 +377,24 @@ export function quickLogMerchantSuggestion(note, date){
   return choice(rule.linkedExpenseId, rule.category);
 }
 
+export function usualMerchantAccount(note){
+  const key=merchantGroupKey(note || "");
+  if(key.length<3) return null;
+  const recent=state.transactions.filter(t=>t.amount>0 && !t.splitGroup && merchantGroupKey(t.what || "")===key)
+    .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
+  if(recent.length<2 || !recent[0].account || !recent.every(t=>t.account===recent[0].account)) return null;
+  return state.accounts.find(a=>a.name===recent[0].account);
+}
+
 export function patchQuickLogSuggestion(){
   const slot = document.getElementById("quickLogSuggestion");
   if(!slot) return;
   const choice = quickLogMerchantSuggestion(document.getElementById("quickLogNote").value, quickLog.date || localDateStr());
   const current = budgetLineItems().find(line => line.id === quickLog.linkedId);
+  const account = usualMerchantAccount(document.getElementById("quickLogNote").value);
+  const accountLabel = !quickLog.accountId && account ? account.name : "";
   const label = [choice?.line?.id !== current?.id ? choice?.line?.what : "",
-    choice?.category !== (quickLog.category || current?.category) ? choice?.category : ""].filter(Boolean).join(" · ");
+    choice?.category !== (quickLog.category || current?.category) ? choice?.category : "",accountLabel].filter(Boolean).join(" · ");
   slot.innerHTML = label ? '<button type="button" class="qlog-chip" data-qlog-suggestion>Use ' + escapeAttr(label) + '</button>' : "";
 }
 // setQuickLogChipFilter).
@@ -565,7 +577,7 @@ export function renderQuickLogSheet(){
   var paymentFields = quickLog.propertyMode ? propertyPaymentFieldsHtml("quickLog", quickLog.propertyId, quickLog.costId, false, !!quickLog.payment, quickLog.sign > 0) +
     (creatingCost ? '<p class="field-help">The new cost and its payment will be saved together under Buying.</p>' : '') +
     (quickLog.payment?.instalmentId ? '<p class="field-help">Instalment due ' + escapeAttr(fmtDate(quickLog.payment.dueDate)) + '</p>' : '') : "";
-  var paymentAccount = quickLog.propertyMode || quickLog.scheduledPurchase || (quickLog.receipt && state.accounts.length) ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
+  var paymentAccount = quickLog.propertyMode || quickLog.scheduledPurchase || state.accounts.length ? '<div class="property-payment-fields"><div><label for="quickLogAccount">Paid from</label><select id="quickLogAccount" class="field-control">' +
     '<option value="">' + (quickLog.propertyMode || quickLog.scheduledPurchase ? "Choose an account" : "Use linked account if available") + '</option>' + state.accounts.map(a => '<option value="' + escapeAttr(a.id) + '"' +
       (quickLog.accountId === a.id ? ' selected' : '') + '>' + escapeAttr(a.name) + '</option>').join("") + '</select></div></div>' : "";
   const noteLabel = creatingCost ? "Cost name" : "Merchant or note (optional)";

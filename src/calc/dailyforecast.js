@@ -1,4 +1,5 @@
 import { confirmedCardRepayments } from "./cardstatement.js";
+import { salaryForecastReceipts } from "./received.js";
 // ---------------- Balance forecast by the day (v3.180.0, item 206) ----------------
 //
 // The 12-month forecast is monthly and household-wide; what goes wrong in real life is one account on
@@ -100,7 +101,7 @@ export function forecastInputs(st, account, today, days, opts){
   // A Budget line an automatic payment stands for is drawn as that payment, not twice (v3.196.0).
   var apLines = autoPayLineIds(st);
   var items = (opts.items || st.shared || []).filter(function(i){ return !(i && apLines[i.id]); });
-  var events = payEvents(st.incomeLog, name, today, end, opts.usePaySchedules ? st : null);
+  var events = payEvents(salaryForecastReceipts(st), name, today, end, opts.usePaySchedules ? st : null);
   var payFound = events.length > 0;
   var autoPays = autoPayEvents(st, name, today, end);
   events = events.concat(autoPays);

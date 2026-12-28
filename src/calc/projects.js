@@ -24,7 +24,7 @@ export function canFileEvent(st, tx, id){
 export function fileProject(st, tx, id){
   if(!canFileEvent(st, tx, id)) return false;
   if((tx.project || tx.trip || "") === id) return true;
-  if((tx.project || tx.trip) !== id) delete tx.eventItemId;
+  if((tx.project || tx.trip) !== id) { delete tx.eventItemId; delete tx.eventGeneral; }
   if(tx.trip && !id) tx.tripNo = tx.trip;
   delete tx.project;
   delete tx.trip;
@@ -57,4 +57,18 @@ export function itemSpending(event, transactions){
     totals.set(tx.eventItemId, (totals.get(tx.eventItemId) || 0) + amount);
   });
   return totals;
+}
+
+export function eventBudgetItems(event, transactions, spent){
+  const paidByItem = itemSpending(event, transactions);
+  const rows = (event.items || []).map(item => {
+    const paid = paidByItem.get(item.id) || 0;
+    const estimate = Math.round((Number(item.budget) || 0) * 100);
+    return { item, paid, estimate, remaining:Math.max(0, estimate - paid) };
+  });
+  const open = rows.filter(row => row.remaining > 0).sort((a,b) =>
+    String(a.item.paymentDate || "9999").localeCompare(String(b.item.paymentDate || "9999")));
+  const covered = rows.filter(row => row.remaining === 0);
+  const planned = open.reduce((sum,row) => sum + row.remaining, 0);
+  return { open, covered, planned, unassigned:Math.round(spent * 100) - rows.reduce((sum,row) => sum + row.paid, 0) };
 }

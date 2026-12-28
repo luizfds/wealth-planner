@@ -18,6 +18,7 @@ import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/impor
 import { renderTaxYear } from "./taxyear.js";
 import { SHOW_AS, showAsOption, fromMonthly, DEFAULT_HOURS_PER_WEEK } from "../calc/showas.js";
 import { emptyStateHtml } from "../lib/empty.js";
+import { canIncludeInSalary, receiptTargets } from "../calc/received.js";
 
 // ---- Show as (v3.138.0): the Income tab read per year, month, fortnight, week or hour ----
 // A way of reading, not data: kept per device, like the ⓘ preference. calc/showas.js converts.
@@ -382,8 +383,12 @@ export function renderIncomeGroups(){
     var avatarClass = g.key === "__household" ? "m-avatar-neutral" : "series-color-" + (order.indexOf(g.key) % 8);
     var initial = escapeAttr(label.charAt(0).toUpperCase());
     var rowMeta = incomeGroupRowMeta(g);
-    var rows = rowMeta.map(function(m){ return modernIncomeRowHtml(m.item, m.idx, m.colorIdx); }).join("") +
-      (g.key === "__household" ? "" : takeHomeLineHtml(g.key));
+    const takeHome=g.key === "__household" ? "" : takeHomeLineHtml(g.key);
+    const payRows=rowMeta.filter(m=>takeHome && (m.item.paidWithSalary || (m.item.incomeType==="Gross" && !m.item.computed && !m.item.irregular)));
+    const render=m=>modernIncomeRowHtml(m.item,m.idx,m.colorIdx);
+    const rows=takeHome + (payRows.length>1 ?
+      '<details class="pay-components" '+(payRows.some(m=>modernIncomeRowOpen["income:"+m.idx])?'open':'')+'><summary>Pay breakdown · '+payRows.length+' lines</summary>'+
+      payRows.map(render).join("")+'</details>'+rowMeta.filter(m=>!payRows.includes(m)).map(render).join("") : rowMeta.map(render).join(""));
     return '<div class="m-card">' +
       '<div class="m-card-head"><span class="m-avatar ' + avatarClass + '">' + initial + '</span>' +
       '<div class="m-card-name">' + escapeAttr(label) + '</div>' +
@@ -531,8 +536,10 @@ export function takeHomeLineHtml(person){
   if(!net) return "";
   var v = shownAmount(periodsOf(Number(net.amount) || 0, net.freq).monthly, hoursPerWeekOf(person), fmtCurrency2);
   var slip = payslipNetLine(net);
+  const deposit=receiptTargets().find(t=>t.key==="net:"+person);
   return '<div class="m-takehome" data-takehome="' + escapeAttr(person) + '"><span>Take-home pay<small>after tax & super, as a payslip pays it</small></span><b>' + (v == null ? "—" : v + showAsOption(incomeShowAs()).suffix) + '</b>' +
-    (slip ? '<small class="m-takehome-slip">' + escapeAttr(slip) + '</small>' : '') + '</div>';
+    (deposit?.monthly>0 ? '<button class="btn btn-sm" data-deposit="'+escapeAttr(deposit.key)+'">Record deposit · '+fmtCurrency2.format(deposit.monthly)+'/mo expected</button>' : '') +
+    (slip ? '<small class="m-takehome-slip">'  + escapeAttr(slip) + '</small>' : '') + '</div>';
 }
 export function modernIncomeRowHtml(item, idx, colorIdx){
   var isComputed = !!item.computed;
@@ -553,7 +560,8 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
       (note ? '<div class="m-row-sub super-note">' + escapeAttr(note) + '</div>' : "") +
       noPersonWarn +
       (trendHtml ? '<div class="m-row-sub">' + trendHtml + '</div>' : "") +
-      (isComputed ? "" : (function(){ var n = nextPayNoteHtml(item); return n ? '<div class="m-row-sub">' + n + '</div>' : ""; })()) +
+      (isComputed ? "" : item.paidWithSalary && canIncludeInSalary(item) ? '<div class="m-row-sub">Included in take-home deposit</div>' :
+        (function(){ var n = nextPayNoteHtml(item); return n ? '<div class="m-row-sub">' + n + '</div>' : ""; })()) +
       (function(){ var e = endDateNoteHtml(item); return e ? '<div class="m-row-sub">' + e + '</div>' : ""; })() +
       // With its after-tax figure beside it (v3.152.0), "Ends 31 Dec" already says what goes.
       (after ? "" : (function(){ var t = endingNoteHtml(item); return t ? '<div class="m-row-sub">' + escapeAttr(t) + '</div>' : ""; })()) +
@@ -597,6 +605,9 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
         help:"Choose no sacrifice, a percentage of cash salary, or an amount per period."
       }) + sacrificeValueField +
       field("f-account", "Account", {value:item.account || "",attrs:{list:"acctSuggestions"}}, {className:"span3"}) +
+      (canIncludeInSalary(item) ? '<div class="m-edit-field span3"><label class="m-checkbox-field"><input type="checkbox" class="f-paid-with-salary"' +
+        (item.paidWithSalary === true ? ' checked' : '') + '> Included in take-home deposit</label>' +
+        '<p class="field-help">Use this when the bank receives one payment for salary and this amount.</p></div>' : '') +
       payScheduleFieldHtml(item, field) +
       '<div class="m-edit-field span3">' + payChangeControlsHtml(idx, item, field) + payHistoryHtml(item) + '</div>' +
     '</div>' +

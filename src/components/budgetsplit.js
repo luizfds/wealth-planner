@@ -260,12 +260,12 @@ function costAnswerForm(id, saved){
   const options = Object.entries(COST_ANSWERS).map(([value, text]) => '<option value="' + value + '"' +
     (kind === value ? ' selected' : '') + '>' + escapeAttr(text) + '</option>').join("");
   return '<form class="bh-cost-form" data-pip-cost="' + escapeAttr(id) + '">' +
-    '<label>How do you pay?<select name="kind" required><option value="">Choose an answer</option>' + options + '</select></label>' +
+    '<label>How do you pay?<select class="field-control" name="kind" required><option value="">Choose an answer</option>' + options + '</select></label>' +
     '<label data-pip-price' + (priced ? '' : ' hidden') + '><span>' +
     (kind === "pack" ? 'Cost of one pack (optional)' : 'Total you pay per visit (optional)') + '</span>' +
-    '<input name="amount" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" value="' +
+    '<input class="field-control" name="amount" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" value="' +
     escapeAttr(saved?.amount || "") + '"' + (priced ? '' : ' disabled') + '></label>' +
-    '<div class="bh-inbox-act"><button class="btn btn-primary" type="submit">Save answer</button>' +
+    '<div class="bh-inbox-act"><button class="btn" type="submit">Save answer</button>' +
     (saved ? '<button class="btn btn-ghost" type="button" data-pip-cost-reset>Forget answer</button>' :
       '<button class="btn btn-ghost" type="button" data-pip-cost-later>Ask me later</button>') + '</div></form>';
 }

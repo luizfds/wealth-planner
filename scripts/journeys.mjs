@@ -955,7 +955,7 @@ const JOURNEYS = {
     await box.check();
     check(await page.evaluate(async () => (await import('/src/state.js')).state.planCheckIn) === true, 'turning it on did not save');
     const steps = await reviewSteps();
-    check(steps.length === 6 && /Step 5: Is the plan on track\?/.test(steps[4]), 'no plan step before the summary: ' + JSON.stringify(steps));
+    check(steps.length === 6 && /Step 5 Plan: Is the plan on track\?/.test(steps[4]), 'no plan step before the summary: ' + JSON.stringify(steps));
     await page.locator('#monthReviewBody [data-mr-to="4"]').first().click();
     const body = page.locator('#monthReviewBody .mr-stepcard');
     await waited(page, () => /Is the plan on track/.test(document.querySelector('#monthReviewBody .mr-stepcard h3').textContent), 'the plan step');
@@ -4815,6 +4815,8 @@ const JOURNEYS = {
         const group=r.locator('xpath=ancestor::*[contains(@class,"m-card")][1]').locator('[data-budget-group-toggle]');
         if(await group.getAttribute('aria-expanded')==='false') await group.click();
       }
+      const payGroup=r.locator("xpath=ancestor::details[contains(@class,'pay-components') and not(@open)][1]");
+      if(await payGroup.count()) await payGroup.locator("summary").first().press("Enter");
       if(!await r.locator('.f-amount').isVisible()){
         await r.locator('[data-row-toggle]').first().focus();await page.keyboard.press('Enter');
       }
@@ -11107,7 +11109,9 @@ const JOURNEYS = {
     await sheet.getByRole("button",{name:"Save split"}).click();
     await sheet.waitFor({state:"detached"});
     await card.getByText("You’re owed $340",{exact:true}).waitFor();
-    check((await card.textContent()).includes("$140 left"),"event budget did not count the household share");
+    const householdBalance=async()=>await card.locator(".event-balance strong").textContent()==="$140" &&
+      await card.locator(".event-balance span").textContent()==="Left in budget";
+    check(await householdBalance(),"event budget did not count the household share");
     await card.getByRole("button",{name:"Settle up",exact:true}).click();
     await sheet.locator("li",{hasText:"Ben → You"}).getByRole("button",{name:"Record repayment"}).click();
     const option = await sheet.locator('#repaySource option').filter({hasText:"Ben weekend repayment"}).getAttribute("value");
@@ -11117,7 +11121,7 @@ const JOURNEYS = {
     await sheet.getByRole("button",{name:"Done",exact:true}).click();
     await sheet.waitFor({state:"detached"});
     await card.getByText("You’re owed $240",{exact:true}).waitFor();
-    check((await card.textContent()).includes("$140 left"),"repayment changed the event budget");
+    check(await householdBalance(),"repayment changed the event budget");
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("wealthPlanner.v1")));
     check(saved.transactions.find(row=>row.what==="Example Hotel")?.amount===600,"bank purchase changed");
     check(!saved.transactions.some(row=>row.what==="Dinner"),"guest purchase leaked into household transactions");

@@ -128,8 +128,8 @@ export function monthReviewHtml(ym, today){
   var statuses = STEPS_NOW.map(function(st){ return stepStatus(st.key, r, balances, bank, plan, waiting); });
   var progress = '<ol class="mr-steps" aria-label="Review steps">' + STEPS_NOW.map(function(st, i){
     var cls = (i === stepShown ? " is-current" : "") + " is-" + statuses[i];
-    return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : " (to review)") + '">' +
-      '<span class="mr-step-number" aria-hidden="true">' + (statuses[i] === "ok" ? "✓" : (i + 1)) + '</span><span class="mr-step-name">' + st.label + '</span></button></li>';
+    return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ' ' + escapeAttr(st.label) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : " (to review)") + '">' +
+      '<span class="mr-step-number" aria-hidden="true">' + (statuses[i] === "ok" ? "✓" : (i + 1)) + '</span> <span class="mr-step-name">' + st.label + '</span></button></li>';
   }).join("") + '</ol>';
 
   var key = STEPS_NOW[stepShown].key, body = "";

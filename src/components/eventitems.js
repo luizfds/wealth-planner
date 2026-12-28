@@ -91,9 +91,9 @@ export function eventItemsHtml(event, summary, today){
   const fieldId = "event-item-stores-" + escapeAttr(event.id);
   const id = escapeAttr(event.id);
   const { open, covered } = summary;
-  return '<section class="event-items" data-event-items="' + id + '" aria-labelledby="event-items-title-' + id + '">' +
+  return '<section role="group" class="event-items" data-event-items="' + id + '" aria-labelledby="event-items-title-' + id + '">' +
     '<div class="event-items-header"><h4 id="event-items-title-' + id + '">Planned items <span>' + (open.length + covered.length) + '</span></h4>' +
-    (event.archived ? '' : '<button type="button" class="btn btn-sm btn-primary" data-add-event-item>+ Add item</button>') + '</div>' +
+    (event.archived ? '' : '<button type="button" class="btn btn-sm" data-add-event-item>+ Add item</button>') + '</div>' +
     '<div data-new-event-item><form class="event-item-form" data-event-item-form hidden><h5 data-item-form-title>Add item</h5>' +
     '<div class="event-item-fields"><label class="field-label">Item name<input class="field-control" name="name" required maxlength="70"></label>' +
     '<label class="field-label">Store <span class="label-optional">(optional)</span><input class="field-control" name="store" maxlength="70" list="' +

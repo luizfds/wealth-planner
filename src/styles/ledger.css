@@ -2865,5 +2865,5 @@
   font-weight: 600;
 }
 .manage-sheet [data-choice][aria-pressed="true"]::after { content: "✓"; }
-.manage-sheet [data-part]:read-only { background: transparent; border: none; font-weight: 700; }
+.manage-sheet [data-part]:read-only { background: transparent; border: none; font-weight: 600; }
 .manage-sheet output:empty { display: none; }

@@ -18,7 +18,7 @@ import { parseAmount, csvUnclosedQuote, detectCsvDelimiter } from "../calc/impor
 import { renderTaxYear } from "./taxyear.js";
 import { SHOW_AS, showAsOption, fromMonthly, DEFAULT_HOURS_PER_WEEK } from "../calc/showas.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { canIncludeInSalary } from "../calc/received.js";
+import { canIncludeInSalary, receiptTargets } from "../calc/received.js";
 
 // ---- Show as (v3.138.0): the Income tab read per year, month, fortnight, week or hour ----
 // A way of reading, not data: kept per device, like the ⓘ preference. calc/showas.js converts.
@@ -532,8 +532,10 @@ export function takeHomeLineHtml(person){
   if(!net) return "";
   var v = shownAmount(periodsOf(Number(net.amount) || 0, net.freq).monthly, hoursPerWeekOf(person), fmtCurrency2);
   var slip = payslipNetLine(net);
+  const deposit=receiptTargets().find(t=>t.key==="net:"+person);
   return '<div class="m-takehome" data-takehome="' + escapeAttr(person) + '"><span>Take-home pay<small>after tax & super, as a payslip pays it</small></span><b>' + (v == null ? "—" : v + showAsOption(incomeShowAs()).suffix) + '</b>' +
-    (slip ? '<small class="m-takehome-slip">' + escapeAttr(slip) + '</small>' : '') + '</div>';
+    (deposit?.monthly>0 ? '<button class="btn btn-sm" data-deposit="'+escapeAttr(deposit.key)+'">Record deposit · '+fmtCurrency2.format(deposit.monthly)+'/mo expected</button>' : '') +
+    (slip ? '<small class="m-takehome-slip">'  + escapeAttr(slip) + '</small>' : '') + '</div>';
 }
 export function modernIncomeRowHtml(item, idx, colorIdx){
   var isComputed = !!item.computed;

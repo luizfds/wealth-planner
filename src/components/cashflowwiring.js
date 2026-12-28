@@ -1,3 +1,4 @@
+import { usualMerchantAccount } from "./expenses-quicklog.js";
 import { openEventSplit } from "./eventsplits.js";
 import { purchaseAllocations } from "../calc/cashflowlist.js";
 import { setRowAccount } from "../calc/accounts.js";
@@ -687,10 +688,12 @@ export function wireCashflowSheets(){
     if(e.target.closest("[data-tx-add-full]")){ performQuickLog(true); return; }
     if(e.target.closest("[data-qlog-suggestion]")){
       const choice = quickLogMerchantSuggestion(document.getElementById("quickLogNote").value,quickLog.date || localDateStr());
-      if(!choice) return;
+      const account=usualMerchantAccount(document.getElementById("quickLogNote").value);
+      if(!choice && !account) return;
       rerenderQuickLogPreservingInput(function(){
-        if(choice.line) setQuickLogLink(choice.line.id);
-        if(choice.category) quickLog.category = choice.category === choice.line?.category ? "" : choice.category;
+        if(choice?.line) setQuickLogLink(choice.line.id);
+        if(account && !quickLog.accountId) quickLog.accountId=account.id;
+        if(choice?.category) quickLog.category = choice.category === choice.line?.category ? "" : choice.category;
         renderQuickLogSheet();
       });
       document.getElementById("quickLogCategory")?.focus({preventScroll:true});
@@ -894,6 +897,10 @@ export function wireCashflowSheets(){
   document.addEventListener("keydown", function(e){
     if(e.key !== "Escape") return;
     if(document.querySelector("[data-qlog-backdrop]")) requestCloseActiveOverlay();
+  });
+  document.addEventListener("click",e=>{
+    const deposit=e.target.closest("[data-deposit]");
+    if(deposit) openReceivedSheetFor(deposit.dataset.deposit);
   });
   document.getElementById("logReceivedBtn").addEventListener("click", function(){ openReceivedSheetFor(); });
   document.getElementById("receivedBody").addEventListener("click", function(e){

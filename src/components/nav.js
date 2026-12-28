@@ -440,9 +440,9 @@ export var QUICK_ACTIONS = [
   { label: "Add expense",   hint: "A new planned budget line",                page: "expenses",   sub: "budget",   selector: '[data-add="shared"]', group: "add", short: "Budget line" },
   { label: "Log income",    hint: "Pay, rent or a distribution that came in", page: "income",     mode: "received", group: "log" },
   // v3.208.0 (item 240): only offered with an investment property — the statement form, on its Income & costs tab.
-  { label: "Log a rent statement", hint: "A property manager's monthly statement", page: "properties", mode: "rentstatement", needsIP: true, group: "log" },
+  { label: "Log a rent statement", hint: "A property manager's monthly statement", page: "properties", mode: "rentstatement", needsIP: true, group: "add", short:"Rent statement" },
   // v3.141.0: a card repayment is a transfer — this opens the form with the card and its payment in.
-  { label: "Pay a card",    hint: "A repayment to a credit card", page: "expenses", sub: "spending", mode: "paycard", group: "log" },
+  { label: "Move money",    hint: "Transfer or pay a credit card", page: "expenses", sub: "spending", mode: "paycard", group: "log" },
   // No selector on these three: Income and Assets build their add buttons per person/category
   // (data-add="income:<person>", "assets:Cash", "holding"), so the value isn't knowable from here.
   // They resolve to the first visible [data-add] on the destination page instead — the same way
@@ -455,7 +455,7 @@ export var QUICK_ACTIONS = [
   // #426: from a statement or the bank's app — which account, then that account's own balance form.
   // (#426: "Record net worth" is Net worth's own action now — the sheet's first row there — and on Today's projection
   // card; it made the sheet scroll on a 320px phone beside this.)
-  { label: "Update a balance", hint: "From a statement or your bank's app",       page: "accounts",   mode: "balance", group: "log" }
+  { label: "Update balances", hint: "Accounts, super and property",       page: "accounts",   mode: "balance", group: "log" }
 ];
 // Reuses the .review-backdrop/.review-panel sheet shell every other overlay in this app uses (see
 // ledger.css), so this inherits the bottom-anchored-on-mobile treatment and the shared backdrop
@@ -481,7 +481,7 @@ export function quickActionsSheetHtml(){
         if(g[0] === "add") return '<button type="button" class="qfab-chip" data-quick-action="' + i + '" title="' + escapeAttr(action.hint) + '" aria-label="' + escapeAttr(action.label + ": " + action.hint) + '">' + escapeAttr(action.short) + '</button>';
         return sheetRow('data-quick-action="' + i + '"', action.label, action.hint);
       }).join("");
-    if(rows) html += '<h5 class="qfab-group">' + g[1] + '</h5>' + (g[0] === "add" ? '<div class="qfab-chips">' + rows + '</div>' : rows);
+    if(rows) html += g[0] === "add" ? '<details><summary class="qfab-group">Add something new</summary><div class="qfab-chips">' + rows + '</div></details>' : '<h5 class="qfab-group">' + g[1] + '</h5>' + rows;
   });
   return '<div class="review-backdrop" data-qfab-backdrop>' +
     '<div class="review-panel qfab-panel" role="dialog" aria-modal="true" aria-label="Add, log or import">' +

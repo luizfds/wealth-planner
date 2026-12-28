@@ -1,3 +1,5 @@
+import { openBalances } from "./balancesheet.js";
+import { panel } from "./manage.js";
 // ---------------- The app's frame, wired (v3.206.1, item 237) ----------------
 //
 // Navigation, the + button and its quick actions, the avatar menu, sub-tabs and swiping between them, pull to
@@ -45,7 +47,6 @@ import { openSearchOverlay } from "./searchwiring.js";
 import { pushActiveOverlay, requestCloseActiveOverlay, overlayOpen, forgetActiveOverlay } from "../lib/overlaystack.js";
 import { sheetTrapOpen } from "../lib/sheetfocus.js";
 import { openImportChooser } from "./importchooserwiring.js";
-import { chooseOne } from "../lib/chooser.js";
 import { clearUse } from "../lib/pageuse.js";
 import { renderPageUse } from "./pageuse.js";
 import { chooseInvestmentProperty, openStatementForm } from "./rentstatement.js";
@@ -87,21 +88,6 @@ export function runPageAction(){
 // including why the menu's own history entry is replaced rather than popped: we're navigating
 // straight to a destination, so back should return to wherever you were before opening the
 // menu, not resurrect the menu on the way.
-// #426: "Update a balance" — the accounts whose balance can be updated now (an offset waits for its loan), then that
-// account's own Update form on Accounts, the one its card opens.
-function chooseBalanceToUpdate(){
-  var open = function(id){ var b = document.querySelector('#accountsTable [data-acct-bal="' + CSS.escape(id) + '"]'); if(b && !b.disabled) b.click(); };
-  var ready = Array.prototype.filter.call(document.querySelectorAll("#accountsTable [data-acct-bal]"), function(b){ return !b.disabled; })
-    .map(function(b){ return b.getAttribute("data-acct-bal"); });
-  var accounts = ready.map(function(id){ return (state.accounts || []).find(function(a){ return a.id === id; }); }).filter(Boolean);
-  if(!accounts.length){ showToast("Add a bank account first — then its balance can be updated here"); return; }
-  if(accounts.length === 1){ open(accounts[0].id); return; }
-  chooseOne({ title: "Update which balance?", attr: "bal-choice", items: accounts.map(function(a){
-      return { id: a.id, label: a.name || "Account", hint: a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : "" };
-    }),
-    valid: function(id){ return (state.accounts || []).some(function(a){ return a.id === id; }); },
-    gone: "That account is no longer there.", then: open });
-}
 function runQuickAction(action){
   closeQuickActions();
   forgetActiveOverlay();
@@ -110,8 +96,10 @@ function runQuickAction(action){
   if(action.page === "expenses" && action.sub) showExpensesSubpage(action.sub, { replace: true });
   if(action.mode === "networth"){ logNetWorthSnapshot(); return; }
   if(action.mode === "received"){ setTimeout(function(){ openReceivedSheetFor(); }, 240); return; }
-  if(action.mode === "paycard"){ setTimeout(openPayCard, 240); return; }
-  if(action.mode === "balance"){ setTimeout(chooseBalanceToUpdate, 240); return; }
+  if(action.mode === "paycard"){ const d=panel("Move money",'<button class="manage-row" data-move>Transfer between accounts</button><button class="manage-row" data-pay>Pay a card</button>');
+    d.querySelector("[data-move]").onclick=()=>{d.close(); transferForm.open=true; renderTransactions(); document.querySelector("[data-tf=amount]")?.focus();};
+    d.querySelector("[data-pay]").onclick=()=>{d.close();openPayCard();}; return; }
+  if(action.mode === "balance"){ openBalances(); return; }
   if(action.mode === "rentstatement"){ setTimeout(function(){ chooseInvestmentProperty("Log a statement for…", function(p){ openStatementForm(p); }); }, 240); return; }
   // Deferred for the same reason the search handler defers its scroll: showPage's render and
   // view transition have to settle before the target button exists in its final form.
@@ -298,6 +286,14 @@ export function wireNavigation(){
     var actionBtn = e.target.closest("[data-quick-action]");
     if(!actionBtn) return;
     var action = QUICK_ACTIONS[Number(actionBtn.getAttribute("data-quick-action"))];
+    if(action?.selector==="#quickLogBtn"){
+      const events=[...document.querySelectorAll("#tripsBody [data-book-trip]:not([data-book-item])")].filter(b=>b.getClientRects().length && b.getBoundingClientRect().top < innerHeight && b.closest("[data-event-id]").getBoundingClientRect().bottom>0);
+      if(events.length===1){
+        const id=events[0].dataset.bookTrip;
+        requestCloseActiveOverlay().then(closed=>{ if(closed) openQuickLogSheet(id); });
+        return;
+      }
+    }
     if(action) runQuickAction(action);
   });
   document.addEventListener("keydown", function(e){

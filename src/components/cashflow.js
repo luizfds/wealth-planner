@@ -114,7 +114,7 @@ export function filterBarHtml(entries, lines, options){
       inputHtml("to", "Date to", "date", txFilters.to) +
     '</div></div>' : '') + (opts.kinds || '') + chips +
     (txFiltersActive() || opts.scopeActive ? '<button type="button" class="btn btn-sm btn-ghost" data-cf-clear>Clear filters</button>' : '') +
-    (txSelect.on ? '<button type="button" class="btn btn-sm" data-cf-select>Done selecting</button>' : '') +
+    (txSelect.on ? '<button type="button" class="btn btn-sm" data-cf-select>Done selecting</button>' : txFiltersActive() ? '<button type="button" class="btn btn-sm btn-ghost" data-cf-select>Bulk edit results</button>' : '') +
   '</div>';
 }
 

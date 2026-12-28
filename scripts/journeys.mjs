@@ -3923,17 +3923,19 @@ const JOURNEYS = {
       await page.setViewportSize({ width, height: width > 900 ? 800 : 844 });
       await go(page, 'dashboard', 'data-dashboard-sub', 'overview');
       await page.evaluate(() => [document.getElementById('headerAddBtn'), document.getElementById('quickFab')].find(b => b.getClientRects().length).click());
-      await page.locator('.qfab-panel [data-quick-action]', { hasText: 'Update a balance' }).click();
-      const chooser = page.getByRole('dialog', { name: 'Update which balance?' });
+      await page.locator('.qfab-panel [data-quick-action]', { hasText: 'Update balances' }).click();
+      const chooser = page.getByRole('dialog', { name: 'Update balances' });
       await chooser.waitFor();
-      const choice = chooser.locator('[data-bal-choice]').first();
-      const id = await choice.getAttribute('data-bal-choice');
-      await choice.click();
-      await page.waitForFunction(id => { const i = document.activeElement; return document.body.dataset.currentPage === 'accounts' && i && i.matches('.acct-bal-input') && i.closest('[data-acct-index]'); }, id, { timeout: 5000 });
-      check(await page.evaluate(id => { const i = document.activeElement, card = i.closest('.acct-card'); return !!card && !!card.querySelector('[data-acct-bal-save]') && JSON.stringify(window.__wp || null) !== 'x'; }, id), width + ': Update a balance did not open that account\'s balance form');
+      const fields = chooser.getByRole('spinbutton');
+      await fields.nth(0).fill(String(width));
+      await fields.nth(1).fill(String(width+1));
+      check((await chooser.locator("output").innerText()).includes("2 edited"),"balance preview missed an edit");
+      check(await chooser.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"balances overflow");
+      await chooser.getByText("Save changes").click();
+      await chooser.waitFor({state:"detached"});
       const split = await page.locator('#accountsTable .acct-layout-columns').evaluate(layout => layout.children[0].getBoundingClientRect().left < layout.children[1].getBoundingClientRect().left);
       check(split === (width >= 1100), width + ': account groups are in the wrong layout');
-      await page.locator('[data-acct-bal-cancel]').first().click();
+
     }
     // Categories, folded: fewer controls than one per name, delete and look each.
     await go(page, 'settings', 'data-accounts-sub', 'categories');

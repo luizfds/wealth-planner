@@ -1,3 +1,4 @@
+import { openBalances } from "./balancesheet.js";
 import { getNotifications, markNotificationRead } from "../lib/notifications.js";
 import { closeNotifPanel, notificationFromElement, renderNotifBadge } from "./notifpanel.js";
 import { renderHealth } from "./health.js";
@@ -22,6 +23,7 @@ export function followNotificationItem(n, opener){
   markNotificationRead(n.id);
   renderNotifBadge();
   closeNotifPanel();
+  if(n.id?.startsWith("acctstale:")){openBalances();return;}
   if(action === "backup"){ var exp = document.getElementById("exportBtn"); if(exp) exp.click(); return; }
   if(action === "txreview"){ openTransactionReviewInbox(); return; }
   // #415: bills that fell due with nothing logged — the confirm sheet, over whatever page is showing.
@@ -69,13 +71,13 @@ export function followNotificationItem(n, opener){
   if(sub && page === "expenses") showExpensesSubpage(sub, { replace: true });
 }
 
-async function openTransactionReviewInbox(){
+export async function openTransactionReviewInbox(all=false){
   var fromMoney = currentView().page === "expenses";
   if(!fromMoney && !await showPage("expenses")) return;
   showExpensesSubpage("budget", { replace: !fromMoney });
   budgetSplitUi.inboxOpen = true;
   renderBudgetSplit();
-  var row = document.querySelector('[data-review-row="imported-transactions-review"]');
+  var row = !all && document.querySelector('[data-review-row="imported-transactions-review"]');
   if(row) row.open = true;
   var target = row?.querySelector("summary") || document.getElementById("moneyReviewInbox");
   if(target){ target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true }); }

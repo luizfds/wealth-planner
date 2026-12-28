@@ -43,3 +43,14 @@ export function allocatePayment(st,event,t,parts,replace){
   });
   return st.transactions.flatMap(r => r===t ? rows : replace.includes(r) ? [] : [r]);
 }
+
+export function eventIssues(st){
+  return [...st.projects || [],...st.trips || []].flatMap(event=>{
+    if(event.archived || !event.items?.length) return [];
+    const rows=eventPayments(st,event);
+    const duplicates=rows.filter(t=>overlaps(st,event,t).length);
+    const general=rows.filter(t=>!t.eventGeneral && !t.eventItemId && canAllocate(st,t) && !duplicates.includes(t));
+    if(!duplicates.length && !general.length) return [];
+    return [{event,duplicates,general}];
+  });
+}

@@ -1,3 +1,5 @@
+import { openTransactionReviewInbox, followNotificationItem as openReviewTask } from "./notificationactions.js";
+import { openBalances } from "./balancesheet.js";
 import { openSpendingHabit } from "./spendinghabits.js";
 import { openFigureDetails } from "./figuredetails.js";
 import { billPayingAccounts, receivingAccounts, todayCashModel } from "./todayverdict.js";
@@ -152,6 +154,15 @@ export function wireCards(){
 }
 
 export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every control in the four parts.
+  document.addEventListener("click",e=>{
+    if(e.target.closest("[data-review-all]")) openTransactionReviewInbox(true);
+    if(e.target.closest("[data-review-balances]")) openBalances();
+    const task=e.target.closest("[data-review-task]");
+    if(task){
+      const row=getNotifications().find(n=>n.id===task.dataset.reviewTask);
+      if(row) openReviewTask(row,task);
+    }
+  });
   monthReviewBody = document.getElementById("monthReviewBody");
   monthReviewBody.addEventListener("click", function(e){
     var step = e.target.closest("[data-mr-step]");

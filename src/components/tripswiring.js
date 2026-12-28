@@ -18,9 +18,11 @@ export function wireTrips(){
   wireFurnishing(body, renderTrips);
   wireEventItems(body);
   wireEventSharing();
-  body.addEventListener("click", function(e){
+  document.addEventListener("click", function(e){
     const payments=e.target.closest("[data-payments]");
     if(payments){ openPayments(payments.dataset.payments); return; }
+  });
+  body.addEventListener("click", function(e){
     var conf = e.target.closest("[data-trip-confirm]");
     if(conf){
       var cid = conf.getAttribute("data-trip-confirm");

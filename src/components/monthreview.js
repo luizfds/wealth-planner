@@ -45,7 +45,7 @@ export function reviewStep(){ return stepShown; }
 export function setReviewStep(n){ stepShown = Math.max(0, Math.min(steps().length - 1, Number(n) || 0)); }
 // #400: the bell's plan item opens the review at its plan step.
 export function showPlanStep(){ var i = steps().findIndex(function(st){ return st.key === "plan"; }); if(i !== -1){ stepMonth = reviewMonthShown(); stepShown = i; introDismissed = true; } }
-export function dismissReviewIntro(){ introDismissed = true; }
+export function dismissReviewIntro(){ introDismissed = true; stepShown=0; }
 function anyReviewDone(){ return Object.keys(state.monthReviews || {}).some(function(k){ return state.monthReviews[k] && state.monthReviews[k].done; }); }
 
 function stepStatus(key, r, balances, bank, plan, waiting){
@@ -109,7 +109,7 @@ function bankBalancesHtml(bank, ym, today){
 export function monthReviewHtml(ym, today){
   today = today || localDateStr();
   ym = ym || reviewMonthShown();
-  if(stepMonth !== ym){ stepMonth = ym; stepShown = 0; }
+  if(stepMonth !== ym){ stepMonth = ym; stepShown = steps().length-1; }
   var r = monthReview(ym, { accountOf: transactionAccount, categoryOf: transactionCategory, today: today });
   var balances = balanceRows(ym, today);
   var bank = bankBalanceReview(ym, { accountOf:transactionAccount });
@@ -118,13 +118,7 @@ export function monthReviewHtml(ym, today){
     '<button type="button" class="icon-btn" data-mr-step="1" aria-label="Next month"' + (ym >= today.slice(0, 7) ? " disabled" : "") + '>›</button>' +
     (r.done ? '<span class="mr-done">Reviewed ' + escapeAttr(fmtDate(r.done, { year: true })) + '</span>' : '') + '</div>';
 
-  if(!introDismissed && !anyReviewDone()){
-    return head + '<div class="mr-intro"><h3>A monthly check-in, about ten minutes</h3>' +
-      '<p class="help">Once a month, go through last month in a few short steps: the pay and rent that arrived, your card statements, account balances, anything the app thinks is off, and then how the month went against the plan.</p>' +
-      '<p>Each step says what\'s missing and takes you to where it\'s fixed. Nothing is required — skip a step whenever it doesn\'t apply. The figures on Today, the budget and your tax estimate are only as good as what\'s logged, and this is the habit that keeps them right.</p>' +
-      '<button type="button" class="btn' + ((state.income || []).length ? " btn-primary" : "") + '" data-mr-intro-ok>Start the review</button></div>';
-  }
-
+  const guide=!introDismissed && !anyReviewDone() ? '<button class="btn btn-sm btn-ghost" data-mr-intro-ok>Start the review</button>' : "";
   var STEPS_NOW = steps();
   if(stepShown > STEPS_NOW.length - 1) stepShown = STEPS_NOW.length - 1;
   // "As of today": progress is about now, whichever month is being reviewed.
@@ -181,7 +175,7 @@ export function monthReviewHtml(ym, today){
     body = balances.length ? '<p class="mr-lede">' + (stale.length ? stale.length + " balance" + (stale.length === 1 ? " was" : "s were") + " last updated before the month ended. Update them from your bank app so net worth is right." : "Every balance has been updated since the month ended.") + '</p><div class="mr-rows">' + balances.map(function(b){
       return '<div class="mr-row' + (b.stale ? " is-missing" : "") + '"><span>' + escapeAttr(b.name) + '<small>' + (b.date ? "updated " + escapeAttr(fmtDate(b.date, { year: true })) : "never updated") + '</small></span><b>' + (b.owed && b.balance > 0 ? "−" : "") + money(Math.abs(b.balance)) + '</b><small></small>' +
         (b.stale ? '<span></span>' : '<span class="mr-tick" aria-label="Current">✓</span>') + '</div>';
-    }).join("") + '</div>' + (stale.length ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Update on Accounts</button>' : '')
+    }).join("") + '</div>' + (stale.length ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Open Accounts</button><button class="btn btn-sm" data-review-balances>Update balances</button>' : '')
       : '<p class="mr-lede">No account has a balance yet — give each one its balance on Accounts and it\'s checked here every month.</p><button type="button" class="btn btn-sm btn-ghost" data-mr-go="accounts">Open Accounts</button>';
     body += bankBalancesHtml(bank, ym, today);
   } else if(key === "plan"){
@@ -209,12 +203,13 @@ export function monthReviewHtml(ym, today){
       '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown</button>' + checklist;
   }
   var last = stepShown === STEPS_NOW.length - 1;
-  var foot = '<div class="mr-foot">' +
-    (stepShown > 0 ? '<button type="button" class="btn btn-ghost" data-mr-to="' + (stepShown - 1) + '">Back</button>' : '<span></span>') +
-    (last
-      ? '<button type="button" class="btn ' + (r.done ? "btn-ghost" : "btn-primary") + '" data-mr-done="' + escapeAttr(ym) + '">' + (r.done ? "Reviewed ✓ — undo" : "Mark " + escapeAttr(r.label) + " reviewed") + '</button>'
-      : '<button type="button" class="btn btn-primary" data-mr-to="' + (stepShown + 1) + '">' + (statuses[stepShown] === "todo" ? "Skip for now" : "Next") + '</button>') + '</div>';
-  return head + progress + '<section class="mr-stepcard"><div class="mr-step-k">Step ' + (stepShown + 1) + ' of ' + STEPS_NOW.length + '</div><h3>' + STEPS_NOW[stepShown].title + '</h3>' + body + '</section>' + foot;
+  var foot = '<div class="mr-foot">' + (last ? guide +
+    '<button type="button" class="btn ' + (r.done ? "btn-ghost" : "btn-primary") + '" data-mr-done="' + escapeAttr(ym) + '">' + (r.done ? "Reviewed ✓ — undo" : "Mark " + escapeAttr(r.label) + " reviewed") + '</button>'
+    : '<button class="btn btn-ghost" data-mr-to="'+(STEPS_NOW.length-1)+'">Summary</button>'+
+      '<button class="btn btn-primary" data-mr-to="'+(stepShown+1)+'">'+(statuses[stepShown]==="todo"?"Skip for now":"Next")+'</button>') + '</div>';
+  return head + progress + '<section class="mr-stepcard">' + (last ? '' : '<div class="mr-step-k">Step ' + (stepShown + 1) + ' of ' + STEPS_NOW.length + '</div>') +
+    '<h3>' + STEPS_NOW[stepShown].title + '</h3>' + body + '</section>' + foot +
+    '<button class="link-btn" data-review-all>Review inbox · all dates →</button>';
 }
 export function renderMonthReview(){ return keepUi(drawMonthReview); }
 function drawMonthReview(){

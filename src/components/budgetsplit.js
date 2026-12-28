@@ -1,3 +1,5 @@
+import { eventIssues } from "../calc/eventreview.js";
+import { homeTodoItems } from "../lib/attention.js";
 import { budgetTransactions, sharedCostsByLine } from "../calc/eventsplits.js";
 import { repaymentSummaryText } from "./eventsplits.js";
 // ---------------- Money → Budget, the top: one answer first (November 2026) — calc/budgetsplit.js, calc/tidyinbox.js ----
@@ -75,6 +77,7 @@ export function budgetSplitModel(today){
   return { ym: ym, today: today, lines: lines.length, split: split, notices: notices, essentials,
     importReviews: importReviewItems(bankReviewDraftSummary(), reviewCount()),
     receiptInbox: state.receiptInbox || [],
+    tasks:reviewTasks(notices),
     pace: lifestylePace(planLines, spending, ym, today, { split: split }),
     pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
     sharedCosts: sharedCostsByLine(state, today),
@@ -148,7 +151,22 @@ function reviewCardBody(c){
 }
 
 var TIDY_KINDS = new Set(["misfiled", "property", "propline"]);
+function reviewTasks(notices){
+  const tasks=eventIssues(state).map(({event,duplicates,general})=>({
+    id:"event-review-"+event.id,type:"trip",label:event.name,
+    title:duplicates.length ? "Check possible duplicate payments" : "Assign purchases or keep as general spending",
+    detail:[duplicates.length ? duplicates.length+" possible overlaps" : "",general.length ? general.length+" purchases without items" : ""].filter(Boolean).join(" · "),
+    control:'<button class="link-btn" data-payments="'+escapeAttr(event.id)+'">Review payments →</button>'
+  }));
+  for(const n of homeTodoItems()){
+    if(n.type==="txreview" || notices.some(row=>row.id===n.id) || !(n.type==="review" || n.type==="account" || n.action==="catchup" || n.action==="autopay" || n.severity==="bad")) continue;
+    tasks.push({...n,control:'<button class="link-btn" data-review-task="'+escapeAttr(n.id)+'">Review →</button>'});
+  }
+  return tasks;
+}
+
 var REVIEW_GROUPS = [
+  { key:"tasks", title:"Payments and household", icon:"txreview", rowName:"task" },
   { key: "receipts", title: "Needs filing", icon: "receipt", rowName: "receipt" },
   { key: "imports", title: "Bank imports", icon: "txreview", rowName: "import task" },
   { key: "tidy", title: "Tidy up", icon: "txreview", rowName: "tidy item" },
@@ -208,12 +226,13 @@ function reviewGroupHtml(group, items){
     avatar + group.title + ' <span>' + items.length + '</span></h3>' + items.slice(0, REVIEW_ROWS_SHOWN).map(row).join("") + more + '</section>';
 }
 
-function budgetReviewHtml(cards, notices, imports, receipts){
+function budgetReviewHtml(cards, notices, imports, receipts, tasks=[]){
   const add = '<button type="button" class="btn btn-sm btn-ghost" id="receiptInboxAdd" data-receipt-inbox-add>+ Add receipt</button>';
-  var count = cards.length + notices.length + imports.length + receipts.length;
+  var count = tasks.length + cards.length + notices.length + imports.length + receipts.length;
   if(!count) return '<div class="bh-review bh-review-head">' +
     emptyStateHtml("All clear — nothing to look at.", { done: true, className: "bh-inbox-done" }) + add + '</div>';
   var groups = [
+    tasks,
     receipts.map(row => ({
       id:"receipt-" + row.id, type:"receipt", label:row.merchant || "Receipt or invoice", title:row.name,
       detail:"Added " + (fmtDate(row.receipts[0].added, { year:true }) || "to the inbox"),
@@ -281,7 +300,7 @@ export function budgetSplitHtml(m){
   var receipts = m.receiptInbox || [];
   if(!m.lines){
     var empty = emptyStateHtml("No budget lines yet — add what you spend, and this shows what's left each month.", { scroll: "#sharedGroups", label: "Go to the budget ↓" });
-    return '<div class="bh-col">' + empty + budgetReviewHtml(m.inbox, notices, imports, receipts) + '</div>';
+    return '<div class="bh-col">' + empty + budgetReviewHtml(m.inbox, notices, imports, receipts,m.tasks) + '</div>';
   }
   var s = m.split, p = m.pace;
   var isNow = m.ym === m.today.slice(0, 7);
@@ -310,7 +329,7 @@ export function budgetSplitHtml(m){
       m.essentials.target + '% target</button></p>') +
     '</details></section>';
   // 2. What needs you.
-  var inbox = budgetReviewHtml(m.inbox, notices, imports, receipts) + costCheckInHtml(m.question, m.savedCosts);
+  var inbox = budgetReviewHtml(m.inbox, notices, imports, receipts,m.tasks) + costCheckInHtml(m.question, m.savedCosts);
   const related = '<nav class="bh-related" aria-label="Related Money views">' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/bills">Bills and calendar</button>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/income">Income received</button></nav>';

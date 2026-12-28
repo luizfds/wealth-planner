@@ -1,3 +1,4 @@
+import { reviewPayments } from "./eventreview.js";
 import { eventSharingHtml, eventSharingSummaries, eventSettlementQueueHtml } from "./eventsplits.js";
 import { eventBudgetTransactions, hasSharedActivity } from "../calc/eventsplits.js";
 import { eventItemsHtml, keepEventItemEditors } from "./eventitems.js";
@@ -122,10 +123,10 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
     eventEditorHtml(event) +
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +
-    eventItemsHtml(event,items,today) +
+    reviewPayments(event) + eventItemsHtml(event,items,today) +
     '<div class="event-spending-links">' +
       '<button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-trip="' + id + '">Its transactions</button>' +
-      (items.unassigned > 0 && (items.open.length || items.covered.length) ? '<small>' + eventMoney(items.unassigned / 100) + ' spent without an item</small>' : '') + '</div>' + timingSpend +
+      (items.unassigned > 0 && (items.open.length || items.covered.length) ? '<small>' + eventMoney(items.unassigned / 100) + ' general spending · included above</small>' : '') + '</div>' + timingSpend +
     (fromSavings && !event.archived ? paymentEstimateHtml(event) : '') + eventSharingHtml(event, sharing) +
     '<div class="event-budget-actions event-manage">' +
       '<button type="button" class="btn btn-sm btn-ghost" data-event-archive="' + id + '">' +

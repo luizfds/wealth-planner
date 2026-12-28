@@ -24,7 +24,7 @@ export function canFileEvent(st, tx, id){
 export function fileProject(st, tx, id){
   if(!canFileEvent(st, tx, id)) return false;
   if((tx.project || tx.trip || "") === id) return true;
-  if((tx.project || tx.trip) !== id) delete tx.eventItemId;
+  if((tx.project || tx.trip) !== id) { delete tx.eventItemId; delete tx.eventGeneral; }
   if(tx.trip && !id) tx.tripNo = tx.trip;
   delete tx.project;
   delete tx.trip;

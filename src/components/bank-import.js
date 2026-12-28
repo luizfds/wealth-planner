@@ -2011,7 +2011,7 @@ export function commitBankImport(inboxSource){
         category: g.choice.linkedExpenseId && !(row.suggestion.budgetRouting && row.suggestion.linkedExpenseId === g.choice.linkedExpenseId)
           ? "" : (g.choice.category || ""),
         // v3.163.0 (item 193): waits in the review queue until kept or refiled (calc/reviewqueue.js).
-        reviewed: false
+        reviewed: !!(row.suggestion?.source === "rule" && row.suggestion.linkedExpenseId && row.suggestion.linkedExpenseId === g.choice.linkedExpenseId && !g.tripId && !g.choice.project && !row.possibleDuplicate)
       };
       // November 2026: on a trip's days, the answer — still on the trip's line is "part of the trip".
       if(g.tripId){ if(g.choice.linkedExpenseId && g.choice.linkedExpenseId === g.tripLineId) t.trip = g.tripId; else t.tripNo = g.tripId; }

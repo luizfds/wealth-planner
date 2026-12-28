@@ -711,6 +711,7 @@ export function wireSpending(){
     else if(e.target.classList.contains("tx-event-item")){
       if(eventItem(eventBudget(state, t.project || t.trip), e.target.value)) t.eventItemId = e.target.value;
       else delete t.eventItemId;
+      delete t.eventGeneral;
       setTimeout(function(){ commit(["transactions"]); }, 0);
       return;
     }

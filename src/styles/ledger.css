@@ -2730,3 +2730,41 @@
 .bank-property-payment{ padding-block:10px; border-bottom:1px solid var(--border); }
 .bank-property-payment:last-child{ border-bottom:0; padding-bottom:0; }
 .quick-tx-editor > .m-row:not(.open){ display:none; }
+
+.manage-sheet {
+  width: min(94vw, 32rem);
+  max-height: 85dvh;
+  padding: 1rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.manage-sheet::backdrop { background: #020817ad; }
+.manage-sheet h2 { font-size: 1.2rem; }
+.manage-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .35rem .7rem;
+  align-items: center;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  font: inherit;
+  padding: .85rem 0;
+}
+.manage-row input { width: 8rem; }
+.manage-row small { grid-column: 1 / -1; color: var(--ink-soft); }
+.manage-sheet footer {
+  display: grid;
+  gap: .5rem;
+  position: sticky;
+  bottom: -1rem;
+  padding: .8rem 0;
+  background: inherit;
+}
+.manage-sheet form { background: inherit; }

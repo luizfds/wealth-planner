@@ -8,7 +8,7 @@ import { validSavedCashWhatIf } from "./lib/cashwhatifs.js";
 import { genId, randomIdSuffix } from "./lib/ids.js";
 import { hasSharedActivity, normaliseEventSharing, sharingFor } from "./calc/eventsplits.js";
 import { STORAGE_KEY, HOME_CATEGORIES, TRANSFER_FEE_BY_STATE, MORTGAGE_REG_FEE_BY_STATE, OLD_DEFAULT_REG_FEES, INVEST_LEG_TYPES, DEFAULT_CATEGORIES, IP_CATEGORY } from "./constants.js";
-import { showToast } from "./lib/toast.js";
+import { showToast, showUndoToast } from "./lib/toast.js";
 // Scenario migrations live in calc/scenariochanges.js, which takes the state it reads —
 // no cycle back into this module (item 272).
 import { migrateScenarios } from "./calc/scenariochanges.js";
@@ -1731,4 +1731,21 @@ function migrateAccounts(s){
     var hits = exact.length ? exact : pool.filter(function(p){ return wordIn(a.name, p.name); });
     if(hits.length === 1){ a.link = hits[0].key; taken[hits[0].key] = true; }
   });
+}
+// Do not roll back unrelated changes made while the undo toast was visible.
+export function saveBatch(keys,message,change){
+  const snapshot = ()=>JSON.stringify(keys.map(k=>state[k]));
+  const restore = value=>JSON.parse(value).forEach((v,i)=>{ state[keys[i]]=v; });
+  const before = snapshot();
+  if(change(state) === false){ restore(before); return false; }
+  let ok = true;
+  commit(keys,{rollback(){ restore(before); ok=false; }});
+  if(!ok) return false;
+  const after = snapshot();
+  showUndoToast(message,()=>{
+    if(snapshot()!==after){ showToast("Records changed. Review the latest values before editing."); return; }
+    restore(before);
+    commit(keys,{rollback(){ restore(after); }});
+  });
+  return true;
 }

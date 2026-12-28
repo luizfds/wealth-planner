@@ -130,12 +130,14 @@ defineRowAction("[data-pay-change]", function(payChangeBtn){
   if(!pItem || isNaN(newAmount)){ showToast("Enter the new amount first."); return; }
   // MO-13: a negative amount was accepted and written straight onto the row.
   if(newAmount < 0){ showToast("The new amount can't be negative."); return; }
+  if(dateEl?.required && !dateEl.reportValidity()) return;
   var effectiveFrom = (dateEl && dateEl.value) || undefined;
   // MO-13: the date used to be a label on a change that applied immediately, whatever it said —
   // a rise dated next February inflated every current figure from the day it was recorded, and
   // there is no staging to apply it later (history is a record, nothing reads it as the amount).
   // A future date is refused instead: record the change on or after the day it takes effect.
   if(effectiveFrom && effectiveFrom > localDateStr()){ showToast("That date is in the future — record the change on or after " + fmtDate(effectiveFrom) + ", so today's figures stay as they are until then."); return; }
+  const originalHistory=structuredClone(pItem.history);
   var previousAmount = Number(pItem.amount) || 0;
   if(!Array.isArray(pItem.history)) pItem.history = [];
   // Seed the history with what it was *before* this change, so a first-ever recorded rise
@@ -155,10 +157,19 @@ defineRowAction("[data-pay-change]", function(payChangeBtn){
   renderProjectionsWhenSeen();
   persist();
   var move = newAmount - previousAmount;
-  showToast(move === 0
+  const historyAtSave=JSON.stringify(pItem.history);
+  showUndoToast(move === 0
     ? pItem.what + " recorded at " + fmtCurrency0.format(newAmount) + " from " + fmtDate(recordedOn)
     : pItem.what + " " + (move > 0 ? "up" : "down") + " " + fmtCurrency0.format(Math.abs(move)) +
-      " to " + fmtCurrency0.format(newAmount) + " from " + fmtDate(recordedOn));
+      " to " + fmtCurrency0.format(newAmount) + " from " + fmtDate(recordedOn),()=>{
+        if(!state.income.includes(pItem) || pItem.amount!==newAmount || JSON.stringify(pItem.history)!==historyAtSave){
+          showToast("Pay has changed since this edit.");return;
+        }
+        pItem.amount=previousAmount;
+        pItem.history=originalHistory;
+        recalcComputedItems();
+        commit(["income"]);
+      });
 });
 
 // ---------------- Per-scenario override panel (shared expenses and income) ----------------
@@ -492,14 +503,20 @@ function openReceivedSheetFor(target, date){
   renderReceivedSheet();
   pushActiveOverlay(closeReceivedSheetDom, false, document.getElementById("receivedRoot"));
 }
-function submitReceived(){
+async function submitReceived(){
   if(!receivedSheet) return;
   var amountEl = document.getElementById("rcvAmount");
   var amount = parseAmountInput(amountEl.value || amountEl.placeholder);
   if(!(amount > 0)){ amountEl.focus(); showToast("Type the amount that arrived"); return; }
   // MO-14: the franking credit travels with a payout log (the field only exists for those).
   var creditEl = document.getElementById("rcvCredit");
-  var rec = logIncomeReceived({ target: receivedSheet.target, amount: amount, date: document.getElementById("rcvDate").value, what: document.getElementById("rcvNote").value, credit: creditEl ? Number(creditEl.value) || 0 : 0 });
+  const date=document.getElementById("rcvDate").value || localDateStr();
+  const account=document.getElementById("rcvAccount")?.value || "";
+  if(state.incomeLog.some(r=>r.target===receivedSheet.target && r.date===date && Math.round(r.amount*100)===Math.round(amount*100))){
+    const draft=receivedSheet;
+    if(!await confirmDialog("This income and amount are already logged on "+fmtDate(date)+". Did you receive another payment?",{title:"Possible duplicate",accept:"Log another"}) || draft!==receivedSheet) return;
+  }
+  var rec = logIncomeReceived({ target: receivedSheet.target, amount: amount, date, account, what: document.getElementById("rcvNote").value, credit: creditEl ? Number(creditEl.value) || 0 : 0 });
   if(!rec){ showToast("Pick what it was"); return; }
   requestCloseActiveOverlay();
   afterReceivedChange();

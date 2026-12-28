@@ -1,3 +1,4 @@
+import { confirmedCardRepayments } from "./cardstatement.js";
 import { state } from "../state.js";
 import { eventIssues, eventPayments } from "./eventreview.js";
 import { computePersonTax } from "./tax.js";
@@ -31,7 +32,11 @@ export function recordReply(question,today){
   if(/\b(paid|repaid)\b.*\b(?:credit )?card\b/i.test(question)){
     const cards=state.accounts.filter(a=>a.type==="credit");
     const rows=state.transfers.filter(r=>r.date<=today && cards.some(c=>c.name===r.to)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
-    return {title:"Check card repayments",detail:rows.length ? "These transfers are already recorded. Compare with the card statement before adding another." : "I found no transfers to your cards. Check your statement before recording a payment.",
+    const statements=confirmedCardRepayments(state.accounts,state.transfers,state.monthReviews,today)
+      .filter(s=>!s.superseded).sort((a,b)=>b.date.localeCompare(a.date));
+    const latest=statements.filter((s,i)=>statements.findIndex(r=>r.card===s.card)===i);
+    const status=latest.map(s=>s.card+" · due "+fmtDate(s.date,{year:true})+" · "+(s.paid?"paid in full":money(s.amount)+" remaining")).join(". ");
+    return {title:"Check card repayments",detail:status || (rows.length ? "These transfers are already recorded. Compare with the card statement before adding another." : "I found no transfers to your cards. Check your statement before recording a payment."),
       rows:rows.map(r=>({label:r.to+" · "+fmtDate(r.date,{year:true}),value:money(r.amount)})),source:{kind:"bills"}};
   }
   if(/\b(bought|purchased|spent|allocate|assign)\b/i.test(question)){
@@ -61,5 +66,5 @@ export function recordReply(question,today){
   const next=computePersonTax(row.person,{payPreview:{id:row.id,amount}});
   return {title:row.person+" · "+money(annual)+" a year",detail:"Estimated annual changes using this year’s tax settings. Check the effective date before recording the change. Future changes must wait until they take effect.",
     rows:[["Take-home","netTakeHome"],["Tax","totalTax"],["Employer super","sg"]].map(([label,key])=>({label,value:money(next[key]-prior[key])})),
-    source:{kind:"payDraft",id:row.id,amount,freq:row.freq,person:row.person}};
+    source:{kind:"payDraft",id:row.id,amount,freq:row.freq,person:row.person,date:question.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || ""}};
 }

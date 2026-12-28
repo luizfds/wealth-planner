@@ -152,6 +152,7 @@ function drillHtml(rep, opts){
   if(!rep.drillRows && rep.key !== "categories") return "";
   var keys = Object.keys(reportFrame.open).filter(function(k){ return reportFrame.open[k]; });
   var lines = opts.budgetLines || budgetLineItems();
+  const liveIds=new Set(state.transactions.map(t=>t.id));
   return keys.map(function(k){
     var end = opts.today < opts.win.end ? opts.today : opts.win.end;
     var drill = rep.drillRows?.get(k);
@@ -173,7 +174,9 @@ function drillHtml(rep, opts){
         '" data-sv-from="' + escapeAttr(opts.win.start) + '" data-sv-to="' + escapeAttr(end) + '">Show in Transactions</button>' : '') +
       '<button type="button" class="btn btn-ghost btn-sm" data-rf-drill="' + escapeAttr(k) + '">Close</button></div>' + periods +
       (tx.length ? '<table class="rp-table rp-drill-table">' + (drill ? '<thead><tr><th scope="col">Date</th><th scope="col">Transaction</th><th scope="col" class="num">Amount</th></tr></thead>' : '') + '<tbody>' + tx.slice(0, 60).map(function(t){
-        return '<tr><td>' + escapeAttr(fmtDate(t.date)) + '</td><td>' + escapeAttr(transactionDisplayName(t, lines)) + '</td><td class="num">' + fmtCurrency2.format(Number(t.amount) || 0) + '</td></tr>';
+        const label=escapeAttr(transactionDisplayName(t, lines) || "Purchase");
+        const source=t.id && liveIds.has(t.id) ? '<button type="button" class="link-btn" data-detail="transaction" data-detail-id="'+escapeAttr(t.id)+'">'+label+'</button>' : label;
+        return '<tr><td>' + escapeAttr(fmtDate(t.date)) + '</td><td>' + source + '</td><td class="num">'  + fmtCurrency2.format(Number(t.amount) || 0) + '</td></tr>';
       }).join("") + '</tbody></table>' : '') + (tx.length > 60 ? '<p class="ledger-note">The 60 most recent of ' + tx.length + '.</p>' : '') + '</div>';
   }).join("");
 }

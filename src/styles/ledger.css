@@ -2780,3 +2780,9 @@
 .manage-sheet .manage-row:focus-visible { outline: 2px solid var(--brass); }
 .manage-sheet output { font-weight: 600; }
 .manage-sheet footer { border-top: 1px solid var(--border); }
+.pay-components > summary {
+  cursor: pointer;
+  padding: .9rem 1rem;
+  font-weight: 600;
+  color: var(--brass-strong);
+}

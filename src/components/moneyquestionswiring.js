@@ -86,7 +86,7 @@ async function openSource(source){
       field.focus();
       field.scrollIntoView({block:"center"});
       const date=document.querySelector(selector+" .pay-change-date");
-      if(date) date.value="";
+      if(date){date.value=source.date || ""; date.required=true;}
     }
     return;
   }

@@ -122,6 +122,10 @@ export function receivedSheetHtml(){
   // logging a pay is confirming it. What the figure is comes with it, so a wrong one is
   // obvious; an irregular target has no usual amount, and the sheet says so instead.
   var exp = expectedReceived(receivedSheet.target);
+  const usual=new Set(state.income.filter(r=>r.person && "net:"+r.person===cur?.key && r.incomeType==="Gross" && !r.irregular && r.account).map(r=>r.account));
+  const accounts=state.accounts.filter(a=>["savings","everyday","offset"].includes(a.type));
+  const depositAccount=cur?.kind==="net" && accounts.length ? '<label>Paid into<select class="field-control" id="rcvAccount"><option value="">Unspecified</option>'+
+    accounts.map(a=>'<option'+(usual.size===1 && usual.has(a.name)?' selected':'')+'>'+escapeAttr(a.name)+'</option>').join("")+'</select></label>' : "";
   // MO-14: a distribution's franking credit, asked for on the sheet instead of silently lost.
   // The holding's usual ratio (from its past payouts) fills it in once the cash is typed, and
   // the last payout's figure is named so a different one is obvious — 0 for unfranked income.
@@ -142,7 +146,7 @@ export function receivedSheetHtml(){
         '<input type="number" step="0.01" inputmode="decimal" id="rcvAmount" class="qlog-amount" value="' + (exp ? exp.amount.toFixed(2) : "") + '" placeholder="' + (exp ? exp.amount.toFixed(2) : "0.00") + '" aria-label="Amount received"></div>' +
       (exp ? '<p class="qlog-context">Expected ' + fmtCurrency2.format(exp.amount) + ' — ' + escapeAttr(exp.why) + '. Change it if this one was different.</p>'
         : '<p class="qlog-context">' + (cur && cur.irregular ? "No usual amount for this one — it varies, so type what arrived." : "No usual amount worked out — type what arrived.") + '</p>') +
-      creditField +
+      creditField + depositAccount +
       '<div class="qlog-section-label">What was it?</div>' +
       (targets.length ? '<div class="qlog-chips">' + chips + '</div>' : '<p class="qlog-empty">Add an income row first.</p>') +
       (cur && cur.kind === "net" ? '<p class="qlog-context">Enter the full amount that landed in your account.' +

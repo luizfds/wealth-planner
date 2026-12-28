@@ -383,8 +383,12 @@ export function renderIncomeGroups(){
     var avatarClass = g.key === "__household" ? "m-avatar-neutral" : "series-color-" + (order.indexOf(g.key) % 8);
     var initial = escapeAttr(label.charAt(0).toUpperCase());
     var rowMeta = incomeGroupRowMeta(g);
-    var rows = rowMeta.map(function(m){ return modernIncomeRowHtml(m.item, m.idx, m.colorIdx); }).join("") +
-      (g.key === "__household" ? "" : takeHomeLineHtml(g.key));
+    const takeHome=g.key === "__household" ? "" : takeHomeLineHtml(g.key);
+    const payRows=rowMeta.filter(m=>takeHome && (m.item.paidWithSalary || (m.item.incomeType==="Gross" && !m.item.computed && !m.item.irregular)));
+    const render=m=>modernIncomeRowHtml(m.item,m.idx,m.colorIdx);
+    const rows=takeHome + (payRows.length>1 ?
+      '<details class="pay-components" '+(payRows.some(m=>modernIncomeRowOpen["income:"+m.idx])?'open':'')+'><summary>Pay breakdown · '+payRows.length+' lines</summary>'+
+      payRows.map(render).join("")+'</details>'+rowMeta.filter(m=>!payRows.includes(m)).map(render).join("") : rowMeta.map(render).join(""));
     return '<div class="m-card">' +
       '<div class="m-card-head"><span class="m-avatar ' + avatarClass + '">' + initial + '</span>' +
       '<div class="m-card-name">' + escapeAttr(label) + '</div>' +

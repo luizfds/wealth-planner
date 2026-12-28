@@ -10,4 +10,3 @@ export function panel(title,html){
   d.showModal();
   return d;
 }
-

@@ -3346,7 +3346,7 @@ const JOURNEYS = {
     await go(page,'dashboard','data-dashboard-sub','review');
     await page.evaluate(async()=>{const m=await import('/src/components/monthreview.js');m.setReviewMonth('2026-10');m.renderMonthReview();});
     if(await page.locator('[data-mr-intro-ok]').isVisible())await page.locator('[data-mr-intro-ok]').click();
-    await page.locator('[data-mr-to="2"]').click();
+    await page.locator('.mr-steps [data-mr-to="2"]').click();
     await audit('balances',page.locator('#monthReviewBody'),'Reviewed 1 Nov 2026');
     await go(page,'expenses','data-expenses-sub','income');
     const received=page.locator('#receivedBody [data-rcv-key="'+fixture.target+'"]');
@@ -10633,6 +10633,8 @@ const JOURNEYS = {
     await review.waitFor({state:"hidden"});
     await go(page,"dashboard","data-dashboard-sub","review");
     await balances.click();
+    check(!await gap.isVisible(),"matching statements should be collapsed");
+    await month.locator(".mr-settled summary").filter({hasText:"Matching statements"}).click();
     await gap.getByText("Matches",{exact:true}).waitFor();
     check((await balances.getAttribute("aria-label")).endsWith("(done)"),"fixing the missing credit did not clear the checklist item");
 
@@ -10878,6 +10880,11 @@ const JOURNEYS = {
     await page.setViewportSize({width:320,height:850});
     await go(page,"expenses","data-expenses-sub","trips");
     const event = page.locator('[data-event-id="demo-home-setup"]');
+    await page.evaluate(async()=> (await import("/src/components/cashflowwiring.js")).openQuickLogSheet("demo-home-setup"));
+    await page.locator("#quickLogNote").fill("Modular sofa");
+    await page.locator("[data-qlog-suggestion]").click();
+    check(await page.locator("#quickLogItem").inputValue()==="demo-sofa","merchant did not suggest the previous event item");
+    await page.locator("[data-qlog-close]").first().click();
     await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
     check((await event.locator('.event-breakdown').innerText()).includes('$4,090'),'the outstanding plans were not visible');
     check(await event.getByText('Oak & Co.',{exact:true}).isVisible(),'the two quotes were not grouped by store');
@@ -12480,6 +12487,11 @@ const JOURNEYS = {
     await details.getByText('About $60',{exact:true}).waitFor();
     await details.getByRole('heading',{name:'Recent transactions'}).waitFor();
     check(await details.locator('dt').filter({hasText:'Example Training'}).count()===4,'habit is missing its recent evidence');
+    await details.getByRole('button',{name:'Log purchase'}).click();
+    await page.locator('#quickLogNote').waitFor();
+    check(await page.locator('#quickLogNote').inputValue()==='Example Training' && await page.locator('#quickLogAmount').inputValue()==='60','habit did not prepare an editable purchase');
+    await page.locator('[data-qlog-close]').first().click();
+    await row.click();
     await details.getByRole('button',{name:'Yes, expect it'}).click();
     const event = async () => page.evaluate(async () => {
       const { state } = await import('/src/state.js');

@@ -1,5 +1,5 @@
 import { confirmDialog } from "../lib/dialogs.js";
-import { usualMerchantAccount } from "./expenses-quicklog.js";
+import { usualMerchantAccount, quickLogItemSuggestion } from "./expenses-quicklog.js";
 import { openEventSplit } from "./eventsplits.js";
 import { purchaseAllocations } from "../calc/cashflowlist.js";
 import { setRowAccount } from "../calc/accounts.js";
@@ -249,8 +249,8 @@ function dismissReviewOccurrence(button){
 // The everyday "I just spent money" path — the Expenses page's primary action and what the
 // mobile quick-action fab points at there. Deliberately a thin controller: expenses.js owns the
 // sheet's markup and session state, this owns the DOM events and the cross-cutting refresh.
-function openQuickLogSheet(projectId, itemId, payment, opener, receipt){
-  openQuickLog(projectId, itemId, payment, receipt);
+function openQuickLogSheet(projectId, itemId, payment, opener, receipt, draft){
+  openQuickLog(projectId, itemId, payment, receipt, draft);
   if(document.querySelector("[data-qlog-backdrop]")) pushActiveOverlay(function(){
     closeQuickLog();
     if(typeof opener === "function") opener();
@@ -721,10 +721,13 @@ export function wireCashflowSheets(){
     }
     if(e.target.closest("[data-tx-add-full]")){ performQuickLog(true); return; }
     if(e.target.closest("[data-qlog-suggestion]")){
-      const choice = quickLogMerchantSuggestion(document.getElementById("quickLogNote").value,quickLog.date || localDateStr());
-      const account=usualMerchantAccount(document.getElementById("quickLogNote").value);
-      if(!choice && !account) return;
+      const note=document.getElementById("quickLogNote").value;
+      const choice = quickLog.projectId ? null : quickLogMerchantSuggestion(note,quickLog.date || localDateStr());
+      const suggested=quickLogItemSuggestion(note);
+      const account=usualMerchantAccount(note,quickLog.date || localDateStr());
+      if(!choice && !account && !suggested) return;
       rerenderQuickLogPreservingInput(function(){
+        if(suggested) quickLog.eventItemId=suggested.id;
         if(choice?.line) setQuickLogLink(choice.line.id);
         if(account && !quickLog.accountId) quickLog.accountId=account.id;
         if(choice?.category) quickLog.category = choice.category === choice.line?.category ? "" : choice.category;
@@ -877,7 +880,7 @@ export function wireCashflowSheets(){
         document.getElementById("quickLogCost")?.focus({ preventScroll:true });
       }
     }
-    if(e.target.id === "quickLogAccount") quickLog.accountId = e.target.value;
+    if(e.target.id === "quickLogAccount"){ quickLog.accountId = e.target.value; patchQuickLogSuggestion(); }
     if(e.target.id === "quickLogShare"){
       quickLog.share = e.target.checked;
       document.querySelector("[data-qlog-submit]").textContent = quickLog.share ? "Continue to split" : "Log spend";
@@ -885,6 +888,7 @@ export function wireCashflowSheets(){
     }
     if(e.target.id === "quickLogItem"){
       quickLog.eventItemId = e.target.value;
+      patchQuickLogSuggestion();
       updateQuickLogItemHint();
     }
     if(e.target.id === "quickLogDate"){

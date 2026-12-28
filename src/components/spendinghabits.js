@@ -1,9 +1,10 @@
+import { openQuickLogSheet } from "./cashflowwiring.js";
 import { escapeAttr as esc } from "../lib/html.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr, parseAmountInput } from "../lib/format.js";
 import { textDialog } from "../lib/dialogs.js";
 import { showToast } from "../lib/toast.js";
 import { state, saveSpendingHabit } from "../state.js";
-import { savedSpendingHabits, spendingHabitPrompt } from "../calc/spendinghabits.js";
+import { savedSpendingHabits, upcomingHabits, habitDraft } from "../calc/spendinghabits.js";
 import { budgetLineItems, transactionAccount } from "./expenses-lines.js";
 import { openFigureDetails } from "./figuredetails.js";
 
@@ -19,13 +20,15 @@ function usesCashForecast(habit){
 }
 
 export function habitPromptHtml(today, items){
-  const habit = spendingHabitPrompt(state, today, items);
+  const [habit,...others] = upcomingHabits(state, today, items);
   if(!habit) return "";
+  const more=others.length ? '<details class="home-other-tasks"><summary>'+others.length+' more upcoming '+(others.length===1?'routine':'routines')+'</summary><ul class="home-position">'+
+    others.map(h=>'<li><button type="button" data-habit-upcoming="'+esc(h.key)+'" aria-haspopup="dialog"><span><strong>'+esc(h.label)+'</strong><small>'+esc(habitDate(h,today))+'</small></span><b>~'+money(h.amount)+'</b></button></li>').join("")+'</ul></details>' : "";
   const caption = habit.settings.status === "active" ? "Kit · Upcoming habit" : "Kit noticed a routine";
   return '<section class="home-habit" data-home-card="habit" aria-label="Upcoming spending habit">' +
     '<div class="home-position"><button type="button" data-habit-prompt="' + esc(habit.key) + '" aria-haspopup="dialog">' +
     '<span><small>' + caption + '</small><strong>' + esc(habit.label) + '</strong><small>' + esc(habitDate(habit, today)) +
-    '</small></span><b>~' + money(habit.amount) + ' <span aria-hidden="true">›</span></b></button></div></section>';
+    '</small></span><b>~' + money(habit.amount) + ' <span aria-hidden="true">›</span></b></button></div>'+more+'</section>';
 }
 
 export function savedHabitsHtml(today, items){
@@ -75,8 +78,8 @@ async function editHabit(habit){
 
 export function openSpendingHabit(opener){
   const today = localDateStr(), items = budgetLineItems();
-  const key = opener.dataset.habitPrompt || opener.dataset.habitManage;
-  const habit = opener.dataset.habitPrompt ? spendingHabitPrompt(state, today, items) :
+  const key = opener.dataset.habitPrompt || opener.dataset.habitUpcoming || opener.dataset.habitManage;
+  const habit = !opener.dataset.habitManage ? upcomingHabits(state,today,items).find(h=>h.key===key) :
     savedSpendingHabits(state, today, items).find(entry => entry.key === key);
   if(habit?.key !== key) return;
   habit.household = state;
@@ -88,6 +91,14 @@ export function openSpendingHabit(opener){
     forecast ? "Kit uses this estimate on the expected date in " + habit.account.name + "’s cash forecast once confirmed." :
       "Kit can remind you on Today. Cash forecasting needs recent payments from one cash account.";
   const actions = [];
+  if(habit.due) actions.push({
+    label:"Log purchase",
+    run:()=>{
+      const current=upcomingHabits(state,localDateStr(),budgetLineItems()).find(h=>h.key===key && h.due===habit.due);
+      if(!current){ showToast("This reminder has changed. Check Today."); return; }
+      openQuickLogSheet(null,null,null,opener,null,habitDraft(current));
+    }
+  });
   if(!active) actions.push({
     label:paused ? "Resume habit" : "Yes, expect it",
     run:() => saveHabit(habit, { status:"active" }, forecast ? "Habit added to the account forecast" : "Habit confirmed")

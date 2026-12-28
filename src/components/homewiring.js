@@ -440,7 +440,7 @@ export function wireHomeSummary(){
   setInterval(rollHomeOverIfNewDay, 60000);
   // ---------------- Home (v3.58.0): the summary's links and to-dos ----------------
   document.getElementById("homeSummary").addEventListener("click", function(e){
-    const habit = e.target.closest("[data-habit-prompt], [data-habit-manage]");
+    const habit = e.target.closest("[data-habit-prompt], [data-habit-upcoming], [data-habit-manage]");
     if(habit){ openSpendingHabit(habit); return; }
     const setup = e.target.closest("[data-payday-setup]");
     if(setup){

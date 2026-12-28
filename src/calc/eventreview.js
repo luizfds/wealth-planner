@@ -31,7 +31,7 @@ export function overlaps(st,event,t){
 export function suggestedItem(st,event,t){
   const key=shop(t);
   if(!event?.items?.length || event.archived || (t.project||t.trip)!==event.id ||
-    !t.date || !(t.amount>0) || t.eventItemId || t.eventGeneral || !canAllocate(st,t) ||
+    !t.date || (t.amount==null ? !!t.id || bank(t) : !(t.amount>0)) || t.eventItemId || t.eventGeneral || !canAllocate(st,t) ||
     !/[a-z]{4}/.test(key) || /^(payment|purchase|transfer|eftpos|card|cash|debit|other|unknown)$/.test(key) ||
     overlaps(st,event,t).length) return null;
   const dates=new Set();

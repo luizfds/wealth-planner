@@ -1,0 +1,51 @@
+import { compareSpending, reducedHours, householdTimeline } from "../calc/decisionlab.js";
+import { state } from "../state.js";
+import { fyOfDate } from "../calc/tax.js";
+import { emergencyFund } from "../calc/emergency.js";
+import { cashReservations } from "../calc/savegoals.js";
+import { fmtCurrency0, fmtDate } from "../lib/format.js";
+import { escapeAttr } from "../lib/html.js";
+import { offsetPlanningModel } from "./offsetplanner.js";
+
+const money=n=>fmtCurrency0.format(n);
+export const labHtml='<details class="work-fold"><summary>Simulate a purchase or reduced hours</summary>'+
+  '<form class="planning-fields" data-lab><label>Extra purchase ($)<input class="field-control" type="number" min="0" step=".01" name="cost" required value="0"></label>'+
+  '<label>Project payments<select class="field-control" name="scope"><option value="plan">Current forecast</option><option value="ordered">Committed items only</option><option value="all">All items including wishlist</option></select></label>'+
+  '<label>Offset rate (%) if paying from offset<input class="field-control" type="number" min="0" max="100" step=".01" name="rate" placeholder="Optional"></label>'+
+  '<label>Annual gross salary ($)<input class="field-control" type="number" min="0" step=".01" name="salary" placeholder="For reduced hours"></label>'+
+  '<label>Hours reduction (%)<input class="field-control" type="number" min="0" max="100" step=".1" name="cut" value="0"></label>'+
+  '<button class="btn btn-primary">Compare impact</button></form><div aria-live="polite" data-impact></div></details>'+
+  '<details class="work-fold" data-timeline><summary>Household timeline · 12 months</summary><div></div></details>';
+
+export function wireLab(root,today){
+  root.addEventListener("toggle",e=>{
+    if(!e.target.matches("[data-timeline]") || !e.target.open) return;
+    const model=offsetPlanningModel(today());
+    const rows=householdTimeline(state,model.fullBudgetLiquidity || model.liquidity,model.today);
+    e.target.querySelector("div").innerHTML=rows.map(r=>
+      '<button type="button" class="link-btn work-row" data-go="'+escapeAttr(r.page)+'"'+(r.record?' data-go-record="'+escapeAttr(r.record)+'"':'')+'><span>'+
+      escapeAttr(r.date.length===7?r.date:fmtDate(r.date,{year:true}))+' · '+escapeAttr(r.name)+'</span><b>'+(r.amount==null?'›':money(r.amount))+'</b></button>').join("") ||
+      '<p>No dated commitments in this forecast.</p>';
+  },true);
+  root.addEventListener("input",e=>{
+    if(e.target.closest("[data-lab]")) root.querySelector("[data-impact]").textContent="";
+  });
+  root.addEventListener("submit",e=>{
+    if(!e.target.matches("[data-lab]")) return;
+    e.preventDefault();
+    const output=root.querySelector("[data-impact]");
+    const v=Object.fromEntries(new FormData(e.target));
+    if(+v.cut && !+v.salary){output.textContent="Enter your gross salary for reduced hours.";return;}
+    const model=offsetPlanningModel(today());
+    const work=reducedHours(+v.salary,+v.cut,fyOfDate(model.today));
+    const monthly=emergencyFund().monthly;
+    const result=compareSpending(model.fullBudgetInputs || model.inputs,cashReservations(),+v.cost,work.monthly,v.scope);
+    output.innerHTML='<p class="work-note">12 months · full budget at current rates. Baseline uses your selected project scope. Reduced hours start now in each alternative.</p>'+
+      result.map(r=>'<div class="work-row"><strong>'+escapeAttr(r.label)+'</strong><span>'+(r.room==null?escapeAttr(r.reason || "Review goals, reserves and settlement inputs."):
+        money(r.room)+' after reserves<br>Low '+money(r.low)+(monthly>0?' · '+(r.low/monthly).toFixed(1)+' months of essentials':'')+
+        (r.settlement.length?'<br>Lowest settlement month end '+money(Math.min(...r.settlement)):""))+'</span></div>').join("")+
+      (+v.rate?'<p>Annual offset benefit forgone on the full purchase · '+money(v.cost*v.rate/100)+'. Assumes the full amount offsets interest. Shown separately.</p>':'')+
+      (+v.cut?'<p>Estimated monthly take-home reduction '+money(work.monthly)+' · annual tax saving '+money(work.saving)+' · annual employer super reduction '+money(work.superLoss)+'. Salary only, resident rates, LITO and standard Medicare levy. Excludes caps, HELP and other income.</p>':'')+
+      '<p class="work-note">Month-end estimates can miss daily shortfalls. No balances or plans changed.</p>';
+  });
+}

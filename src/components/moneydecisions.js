@@ -1,3 +1,4 @@
+import { labHtml, wireLab } from "./decisionlab.js";
 import { state, onStateReplaced, storeMoneyDecision } from "../state.js";
 import { allocationDecision, DECISION_HORIZONS, DECISION_PRIORITIES, decisionReview, decisionSnapshot, fundingCost, fundingOption, moneyDecisionQuestion } from "../calc/moneydecisions.js";
 import { loanRateOn } from "../calc/property.js";
@@ -230,7 +231,7 @@ export function renderMoneyDecisions(){
       '<h2 class="section-title" id="moneyDecisionHeading" tabindex="-1">Money decisions</h2>' +
       (editor ? '<button class="link-btn" type="button" data-close-money-decision>Close comparison</button>' :
         '<button class="btn btn-sm" type="button" data-start-money-decision>Compare options</button>') + '</div>' +
-      (!editor ? '<details class="work-fold"><summary>Explore a financial question</summary>'+
+      (!editor ? labHtml + '<details class="work-fold"><summary>Explore a financial question</summary>'+
         [["dashboard/overview","purchaseCheck","Can we afford a purchase?"],["plan/goals","detailedCashComparison","Where should spare cash go?"],
          ["properties","refinanceCheck","Should we refinance?"],["plan/goals","canBuyBody","Can we buy another property?"],
          ["plan/projections","projInvestRate","How would our wealth grow?"],["plan/retirement","retirementBody","Can we retire earlier?"],
@@ -251,7 +252,10 @@ export function renderMoneyDecisions(){
 
 export function wireMoneyDecisions(){
   const root = document.getElementById("moneyDecisions");
+  wireLab(root,localDateStr);
   document.addEventListener("click", event => {
+    const spare=event.target.closest("[data-compare-spare]");
+    if(spare){ openMoneyDecision({amount:Number(spare.dataset.compareSpare)}); return; }
     const item = event.target.closest("[data-compare-funding], [data-open-money-decision]");
     if(item) openMoneyDecision({ purchaseId:item.dataset.compareFunding, id:item.dataset.openMoneyDecision });
   });

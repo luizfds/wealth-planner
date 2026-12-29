@@ -271,6 +271,7 @@ export function renderOffsetPlanner(){
   const minimum = minimumCash(data);
   const fullBudgetMinimum = data.fullBudgetLiquidity ? minimumCash(data, true) : null;
   root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
+    (amount>0?'<button type="button" class="link-btn work-link" data-compare-spare="'+amount+'">Compare this amount with other options</button>':"")+
     '<h2 class="section-title" id="offsetPlannerTitle" tabindex="-1">Where should spare cash go?</h2>' +
     '<p class="planning-note">Compare your offsets against keeping the cash where it is.</p>' +
     '<form class="planning-fields" data-offset-form>' +

@@ -158,7 +158,7 @@ function outlookHtml(today, input, f){
   const goals=cashReservations();
   const low=f.lowest.balance;
   const when=f.lowest.now?"Today":"End of "+MONTHS[f.lowest.month-1]+" "+f.lowest.year;
-  const {room,events}=allocationRoom(f,goals);
+  const {room,events,overlap}=allocationRoom(f,goals);
   const unknown=room==null;
   const title=low<0?"Cash shortfall ahead":unknown?"Review your outlook":room<0?"Reserves under pressure":"Household outlook";
   const target=goals.unresolved?'data-home-go="plan" data-home-sub="goals"':
@@ -172,7 +172,7 @@ function outlookHtml(today, input, f){
     '<p class="home-note">Lowest cash and offsets · '+escapeAttr(when)+'</p><strong class="outlook-low">'+liquidityMoney(low)+'</strong>'+
     '<p class="home-note">'+escapeAttr(reason)+'</p></div>'+
     '<details><summary>How much is protected?</summary><p>Emergency reserve · '+(f.reserveTarget==null?"Not set":liquidityMoney(f.reserveTarget))+
-    '</p><p>Reserved for goals · '+liquidityMoney(goals.total)+'</p><p>Settlement and buying costs · '+liquidityMoney(f.earmarked)+
+    '</p><p>Reserved for goals · '+liquidityMoney(goals.total)+(overlap?' · '+liquidityMoney(overlap)+' already protected':'')+'</p><p>Settlement and buying costs · '+liquidityMoney(f.earmarked)+
     '</p><p class="home-note">Event payments · '+liquidityMoney(events)+'</p><p class="home-note">Uses the lower of forecast cash and current cash after buying costs and event payments, then subtracts reserves. Check individual accounts before moving money.</p></details>'+
     '<button type="button" class="btn btn-sm" '+target+'>'+(goals.unresolved?'Review goals':'Explore forecast')+'</button></section>'+
     (account.tone==="good"?'<details class="outlook-payday"><summary>Account through payday</summary>'+payday+'</details>':payday);

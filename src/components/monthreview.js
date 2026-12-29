@@ -68,7 +68,7 @@ function stepStatus(key, r, balances, bank, plan, waiting){
     if(bank.some(b => b.statement && b.gap !== 0) || balances.some(b => b.stale)) return "todo";
     return balances.length || bank.some(b => b.statement) ? "ok" : "skip";
   }
-  if(key === "checks") return r.checks.length || waiting ? "todo" : "ok";
+  if(key === "checks") return r.paymentChecks.length || r.checks.length || waiting ? "todo" : "ok";
   return r.done ? "ok" : "todo";
 }
 // Accounts with a balance, and whether it was updated on or after the month's last day.
@@ -203,6 +203,9 @@ export function monthReviewHtml(ym, today){
     body = waiting ? '<div class="mr-review-action"><p class="mr-lede">' + transactionReviewTitle(waiting) + ' for ' + escapeAttr(r.label) + '.</p>' +
       '<button type="button" class="btn btn-sm btn-primary" data-txr-open data-txr-from="' + escapeAttr(range.start) +
       '" data-txr-to="' + escapeAttr(range.end) + '">Review transactions</button></div>' : '<p class="mr-lede">No transactions to review for ' + escapeAttr(r.label) + '.</p>';
+    if(r.paymentChecks.length) body+='<h4>Payments to check</h4>'+r.paymentChecks.map(p=>
+      '<p class="work-note">'+escapeAttr(p.name)+' · '+fmtDate(p.date)+' · '+p.detail+' '+fmtCurrency2.format(p.amount)+'</p>').join("")+
+      '<button type="button" class="btn btn-sm" data-go="expenses/bills">Review bills</button>';
     if(r.checks.length) body += '<div class="mr-review-action"><p class="ledger-note">' + r.checks.length +
       (r.checks.length === 1 ? ' household check' : ' household checks') + ' to look at across your budget and accounts.</p>' +
       '<button type="button" class="btn btn-sm' + (waiting ? ' btn-ghost' : '') + '" data-mr-go="checks">Open household checks</button></div>';

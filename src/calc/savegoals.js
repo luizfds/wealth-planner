@@ -41,14 +41,20 @@ export function accountReservations(account){
 }
 
 export function cashReservations(){
-  let total=0, unresolved=false;
+  let total=0, unresolved=false, emergency=0, settlement=0;
   for(const a of state.accounts || []){
     if(!["savings","everyday","offset"].includes(a.type)) continue;
     const info=accountReservations(a);
     total+=info.requested;
+    for(const goal of state.savingsGoals || []){
+      if(!goal.accounts?.includes(a.name)) continue;
+      const reserved=Math.max(0,Number(goal.reservations?.[a.id])||0);
+      if(goal.cover==="emergency") emergency+=reserved;
+      if(goal.cover==="settlement") settlement+=reserved;
+    }
     if(info.conflict || info.unresolved) unresolved=true;
   }
-  return {total:round(total),unresolved};
+  return {total:round(total),unresolved,...(emergency?{emergency:round(emergency)}:{}),...(settlement?{settlement:round(settlement)}:{})};
 }
 
 export function goalStatus(goal, today, opts){

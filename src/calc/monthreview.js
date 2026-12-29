@@ -1,3 +1,4 @@
+import { billsForMonth, monthlyPriceChanges } from "./bills.js";
 import { monthBounds, shiftMonth } from "../lib/calendar.js";
 import { cardStatementActivity, cardStatementTotal, cardStatementsInMonth, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
@@ -155,10 +156,10 @@ export function monthReview(ym, opts){
     // Rent and variable-cadence receipts accumulate until the month closes.
     const monthlyDue=row.kind!=="rent" && lines.length>0 && lines.every(line=>line.freq==="Monthly" && !line.variable) &&
       (!due.length || due.every(date=>date>=ym+"-01"));
-    return { ...row, monthlyDue, expectedLater:!row.rows.length && due.length > 0 && due.every(last => last < ym + "-01") };
+    return { ...row, variable:row.kind==='rent' || lines.some(line=>line.variable), monthlyDue, expectedLater:!row.rows.length && due.length > 0 && due.every(last => last < ym + "-01") };
   });
   const incomeDifferences=income.filter(row=>row.rows.length && row.planned>0 &&
-    Math.round(Math.abs(row.received-row.planned)*100)>200 && (row.monthlyDue || ym<today.slice(0,7) || row.received>row.planned))
+    Math.round(Math.abs(row.received-row.planned)*100)>200 && (row.monthlyDue || ym<today.slice(0,7) || (!row.variable && row.received>row.planned)))
     .map(row=>{
       const signature=JSON.stringify([row.key,row.planned,row.received]);
       return {key:row.key,signature,reason:rec.incomeReasons?.[signature] || "",accepted:rec.acceptedIncome?.includes(signature)===true};
@@ -206,13 +207,24 @@ export function monthReview(ym, opts){
     });
   });
 
+  const asOf=ym<today.slice(0,7)?monthBounds(ym).end:today;
+  const bills=billsForMonth(items,state.transactions,ym,asOf,state);
+  const paymentChecks=[
+    ...Object.values(bills.days).flat().filter(b=>!b.dismissed && !b.agent && !b.computed && b.date<=asOf &&
+      (b.remaining>0 && b.paidAmount>0 || b.paidAmount>b.amount)).map(b=>({
+        name:b.what,date:b.date,detail:b.remaining?"Partial payment":"Above plan",amount:b.remaining || b.paidAmount-b.amount})),
+    ...bills.cardPayments.filter(b=>b.overdue && b.amount>0).map(b=>({name:b.card,date:b.date,
+      detail:b.logged?"Partial repayment":"No matching transfer",amount:b.amount})),
+    ...monthlyPriceChanges(items,state.transactions,asOf).filter(b=>b.date.startsWith(ym))
+      .map(b=>({name:b.line.what,date:b.date,detail:"Monthly increase",amount:b.latest-b.previous}))
+  ];
   var checks = dataHealthChecks({ items: items, today: opts.today }).filter(function(c){ return c.severity !== "info"; });
   return {
     ym: ym, label: monthLabel(ym), done: rec.done || null,
     income: income, incomeReceived: Math.round(incReceived * 100) / 100, incomePlanned: Math.round(incPlanned * 100) / 100,
     payStillToCome: payStillToCome,
     incomeDifferences, missingIncome: missingIncome,
-    statements: statements, checks: checks,
+    statements: statements, checks: checks, paymentChecks,
     ...monthReviewSpending(state, ym, items, opts.categoryOf)
   };
 }

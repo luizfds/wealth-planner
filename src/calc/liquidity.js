@@ -269,6 +269,9 @@ export function allocationRoom(f, goals){
   const events=r2(payments.reduce((sum,p)=>sum+(p.eventId ? Math.max(0,-p.amount) : 0),0));
   const unknown=!!(goals.unresolved || f.missing?.length || f.events?.some(e=>e.toConfirm || e.unclassified) ||
     !Number.isFinite(f.available) || !Number.isFinite(f.lowest?.balance) || !Number.isFinite(f.reserveTarget));
-  const minimum=unknown ? null : r2(Math.min(f.lowest.balance,f.available-events)-goals.total);
-  return { events, minimum, room:unknown ? null : r2(minimum-f.reserveTarget) };
+  // Only user-designated reservations overlap. Protect any excess independently.
+  const overlap=unknown?0:r2(Math.min(goals.emergency||0,f.reserveTarget)+
+    Math.min(goals.settlement||0,(f.events||[]).reduce((s,e)=>s+Math.max(0,e.cashToBring||0),0)));
+  const minimum=unknown ? null : r2(Math.min(f.lowest.balance,f.available-events)-goals.total+overlap);
+  return { events, minimum, ...(overlap?{overlap}:{}), room:unknown ? null : r2(minimum-f.reserveTarget) };
 }

@@ -122,12 +122,15 @@ export function goalCardHtml(g, i, opts){
       fieldHtml({ id: gid + "-by", label: "Reach it by", type: "date", value: g.by || "",
         help: "Optional. Without a date, it shows its pace instead of what's needed each month.",
         attrs: { "data-goal-field": "by", "data-goal-index": i } }) +
+      '<label class="work-filter">Reserved amounts cover<select class="field-control" data-cover data-goal-index="'+i+'">'+
+      [["","A separate goal"],["emergency","Household emergency reserve"],["settlement","Forecast property settlement"]]
+        .map(([key,name])=>'<option value="'+key+'"'+(g.cover===key?' selected':'')+'>'+name+'</option>').join("")+'</select></label>'+
       '<fieldset class="sgl-accts"><legend>Counts the balance of</legend>' + (accts.length ? accts.map(function(a){
         const selected=g.accounts.includes(a.name);
         const reserve=a.id && ["savings","everyday","offset"].includes(a.type) ?
           '<div data-goal-reservation'+(selected?'':' hidden')+'>'+fieldHtml({id:gid+"-reserve-"+accts.indexOf(a),
             label:"Reserve from "+a.name,unit:"$",type:"number",value:g.reservations?.[a.id] ?? "",
-            help:"Blank tracks the whole balance for one goal. For shared accounts, enter each goal’s share. Reserve only money outside your emergency fund and forecast payments.",
+            help:"Blank tracks the whole balance for one goal. For shared accounts, enter each goal’s share. Matching protection counts once up to the forecast requirement.",
             attrs:{"data-goal-reserve":a.id,"data-goal-index":i,min:"0",step:"0.01",inputmode:"decimal"}})+'</div>' : "";
         return '<label><input type="checkbox" data-goal-acct="' + escapeAttr(a.name) + '" data-goal-index="' + i + '"' + (g.accounts.indexOf(a.name) !== -1 ? " checked" : "") + '> ' + escapeAttr(a.name) + '</label>'+reserve;
       }).join("") : '<p class="ledger-note" style="margin:0">Add an account first.</p>') + '</fieldset>' +

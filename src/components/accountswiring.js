@@ -294,7 +294,10 @@ export function wireGoals(){
     if(i == null) return;
     var g = state.savingsGoals[Number(i)];
     if(!g) return;
-    if(t.hasAttribute("data-goal-reserve")){
+    if(t.hasAttribute("data-cover")){
+      if(t.value) g.cover=t.value;
+      else delete g.cover;
+    } else if(t.hasAttribute("data-goal-reserve")){
       const id=t.dataset.goalReserve;
       if(!state.accounts.some(a=>a.id===id && g.accounts.includes(a.name)) || !t.reportValidity()) return;
       g.reservations={...g.reservations};

@@ -10901,6 +10901,14 @@ const JOURNEYS = {
     await filter.selectOption({index:1});
     check(await page.locator("[data-review-section]:visible").count()===1,"action filter ignored");
     await fits("Inbox");
+    await go(page,"plan","data-plan-sub","goals");
+    await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    await page.locator("[data-lab] [name=cost]").fill("2000");
+    await page.locator("[data-lab] button").click();
+    await page.locator("[data-impact]").getByText("Half now").waitFor();
+    await page.getByText("Household timeline · 12 months",{exact:true}).click();
+    await page.locator("[data-timeline] button").first().waitFor();
+    await fits("Decision simulator");
     await go(page,"plan","data-plan-sub","retirement");
     await page.locator("#retirementBody .rt-odds").waitFor();
     check(await page.locator("#retirementBody .rt-odds").evaluate(el=>el===el.parentElement.firstElementChild),"retirement odds must lead");

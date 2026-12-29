@@ -449,6 +449,16 @@ async function openAccountForecast(id){
 }
 
 export function wireHomeSummary(){
+  document.getElementById("homeDaily").addEventListener("change",e=>{
+    if(!e.target.matches("[data-home-horizon],[data-home-payday]")) return;
+    const layout=loadHomeLayout();
+    if(e.target.matches("[data-home-horizon]")) layout.outlookMonths=Number(e.target.value);
+    else layout.paydayOpen=e.target.checked;
+    saveHomeLayout(layout);
+    renderHomeSummary();
+    const control=document.querySelector(e.target.matches("[data-home-horizon]")?"[data-home-horizon]":"[data-home-payday]");
+    if(control){ control.closest("details").open=true; control.focus(); }
+  });
   wirePlanningSuggestions();
   wireCashShortfall(renderHomeSummary);
   document.getElementById("homePlanningDetails").addEventListener("toggle", function(e){

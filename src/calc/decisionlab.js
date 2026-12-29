@@ -1,3 +1,5 @@
+import { nextPayDate, isActiveOn } from "./ledger.js";
+import { billsForMonth } from "./bills.js";
 import { liquidityForecast, allocationRoom } from "./liquidity.js";
 import { incomeTaxAU, medicareLevyAU, litoAU, statutorySuperGuaranteeRate } from "./tax.js";
 
@@ -29,6 +31,19 @@ export function householdTimeline(st,f,today){
   const until=end.year+"-"+String(end.month).padStart(2,"0");
   function add(date,name,amount,page,record=""){
     if(date && date.slice(0,7)>=today.slice(0,7) && date.slice(0,7)<=until) rows.push({date,name,amount,page,record});
+  }
+  for(const row of st.income || []){
+    if(!row.irregular && row.freq!=="Yearly") continue;
+    const date=nextPayDate(row,st.transactions,today);
+    if(date && isActiveOn(row,date)) add(date,(row.what || "Income")+" · scheduled "+(row.incomeType==="Gross"?"gross":"income"),Number(row.amount)||null,"expenses/income");
+  }
+  const annual=(st.shared || []).filter(line=>line.freq==="Yearly");
+  if(annual.length) for(const m of f.months){
+    const ym=m.year+"-"+String(m.month).padStart(2,"0");
+    const bills=billsForMonth(annual,st.transactions,ym,today,st);
+    for(const b of Object.values(bills.days).flat()){
+      if(!b.paid && !b.dismissed && !b.agent) add(b.date,b.what+" · annual bill",-b.remaining,"expenses/bills");
+    }
   }
   for(const e of f.events) add(e.date,e.what+" · settlement",-e.cashToBring,"properties");
   for(const m of f.months) for(const p of m.payments||[]){

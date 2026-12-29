@@ -118,6 +118,18 @@ export function moneyDecisionReply(question){
     source:{ kind:"moneyDecision", amount:suggested.amount } };
 }
 
+export function openDecisionLab(amount){
+  editor=null;
+  renderMoneyDecisions();
+  const form=document.querySelector("[data-lab]");
+  if(!form) return;
+  for(let node=form.parentElement;node;node=node.parentElement) if(node.tagName==="DETAILS") node.open=true;
+  form.elements.cost.value=String(amount);
+  form.requestSubmit();
+  form.elements.cost.focus();
+  form.scrollIntoView({block:"center"});
+}
+
 export async function openMoneyDecision(source = {}){
   if(await showPage("plan") === false) return;
   const saved = source.id && state.moneyDecisions.find(row => row.id === source.id && !row.archived);

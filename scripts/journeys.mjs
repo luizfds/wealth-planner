@@ -10936,6 +10936,13 @@ const JOURNEYS = {
     await owner.getByText("Assign ownership").click();
     check(await page.evaluate(async id=>(await import("/src/state.js")).state.assets.some(a=>a.id===id && a.person),id),"owner not saved");
     await fits("Tax");
+    await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).click();
+    const kit=page.getByRole("dialog",{name:"Ask Kit"});
+    await kit.getByLabel("Your question").fill("Can we spend another $15,000 on furniture?");
+    await kit.getByLabel("Your question").press("Enter");
+    await kit.getByText("Compare purchase timing",{exact:true}).click();
+    await page.locator("[data-impact]").getByText("Half now").waitFor();
+    check(await page.locator("[data-lab] [name=cost]").inputValue()==="15000","Kit did not carry over purchase amount");
   },
   async eventBudgetUx(page){
     await quiet(page);

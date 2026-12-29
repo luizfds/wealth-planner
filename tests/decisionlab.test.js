@@ -50,3 +50,11 @@ test("partial holdings are not extrapolated or counted twice for the same ETF",(
   assert.equal(parseComposition("A 91, B 10"),null);
   assert.equal(parseComposition("A 10, a 20"),null);
 });
+
+test("cancelled items keep actual payments and never return in wishlist scenarios",()=>{
+  const copy=structuredClone(inputs);
+  copy.projects[0].items[0].stage="cancelled";
+  copy.transactions.push({project:"a",eventItemId:"b",date:"2025-12-02",amount:200});
+  assert.equal(compareSpending(copy,{total:0},0,0,"all")[0].room,9000);
+  assert.equal(copy.transactions[0].amount,200);
+});

@@ -106,8 +106,14 @@ export function savedMoneyDecisions(value){
     if(!row || typeof row.id !== "string" || !row.id || seen.has(row.id) ||
       !date(row.savedOn) || !date(row.reviewOn) || row.reviewOn < row.savedOn ||
       !row.snapshot || !Number.isFinite(row.snapshot.amount) || !(row.snapshot.amount > 0) ||
-      !["cash","funding"].includes(row.mode) || typeof row.choice !== "string" || !row.choice) return false;
+      !["cash","funding","simulation"].includes(row.mode) || typeof row.choice !== "string" || !row.choice) return false;
     const draft = row.draft;
+    if(row.mode==="simulation"){
+      if(!draft || !["all","plan","ordered"].includes(draft.scope) || !["Now","Half now","In 3 months"].includes(row.choice) ||
+        ![draft.cost,draft.salary,draft.cut,draft.rate].every(n=>Number.isFinite(n) && n>=0) || draft.cost<=0 || draft.cut>100 || draft.rate>100) return false;
+      seen.add(row.id);
+      return true;
+    }
     if(!draft || (row.mode === "funding" ? typeof draft.purchaseId !== "string" : !DECISION_PRIORITIES.includes(draft.priority) ||
       !DECISION_HORIZONS.includes(draft.years) || typeof draft.sourceId !== "string" || !Number.isFinite(draft.amount) || !(draft.amount > 0))) return false;
     seen.add(row.id);

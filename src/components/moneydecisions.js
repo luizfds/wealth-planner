@@ -1,4 +1,4 @@
-import { labHtml, wireLab } from "./decisionlab.js";
+import { labHtml, wireLab, simulate, simulationSnapshot } from "./decisionlab.js";
 import { state, onStateReplaced, storeMoneyDecision } from "../state.js";
 import { allocationDecision, DECISION_HORIZONS, DECISION_PRIORITIES, decisionReview, decisionSnapshot, fundingCost, fundingOption, moneyDecisionQuestion } from "../calc/moneydecisions.js";
 import { loanRateOn } from "../calc/property.js";
@@ -97,6 +97,11 @@ function comparison(draft, model){
 
 function reviewItems(today, model){
   return (state.moneyDecisions || []).filter(row => !row.archived).map(saved => {
+    if(saved.mode==="simulation"){
+      const row=simulate(model,saved.draft).result.find(r=>r.label===saved.choice);
+      const next=row?simulationSnapshot(row,saved.draft):null;
+      return {saved,next,message:decisionReview(saved,next,today)};
+    }
     const result = comparison(saved.draft,model);
     const row = result?.rows.find(option => option.key === saved.choice);
     const next = row ? decisionSnapshot(row,row.amount ?? saved.draft.amount) : null;
@@ -118,13 +123,17 @@ export function moneyDecisionReply(question){
     source:{ kind:"moneyDecision", amount:suggested.amount } };
 }
 
-export function openDecisionLab(amount){
+export function openDecisionLab(amount,saved){
   editor=null;
   renderMoneyDecisions();
   const form=document.querySelector("[data-lab]");
   if(!form) return;
   for(let node=form.parentElement;node;node=node.parentElement) if(node.tagName==="DETAILS") node.open=true;
   form.elements.cost.value=String(amount);
+  if(saved){
+    form.dataset.saved=saved.id;
+    for(const key of ["cost","salary","scope","rate","cut"]) form.elements[key].value=saved.draft[key];
+  }
   form.requestSubmit();
   form.elements.cost.focus();
   form.scrollIntoView({block:"center"});
@@ -133,6 +142,7 @@ export function openDecisionLab(amount){
 export async function openMoneyDecision(source = {}){
   if(await showPage("plan") === false) return;
   const saved = source.id && state.moneyDecisions.find(row => row.id === source.id && !row.archived);
+  if(saved?.mode==="simulation") return openDecisionLab(saved.draft.cost,saved);
   const model = offsetPlanningModel(localDateStr());
   editor = { saved, draft:saved ? { ...saved.draft } : {
     purchaseId:source.purchaseId || "", sourceId:eligibleSources(model)[0]?.linked.id || "",
@@ -264,7 +274,14 @@ export function renderMoneyDecisions(){
 
 export function wireMoneyDecisions(){
   const root = document.getElementById("moneyDecisions");
-  wireLab(root,localDateStr);
+  wireLab(root,localDateStr,(previous,draft,row,reviewOn,reason)=>{
+    const rec={...previous,id:previous?.id || genId("decision"),mode:"simulation",draft,choice:row.label,
+      title:"Purchase comparison",option:row.label,savedOn:localDateStr(),reviewOn,reason,snapshot:simulationSnapshot(row,draft)};
+    if(storeMoneyDecision(rec,previous)){
+      renderMoneyDecisions();
+      showToast("Saved to Plan. No purchase recorded.");
+    }else showToast("Check the review date and reopen the comparison.");
+  });
   document.addEventListener("click", event => {
     const spare=event.target.closest("[data-compare-spare]");
     if(spare){ openMoneyDecision({amount:Number(spare.dataset.compareSpare)}); return; }

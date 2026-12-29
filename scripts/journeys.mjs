@@ -10920,7 +10920,7 @@ const JOURNEYS = {
     await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
     await page.locator("[data-lab] [name=cost]").fill("2000");
     await page.locator("[data-lab] button").click();
-    await page.locator("[data-impact]").getByText("Half now").waitFor();
+    await page.locator("[data-impact] strong").filter({hasText:/^Half now$/}).waitFor();
     await page.getByText("Household timeline · 12 months",{exact:true}).click();
     await page.locator("[data-timeline] button").first().waitFor();
     await fits("Decision simulator");
@@ -10941,8 +10941,14 @@ const JOURNEYS = {
     await kit.getByLabel("Your question").fill("Can we spend another $15,000 on furniture?");
     await kit.getByLabel("Your question").press("Enter");
     await kit.getByText("Compare purchase timing",{exact:true}).click();
-    await page.locator("[data-impact]").getByText("Half now").waitFor();
+    await page.locator("[data-impact] strong").filter({hasText:/^Half now$/}).waitFor();
     check(await page.locator("[data-lab] [name=cost]").inputValue()==="15000","Kit did not carry over purchase amount");
+    const save=page.locator("[data-save-simulation]");
+    await save.locator("input").fill("2035-12-31");
+    await save.locator("button").click();
+    const saved=page.locator(".decision-list li").filter({hasText:"Purchase comparison"}).first();
+    await saved.getByText("Review decision",{exact:true}).click();
+    await page.getByText("Update comparison",{exact:true}).waitFor();
   },
   async eventBudgetUx(page){
     await quiet(page);

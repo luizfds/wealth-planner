@@ -17,7 +17,18 @@ export const labHtml='<details class="work-fold"><summary>Simulate a purchase or
   '<button class="btn btn-primary">Compare impact</button></form><div aria-live="polite" data-impact></div></details>'+
   '<details class="work-fold" data-timeline><summary>Household timeline · 12 months</summary><div></div></details>';
 
-export function wireLab(root,today){
+export function simulate(model,v){
+  const work=reducedHours(+v.salary,+v.cut,fyOfDate(model.today));
+  return {work,result:compareSpending(model.fullBudgetInputs || model.inputs,cashReservations(),+v.cost,work.monthly,v.scope)};
+}
+
+export function simulationSnapshot(row,draft){
+  const amount=row.label==="Half now"?Math.round(draft.cost*50)/100:draft.cost;
+  return {cash:row.low,gap:row.room==null?null:Math.max(0,-row.room),amount,goalDate:"",
+    benefit:amount*draft.rate/100,ready:row.room!=null && row.room>=0};
+}
+
+export function wireLab(root,today,save){
   root.addEventListener("toggle",e=>{
     if(!e.target.matches("[data-timeline]") || !e.target.open) return;
     const model=offsetPlanningModel(today());
@@ -37,9 +48,8 @@ export function wireLab(root,today){
     const v=Object.fromEntries(new FormData(e.target));
     if(+v.cut && !+v.salary){output.textContent="Enter your gross salary for reduced hours.";return;}
     const model=offsetPlanningModel(today());
-    const work=reducedHours(+v.salary,+v.cut,fyOfDate(model.today));
+    const {work,result}=simulate(model,v);
     const monthly=emergencyFund().monthly;
-    const result=compareSpending(model.fullBudgetInputs || model.inputs,cashReservations(),+v.cost,work.monthly,v.scope);
     const best=result.filter(r=>r.label!=="Baseline" && r.room!=null).sort((a,b)=>b.room-a.room);
     const guide=!best.length?"Confirm the missing inputs before deciding.":best[0].room<0?"Every alternative leaves a reserve gap. Review the price or timing.":
       result[1].room!=null && result[1].room>=0?"The full payment fits the modelled reserve. Check the paying account before committing.":
@@ -51,5 +61,25 @@ export function wireLab(root,today){
       (+v.rate?'<p>Annual offset benefit forgone on the full purchase · '+money(v.cost*v.rate/100)+'. Assumes the full amount offsets interest. Shown separately.</p>':'')+
       (+v.cut?'<p>Estimated monthly take-home reduction '+money(work.monthly)+' · annual tax saving '+money(work.saving)+' · annual employer super reduction '+money(work.superLoss)+'. Salary only, resident rates, LITO and standard Medicare levy. Excludes caps, HELP and other income.</p>':'')+
       '<p class="work-note">Month-end estimates can miss daily shortfalls. No balances or plans changed.</p>';
+    const options=result.slice(1).filter(r=>r.room!=null);
+    if(+v.cost>0 && options.length){
+      const draft={cost:+v.cost,scope:v.scope,rate:+v.rate,salary:+v.salary,cut:+v.cut};
+      const previous=state.moneyDecisions.find(r=>r.id===e.target.dataset.saved);
+      output.insertAdjacentHTML("beforeend",'<form class="planning-fields" data-save-simulation><label>Track an option<select class="field-control" name="choice">'+
+        options.map(r=>'<option'+(r.label===previous?.choice?' selected':'')+'>'+escapeAttr(r.label)+'</option>').join("")+
+        '</select></label><label>Review date<input type="date" class="field-control" name="due" min="'+model.today+'" required></label>'+
+        '<button type="submit" class="btn btn-sm">'+(previous?"Update":"Save")+' comparison</button></form>');
+      const form=output.querySelector("[data-save-simulation]");
+      form.onsubmit=event=>{
+        event.preventDefault();
+        const row=options.find(r=>r.label===form.elements.choice.value);
+        const current=simulate(offsetPlanningModel(today()),draft);
+        if(!row || JSON.stringify(result)!==JSON.stringify(current.result)){
+          output.textContent="Your forecast changed. Compare again before saving.";
+          return;
+        }
+        save(previous,draft,row,form.elements.due.value,guide);
+      };
+    }
   });
 }

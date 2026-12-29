@@ -1,3 +1,5 @@
+import { deductionReceipts } from "../calc/receipts.js";
+import { personCapitalGains } from "../calc/tax.js";
 import { superContributions } from "../calc/investments.js";
 import { formatMoney } from "../lib/field.js";
 import { genId } from "../lib/ids.js";
@@ -351,6 +353,9 @@ export function taxActionsHtml(){
   const docs=evidenceItems(docsYear);
   const outstanding=docs.filter(d=>!rec?.evidence?.[d.key]).length;
   const missing=unattributedShareHoldings();
+  const start=fy+"-07-01",end=(fy+1)+"-06-30";
+  const receipts=deductionReceipts(state,{fy,lines:claimItems(),window:{start,end}}).filter(r=>!r.hasReceipt);
+  const gains=people.map(person=>({person,...personCapitalGains(person,{from:start,to:end})}));
   const totals=people.map(person=>computePersonTax(person,{fy}).refund);
   const net=totals.every(Number.isFinite)?totals.reduce((s,v)=>s+v,0):null;
   return '<section class="planning-panel"><h2 class="section-title">Tax actions · '+fyLabel(fy)+'</h2>'+
@@ -362,6 +367,13 @@ export function taxActionsHtml(){
         '<select class="field-control" name="owner" required><option value="">Choose owner</option>'+
         people.map(name=>'<option>'+escapeAttr(name)+'</option>').join("")+'</select></label><button type="submit" class="btn btn-sm">Assign ownership</button></form>').join(""):"")+
     '<button class="link-btn work-link" data-go="tax/documents">'+fyLabel(docsYear)+' · '+outstanding+' of '+docs.length+' documents unchecked</button>'+
+    '<details class="work-fold"><summary>Year end · 30 June '+(fy+1)+'</summary>'+
+    '<p class="work-note">Check contribution receipt dates, sales and cost bases before year end. Lodgement dates depend on your circumstances.</p>'+
+    gains.map(g=>'<p class="work-note">'+escapeAttr(g.person)+' · net assessable gains '+money(g.assessable)+' · losses carried forward '+money(g.lossCarriedForward)+'</p>').join("")+
+    '<p>'+receipts.length+' deductions without receipts in '+fyLabel(fy)+'</p>'+
+    receipts.filter(r=>r.kind==="tx" && state.transactions[r.index].id).slice(0,5).map(r=>
+      '<button type="button" class="link-btn work-link" data-detail="transaction" data-detail-id="'+escapeAttr(state.transactions[r.index].id)+'">'+escapeAttr(r.what || r.line)+' · '+money(r.amount)+'</button>').join("")+
+    '<button class="link-btn work-link" data-go="tax/documents">Check supporting documents</button></details>'+
     '<button class="link-btn work-link" data-go="tax/returns">Review deductions, income and capital gains</button>'+
     '<details class="work-fold"><summary>Super contributions · before 30 June '+(Number(fy)+1)+'</summary>'+
     superContributions(fy).map(row=>'<p>'+escapeAttr(row.person)+' · '+money(row.over || row.room)+(row.over?' over cap':' concessional room')+'</p>').join("")+

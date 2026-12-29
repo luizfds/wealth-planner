@@ -263,7 +263,20 @@ export function netWorthCheckReport(opts){
     return { ym: c.ym, cls: c.addsUp ? "" : "flag", cells: { month: ymLabel(c.ym) + (c.inProgress ? " (so far)" : ""), kept: c.kept, invest: c.invest, super: c.super, other: c.other,
       interest: -c.interest, expected: c.expectedChange, actual: c.actualChange, gap: c.gap } };
   });
-  return { key: "nwcheck", title: "Net worth check", subtitle: "Last 12 months",
+  const last=checks.filter(c=>!c.inProgress).at(-1);
+  const narrative=[];
+  if(last && (last.actualChange || last.expectedChange)){
+    const dollars=n=>n.toLocaleString("en-AU",{style:"currency",currency:"AUD"});
+    if(last.stale.length || last.started.length || Math.abs(last.gap)>.01){
+      narrative.push(ymLabel(last.ym)+" · Check balances and activity before attributing changes. Unexplained difference "+dollars(last.gap)+".");
+    }else{
+      const drivers=[["kept",last.kept],["investment balances",last.invest],["super balances",last.super],
+        ["property and other balances",last.other],["estimated interest",-last.interest]].filter(([,n])=>n)
+        .sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+      narrative.push(ymLabel(last.ym)+" · Net change "+dollars(last.actualChange)+". "+drivers.map(([label,n])=>label+" "+dollars(n)).join(" · ")+". Open the month to check activity.");
+    }
+  }
+  return { key: "nwcheck", narrative, title: "Net worth check", subtitle: "Last 12 months",
     // The answer first (kept, expected, actual, gap) so a phone sees it without scrolling sideways.
     columns: [{ key: "month", label: "Month" }, { key: "kept", label: "Kept", num: true }, { key: "expected", label: "Expected change", num: true },
       { key: "actual", label: "Actual change", num: true }, { key: "gap", label: "Gap", num: true }, { key: "invest", label: "Investments", num: true },

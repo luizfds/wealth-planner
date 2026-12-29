@@ -97,7 +97,7 @@ export function filterBarHtml(entries, lines, options){
     listActionsHtml('Transaction tools', '<button type="button" class="btn btn-sm btn-ghost" data-cf-select aria-pressed="' + txSelect.on + '">' + (txSelect.on ? 'Done selecting' : 'Select transactions') + '</button><button type="button" class="btn btn-sm btn-ghost" data-cf-transfer>+ Transfer</button><button type="button" class="btn btn-sm btn-ghost" data-cf-import>Import a statement</button>' + txViewToggleHtml());
   return '<div class="cf-filters">' +
     listToolbarHtml(opts.dateLabel || 'Transactions', opts.total || fmtCurrency0.format(0), controls, 'totalTransactionsAmount', { totalLabel: 'Spending' }) +
-    '<div id="cfSearchRow" class="record-search-row"' + (txFilterPanel.search || txFilters.text ? '' : ' hidden') + '><input type="search" class="field-control cf-search-input" data-cf-filter="text" value="' + escapeAttr(txFilters.text) + '" placeholder="Search name or account" aria-label="Search transactions"></div>' +
+    '<div id="cfSearchRow" class="record-search-row"' + (txFilterPanel.search || txFilters.text ? '' : ' hidden') + '><input type="search" class="field-control cf-search-input" data-cf-filter="text" value="' + escapeAttr(txFilters.text) + '" placeholder="Merchant, amount, date or account" aria-label="Search transactions"></div>' +
     (txFilterPanel.open ? '<div class="record-filter-panel" id="cfFilterRow">' +
       '<div class="record-filter-heading"><b>Filters</b><button type="button" class="btn btn-sm" data-cf-panel>Done</button></div>' +
       '<div class="record-filter-choices">' + (opts.scopeHtml || '') + '</div>' +

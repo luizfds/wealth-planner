@@ -1,5 +1,7 @@
 import { state } from "../state.js";
-import { toReview, ruleOfferFor } from "../calc/reviewqueue.js";
+import { overlaps, canAllocate, suggestedItem } from "../calc/eventreview.js";
+import { eventBudget } from "../calc/projects.js";
+import { toReview, ruleOfferFor, merchantEvidence } from "../calc/reviewqueue.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { monthLabel } from "../calc/monthreview.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
@@ -56,6 +58,22 @@ export function txReviewHtml(){
       '<b class="txr-amt' + (Number(t.amount) < 0 ? ' in' : '') + '">' + reviewAmount(t) + '</b></div>' +
     '<p class="txr-meta">' + escapeAttr(fmtDate(t.date)) + (t.account ? ' · ' + escapeAttr(t.account) : '') + '</p>' +
     '<p class="txr-where' + (where.filed ? '' : ' unfiled') + '"><span>' + (txReview.fromToday ? where.label : 'Counts against') + '</span> ' + escapeAttr(where.text) + '</p></div>';
+  const {history,eligible,avg,unusual,duplicate}=merchantEvidence(state.transactions,t);
+  const event=(t.project || t.trip) && eventBudget(state,t.project || t.trip);
+  const matches=event?overlaps(state,event,t):[];
+  const hint=event && suggestedItem(state,event,t);
+  const evidence=matches.reduce((sum,r)=>sum+Math.round(r.amount*100),0);
+  if(txReview.mode==="card"){
+    if(unusual || duplicate || matches.length) card+='<p class="work-note">'+
+      (unusual?'More than twice the previous average. ':'')+(duplicate?'Same merchant, date, account and amount. Check for a duplicate. ':'')+
+      (matches.length?'Possible overlap · '+matches.map(r=>escapeAttr(event.items.find(i=>i.id===r.eventItemId)?.name || "Payment")+' '+reviewAmount(r)).join(" + ")+
+      (evidence<=Math.round(t.amount*100)?' · '+fmtCurrency2.format((Math.round(t.amount*100)-evidence)/100)+' left':' · check amounts'):'')+'</p>';
+    if(event?.items?.length && !event.archived && canAllocate(state,t)) card+='<button type="button" class="btn btn-sm" data-txr-event>Review payment'+
+      (hint?' · '+escapeAttr(hint.item.name):'')+'</button>';
+    if(history.length) card+='<details class="work-fold"><summary>Merchant history · '+history.length+'</summary>'+
+      (avg?'<p>Earlier average · '+fmtCurrency2.format(avg)+'</p>':'')+history.slice(0,8).map(r=>'<p class="work-note">'+fmtDate(r.date)+
+      ' · '+reviewAmount(r)+' · '+escapeAttr(r.account || "")+' · '+escapeAttr(whereItGoes(r,linesById).text)+'</p>').join("")+'</details>';
+  }
   var body;
   if(txReview.mode === "change"){
     body = card + '<div class="txr-change">' +
@@ -68,6 +86,8 @@ export function txReviewHtml(){
     var to = txReview.choice.linkedExpenseId ? (linesById.get(txReview.choice.linkedExpenseId)?.what || "that line") : txReview.choice.category;
     body = '<p class="txr-ask">Always file <b>' + escapeAttr(shop) + '</b> under <b>' + escapeAttr(to || "that") + '</b>?</p>' +
       '<p class="ledger-note" style="margin:0">Next statement it files itself, and anything else from it still waiting here goes the same way.</p>' +
+      (eligible.length?'<details class="work-fold"><summary>Also correct earlier imports · '+eligible.length+'</summary>'+
+        eligible.map(r=>'<label class="work-row"><input type="checkbox" data-correct-old="'+escapeAttr(r.id)+'">'+fmtDate(r.date,{year:true})+' · '+reviewAmount(r)+' · '+escapeAttr(where.text)+'</label>').join("")+'</details>':'')+
       '<div class="txr-actions"><button type="button" class="btn" data-txr-rule="once">Just this once</button><button type="button" class="btn btn-primary" data-txr-rule="always">Always</button></div>';
   } else {
     const remaining = queue.length - 1;

@@ -67,7 +67,9 @@ const searchText = value=>String(value || "").toLowerCase().normalize("NFD").rep
 const searchWords = value=>value.replace(/[^\p{L}\p{N}]+/gu," ").trim();
 export function matchesCashflowText(entry, text){
   const query = searchText(text).trim(), words = searchWords(query);
-  return !query || [entry.label,entry.account,entry.purchaseName].some(value=>{
+  const fields=[entry.label,entry.account,entry.purchaseName,entry.date,String(entry.amount ?? "")].map(searchText);
+  const terms=query.split(/\s+/);
+  return !query || terms.every(term=>fields.some(field=>field.includes(term))) || [entry.label,entry.account,entry.purchaseName].some(value=>{
     const normalized = searchText(value);
     return normalized.includes(query) || (words && searchWords(normalized).includes(words));
   });

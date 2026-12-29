@@ -15,7 +15,7 @@ import { purchaseShares, addTransfer, deleteTransfer, splitTransaction, unsplit,
 import { transactionDisplayName } from "../calc/ledger.js";
 import { attachReceipt, detachReceipt } from "../calc/receipts.js";
 import { deleteIncomeReceived } from "../calc/received.js";
-import { toReview, keepTransaction, refileTransaction, applyRuleFromReview, keepAll, ruleOfferFor } from "../calc/reviewqueue.js";
+import { merchantEvidence, toReview, keepTransaction, refileTransaction, applyRuleFromReview, keepAll, ruleOfferFor } from "../calc/reviewqueue.js";
 import { saveView, deleteView, applyView, FILTER_FIELDS } from "../calc/txviews.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, parseAmountInput } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -893,6 +893,11 @@ export function wireReviewQueue(){
       if(saved && !txReview.fromToday) showToast("Kept " + queue.length + " as filed");
       return;
     }
+    if(e.target.closest("[data-txr-event]")){
+      const charge=txrCurrent();
+      if(charge) requestCloseActiveOverlay().then(closed=>{ if(closed && state.transactions.includes(charge)) openAllocation(charge); });
+      return;
+    }
     if(e.target.closest("[data-txr-save]")){
       var t = txrCurrent();
       if(!t || t.id !== txReview.editingId){ finishTxReview(0); return; }
@@ -909,8 +914,12 @@ export function wireReviewQueue(){
       if(!cur || cur.id !== txReview.editingId){ finishTxReview(0); return; }
       const always = rule.getAttribute("data-txr-rule") === "always";
       const rows = always ? toReview(state.transactions, txReview.range) : [cur];
+      const ids=new Set([...txReviewRoot.querySelectorAll("[data-correct-old]:checked")].map(el=>el.dataset.correctOld));
+      const older=merchantEvidence(state.transactions,cur).eligible.filter(row=>ids.has(row.id));
+      rows.push(...older);
       let also = 0;
       const saved = saveTxReview(rows, () => {
+        for(const row of older) refileTransaction(row,txReview.choice);
         refileTransaction(cur, txReview.choice);
         if(always) also = applyRuleFromReview(state.importRules, state.transactions, cur, txReview.choice, () => genId("rule"), txReview.range);
         return also + 1;

@@ -547,7 +547,7 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .work-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 .work-metrics b { display:block; color:var(--ink); font-size:var(--fs-md); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .work-fold form, #taxActions form { margin-block:12px; }
-.work-fold input, .work-fold select, #taxActions select, .work-filter input, .work-filter select { width:100%; min-width:0; max-width:100%; }
+.work-fold input:not([type="checkbox"]), .work-fold select, #taxActions select, .work-filter input, .work-filter select { width:100%; min-width:0; max-width:100%; }
 .work-fold output { grid-column:1/-1; font-weight:600; }
 #taxActions form, .work-fold .planning-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items:end; gap:10px; }
 .bh-review-group[hidden], .manage-sheet [hidden], .cat-fold[hidden], #accountsSub-preferences details[hidden] { display:none; }
@@ -558,3 +558,34 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .income-variance label { min-width:0; flex:1 1 140px; }
 .income-variance select { width:100%; }
 [data-line-results] .work-row { text-align:left; width:100%; min-height:44px; }
+
+.household-outlook .payday-option { display:flex; align-items:center; gap:10px; min-height:44px; }
+.household-outlook > details { border-top:1px solid var(--border); }
+.household-outlook > .btn { margin-block:6px; }
+.household-outlook > details:not([open]) { margin-bottom:-10px; }
+.work-fold .lab-settings { grid-column:1/-1; }
+.lab-settings label { margin-bottom:10px; }
+.lab-settings summary, [data-impact] summary { color:var(--brass-strong); }
+[data-impact] { scroll-margin-top:90px; }
+[data-impact] h3, [data-impact] .work-note { margin:0 0 8px; }
+[data-impact] .impact-label { margin:16px 0 0; color:var(--ink-soft); }
+[data-impact] .work-row, [data-timeline] .work-row { flex-wrap:wrap; gap:4px 10px; }
+[data-impact] .work-row strong { flex:none; }
+[data-impact] .work-row b, [data-timeline] .work-row b { margin-left:auto; flex:none; white-space:nowrap; color:var(--ink); font-size:var(--fs-md); }
+[data-impact] .work-row b.impact-gap { color:var(--bad-ink); }
+[data-timeline] .work-row { width:100%; min-height:44px; text-align:left; align-items:center; white-space:normal; }
+[data-timeline] .work-row span { flex:1 1 130px; }
+@media (max-width:880px) {
+  .work-fold .field-control, .work-filter .field-control, #taxActions .field-control, .income-variance select { min-height:44px; font-size:max(16px,1rem); }
+  .work-fold .btn, #taxActions .btn, .income-variance .btn { min-height:44px; }
+  .household-outlook > .btn { justify-self:stretch; }
+}
+@media (max-width:389px) {
+  body[data-current-page="dashboard"]:has(#dashboardSub-overview:not([hidden])) .app-topbar-title { display:flex; align-items:center; gap:4px; }
+}
+@media (max-width:389px) {
+  body:is([data-current-page="dashboard"],[data-current-page="plan"]) .app-topbar .header-add:not([hidden]) { display:inline-flex; width:44px; }
+  body:is([data-current-page="dashboard"],[data-current-page="plan"]) .quick-fab-wrap { display:none; }
+  body:is([data-current-page="dashboard"],[data-current-page="plan"]) .app-topbar { padding-inline:8px; gap:4px; }
+  body[data-current-page="dashboard"] .app-topbar h1 { font-size:var(--fs-lg); }
+}

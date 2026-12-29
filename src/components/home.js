@@ -180,13 +180,13 @@ function outlookHtml(today, input, f){
     '<p class="home-note">Lowest cash and offsets · '+escapeAttr(when)+'</p><strong class="outlook-low">'+liquidityMoney(low)+'</strong>'+
     '<p class="home-note">'+escapeAttr(reason)+'</p></div>'+
     (!unknown && Math.abs(change)>=500?'<p class="home-note">Projected low '+liquidityMoney(Math.abs(change))+(change>0?' higher':' lower')+' since opening this view.</p>':'')+
-    '<details><summary>How much is protected?</summary><p>Emergency reserve · '+(f.reserveTarget==null?"Not set":liquidityMoney(f.reserveTarget))+
+    '<button type="button" class="btn'+(account.tone==="good"?" btn-primary":"")+'" '+target+'>'+(goals.unresolved?'Review goals':'Explore forecast')+'</button>'+
+    '<details class="outlook-details"><summary>Protected cash &amp; settings</summary><p>Emergency reserve · '+(f.reserveTarget==null?"Not set":liquidityMoney(f.reserveTarget))+
     '</p><p>Reserved for goals · '+liquidityMoney(goals.total)+(overlap?' · '+liquidityMoney(overlap)+' already protected':'')+'</p><p>Settlement and buying costs · '+liquidityMoney(f.earmarked)+
-    '</p><p class="home-note">Event payments · '+liquidityMoney(events)+'</p><p class="home-note">Uses the lower of forecast cash and current cash after buying costs and event payments, then subtracts reserves. Check individual accounts before moving money.</p></details>'+
-    '<button type="button" class="btn btn-sm" '+target+'>'+(goals.unresolved?'Review goals':'Explore forecast')+'</button>'+
-    '<details class="work-fold"><summary>Outlook preferences</summary><label class="work-filter">Forecast horizon<select class="field-control" data-home-horizon>'+
+    '</p><p class="home-note">Event payments · '+liquidityMoney(events)+'</p><p class="home-note">Uses the lower of forecast cash and current cash after buying costs and event payments, then subtracts reserves. Check individual accounts before moving money.</p>'+
+    '<label class="work-filter">Forecast horizon<select class="field-control" data-home-horizon>'+
     [3,6,12].map(n=>'<option value="'+n+'"'+(n===horizon?' selected':'')+'>'+n+' months</option>').join("")+
-    '</select></label><label><input type="checkbox" data-home-payday'+(prefs.paydayOpen?' checked':'')+'> Expand payday details</label></details></section>'+
+    '</select></label><label class="payday-option"><input type="checkbox" data-home-payday'+(prefs.paydayOpen?' checked':'')+'> Expand payday details</label></details></section>'+
     (account.tone==="good"?'<details class="outlook-payday"'+(prefs.paydayOpen?' open':'')+'><summary>Account through payday</summary>'+payday+'</details>':payday);
 }
 

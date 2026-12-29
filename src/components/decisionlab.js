@@ -1,3 +1,4 @@
+import { addDays } from "../calc/weekrecap.js";
 import { compareSpending, reducedHours, householdTimeline } from "../calc/decisionlab.js";
 import { state } from "../state.js";
 import { fyOfDate } from "../calc/tax.js";
@@ -9,12 +10,13 @@ import { offsetPlanningModel } from "./offsetplanner.js";
 
 const money=n=>fmtCurrency0.format(n);
 export const labHtml='<details class="work-fold"><summary>Simulate a purchase or reduced hours</summary>'+
-  '<form class="planning-fields" data-lab><label>Extra purchase ($)<input class="field-control" type="number" min="0" step=".01" name="cost" required value="0"></label>'+
+  '<form class="planning-fields" data-lab><label>Extra purchase ($)<input class="field-control" type="number" inputmode="decimal" min="0" step=".01" name="cost" placeholder="0.00"></label>'+
+  '<details class="lab-settings"><summary>Reduced hours &amp; forecast settings</summary>'+
   '<label>Project payments<select class="field-control" name="scope"><option value="plan">Current forecast</option><option value="ordered">Committed items only</option><option value="all">All items including wishlist</option></select></label>'+
-  '<label>Offset rate (%) if paying from offset<input class="field-control" type="number" min="0" max="100" step=".01" name="rate" placeholder="Optional"></label>'+
-  '<label>Annual gross salary ($)<input class="field-control" type="number" min="0" step=".01" name="salary" placeholder="For reduced hours"></label>'+
-  '<label>Hours reduction (%)<input class="field-control" type="number" min="0" max="100" step=".1" name="cut" value="0"></label>'+
-  '<button class="btn btn-primary">Compare impact</button></form><div aria-live="polite" data-impact></div></details>'+
+  '<label>Offset rate (%) if paying from offset<input class="field-control" type="number" inputmode="decimal" min="0" max="100" step=".01" name="rate" placeholder="Optional"></label>'+
+  '<label>Annual gross salary ($)<input class="field-control" type="number" inputmode="decimal" min="0" step=".01" name="salary" placeholder="For reduced hours"></label>'+
+  '<label>Hours reduction (%)<input class="field-control" type="number" inputmode="decimal" min="0" max="100" step=".1" name="cut" value="0"></label></details>'+
+  '<button class="btn btn-primary">Compare impact</button></form><div role="region" aria-label="Comparison results" tabindex="-1" data-impact></div></details>'+
   '<details class="work-fold" data-timeline><summary>Household timeline · 12 months</summary><div></div></details>';
 
 export function simulate(model,v){
@@ -34,9 +36,13 @@ export function wireLab(root,today,save){
     const model=offsetPlanningModel(today());
     const rows=householdTimeline(state,model.fullBudgetLiquidity || model.liquidity,model.today);
     e.target.querySelector("div").innerHTML='<p class="work-note">Scheduled amounts and review dates. Open a row for details. Income may be shown before tax.</p>'+(rows.map(r=>
-      '<button type="button" class="link-btn work-row" data-go="'+escapeAttr(r.page)+'"'+(r.record?' data-go-record="'+escapeAttr(r.record)+'"':'')+'><span>'+
-      escapeAttr(r.date.length===7?r.date:fmtDate(r.date,{year:true}))+' · '+escapeAttr(r.name)+'</span><b>'+(r.amount==null?'›':money(r.amount))+'</b></button>').join("") ||
+      '<button type="button" class="link-btn work-row" data-go="'+escapeAttr(r.page)+'"'+(r.record?' data-go-record="'+escapeAttr(r.record)+'"':'')+'><span><small>'+
+      escapeAttr(r.date.length===7?r.date:fmtDate(r.date,{year:true}))+'</small>'+escapeAttr(r.name)+'</span><b>'+(r.amount==null?'›':money(r.amount))+'</b></button>').join("") ||
       '<p>No dated commitments in this forecast.</p>');
+  },true);
+  root.addEventListener("invalid",e=>{
+    const settings=e.target.closest(".lab-settings");
+    if(settings) settings.open=true;
   },true);
   root.addEventListener("input",e=>{
     if(e.target.closest("[data-lab]")) root.querySelector("[data-impact]").textContent="";
@@ -46,28 +52,58 @@ export function wireLab(root,today,save){
     e.preventDefault();
     const output=root.querySelector("[data-impact]");
     const v=Object.fromEntries(new FormData(e.target));
-    if(+v.cut && !+v.salary){output.textContent="Enter your gross salary for reduced hours.";return;}
+    if(!+v.cost && !+v.cut){
+      const cost=e.target.elements.cost;
+      cost.setCustomValidity("Enter a purchase amount or choose a reduction in hours.");
+      cost.reportValidity();
+      cost.setCustomValidity("");
+      return;
+    }
+    if(+v.cut && !+v.salary){
+      e.target.querySelector("details").open=true;
+      const salary=e.target.elements.salary;
+      salary.setCustomValidity("Enter your gross salary for reduced hours.");
+      salary.reportValidity();
+      salary.setCustomValidity("");
+      return;
+    }
     const model=offsetPlanningModel(today());
     const {work,result}=simulate(model,v);
     const monthly=emergencyFund().monthly;
-    const best=result.filter(r=>r.label!=="Baseline" && r.room!=null).sort((a,b)=>b.room-a.room);
-    const guide=!best.length?"Confirm the missing inputs before deciding.":best[0].room<0?"Every alternative leaves a reserve gap. Review the price or timing.":
+    const rows=+v.cost?result:[result[0],{...result[1],label:"Reduced hours"}];
+    const best=rows.filter(r=>r.label!=="Baseline" && r.room!=null).sort((a,b)=>b.room-a.room);
+    const guide=!best.length?"Confirm the missing inputs before deciding.":
+      !+v.cost?(best[0].room<0?"Reduced hours leave a reserve gap. Try a smaller reduction.":"Reduced hours fit within the modelled reserve."):
+      best[0].room<0?"Every alternative leaves a reserve gap. Review the price or timing.":
       result[1].room!=null && result[1].room>=0?"The full payment fits the modelled reserve. Check the paying account before committing.":
       best[0].label+" leaves the most room above reserves. Check the payment date before committing.";
-    output.innerHTML='<strong>'+escapeAttr(guide)+'</strong>'+'<p class="work-note">12 months · full budget at current rates. Baseline uses your selected project scope. Reduced hours start now in each alternative.</p>'+
-      result.map(r=>'<div class="work-row"><strong>'+escapeAttr(r.label)+'</strong><span>'+(r.room==null?escapeAttr(r.reason || "Review goals, reserves and settlement inputs."):
-        money(r.room)+' after reserves<br>Low '+money(r.low)+(monthly>0?' · '+(r.low/monthly).toFixed(1)+' months of essentials':'')+
-        (r.settlement.length?'<br>Lowest settlement month end '+money(Math.min(...r.settlement)):""))+'</span></div>').join("")+
-      (+v.rate?'<p>Annual offset benefit forgone on the full purchase · '+money(v.cost*v.rate/100)+'. Assumes the full amount offsets interest. Shown separately.</p>':'')+
+    const scope=e.target.elements.scope.selectedOptions[0].textContent;
+    const heading=+v.cost?money(+v.cost)+" purchase":"Income comparison";
+    output.innerHTML='<h3>'+heading+(+v.cut?' · '+Number(v.cut)+'% fewer hours':'')+'</h3>'+
+      '<p class="work-note">12 months · '+escapeAttr(scope)+'</p><strong>'+escapeAttr(guide)+'</strong>'+
+      '<p class="impact-label">Cash after reserves</p>'+
+      rows.map(r=>'<div class="work-row"><strong>'+escapeAttr(r.label)+'</strong>'+
+        (r.room==null?'<span>'+escapeAttr(r.reason || "Review goals, reserves and settlement inputs.")+'</span>':
+          '<b'+(r.room<0?' class="impact-gap"':'')+'>'+money(r.room)+'</b>')+'</div>').join("")+
+      '<details><summary>Cash lows &amp; assumptions</summary>'+
+      '<p class="work-note">Full budget at current rates. All options use the same project scope.'+
+      (+v.cut?' Reduced hours start now in each alternative.':'')+
+      (+v.cost?' Half now models only half the purchase, with no later payment.':'')+'</p>'+
+      rows.filter(r=>r.room!=null).map(r=>'<p><strong>'+escapeAttr(r.label)+'</strong> · Low '+money(r.low)+
+        (monthly>0 && r.low>=0?' · '+(r.low/monthly).toFixed(1)+' months of essentials':'')+
+        (r.settlement.length?'<br>Lowest settlement month end '+money(Math.min(...r.settlement)):"")+'</p>').join("")+
+      '</details>'+
+      (+v.rate && +v.cost?'<p>Annual offset benefit forgone on the full purchase · '+money(v.cost*v.rate/100)+'. Assumes the full amount offsets interest. Shown separately.</p>':'')+
       (+v.cut?'<p>Estimated monthly take-home reduction '+money(work.monthly)+' · annual tax saving '+money(work.saving)+' · annual employer super reduction '+money(work.superLoss)+'. Salary only, resident rates, LITO and standard Medicare levy. Excludes caps, HELP and other income.</p>':'')+
       '<p class="work-note">Month-end estimates can miss daily shortfalls. No balances or plans changed.</p>';
     const options=result.slice(1).filter(r=>r.room!=null);
     if(+v.cost>0 && options.length){
       const draft={cost:+v.cost,scope:v.scope,rate:+v.rate,salary:+v.salary,cut:+v.cut};
       const previous=state.moneyDecisions.find(r=>r.id===e.target.dataset.saved);
+      const reviewOn=previous?.reviewOn>=model.today?previous.reviewOn:addDays(model.today,30);
       output.insertAdjacentHTML("beforeend",'<form class="planning-fields" data-save-simulation><label>Track an option<select class="field-control" name="choice">'+
         options.map(r=>'<option'+(r.label===previous?.choice?' selected':'')+'>'+escapeAttr(r.label)+'</option>').join("")+
-        '</select></label><label>Review date<input type="date" class="field-control" name="due" min="'+model.today+'" required></label>'+
+        '</select></label><label>Review date<input type="date" class="field-control" name="due" value="'+escapeAttr(reviewOn)+'" min="'+model.today+'" required></label>'+
         '<button type="submit" class="btn btn-sm">'+(previous?"Update":"Save")+' comparison</button></form>');
       const form=output.querySelector("[data-save-simulation]");
       form.onsubmit=event=>{
@@ -81,5 +117,7 @@ export function wireLab(root,today,save){
         save(previous,draft,row,form.elements.due.value,guide);
       };
     }
+    output.focus({preventScroll:true});
+    output.scrollIntoView({block:"start"});
   });
 }

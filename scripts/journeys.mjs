@@ -10890,6 +10890,13 @@ const JOURNEYS = {
     await quiet(page);
     await page.setViewportSize({width:360,height:800});
     const fits=async name=>check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+" overflowed");
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    const horizon=page.locator("[data-home-horizon]");
+    check(!await horizon.isVisible(),"Outlook settings should start closed");
+    await page.locator(".outlook-details summary").click();
+    await horizon.selectOption("6");
+    check(await horizon.isVisible() && await horizon.inputValue()==="6","Forecast selection lost");
+    await horizon.selectOption("12");
     await go(page,"properties");
     await page.locator("#refinanceCheck summary").click();
     const form=page.locator("[data-refinance]");
@@ -10925,12 +10932,35 @@ const JOURNEYS = {
     await fits("Inbox");
     await go(page,"plan","data-plan-sub","goals");
     await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    check(!await page.locator("[data-lab] [name=salary]").isVisible(),"Advanced fields crowd the purchase form");
+    const lab=page.locator("[data-lab]");
+    await lab.locator("summary").click();
+    await lab.locator("[name=salary]").fill("80000");
+    await lab.locator("[name=cut]").fill("20");
+    await lab.locator("button").click();
+    check(await page.locator("[data-impact] .work-row").count()===2,"Hours alone should show only baseline and reduced income");
+    await lab.locator("[name=cut]").fill("0");
+    await lab.locator("summary").click();
     await page.locator("[data-lab] [name=cost]").fill("2000");
     await page.locator("[data-lab] button").click();
-    await page.locator("[data-impact] strong").filter({hasText:/^Half now$/}).waitFor();
+    await page.locator("[data-impact] .work-row strong").filter({hasText:/^Half now$/}).waitFor();
     await page.getByText("Household timeline · 12 months",{exact:true}).click();
     await page.locator("[data-timeline] button").first().waitFor();
-    await fits("Decision simulator");
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:784});
+      for(const theme of ["dark","light"]){
+        await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        await fits("Decision simulator");
+        const figures=page.locator("[data-impact] .work-row b, [data-timeline] button b");
+        check(await figures.evaluateAll(nodes=>nodes.length>1 && nodes.every(el=>{
+          const range=document.createRange();
+          range.selectNodeContents(el);
+          const box=el.getBoundingClientRect();
+          return range.getClientRects().length===1 && box.right<=innerWidth && box.left>=0;
+        })),"Decision amounts wrapped or clipped at "+width+" in "+theme);
+      }
+    }
+    await page.setViewportSize({width:360,height:800});
     await go(page,"plan","data-plan-sub","retirement");
     await page.locator("#retirementBody .rt-odds").waitFor();
     check(await page.locator("#retirementBody .rt-odds").evaluate(el=>el===el.parentElement.firstElementChild),"retirement odds must lead");
@@ -10948,8 +10978,9 @@ const JOURNEYS = {
     await kit.getByLabel("Your question").fill("Can we spend another $15,000 on furniture?");
     await kit.getByLabel("Your question").press("Enter");
     await kit.getByText("Compare purchase timing",{exact:true}).click();
-    await page.locator("[data-impact] strong").filter({hasText:/^Half now$/}).waitFor();
+    await page.locator("[data-impact] .work-row strong").filter({hasText:/^Half now$/}).waitFor();
     check(await page.locator("[data-lab] [name=cost]").inputValue()==="15000","Kit did not carry over purchase amount");
+    check(await page.locator("[data-impact]").evaluate(el=>el===document.activeElement),"Kit should focus results");
     const save=page.locator("[data-save-simulation]");
     await save.locator("input").fill("2035-12-31");
     await save.locator("button").click();

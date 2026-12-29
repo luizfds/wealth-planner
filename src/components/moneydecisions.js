@@ -135,8 +135,6 @@ export function openDecisionLab(amount,saved){
     for(const key of ["cost","salary","scope","rate","cut"]) form.elements[key].value=saved.draft[key];
   }
   form.requestSubmit();
-  form.elements.cost.focus();
-  form.scrollIntoView({block:"center"});
 }
 
 export async function openMoneyDecision(source = {}){

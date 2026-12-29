@@ -315,7 +315,7 @@ export function openMoneyQuestions(opener, context = {}){
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : recordReply(question,today) || pipConversationReply(question,thread.lastSource);
     const contextual = !slash && !conversational ? paydayPipReply(question,today) || goalReply(question,today,context.goalId) : null;
-    const additional=/^can (?:we|i) (?:spend|afford) (?:another |an extra )?\$?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?) on [^?]+[?]?$/i.exec(question.trim());
+    const additional=/^can (?:we|i) (?:spend|afford) (?:another |an extra )\$?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?) on [^?]+[?]?$/i.exec(question.trim());
     const extra=additional && Number(additional[1].replaceAll(",",""));
     const simulation=extra>0 && Number.isSafeInteger(Math.round(extra*100))?{
       title:"Forecast · Extra purchase",detail:"Compare "+fmtCurrency2.format(extra)+" now, half the amount or a three-month delay. Check that the purchase isn’t already included in your plan.",

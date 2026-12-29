@@ -934,7 +934,13 @@ const JOURNEYS = {
       const m = await import('/src/state.js'), a = await import('/src/calc/accounts.js');
       const pick = m.state.accounts.find(x => x.type === 'savings' && a.accountBalance(x).balance != null) || m.state.accounts.find(x => x.type !== 'credit' && x.type !== 'loan' && x.type !== 'agent' && a.accountBalance(x).balance != null);
       const b = a.accountBalance(pick).balance;
+      // A single goal tracks the full balance. Also check that a second goal needs an allocation.
+      const {goalProgress}=await import('/src/calc/planprogress.js');
+      m.state.savingsGoals=[{id:"other",accounts:[pick.name]}];
       m.state.savingsGoals.push({ id: 'sgplan', name: 'Trip A', target: b + 12000, by: '2027-08-01', accounts: [pick.name], plannedMonthly: 1000, planYear: 'FY26/27', planFrom: '2026-08-01', planStart: b });
+      const conflict=goalProgress(m.state.savingsGoals[1],"2026-11-03");
+      if(conflict.status!=="no-data" || !conflict.problem.includes("shared goals")) throw new Error("Shared balance counted twice");
+      m.state.savingsGoals.shift();
       m.commit(['savingsGoals']);
       return { name: pick.name, off: m.state.planCheckIn };
     });
@@ -3939,8 +3945,9 @@ const JOURNEYS = {
     }
     // Categories, folded: fewer controls than one per name, delete and look each.
     await go(page, 'settings', 'data-accounts-sub', 'categories');
+    await page.locator('#categoriesTable [data-find-category]').waitFor({state:"visible"});
     const counts = await page.evaluate(() => ({ rows: document.querySelectorAll('#categoriesTable .cat-fold').length,
-      shown: [...document.querySelectorAll('#categoriesTable button, #categoriesTable input, #categoriesTable summary')].filter(e => e.checkVisibility()).length }));
+      shown: [...document.querySelectorAll('#categoriesTable .cat-fold button, #categoriesTable .cat-fold input, #categoriesTable .cat-fold summary')].filter(e => e.checkVisibility()).length }));
     check(counts.rows > 3 && counts.shown === counts.rows, 'Categories is not folded to one control a row: ' + JSON.stringify(counts));
     // The count of screens opened: on this device, never in the household, forgotten on request.
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
@@ -9779,7 +9786,7 @@ const JOURNEYS = {
     await go(page,'dashboard','data-dashboard-sub','overview');
     // The lowest-cash row lives in Household overview, which only draws its rows once open.
     await openTodayOverview(page);
-    await page.locator('[data-home-scroll="#cashFlowForecastPanel"]').click();
+    await page.locator('#homeSnapshot [data-home-scroll="#cashFlowForecastPanel"]').click();
     await chart.waitFor({state:'visible'});
 
     await go(page,'expenses','data-expenses-sub','spending');

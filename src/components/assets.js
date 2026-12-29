@@ -1103,10 +1103,11 @@ function drawSharesSubpage(){
   container.innerHTML = '<div class="ledgers"><section class="ledger record-list shares-list">' + listToolbarHtml('Shares', fmtCurrency0.format(total), controls, '', {compactTotal:true,
     extraTotalHtml:'<div id="sharesGlance">' + sharesCompactGlanceHtml(allData.items.filter(function(a){ return !isSoldOut(a); })) + '</div>'}) +
     '<div class="ledger-body"><div id="assetListFilters-Shares" class="record-filter-panel"' + (assetListUi.filters === 'Shares' ? '' : ' hidden') + '><div class="record-filter-heading"><b>Filters</b><button type="button" class="btn btn-sm" data-asset-list-filters="Shares">Done</button></div>' + assetPersonSelectHtml() + toolbar + '</div>' + assetAppliedHtml('Shares') +
-    portfolio + '<div class="shares-change-summary">' + sharesChangeWindowHtml() + '</div>' + fxWarn +
+    '<div class="shares-change-summary">' + sharesChangeWindowHtml() + '</div>' + fxWarn +
     '<div class="record-tool-panel" data-asset-tool-panel="prices"' + (assetListUi.tool === 'prices' ? '' : ' hidden') + '><button type="button" class="btn btn-sm" data-asset-list-tool="">Done</button>' + (pasteTool || '<p class="record-summary">Add a holding to set its prices.</p>') + '</div>' +
     '<div class="record-tool-panel" data-asset-tool-panel="trades"' + (assetListUi.tool === 'trades' ? '' : ' hidden') + '><button type="button" class="btn btn-sm" data-asset-list-tool="">Done</button>' + tradesCardHtml() + '</div>' + body + '</div></section>' +
     (allData.items.length ? '<details class="ledger"><summary><h2 class="section-title">Gain/loss breakdown</h2></summary><div class="ledger-body">' + sharesGainLossGlanceHtml(allData.items.filter(function(a){ return !isSoldOut(a); })) + '</div></details>' : '') +
+    portfolio +
     // v3.61.0: the portfolio's performance and its distributions by year, over the same holdings.
     (allData.items.length ? performanceCardHtml(performance, householdYearWindow().label, moneyWeighted(allData.items, localDateStr(), toAudAmount)) +
       // v3.178.0 (item 203): against an index, a target mix, and what's likely to be paid in the year ahead.

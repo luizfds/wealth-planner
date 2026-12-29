@@ -445,7 +445,8 @@ function txrChange(){
   txReview.editingId = t.id; txReview.mode = "change"; renderTxReview();
 }
 function afterReceiptChange(owner){
-  if(owner.startsWith("purchase-invoice:")) commit(["purchases"]);
+  if(owner.startsWith("event-item:")) commit(["projects","trips"]);
+  else if(owner.startsWith("purchase-invoice:")) commit(["purchases"]);
   else if(owner.startsWith("property-invoice:")) commit(["properties"]);
   else { persist(); renderTransactions(); rerenderTableFor("shared"); renderTaxYear(); }
 }

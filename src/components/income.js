@@ -597,6 +597,8 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
       field("f-amount", "Amount", {type:"number",value:item.amount,attrs:{step:"0.01"},
         help:isGrossRef ? "A negative amount adjusts this person’s combined gross pay. Tax and super are recalculated; no payment is recorded." : "A negative amount reduces planned take-home income. It does not record a payment."}) +
       field("f-freq", "Frequency", {type:"select",value:item.freq,options:options(FREQS)}) +
+      field("f-variable","Deposit matching",{type:"select",value:item.variable?"variable":"fixed",
+        options:[{value:"fixed",label:"Regular pay"},{value:"variable",label:"Variable · check at month end"}]})+
       field("f-superincluded", "Super treatment", {
         type:"select",value:item.superMode || "On top",options:options(SUPER_MODES),
         help:"Whether employer super is included in Amount, added on top, or not applicable."

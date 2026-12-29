@@ -1,3 +1,4 @@
+import { receiptsFieldHtml } from "./receipts.js";
 import { focusOnOpen } from "../lib/formfocus.js";
 import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { tripSpend } from "../calc/trips.js";
@@ -68,7 +69,7 @@ function rowsHtml(rows, event, accounts, today, covered){
       const account = accounts.find(option => item.paymentAccountId && option.value === item.paymentAccountId);
       const due = item.stage!=="wishlist" && !covered && !event.lineId && item.paymentDate;
       const when = due ? (due < today ? "Past planned date · " : "Planned for ") + fmtDate(due, {year:true}) : "";
-      const schedule = [item.delivered && !item.deliveryDate && "Delivered",item.deliveryDate && ((item.delivered?"Delivered ":"Delivery ")+fmtDate(item.deliveryDate,{year:true})),!covered && (item.stage==="wishlist" ? "Wishlist" : item.stage==="committed" ? "Committed" : ""),when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
+      const schedule = [item.installDate && 'Installation '+fmtDate(item.installDate,{year:true}),item.delivered && !item.deliveryDate && "Delivered",item.deliveryDate && ((item.delivered?"Delivered ":"Delivery ")+fmtDate(item.deliveryDate,{year:true})),!covered && (item.stage==="wishlist" ? "Wishlist" : item.stage==="committed" ? "Committed" : ""),when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
       const id = escapeAttr(item.id);
       return '<li class="event-item-row" data-event-item-row="' + id + '"><div class="event-item-line"><div class="event-item-description"><b>' +
         escapeAttr((group.name && item.name?.toLowerCase().startsWith(group.name.toLowerCase()+" - ") ? item.name.slice(group.name.length+3) : item.name) || "Unnamed item") + '</b>' +
@@ -76,6 +77,11 @@ function rowsHtml(rows, event, accounts, today, covered){
         (schedule ? '<small' + (due && due < today ? ' class="event-payment-late"' : '') + '>' + escapeAttr(schedule) + '</small>' : '') +
         '</div><div class="event-item-value"><b>' + money(covered ? paid : remaining) + '</b><small>' +
         (covered ? (paid > estimate ? money(paid - estimate) + ' over estimate' : 'Logged') : item.stage==='wishlist' ? 'estimate' : paid>0?'part paid · left':'left to pay') + '</small></div></div>' +
+        '<details class="work-fold"><summary>Quotes, receipts and warranty'+(item.receipts?.length?' · '+item.receipts.length:'')+'</summary>'+
+        receiptsFieldHtml("event-item:"+JSON.stringify([event.id,item.id]),item.receipts,{label:"Attach document"})+
+        state.transactions.filter(t=>(t.project || t.trip)===event.id && t.eventItemId===item.id && t.id).map(t=>
+          '<button type="button" class="link-btn work-link" data-detail="transaction" data-detail-id="'+escapeAttr(t.id)+'">'+
+          fmtDate(t.date)+' · '+(t.amount<0?'Refund':'Payment')+' '+fmtCurrency2.format(Math.abs(t.amount))+'</button>').join("")+'</details>'+
         '<div class="event-item-actions">' +
         (!event.archived && remaining > 0 ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) +
           '" data-book-item="' + id + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') +
@@ -104,7 +110,9 @@ export function eventItemsHtml(event, summary, today){
     fieldId + '"></label><datalist id="' + fieldId + '">' + stores.map(name => '<option value="' + escapeAttr(name) + '"></option>').join("") + '</datalist>' +
     '<label class="field-label">Planned amount ($)<input class="field-control" name="budget" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>' +
     (event.lineId || event.kind===SPLIT_PURCHASE_KIND ? '' : '<label class="field-label">Purchase status<select name="stage" class="field-control"><option value="wishlist">Wishlist · exclude from forecast</option><option value="planned" selected>Planned</option><option value="committed">Committed · ordered or booked</option></select></label>')+
-    (event.kind===SPLIT_PURCHASE_KIND?'':'<label class="field-label">Delivery date (optional)<input class="field-control" name="deliveryDate" type="date"></label><label class="event-forecast-mode"><input type="checkbox" name="delivered"> Delivered</label>')+
+    (event.kind===SPLIT_PURCHASE_KIND?'':'<label class="field-label">Delivery date (optional)<input class="field-control" name="deliveryDate" type="date"></label><label class="event-forecast-mode"><input type="checkbox" name="delivered"> Delivered</label>'+
+      '<label class="field-label">Installation date<input class="field-control" type="date" name="installDate"></label>'+
+      '<label class="field-label">Move unpaid item<select class="field-control" name="move"><option value="">Keep here</option></select></label>')+
     (!event.lineId ? '<label class="field-label">Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' +
       fieldHtml({ id:"event-payment-account-" + event.id, label:"Pay from", type:"select", options:accounts,
         help:"Add an account and a date to include the payment in its 90-day forecast.", attrs:{ name:"paymentAccountId" } }) : "") +
@@ -212,6 +220,11 @@ export function wireEventItems(body){
     form.elements.name.value = item?.name || "";
     form.elements.store.value = storeName(item?.store) || (item ? inferredStore(event,item) : "");
     if(form.elements.deliveryDate){
+      const move=form.elements.move;
+      const choices=(event.lineId?state.trips:state.projects).filter(p=>p!==event && !p.archived && p.kind!==SPLIT_PURCHASE_KIND);
+      move.innerHTML='<option value="">Keep here</option>'+choices.map(p=>'<option value="'+escapeAttr(p.id)+'">'+escapeAttr(p.name)+'</option>').join("");
+      move.parentElement.hidden=!item || !choices.length || !isRemovable(event,item);
+      form.elements.installDate.value=item?.installDate || "";
       form.elements.deliveryDate.value=item?.deliveryDate || "";
       form.elements.delivered.checked=!!item?.delivered;
     }
@@ -264,6 +277,7 @@ export function wireEventItems(body){
     }
     const fields = { store:storeName(form.elements.store.value) };
     if(form.elements.deliveryDate){
+      fields.installDate=form.elements.installDate.value;
       fields.deliveryDate=form.elements.deliveryDate.value;
       if(form.elements.delivered.checked) item.delivered=true;
       else delete item.delivered;
@@ -275,6 +289,17 @@ export function wireEventItems(body){
       else delete item[field];
     }
     const items = existing ? event.items.map(row => row === existing ? item : row) : (event.items || []).concat(item);
+    if(form.elements.move?.value){
+      const dest=(event.lineId?state.trips:state.projects).find(row=>row.id===form.elements.move.value);
+      if(!dest || dest===event || dest.archived || dest.kind===SPLIT_PURCHASE_KIND || !isRemovable(event,existing) || eventItem(dest,item.id)){
+        showToast("Reopen the item and check its payments before moving."); return;
+      }
+      saveBatch([event.lineId?"trips":"projects"],"Item moved",()=>{
+        event.items=event.items.filter(row=>row!==existing);
+        dest.items=[...(dest.items||[]),item];
+      });
+      return;
+    }
     if(!saveItems(event,items)) return;
     const next = eventSection(body,id);
     if(next) closeEditor(next,next.querySelector("[data-event-item-form]"),existing?.id || "");

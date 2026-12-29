@@ -19,7 +19,7 @@ import { TIME_RANGES, rangeLabel, rangeByKey, rangeStartDate, bestFitRange, time
 import { observationDates, categorySeries, trimUntracked, allocationSeries, coverageStart } from "../calc/history.js";
 import { holdingDividend, saleCapitalGain, fifoParcels, lotsUnitsAvailable, lotsAverageCost, amitCostBaseAdjustmentPerUnit, getTaxPeople, currentTaxFy } from "../calc/tax.js";
 import { portfolioPerformance, distributionHistory, superContributions } from "../calc/investments.js";
-import { portfolioWeights } from "../calc/investments.js";
+import { portfolioWeights, commonExposures } from "../calc/investments.js";
 import { moneyWeighted, classOf, MIX_CLASSES } from "../calc/investreturn.js";
 import { bench, loadBenchmarks, benchmarkCardHtml, benchmarkChartSeries, targetMixCardHtml, distributionsAheadCardHtml } from "./investreturn.js";
 import { siteJson } from "./autoprices.js";
@@ -1083,10 +1083,20 @@ function drawSharesSubpage(){
   const performance=portfolioPerformance(allData.items,householdYearWindow());
   const weights=portfolioWeights(performance);
   const incomplete=performance.rows.some(r=>r.value>0 && !r.hasCost);
+  const overlaps=commonExposures(performance,allData.items);
+  const composition='<details class="work-fold"><summary>Fund overlap · '+overlaps.length+' shared holdings</summary>'+
+    '<p class="work-note">Calculated only from entered percentages. Unlisted holdings and direct shares are excluded. Use the same exchange and symbol in each fund.</p>'+
+    overlaps.map(group=>'<div class="work-row"><span>'+escapeAttr(group.name)+'<small>'+escapeAttr([...group.sources].join(", "))+'</small></span><b>'+fmtCurrency0.format(group.value)+'</b></div>').join("")+
+    performance.rows.filter(row=>row.value>0 && allData.items[row.index].id).map(row=>{
+      const asset=allData.items[row.index];
+      return '<form class="planning-fields" data-composition="'+escapeAttr(asset.id)+'"><label>'+escapeAttr(row.name)+
+        ' · holdings (%)<textarea class="field-control" maxlength="30000" rows="2" placeholder="ASX:BHP 8, ASX:CBA 10">'+escapeAttr(asset.composition || "")+'</textarea></label>'+
+        '<button type="submit" class="btn btn-sm">Save holdings</button></form>';
+    }).join("")+'</details>';
   const portfolio=weights.length?'<details class="work-fold"><summary>Portfolio mix · '+escapeAttr(weights[0].name)+' '+fmtPercent1.format(weights[0].share)+'</summary>'+
     '<p class="work-note">'+(incomplete?"Some cost bases are missing. Gains and total returns are incomplete.":"Total return · "+fmtCurrency0.format(performance.totalReturn)+" including distributions and recorded sales.")+'</p>'+
     weights.map(row=>'<div class="work-row"><span>'+escapeAttr(row.name)+'</span><b>'+fmtPercent1.format(row.share)+'</b></div>').join("")+
-    '<p class="work-note">By recorded holding value. Overlap inside funds is unknown.</p></details>':"";
+    '<p class="work-note">By recorded holding value.</p>'+composition+'</details>':"";
   var activeCount = (assetPersonFilter ? 1 : 0) + (sharesGainFilter ? 1 : 0) + (sharesSortMode ? 1 : 0);
   var controls = assetListControlsHtml('Shares', activeCount,
     '<button type="button" class="btn btn-sm btn-ghost" data-asset-list-tool="prices">Prices</button><button type="button" class="btn btn-sm btn-ghost" data-asset-list-tool="trades">Import trades</button>');

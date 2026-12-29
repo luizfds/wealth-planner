@@ -17,7 +17,8 @@ import { readNumberField, markField, readInput as readIn } from "../lib/validate
 import { formatMoney } from "../lib/field.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { readXlsx } from "../lib/xlsx.js";
-import { state, persist, commit, genId, normalizeShareAsset } from "../state.js";
+import { parseComposition } from "../calc/investments.js";
+import { state, saveBatch, persist, commit, genId, normalizeShareAsset } from "../state.js";
 import { purchaseDisplay, patchHoldingRow, patchVehicleRow, patchAssetCategoryTotals, renderNetWorthPanel, renderAssets, renderBenchmark, logAssetSnapshot, logDebtSnapshot, setUsdAudRate, patchSharesGlance, setAssetPersonFilter, renderAssetPersonFilter, renderAssetPersonSheet, assetPersonSheetOpen, setAssetPersonSheetOpen, setSharesGainFilter, setSharesSortMode, setSharesChangeWindow, setAllocationRange, setPortfolioRange, dividendNoteText, recordAssetSale, deleteAssetSale, renderAssetsSummary, assetPersonScopeNote, patchOffsetsRow, addAssetLot, syncAvgCostFromLots, lotsSectionHtml, lotsNoteText, addAssetStatement, statementsSectionHtml, payoutsSectionHtml, payoutsNoteText, addAssetPayout } from "./assets.js";
 import { refreshAutoPrices, autoPricesResultText } from "./autoprices.js";
 import { tradesUi, readTradesText, useParsedTrades, currentTradePlan, beginTradesRead, cancelTradesRead, failTradesRead, reparseTradesWithDateOrder, tradeHoldingKey, tradeReviewSignature } from "./brokertrades.js";
@@ -274,6 +275,22 @@ defineSavedValue("v-purchaseprice", function(it){ return it.purchasePrice; });
 defineSavedValue("v-deprate", function(it){ return it.depreciationRate; });
 
 export function wireAssets(){
+  document.addEventListener("input",e=>{
+    if(e.target.matches("[data-composition] textarea")) e.target.setCustomValidity("");
+  });
+  document.addEventListener("submit",e=>{
+    if(!e.target.matches("[data-composition]")) return;
+    e.preventDefault();
+    const asset=state.assets.find(a=>a.id===e.target.dataset.composition && a.category==="Shares");
+    const field=e.target.querySelector("textarea");
+    if(!asset) return;
+    if(!parseComposition(field.value)){
+      field.setCustomValidity("Enter each symbol once with its percentage, up to 100% in total. Separate entries with commas.");
+      field.reportValidity();
+      return;
+    }
+    saveBatch(["assets"],"Fund holdings updated",()=>{asset.composition=field.value.trim();});
+  });
   wireOffsetPlanner();
   document.getElementById('netWorthPanel').addEventListener('change', function(e){
     if(e.target.matches('[data-funding-scenario]')){

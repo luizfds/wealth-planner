@@ -99,3 +99,36 @@ export function portfolioWeights(perf){
   const sum=[...totals.values()].reduce((s,row)=>s+row.value,0);
   return [...totals.values()].map(row=>({...row,share:row.value/sum})).sort((a,b)=>b.value-a.value);
 }
+
+// Independent of prices and trades. A partial list is useful, but never
+// extrapolate it to the part of a fund the user has not supplied.
+export function parseComposition(text){
+  const parts=new Map();
+  let total=0;
+  for(const line of String(text||"").split(/[\n,;]+/)){
+    if(!line.trim()) continue;
+    const match=/^\s*([a-z0-9:.-]+)\s+(\d+(?:\.\d+)?)%?\s*$/i.exec(line);
+    if(!match || !(Number(match[2])>0)) return null;
+    const id=match[1].toUpperCase();
+    total+=Number(match[2]);
+    if(parts.has(id) || total>100.000001) return null;
+    parts.set(id,Number(match[2]));
+  }
+  return parts;
+}
+
+export function commonExposures(performance,assets){
+  const groups=new Map();
+  for(const r of performance.rows){
+    if(!(r.value>0)) continue;
+    const weights=parseComposition(assets[r.index]?.composition);
+    if(!weights) continue;
+    for(const [name,pct] of weights){
+      const group=groups.get(name) || {name,value:0,sources:new Set()};
+      group.value+=pct*r.value/100;
+      group.sources.add((r.symbol || r.name).toUpperCase());
+      groups.set(name,group);
+    }
+  }
+  return [...groups.values()].filter(g=>g.sources.size>1).sort((a,b)=>b.value-a.value);
+}

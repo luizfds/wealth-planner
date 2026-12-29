@@ -410,6 +410,11 @@ export function openMoneyQuestions(opener, context = {}){
   function renderAnswer(card,{answer,interpreted,method}){
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
     if(method) append(card,"p",method);
+    const kind=answer.source?.kind;
+    const label=["purchase","scheduledPurchase","cashAccount","goalScenario"].includes(kind)?"Forecast":
+      ["moneyDecision","payDraft","eventLog","splitPurchase","duplicates"].includes(kind)?"Suggestion":
+      ["transactions","eventPayments","balances"].includes(kind)?"Recorded activity":null;
+    if(label && !/^(Forecast|Calculated|Recorded|Suggestion)/.test(answer.title || "")) append(card,"small",label,"work-note");
     if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows?.length){

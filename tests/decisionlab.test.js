@@ -39,3 +39,14 @@ test("merchant changes exclude other accounts, event payments and unreviewed ent
 test("attachments on event items survive backup enumeration",()=>{
   assert.equal(receiptRefs({projects:[{items:[{receipts:[{id:"proof"}]}]}]})[0].id,"proof");
 });
+
+import { commonExposures, parseComposition } from "../src/calc/investments.js";
+test("partial holdings are not extrapolated or counted twice for the same ETF",()=>{
+  const assets=[{composition:"ASX:BHP 8, CBA 20"},{composition:"asx:bhp 10%"}];
+  const rows=[{value:1000,symbol:"ONE",index:0},{value:100,symbol:"TWO",index:1}];
+  assert.equal(commonExposures({rows},assets)[0].value,90);
+  rows[1].symbol="ONE";
+  assert.equal(commonExposures({rows},assets).length,0);
+  assert.equal(parseComposition("A 91, B 10"),null);
+  assert.equal(parseComposition("A 10, a 20"),null);
+});

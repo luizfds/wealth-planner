@@ -1,3 +1,6 @@
+import { goalStatus } from "../calc/savegoals.js";
+import { settlementCommitments } from "../calc/liquidity.js";
+import { fixedRateView } from "../calc/propertylife.js";
 import { unattributedShareHoldings } from "../calc/tax.js";
 import { moneyDecisionAttention } from "./moneydecisions.js";
 import { eventIssues } from "../calc/eventreview.js";
@@ -180,6 +183,27 @@ function reviewTasks(notices,today,lines,spending){
     tasks.push({id:"price-"+change.line.id,type:"review",label:"Kit · Monthly bill",title:change.line.what+" increased",
       detail:"Recorded "+fmtCurrency2.format(change.previous)+" → "+fmtCurrency2.format(change.latest)+". If repeated, that adds "+fmtCurrency2.format(change.annual)+" per year.",
       control:'<button class="link-btn" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Review history and budget</button>'});
+  }
+  for(const s of settlementCommitments(state,today)){
+    if(!s.date || s.date<today || Date.parse(s.date)-Date.parse(today)>90*86400000) continue;
+    tasks.push({id:"settle-"+s.purchaseId,type:"review",severity:"bad",label:"Kit · Forecast",title:s.name+" · settlement "+s.date,
+      detail:fmtCurrency2.format(-s.amount)+" cash at settlement, excluding separately scheduled costs."+
+        (s.figures.toConfirm || s.figures.unclassified?" Check unconfirmed amounts.":""),
+      control:'<button class="link-btn" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">Check funding</button>'});
+  }
+  for(const p of state.properties) for(const loan of p.loans || []){
+    const expiry=!loan.endedOn && fixedRateView(loan,today);
+    if(!expiry || expiry.months>3) continue;
+    tasks.push({id:"expiry-"+loan.id,type:"review",label:"Kit · Forecast",title:p.what+" · fixed rate ends "+expiry.fixedUntil,
+      detail:"Modelled repayment change "+fmtCurrency2.format(expiry.change)+"/month. Confirm the follow-on rate.",
+      control:'<button class="link-btn" data-go="properties" data-go-record="refinanceCheck">Compare rates</button>'});
+  }
+  for(const goal of state.savingsGoals || []){
+    const status=goalStatus(goal,today);
+    if(status.status!=="behind" || !Number.isFinite(status.pace)) continue;
+    tasks.push({id:"pace-"+goal.id,type:"review",label:"Kit · Suggestion",title:goal.name+" · review savings pace",
+      detail:fmtCurrency2.format(status.neededMonthly)+(status.overdue?" needed now":" needed per month at the current target date"),
+      control:'<button class="link-btn" data-go="plan/goals">Review target</button>'});
   }
   const seen=new Set();
   return tasks.filter(task=>{

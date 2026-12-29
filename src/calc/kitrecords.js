@@ -1,4 +1,4 @@
-import { portfolioPerformance, portfolioWeights } from "./investments.js";
+import { commonExposures, portfolioPerformance, portfolioWeights } from "./investments.js";
 import { eventBudgetTransactions } from "./eventsplits.js";
 import { eventBudgetItems } from "./projects.js";
 import { cashReservations } from "./savegoals.js";
@@ -23,7 +23,12 @@ export function duplicateGroups(rows){
 
 export function recordReply(question,today){
   if(/\b(concentrat\w*|overlap\w*|largest holding)\b/i.test(question) && /\b(shares?|etfs?|portfolio|holdings?|investments?)\b/i.test(question)){
-    const weights=portfolioWeights(portfolioPerformance(state.assets));
+    const portfolio=portfolioPerformance(state.assets);
+    const weights=portfolioWeights(portfolio);
+    const common=commonExposures(portfolio,state.assets);
+    if(common.length && /overlap/i.test(question)) return {title:"Calculated · Shared fund holdings",
+      detail:"Based on supplied fund weights only. Unlisted exposures and direct shares are excluded.",
+      rows:common.slice(0,6).map(g=>({label:g.name+" · "+[...g.sources].join(", "),value:money(g.value)})),source:{kind:"portfolio"}};
     return {title:"Calculated · Portfolio concentration",
       detail:weights.length?"Share of recorded investment value by holding. I can’t determine overlap inside ETFs without their underlying holdings.":"No positive share values recorded.",
       rows:weights.slice(0,6).map(r=>({label:r.name,value:(100*r.share).toFixed(1)+"%"})),source:{kind:"portfolio"}};

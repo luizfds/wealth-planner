@@ -111,6 +111,7 @@ function editPayment(event,t){
     '<button type="button" class="btn btn-sm" data-apply-percent>Apply split</button></details>'+
     items.map((item,i)=>'<label class="manage-row"><span>'+esc(item.name)+'</span><input class="field-control" data-part="'+i+'" type="number" min="0" step=".01" inputmode="decimal" placeholder="0.00"></label>').join("")+'</div>'+
     '<div data-create hidden><label><span data-new-label>New item name</span><input class="field-control" maxlength="70" name="extra" placeholder="e.g. Delivery"></label></div>'+
+    (t.reviewed===false?'<label class="manage-match"><input type="checkbox" data-finish-import><span>Also finish import review<small>'+esc(t.category || (t.linkedExpenseId?"Keep current budget line":"No category"))+'</small></span></label>':'')+
     '<footer><output aria-live="polite"></output><button class="btn btn-primary">Review allocation</button></footer></form>');
   const form = d.querySelector("form");
   if(matches.length){
@@ -238,6 +239,9 @@ function editPayment(event,t){
         payment.eventItemId=item.id;
         delete payment.eventGeneral;
         event.items.push(item);
+      }
+      if(form.querySelector("[data-finish-import]")?.checked){
+        for(const row of rows) if(row.id===t.id || row.splitGroup===t.id) row.reviewed=true;
       }
       st.transactions=rows;
     })) d.close();

@@ -62,10 +62,10 @@ function availableCashHtml(){
   const f=liquidityForecast(liquidityInputs(monthlyCashFlowForecast(12).months));
   if(f.startCash==null) return "";
   const goals=cashReservations();
-  const {room,events}=allocationRoom(f,goals);
+  const {room,events,overlap}=allocationRoom(f,goals);
   const rows=[["Cash and offsets",f.startCash],["Buying costs and settlement",f.earmarked],
     ["Planned event payments",events],["Lowest forecast balance",f.lowest?.balance],
-    ["Emergency reserve",f.reserveTarget],["Reserved for goals",goals.total]];
+    ["Emergency reserve",f.reserveTarget],["Additional goal reserves",goals.total-(overlap||0)]];
   return '<details class="work-fold"><summary>Free cash · '+(room==null?"Review inputs":money(room))+'</summary>'+
     rows.map(([label,value])=>'<div class="work-row"><span>'+label+'</span><b>'+(value==null?"Unknown":money(value))+'</b></div>').join("")+
     '<p class="work-note">12 months'+(liqUi.stress?' · Rates +'+Number(liqUi.stress)+' pp':'')+

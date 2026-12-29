@@ -31,9 +31,9 @@ function unscheduledAmount(project,linked,spent,scheduled){
     return r2(Math.max(0,projectRemaining(project,linked)-scheduled));
   }
   const outstanding=(project.items || []).reduce((sum,item)=>sum+
-    (item.stage==="wishlist"?0:paymentRemaining(item,spent)),0);
+    (["wishlist","cancelled"].includes(item.stage)?0:paymentRemaining(item,spent)),0);
   const wishlist=(project.items || []).reduce((sum,item)=>sum+
-    (item.stage==="wishlist"?paymentRemaining(item,spent):0),0);
+    (["wishlist","cancelled"].includes(item.stage)?paymentRemaining(item,spent):0),0);
   const amount=project.itemsOnly ? outstanding : Math.max(outstanding,projectRemaining(project,linked)-wishlist);
   return r2(Math.max(0,amount-scheduled));
 }
@@ -44,7 +44,7 @@ export function projectPaymentOptions(project, transactions){
   let scheduled = 0;
   const choices = (project.items || []).flatMap(item => {
     const amount = paymentRemaining(item, spent);
-    if(item.stage==="wishlist" || !(amount > 0)) return [];
+    if(["wishlist","cancelled"].includes(item.stage) || !(amount > 0)) return [];
     if(itemMonth(item)) scheduled += amount;
     return [{ id:item.id, name:item.name, amount }];
   });
@@ -96,7 +96,7 @@ export function eventPaymentSchedule(st, project, today){
   for(const item of project.archived ? [] : project.items || []){
     const date = paymentDate(item.paymentDate);
     const amount = paymentRemaining(item, spent);
-    if(!date || !amount || item.stage==="wishlist") continue;
+    if(!date || !amount || ["wishlist","cancelled"].includes(item.stage)) continue;
     scheduled += amount;
     dated.push({ date, amount: -amount, accountId: item.paymentAccountId,
       what: project.name + " · " + item.name, eventId: project.id, itemId: item.id, kind: "event" });

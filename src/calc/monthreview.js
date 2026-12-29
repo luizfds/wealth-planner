@@ -156,7 +156,7 @@ export function monthReview(ym, opts){
     // Rent and variable-cadence receipts accumulate until the month closes.
     const monthlyDue=row.kind!=="rent" && lines.length>0 && lines.every(line=>line.freq==="Monthly" && !line.variable) &&
       (!due.length || due.every(date=>date>=ym+"-01"));
-    return { ...row, variable:row.kind==='rent' || lines.some(line=>line.variable), monthlyDue, expectedLater:!row.rows.length && due.length > 0 && due.every(last => last < ym + "-01") };
+    return { ...row, variable:row.kind==='rent' || lines.some(line=>line.variable), monthlyDue, expectedLater:!row.rows.length && ym===today.slice(0,7) && (lines.some(line=>line.variable) || due.length > 0 && due.every(last => last < ym + "-01")) };
   });
   const incomeDifferences=income.filter(row=>row.rows.length && row.planned>0 &&
     Math.round(Math.abs(row.received-row.planned)*100)>200 && (row.monthlyDue || ym<today.slice(0,7) || (!row.variable && row.received>row.planned)))
@@ -181,7 +181,7 @@ export function monthReview(ym, opts){
   // month's pay hasn't arrived yet. A line whose schedule the app doesn't know keeps the old
   // behaviour (still flagged), so an unconfigured line is never silently excused.
   var missingIncome = income.filter(function(r){
-    if(r.rows.length) return false;
+    if(r.rows.length || r.expectedLater) return false;
     var due = scheduledPaydays(r, today);
     if(!due.length) return true;
     return due.some(function(last){ return last >= ym + "-01"; });

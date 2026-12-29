@@ -163,7 +163,8 @@ function reviewCardBody(c){
 
 var TIDY_KINDS = new Set(["misfiled", "property", "propline"]);
 function reviewTasks(notices,today,lines,spending){
-  const tasks=eventIssues(state).map(({event,duplicates,general})=>({
+  const tasks=eventIssues(state).map(i=>({...i,duplicates:i.duplicates.filter(t=>t.reviewed!==false),
+    general:i.general.filter(t=>t.reviewed!==false)})).filter(i=>i.duplicates.length || i.general.length).map(({event,duplicates,general})=>({
     id:"event-review-"+event.id,type:"trip",label:event.name,
     title:duplicates.length ? "Check possible duplicate payments" : "Assign purchases or keep as general spending",
     detail:[duplicates.length ? duplicates.length+" possible overlaps" : "",general.length ? general.length+" purchases without items" : ""].filter(Boolean).join(" · "),

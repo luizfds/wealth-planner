@@ -147,18 +147,18 @@ export function monthReviewHtml(ym, today){
   var key = STEPS_NOW[stepShown].key, body = "";
   if(key === "income"){
     const differences=r.incomeDifferences.filter(d=>!d.accepted);
-    const waitingForPay = r.income.some(row => row.expectedLater || (row.planned-row.received>2 && !r.incomeDifferences.some(d=>d.key===row.key)));
+    const waitingForPay = r.income.some(row => row.expectedLater || (Math.abs(row.planned-row.received)>2 && !r.incomeDifferences.some(d=>d.key===row.key)));
 
     body = r.income.length ? '<p class="mr-lede">' + (r.missingIncome ? r.missingIncome + ' expected ' + (r.missingIncome === 1 ? 'payment needs' : 'payments need') +
       ' a receipt. Log the amount that landed in your account.' : differences.length ? 'Check the deposits that differ from plan. Differences up to $2 are treated as rounding.' : waitingForPay ? 'Some expected income is still outstanding this month.' : 'All expected income has a receipt.') + '</p><div class="mr-rows">' + reviewRows(r.income,x=>!x.rows.length || x.expectedLater || differences.some(d=>d.key===x.key) || (!r.incomeDifferences.some(d=>d.key===x.key) && x.planned-x.received>2),r.incomeDifferences.some(d=>d.accepted)?"Received or accepted":"Received as planned",function(x){
       const diff=r.incomeDifferences.find(d=>d.key===x.key);
-      const partial=!diff && x.rows.length && x.planned-x.received>2;
+      const partial=!diff && x.rows.length && Math.abs(x.planned-x.received)>2;
       var missing = !x.rows.length && !x.expectedLater;
       return '<div class="mr-row' + (missing ? " is-missing" : "") + '"><span>' + escapeAttr(x.label) +
         (x.included?.length ? '<small>Includes ' + escapeAttr(x.included.map(row => row.label).join(', ')) + '</small>' : '') + '</span><b>' +
         (x.expectedLater ? '—' : money(x.received)) + '</b><small>of ' + money(x.planned) + '</small>' +
         (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' :
-          x.expectedLater ? '<small>Due later</small>' : partial ? '<small>Received so far</small>' : diff ?
+          x.expectedLater ? (x.variable?'<small>Check at month end</small>':'<small>Due later</small>') : partial ? '<small>Received so far</small>' : diff ?
           '<div class="income-variance">'+(diff.accepted ? '<small>'+escapeAttr(diff.reason || "Difference accepted")+'</small>' :
             '<label>Reason (optional)<select class="field-control" data-income-reason><option value="">Choose a reason</option><option>Variable income</option><option>Unpaid leave</option><option>Bonus</option><option>Payroll adjustment</option><option>Rent adjustment</option></select></label>')+
           '<button type="button" class="btn btn-sm btn-ghost" data-income-diff="'+escapeAttr(diff.signature)+'" aria-pressed="'+diff.accepted+'">'+

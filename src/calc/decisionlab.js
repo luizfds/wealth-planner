@@ -9,8 +9,8 @@ export function reducedHours(salary,percent,fy){
 }
 
 export function compareSpending(inputs,goals,amount,monthlyLoss=0,scope="plan"){
-  const projects=(inputs.projects||[]).map(p=>scope==="plan"?p:{...p,itemsOnly:true,
-    items:(p.items||[]).map(i=>({...i,stage:scope==="all" || i.stage==="committed"?"committed":"wishlist"}))});
+  const projects=(inputs.projects||[]).map(p=>scope==="plan" || !p.items?.length?p:{...p,itemsOnly:true,
+    items:(p.items||[]).map(i=>({...i,stage:i.stage==="cancelled"?"cancelled":scope==="all" || i.stage==="committed"?"committed":"wishlist"}))});
   function run(label,cost,delay,loss){
     const months=inputs.months.map((m,i)=>({...m,net:m.net-loss-(delay && i===delay?cost:0)}));
     const forecast=liquidityForecast({...inputs,projects,months,startCash:inputs.startCash==null?null:inputs.startCash-(delay?0:cost)});
@@ -39,6 +39,7 @@ export function householdTimeline(st,f,today){
   }
   for(const r of st.moneyDecisions||[]) if(!r.archived) add(r.reviewOn,r.title+" · review",null,"plan/goals","money-decision-"+r.id);
   for(const p of st.projects||[]) if(!p.archived) for(const item of p.items||[]){
+    if(item.stage==="cancelled") continue;
     if(!item.delivered) add(item.deliveryDate,item.name+" · delivery",null,"expenses/trips","event-budget-"+p.id);
     add(item.installDate,item.name+" · installation",null,"expenses/trips","event-budget-"+p.id);
   }

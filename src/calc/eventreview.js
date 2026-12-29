@@ -42,7 +42,7 @@ export function suggestedItem(st,event,t){
     if(p.eventGeneral) return null;
     if(!p.eventItemId) continue;
     const previous=eventItem(event,p.eventItemId);
-    if(!previous || previous.stage==="wishlist" || (item && item!==previous) || !canAllocate(st,p)) return null;
+    if(!previous || ["wishlist","cancelled"].includes(previous.stage) || (item && item!==previous) || !canAllocate(st,p)) return null;
     item=previous;
     dates.add(p.date);
   }

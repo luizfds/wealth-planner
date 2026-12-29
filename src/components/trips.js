@@ -105,7 +105,7 @@ function storeSummary(items){
     if(!stores.has(key)) stores.set(key,{name,paid:0,left:0,deliveries:[]});
     const group=stores.get(key);
     group.paid+=row.paid;
-    if(row.item.stage!=="wishlist") group.left+=row.remaining;
+    if(!["wishlist","cancelled"].includes(row.item.stage)) group.left+=row.remaining;
     if(row.item.deliveryDate && !row.item.delivered) group.deliveries.push(row.item.deliveryDate);
   }
   if(!stores.size) return "";

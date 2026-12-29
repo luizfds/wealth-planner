@@ -69,6 +69,6 @@ export function eventBudgetItems(event, transactions, spent){
   const open = rows.filter(row => row.remaining > 0).sort((a,b) =>
     String(a.item.paymentDate || "9999").localeCompare(String(b.item.paymentDate || "9999")));
   const covered = rows.filter(row => row.remaining === 0);
-  const planned = open.reduce((sum,row) => sum + (row.item.stage==="wishlist" ? 0 : row.remaining), 0);
+  const planned = open.reduce((sum,row) => sum + (["wishlist","cancelled"].includes(row.item.stage) ? 0 : row.remaining), 0);
   return { open, covered, planned, unassigned:Math.round(spent * 100) - rows.reduce((sum,row) => sum + row.paid, 0) };
 }

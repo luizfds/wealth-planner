@@ -86,8 +86,15 @@ export function todayCashModel(today){
         (overdue ? " Check overdue bills separately." : "") } };
 }
 
-export function todayVerdictHtml(today){
-  const cash = todayCashModel(today);
+export function focusAccountForecast(){
+  const button=document.querySelector('#homeDaily [data-home-card="verdict"] button');
+  const details=button?.closest(".outlook-payday");
+  if(details) details.open=true;
+  button?.scrollIntoView({block:"center"});
+  button?.focus({preventScroll:true});
+}
+
+export function todayVerdictHtml(today,cash=todayCashModel(today)){
   const tone = cash.tone === "neutral" ? "quiet" : cash.tone;
   const forecastButton = cash.tone === "good" ? "link-btn today-forecast-link" : "btn btn-sm btn-primary";
   const detail = cash.figure ? 'Payday <time datetime="' + esc(cash.next) + '">' + esc(cash.through) +

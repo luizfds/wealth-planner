@@ -9,6 +9,7 @@ import { selectedMonth, monthPhrase, isPeriodToday } from "../calc/ledger.js";
 import { currentScenario } from "../calc/engine.js";
 import { monthReview } from "../calc/monthreview.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
+import { cashReservations } from "../calc/savegoals.js";
 import { liquidityForecast } from "../calc/liquidity.js";
 import { liqUi, liquidityInputs, liquidityMoney } from "./dashboard.js";
 import { budgetLineItems, loggableBudgetLineItems, transactionAccount, transactionCategory } from "./expenses-lines.js";
@@ -22,7 +23,7 @@ import { transactionDisplayName } from "../calc/ledger.js";
 import { adviceFor } from "../calc/advice.js";
 import { partAllows } from "../calc/parts.js";
 import { emptyStateHtml } from "../lib/empty.js";
-import { todayVerdictHtml } from "./todayverdict.js";
+import { todayCashModel, todayVerdictHtml } from "./todayverdict.js";
 import { habitPromptHtml, savedHabitsHtml } from "./spendinghabits.js";
 import { keepUi } from "../lib/keepui.js";
 
@@ -149,11 +150,38 @@ export function keptMonthFigure(today = localDateStr(), review = homeMonthReview
   };
 }
 
-function lowHouseholdCash(){
+function outlookHtml(today, input, f){
+  const account=todayCashModel(today);
+  const payday=todayVerdictHtml(today,account);
+  if(!state.income.length && !state.shared.length) return payday;
+  if(input?.startCash==null || !f?.lowest) return payday;
+  const goals=cashReservations();
+  const low=f.lowest.balance;
+  const when=f.lowest.now?"Today":"End of "+MONTHS[f.lowest.month-1]+" "+f.lowest.year;
+  const unknown=f.missing.length || goals.unresolved || f.reserveTarget==null || f.events.some(e=>e.toConfirm || e.unclassified);
+  const room=Math.min(low,f.available)-(f.reserveTarget || 0)-goals.total;
+  const title=low<0?"Cash shortfall ahead":unknown?"Review your outlook":room<0?"Reserves under pressure":"Household outlook";
+  const target=goals.unresolved?'data-home-go="plan" data-home-sub="goals"':
+    'data-home-go="plan" data-home-sub="scenarios" data-home-scroll="#cashFlowForecastPanel" data-home-cash-breakdown';
+  const reason=goals.unresolved?"Check how savings are shared between goals.":f.missing[0] ||
+    (unknown?"Check settlement and reserve assumptions.":room<0?liquidityMoney(-room)+" below protected cash":
+    liquidityMoney(room)+" above protected cash");
+  return '<section class="home-card today-verdict household-outlook" data-home-card="outlook" data-tone="'+
+    (low<0 || room<0 ? "warn":"quiet")+'"><div><p class="forecast-scope">Household · 12 months'+
+    (liqUi.stress?' · Rates +'+escapeAttr(String(liqUi.stress))+' pp':'')+'</p><h2>'+title+'</h2>'+
+    '<p class="home-note">Lowest cash and offsets · '+escapeAttr(when)+'</p><strong class="outlook-low">'+liquidityMoney(low)+'</strong>'+
+    '<p class="home-note">'+escapeAttr(reason)+'</p></div>'+
+    '<details><summary>How much is protected?</summary><p>Emergency reserve · '+(f.reserveTarget==null?"Not set":liquidityMoney(f.reserveTarget))+
+    '</p><p>Reserved for goals · '+liquidityMoney(goals.total)+'</p><p>Settlement and buying costs · '+liquidityMoney(f.earmarked)+
+    '</p><p class="home-note">Uses the lower of forecast cash and current cash after buying costs, then subtracts reserves. Check individual accounts before moving money.</p></details>'+
+    '<button type="button" class="btn btn-sm" '+target+'>'+(goals.unresolved?'Review goals':'Explore forecast')+'</button></section>'+
+    (account.tone==="good"?'<details class="outlook-payday"><summary>Account through payday</summary>'+payday+'</details>':payday);
+}
+
+function lowHouseholdCash(inputs,forecast){
   if(!state.income.length && !state.shared.length) return { context: "Add income and expenses to see the forecast" };
-  const inputs = liquidityInputs(monthlyCashFlowForecast(12).months);
-  if(inputs.startCash == null) return { context: "Add a cash or offset balance" };
-  const { lowest, events } = liquidityForecast(inputs);
+  if(inputs?.startCash == null || !forecast?.lowest) return { context: "Add a cash or offset balance" };
+  const { lowest, events } = forecast;
   const when = lowest.now ? "Today" : "End of " + MONTHS[lowest.month - 1] + " " + lowest.year;
   return {
     value: liquidityMoney(lowest.balance), negative: lowest.balance < 0,
@@ -162,9 +190,9 @@ function lowHouseholdCash(){
   };
 }
 
-function householdPositionHtml(review, today){
+function householdPositionHtml(review, today, inputs, forecast){
   const kept = keptMonthFigure(today, review);
-  const cash = lowHouseholdCash();
+  const cash = lowHouseholdCash(inputs,forecast);
   const row = (title, figure, attrs) => '<li><button type="button" ' + attrs + '>' +
     '<span><strong>' + escapeAttr(title) + '</strong><small>' + escapeAttr(figure.context) + '</small></span>' +
     '<b' + (figure.negative ? ' class="is-negative"' : '') + '>' + escapeAttr(figure.value || "—") + '</b></button></li>';
@@ -267,9 +295,11 @@ function homeSummaryParts(today, opts){
   const shortfall = opts.lowBalance === false ? "" : cashShortfallCardHtml(today) || lowBalanceCardHtml(today);
   const habitItems = opts.items || budgetLineItems(currentScenario());
   const period = isPeriodToday() ? "" : '<p class="home-period-note">Cash and balances are always as of today.</p>';
+  const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
+  const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
   return {
-    daily: todayVerdictHtml(today) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems),
-    snapshot: (opts.position === false ? '' : householdPositionHtml(r, today)) + period + monthCard + savedHabitsHtml(today, habitItems) +
+    daily: outlookHtml(today,inputs,forecast) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems),
+    snapshot: (opts.position === false ? '' : householdPositionHtml(r, today, inputs, forecast)) + period + monthCard + savedHabitsHtml(today, habitItems) +
       (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) +
       (opts.week === false ? '' : weekCardHtml(today))
   };

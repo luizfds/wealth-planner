@@ -4,7 +4,7 @@ import { transactionAccount } from "./expenses-lines.js";
 import { matchGoalContribution } from "../calc/goalcontribution.js";
 import { showToast } from "../lib/toast.js";
 import { state, storeGoalContribution } from "../state.js";
-import { goalStatus } from "../calc/savegoals.js";
+import { goalStatus, cashReservations } from "../calc/savegoals.js";
 import { loanRateOn } from "../calc/property.js";
 import { cashDecision, projectedGoalMonth } from "../calc/cashdecision.js";
 import { offsetPlanningModel, offsetComparison, minimumCash, earmarked } from "./offsetplanner.js";
@@ -58,7 +58,10 @@ export function renderCashDecision(){
   const valid = source && Number.isFinite(amount) && amount > 0 && amount <= source.balance;
   const status = goal && goalStatus(goal, today);
   const forecast = model.liquidity;
-  const minimum = forecast.missing.length ? null : minimumCash(model);
+  const reserved=cashReservations();
+  const low=minimumCash(model);
+  const minimum = low==null || reserved.unresolved || forecast.missing.length || forecast.events.some(e=>e.toConfirm || e.unclassified)
+    ? null : low-reserved.total;
   const reserve = forecast.reserveTarget;
   const offset = valid ? offsetComparison(model, source, amount, today, 365).best : null;
   const rows = valid ? cashDecision({
@@ -92,6 +95,8 @@ export function renderCashDecision(){
   const followups = state.savingsGoals.filter(row => row.contributionFollowup);
   root.innerHTML = '<section class="planning-panel" aria-labelledby="cashDecisionTitle"><h2 class="section-title" id="cashDecisionTitle">What should I do with spare cash?</h2>' +
     '<p>Compare a one-off amount against your goals, mortgage and cash reserve.</p>' +
+    (reserved.unresolved ? '<p>Review shared goal balances to compare available cash.</p>' :
+      reserved.total ? '<p>Available cash excludes '+money(reserved.total)+' reserved for goals.</p>' : '') +
     (reserve > 0 ? '<p>Cash reserve target <strong>' + money(reserve) + '</strong></p>' : '') +
     '<form class="planning-fields" data-cash-decision>' +
     choice("Cash account", "source", sources, source?.id) +

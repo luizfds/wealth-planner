@@ -150,9 +150,17 @@ export function monthReview(ym, opts){
   var today = opts.today || localDateStr();
 
   var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; }).map(row => {
-    const due = !row.rows.length && ym === today.slice(0,7) ? scheduledPaydays(row,today) : [];
-    return { ...row, expectedLater:due.length > 0 && due.every(last => last < ym + "-01") };
+    const due = ym === today.slice(0,7) ? scheduledPaydays(row,today) : [];
+    const monthlyDue = due.length>0 && due.every(date=>date>=ym+"-01") &&
+      incomeLinesFor(row).every(line=>line.freq==="Monthly");
+    return { ...row, monthlyDue, expectedLater:!row.rows.length && due.length > 0 && due.every(last => last < ym + "-01") };
   });
+  const incomeDifferences=income.filter(row=>row.rows.length && row.planned>0 &&
+    Math.round(Math.abs(row.received-row.planned)*100)>200 && (row.monthlyDue || ym<today.slice(0,7) || row.received>row.planned))
+    .map(row=>{
+      const signature=JSON.stringify([row.key,row.planned,row.received]);
+      return {key:row.key,signature,accepted:rec.acceptedIncome?.includes(signature)===true};
+    });
   var incReceived = income.reduce(function(s, r){ return s + r.received; }, 0);
   var incPlanned = income.reduce(function(s, r){ return s + r.planned; }, 0);
   // Pay still to come this month (current month only — for a past month it is overdue, not
@@ -201,7 +209,7 @@ export function monthReview(ym, opts){
     ym: ym, label: monthLabel(ym), done: rec.done || null,
     income: income, incomeReceived: Math.round(incReceived * 100) / 100, incomePlanned: Math.round(incPlanned * 100) / 100,
     payStillToCome: payStillToCome,
-    missingIncome: missingIncome,
+    incomeDifferences, missingIncome: missingIncome,
     statements: statements, checks: checks,
     ...monthReviewSpending(state, ym, items, opts.categoryOf)
   };

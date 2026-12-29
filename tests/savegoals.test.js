@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state, migrateState } from "../src/state.js";
-import { goalStatus, goalsOverview, addSavingsGoal } from "../src/calc/savegoals.js";
+import { goalStatus, goalsOverview, addSavingsGoal, cashReservations } from "../src/calc/savegoals.js";
 import { goalsSectionHtml, goalCardHtml, goalOpen } from "../src/components/savegoals.js";
 
 function withState(fn){
@@ -34,7 +34,9 @@ test("a goal counts its accounts' balances, what's needed per month, and the rea
 test("the overview totals what goals need against the plan's surplus", function(){
   withState(function(){
     addSavingsGoal({ name: "Deposit", target: 30000, by: "2027-10-01", accounts: ["Bank One Saver"] });
-    addSavingsGoal({ name: "Done one", target: 5000, accounts: ["Bank One Saver"] });
+    state.assets.push({ id:"c2", category:"Cash", amount:5000 });
+    state.accounts.push({ name:"Other", type:"savings", link:"asset:c2" });
+    addSavingsGoal({ name: "Done one", target: 5000, accounts: ["Other"] });
     var ov = goalsOverview("2026-10-01", 1000);
     assert.equal(ov.neededMonthly, 1500);
     assert.equal(ov.covered, false);
@@ -134,3 +136,18 @@ test("on Today the goal name is a navigation button with no expanded state (T-7)
     assert.match(full, /aria-expanded="false"/);
   });
 });
+
+test("shared money needs explicit shares and cannot fund two goals twice", () => withState(()=>{
+  state.accounts[0].id="bank";
+  const goals=["Holiday","Car"].map(name=>addSavingsGoal({name,target:10000,accounts:["Bank One Saver"]}));
+  const statuses=()=>goalsOverview("2026-10-01",1000).goals;
+  assert.ok(statuses().every(g=>g.status==="untracked"));
+  assert.equal(cashReservations().unresolved,true);
+  goals[0].reservations={bank:8000};
+  goals[1].reservations={bank:3000};
+  assert.deepEqual(statuses().map(g=>g.current),[8000,3000]);
+  assert.deepEqual(cashReservations(),{total:11000,unresolved:false});
+  goals[1].reservations.bank=5000;
+  assert.equal(cashReservations().unresolved,true);
+  assert.ok(statuses().every(g=>g.status==="untracked"));
+}));

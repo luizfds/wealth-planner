@@ -25,6 +25,7 @@ var STATUS = { done: ["Reached", "ok"], "on-track": ["On track", "ok"], possible
 function goalLine(g){
   var bits = [];
   // #456: no balance to measure — said, not counted as $0 saved.
+  if(g.allocationIssues?.length) return "Review the amounts reserved in " + g.allocationIssues.join(", ") + ". Shared money needs an amount for each goal, within the account balance.";
   if(g.tracked === false) return !(g.accounts || []).length ? "No account chosen to measure it on — open it and tick the accounts it's saved in."
     : g.accounts.join(", ") + (g.accounts.length === 1 ? " has" : " have") + " no balance yet — record one and its progress shows here.";
   if(g.status === "done"){
@@ -122,7 +123,13 @@ export function goalCardHtml(g, i, opts){
         help: "Optional. Without a date, it shows its pace instead of what's needed each month.",
         attrs: { "data-goal-field": "by", "data-goal-index": i } }) +
       '<fieldset class="sgl-accts"><legend>Counts the balance of</legend>' + (accts.length ? accts.map(function(a){
-        return '<label><input type="checkbox" data-goal-acct="' + escapeAttr(a.name) + '" data-goal-index="' + i + '"' + (g.accounts.indexOf(a.name) !== -1 ? " checked" : "") + '> ' + escapeAttr(a.name) + '</label>';
+        const selected=g.accounts.includes(a.name);
+        const reserve=a.id && ["savings","everyday","offset"].includes(a.type) ?
+          '<div data-goal-reservation'+(selected?'':' hidden')+'>'+fieldHtml({id:gid+"-reserve-"+accts.indexOf(a),
+            label:"Reserve from "+a.name,unit:"$",type:"number",value:g.reservations?.[a.id] ?? "",
+            help:"Blank tracks the whole balance for one goal. For shared accounts, enter each goal’s share. Reserve only money outside your emergency fund and forecast payments.",
+            attrs:{"data-goal-reserve":a.id,"data-goal-index":i,min:"0",step:"0.01",inputmode:"decimal"}})+'</div>' : "";
+        return '<label><input type="checkbox" data-goal-acct="' + escapeAttr(a.name) + '" data-goal-index="' + i + '"' + (g.accounts.indexOf(a.name) !== -1 ? " checked" : "") + '> ' + escapeAttr(a.name) + '</label>'+reserve;
       }).join("") : '<p class="ledger-note" style="margin:0">Add an account first.</p>') + '</fieldset>' +
       '<div class="sgl-edit-foot"><button type="button" class="btn btn-danger btn-sm acct-del" data-goal-del="' + i + '">Delete goal</button></div></div>' : '';
   const links = accts.filter(account => g.accounts.includes(account.name)).map(account =>
@@ -136,7 +143,7 @@ export function goalsSectionHtml(today, surplusMonthly){
   var ov = goalsOverview(today || localDateStr(), surplusMonthly);
   if(!ov.goals.length) return emptyStateHtml("No goals yet. A goal is a target by a date — a house deposit, an emergency fund — measured on the accounts you keep it in, so it moves whenever their balances do.", { beside: true }) +
     '<button type="button" class="btn btn-sm" data-goal-add>+ Add goal</button>';
-  var cover = ov.surplusMonthly == null || !ov.neededMonthly ? '' :
+  var cover = ov.goals.some(g=>g.allocationIssues.length) ? '<p class="sgl-cover warn">Review shared balances before comparing goal contributions.</p>' : ov.surplusMonthly == null || !ov.neededMonthly ? '' :
     '<p class="sgl-cover ' + (ov.covered ? "ok" : "warn") + '">Your goals need <b>' + money(ov.neededMonthly) + '/mo</b> together; the plan leaves <b>' + money(ov.surplusMonthly) + '/mo</b>' +
       (ov.covered ? ' — enough.' : ' — ' + money(ov.neededMonthly - ov.surplusMonthly) + '/mo short. Push a date out, lower a target, or find it in the budget.') + '</p>';
   return '<div class="sgl-list">' + ov.goals.map(function(g, i){ return goalCardHtml(g, i); }).join("") + '</div>' + cover +

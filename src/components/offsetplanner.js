@@ -11,6 +11,7 @@ import { compareOffsets, billIncreases, priceOffsetAllocations, transferTiming }
 import { computePersonTax, getTaxPeople, taxTablesFor } from "../calc/tax.js";
 import { loanBalance, loanRateOn, propertyOwnershipTotal } from "../calc/property.js";
 import { purchaseFigures } from "../calc/purchase.js";
+import { accountReservations, cashReservations } from "../calc/savegoals.js";
 import { liquidityForecast } from "../calc/liquidity.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { addDays } from "../calc/weekrecap.js";
@@ -122,10 +123,12 @@ export function sourceTiming(data, source, amount, start = data.today){
     data.accountForecasts.set(account.id, accountForecast(state, account, data.today, 90, { items:data.lines, accountOf:transactionAccount }));
   }
   const forecast = data.accountForecasts.get(account.id);
-  const pending = pendingShortfallAmount(state,account.id);
+  const protectedCash=cashReservations();
+  if(protectedCash.unresolved) return null;
+  const pending = pendingShortfallAmount(state,account.id)+accountReservations(account).requested;
   const f = forecast && pending ? { ...forecast, points:forecast.points.map(point => ({ ...point,balance:point.balance-pending })) } : forecast;
   const minimum = minimumCash(data, true);
-  const room = minimum == null ? null : Math.max(0, minimum - (data.liquidity.reserveTarget || 0));
+  const room = minimum == null ? null : Math.max(0, minimum - (data.liquidity.reserveTarget || 0) - protectedCash.total);
   if(start === data.today) return transferTiming(f, amount, room, source.balance-pending);
   if(!f || start < data.today || start > f.points.at(-1).date) return null;
   return transferTiming({ ...f, points:f.points.filter(point => point.date >= start) }, amount, room);

@@ -237,3 +237,18 @@ test("a line with no schedule is still flagged missing, as before (T-6)", functi
     assert.equal(r.missingIncome, 1);
   });
 });
+
+test("income differences track the amounts accepted and ignore rounding",()=>withState(items=>{
+  const row={date:"2026-09-14",amount:1,target:"income:t"};
+  state.incomeLog=[row];
+  const diff=()=>monthReview("2026-09",{items,today:"2026-10-03"}).incomeDifferences[0];
+  assert.equal(diff().accepted,false);
+  state.monthReviews["2026-09"]={acceptedIncome:[diff().signature]};
+  assert.equal(diff().accepted,true);
+  row.amount=290;
+  assert.equal(diff().accepted,false);
+  row.amount=298;
+  assert.equal(diff(),undefined);
+  row.amount=302.01;
+  assert.equal(diff().accepted,false);
+}));

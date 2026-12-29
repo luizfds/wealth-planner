@@ -62,7 +62,7 @@ function reviewRows(rows,needsAttention,label,render,bank=false){
 
 function stepStatus(key, r, balances, bank, plan, waiting){
   if(key === "plan") return plan && plan.attention ? "todo" : "ok";
-  if(key === "income") return !r.income.length ? "skip" : r.missingIncome ? "todo" : "ok";
+  if(key === "income") return !r.income.length ? "skip" : r.missingIncome || r.incomeDifferences.some(d=>!d.accepted) ? "todo" : "ok";
   if(key === "cards") return !r.statements.length ? "skip" : r.statements.some(cardNeedsReview) ? "todo" : "ok";
   if(key === "balances"){
     if(bank.some(b => b.statement && b.gap !== 0) || balances.some(b => b.stale)) return "todo";
@@ -146,16 +146,21 @@ export function monthReviewHtml(ym, today){
 
   var key = STEPS_NOW[stepShown].key, body = "";
   if(key === "income"){
-    const waitingForPay = r.income.some(row => row.expectedLater);
+    const differences=r.incomeDifferences.filter(d=>!d.accepted);
+    const waitingForPay = r.income.some(row => row.expectedLater || (row.planned-row.received>2 && !r.incomeDifferences.some(d=>d.key===row.key)));
 
     body = r.income.length ? '<p class="mr-lede">' + (r.missingIncome ? r.missingIncome + ' expected ' + (r.missingIncome === 1 ? 'payment needs' : 'payments need') +
-      ' a receipt. Log the amount that landed in your account.' : waitingForPay ? 'The remaining expected income is due later this month.' : 'All expected income has a receipt.') + '</p><div class="mr-rows">' + reviewRows(r.income,x=>!x.rows.length || x.expectedLater || Math.abs(x.received-x.planned)>=0.01,"Received as planned",function(x){
+      ' a receipt. Log the amount that landed in your account.' : differences.length ? 'Check the deposits that differ from plan. Differences up to $2 are treated as rounding.' : waitingForPay ? 'Some expected income is still outstanding this month.' : 'All expected income has a receipt.') + '</p><div class="mr-rows">' + reviewRows(r.income,x=>!x.rows.length || x.expectedLater || differences.some(d=>d.key===x.key) || (!r.incomeDifferences.some(d=>d.key===x.key) && x.planned-x.received>2),r.incomeDifferences.some(d=>d.accepted)?"Received or accepted":"Received as planned",function(x){
+      const diff=r.incomeDifferences.find(d=>d.key===x.key);
+      const partial=!diff && x.rows.length && x.planned-x.received>2;
       var missing = !x.rows.length && !x.expectedLater;
       return '<div class="mr-row' + (missing ? " is-missing" : "") + '"><span>' + escapeAttr(x.label) +
         (x.included?.length ? '<small>Includes ' + escapeAttr(x.included.map(row => row.label).join(', ')) + '</small>' : '') + '</span><b>' +
         (x.expectedLater ? '—' : money(x.received)) + '</b><small>of ' + money(x.planned) + '</small>' +
         (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' :
-          x.expectedLater ? '<small>Due later</small>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
+          x.expectedLater ? '<small>Due later</small>' : partial ? '<small>Received so far</small>' : diff ?
+          '<button type="button" class="btn btn-sm btn-ghost" data-income-diff="'+escapeAttr(diff.signature)+'" aria-pressed="'+diff.accepted+'">'+
+          (diff.accepted?"Accepted · undo":money(Math.abs(x.received-x.planned))+(x.received<x.planned?" less":" more")+" · Accept")+'</button>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
     }) + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
   } else if(key === "cards"){
     body = r.statements.length ? '<p class="mr-lede">Import a card statement to check it here. You can also enter the total of purchases minus refunds.</p><div class="mr-rows">' + reviewRows(r.statements,cardNeedsReview,"Matching cards",function(st){

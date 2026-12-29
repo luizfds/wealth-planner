@@ -6606,6 +6606,10 @@ const JOURNEYS = {
     await eventually(async () => await savedGoal("target") === 15000);
     check(await savedGoal("target") === 15000, "a valid target didn't save");
     check(await page.evaluate(t => !document.querySelector(t).hasAttribute("aria-invalid"), target), "the target's message stayed after a valid one");
+    const share=page.locator('#savingsGoalsBody [data-goal-reserve]:visible').first();
+    await share.fill("1200.50");
+    await share.press("Tab");
+    await eventually(async()=>Object.values(await savedGoal("reservations") || {}).includes(1200.5));
     // Home → Benchmarks: the paste box has a visible label, and each price field says what it is.
     await go(page, "dashboard", "data-dashboard-sub", "benchmarks");
     await page.evaluate(() => document.querySelectorAll(".app-page:not([hidden]) details.bm-prices").forEach(d => d.open = true));
@@ -7739,7 +7743,7 @@ const JOURNEYS = {
     await go(page,'dashboard');
     const home=page.locator('#homeSummary');
     check(!await home.locator('#homePlanningDetails').evaluate(e => e.open), 'overview and planning tools are collapsed initially');
-    check(await home.locator('[data-home-card="verdict"]').isVisible(), 'Today does not open with a payday verdict');
+    check(await home.locator('[data-home-card="outlook"]').isVisible(), 'Today does not open with a household outlook');
     check(JSON.stringify(await home.locator('#homeDaily .home-grid > [data-home-card]').evaluateAll(es => es.map(e => e.dataset.homeCard))) === '["needs","coming"]', 'the daily queue and upcoming bills are out of order');
     await home.locator('#homePlanningDetails > summary').click();
     check(!await home.locator('.wk-details').evaluate(e=>e.open), 'weekly recap is not collapsed by default');
@@ -10709,7 +10713,7 @@ const JOURNEYS = {
     const handoff = page.locator('#bankForecastHandoff');
     await handoff.getByText("Statement saved",{exact:true}).waitFor();
     await handoff.getByRole('button',{name:'Check cash through payday'}).click();
-    const verdict = page.locator('#homeDaily .today-verdict');
+    const verdict = page.locator('#homeDaily [data-home-card="verdict"]');
     const fix = verdict.getByRole('button',{name:'Check paying account',exact:true});
     await fix.click();
     const payer = page.getByRole('dialog',{name:'Check paying account'});
@@ -10896,9 +10900,16 @@ const JOURNEYS = {
     await form.getByLabel('Item name').fill('Entry bench');
     await form.getByLabel('Store').fill('  Oak & Co.  ');
     await form.getByLabel('Planned amount ($)').fill('345.50');
+    await form.getByLabel('Purchase status').selectOption('wishlist');
     await page.evaluate(async()=>{(await import('/src/components/trips.js')).renderTrips();});
     check(await form.getByLabel('Store').inputValue()==='  Oak & Co.  ','redrawing lost the store draft');
     await form.getByRole('button',{name:'Save item'}).click();
+    await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
+    await event.getByText('Wishlist · excluded',{exact:false}).click();
+    await event.getByRole('button',{name:'Edit Entry bench'}).click();
+    await form.getByLabel('Purchase status').selectOption('committed');
+    await form.getByRole('button',{name:'Save item'}).click();
+    await event.getByText('$345.50 committed and unpaid',{exact:true}).waitFor();
     await event.locator('.event-balance').getByText('$6,634.50',{exact:true}).waitFor();
     await event.getByRole('button',{name:'Edit Entry bench'}).click();
     check(await form.getByLabel('Store').inputValue()==='Oak & Co.','the store was not saved and cleaned');

@@ -519,3 +519,15 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 @media (max-width:880px){
   body[data-current-page="expenses"]:has(#expensesSub-spending:not([hidden])) .app-content{ padding-top:14px; }
 }
+.household-outlook .outlook-low { display:block; font-size:var(--fs-2xl); font-variant-numeric:tabular-nums; margin-block:4px; }
+.household-outlook summary, .outlook-payday summary { padding-block:12px; min-height:44px; cursor:pointer; color:var(--brass-strong); }
+.outlook-payday { margin-bottom:12px; }
+.event-forecast-mode { display:flex; align-items:center; gap:10px; min-height:44px; }
+.sgl-accts [data-goal-reservation] { flex:1 0 100%; min-width:0; }
+.household-outlook { gap:6px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.household-outlook details p { margin:0 0 6px; font-size:var(--fs-sm); }
+.mr-row [data-income-diff] { grid-column:1 / -1; justify-self:end; min-height:44px; }
+@media (max-width:480px) {
+  .mr-row:has([data-income-diff]) { display:grid; grid-template-columns:1fr auto; }
+  .mr-row:has([data-income-diff]) > span { grid-column:1 / -1; overflow-wrap:anywhere; }
+}

@@ -114,6 +114,19 @@ export function renderSharedGroups(){
   var barHtml = '<div class="bl-bar"><div class="bl-chips" role="group" aria-label="Show lines">' + chip("look", "Needs a look", counts.look) + chip("spent", "Spent this month", counts.spent) + chip("all", "All", counts.all) + '</div>' +
     // The follow-up review: Adjust the plan is its own fold under the lines — no second way in from here.
     '<div class="seg-control bl-sort" role="group" aria-label="Order">' + seg("big", "Biggest") + seg("az", "A–Z") + '</div></div>';
+  barHtml+='<label class="work-filter">Search all budget lines<input type="search" class="field-control" data-find-line placeholder="Name, category or account"></label><div data-line-results hidden></div>';
+  container.oninput=e=>{
+    if(!e.target.matches("[data-find-line]")) return;
+    const query=e.target.value.trim().toLowerCase();
+    const output=container.querySelector("[data-line-results]");
+    output.hidden=!query;
+    if(!query){ output.textContent=""; return; }
+    const matches=groups.flatMap(g=>g.members).filter(({item})=>item.id && !item.mortgageBudget &&
+      query.split(/\s+/).every(part=>[item.what,item.category,item.account].join(" ").toLowerCase().includes(part)));
+    output.innerHTML=matches.map(({item})=>'<button type="button" class="work-row link-btn" data-detail="line" data-detail-id="'+
+      escapeAttr(item.id)+'"><span>'+escapeAttr(item.what || "Line")+'</span><b>'+fmtCurrency2.format(monthlyOf(item))+'/mo</b></button>').join("") ||
+      '<p class="work-note">No matching budget lines</p>';
+  };
   if(!shown.length){
     container.innerHTML = compositionHtml + barHtml + emptyStateHtml(filter === "look" ? "Nothing needs a look — every line is on track this month." : "Nothing spent on a line yet this month.", { attrs: { "data-line-filter": "all" }, label: "Show all lines" });
     renderPropertyExpensesSummary();

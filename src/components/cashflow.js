@@ -239,6 +239,8 @@ export function splitEditorHtml(t, idx, lineOptionsFor){
         '<input class="field-control" type="number" step="0.01" data-cf-split-amt="' + i + '" value="' + (p.amount !== "" && p.amount != null ? p.amount : "") + '" aria-label="Part ' + (i + 1) + ' amount">' +
         (parts.length > 2 ? '<button type="button" class="btn btn-danger btn-sm" data-cf-split-del="' + i + '" aria-label="Remove part ' + (i + 1) + '">✕</button>' : '<span></span>') + '</div>';
     }).join("") +
+    '<div class="planning-actions"><button type="button" class="btn btn-sm" data-split-even>Split equally</button>'+
+      (parts.length===2?'<label>First part (%)<input class="field-control" type="number" min=".01" max="99.99" step=".01" data-first-percent value="50"></label><button type="button" class="btn btn-sm" data-split-percent>Apply percentage</button>':"")+'</div>'+
     '<div class="cf-split-foot"><button type="button" class="btn btn-sm btn-ghost" data-cf-split-add>+ Part</button>' +
       '<span class="cf-split-left' + (Math.abs(left) >= 0.01 ? " warn" : "") + '">' + (Math.abs(left) < 0.01 ? "All placed" : fmtCurrency2.format(Math.abs(left)) + (left > 0 ? " left to place" : " too much")) + '</span>' +
       '<button type="button" class="btn btn-sm btn-primary" data-cf-split-save' + (Math.abs(left) >= 0.01 ? " disabled" : "") + '>Save split</button>' +

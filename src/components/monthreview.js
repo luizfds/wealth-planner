@@ -159,8 +159,10 @@ export function monthReviewHtml(ym, today){
         (x.expectedLater ? '—' : money(x.received)) + '</b><small>of ' + money(x.planned) + '</small>' +
         (missing ? '<button type="button" class="btn btn-sm btn-ghost" data-mr-log="' + escapeAttr(x.key) + '">Log it</button>' :
           x.expectedLater ? '<small>Due later</small>' : partial ? '<small>Received so far</small>' : diff ?
+          '<div class="income-variance">'+(diff.accepted ? '<small>'+escapeAttr(diff.reason || "Difference accepted")+'</small>' :
+            '<label>Reason (optional)<select class="field-control" data-income-reason><option value="">Choose a reason</option><option>Variable income</option><option>Unpaid leave</option><option>Bonus</option><option>Payroll adjustment</option><option>Rent adjustment</option></select></label>')+
           '<button type="button" class="btn btn-sm btn-ghost" data-income-diff="'+escapeAttr(diff.signature)+'" aria-pressed="'+diff.accepted+'">'+
-          (diff.accepted?"Accepted · undo":money(Math.abs(x.received-x.planned))+(x.received<x.planned?" less":" more")+" · Accept")+'</button>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
+          (diff.accepted?"Accepted · undo":money(Math.abs(x.received-x.planned))+(x.received<x.planned?" less":" more")+" · Accept")+'</button></div>' : '<span class="mr-tick" aria-label="Logged">✓</span>') + '</div>';
     }) + '</div>' : '<p class="mr-lede">No regular income lines yet — nothing to check here.</p>';
   } else if(key === "cards"){
     body = r.statements.length ? '<p class="mr-lede">Import a card statement to check it here. You can also enter the total of purchases minus refunds.</p><div class="mr-rows">' + reviewRows(r.statements,cardNeedsReview,"Matching cards",function(st){

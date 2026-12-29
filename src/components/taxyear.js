@@ -1,3 +1,4 @@
+import { superContributions } from "../calc/investments.js";
 import { formatMoney } from "../lib/field.js";
 import { genId } from "../lib/ids.js";
 import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
@@ -342,7 +343,33 @@ function rentHtml(fy){
 }
 
 export function renderTaxYear(){ return keepUi(drawTaxYear); }
+export function taxActionsHtml(){
+  const people=getTaxPeople();
+  if(!people.length) return "";
+  const fy=currentTaxFy(), docsYear=taxYearSelected();
+  const rec=taxYearRecord(docsYear,false);
+  const docs=evidenceItems(docsYear);
+  const outstanding=docs.filter(d=>!rec?.evidence?.[d.key]).length;
+  const missing=unattributedShareHoldings();
+  const totals=people.map(person=>computePersonTax(person,{fy}).refund);
+  const net=totals.every(Number.isFinite)?totals.reduce((s,v)=>s+v,0):null;
+  return '<section class="planning-panel"><h2 class="section-title">Tax actions · '+fyLabel(fy)+'</h2>'+
+    '<p class="work-note">'+(net==null?"Add income statements to estimate your tax result.":
+      'Household estimate · '+money(Math.abs(net))+(net<0?' payable':' refund'))+'</p>'+
+    (missing.length?'<p class="manage-warning">Ownership missing · '+missing.length+'</p>'+
+      '<p class="work-note">These holdings are excluded from personal estimates. Check the legal owner. Amounts show the last 12 months, including franking credits.</p>'+
+      missing.map(h=>'<form class="planning-fields" data-tax-owner="'+escapeAttr(h.id || "")+'"><label>'+escapeAttr(h.what)+' · '+money(h.cash+h.credit)+
+        '<select class="field-control" name="owner" required><option value="">Choose owner</option>'+
+        people.map(name=>'<option>'+escapeAttr(name)+'</option>').join("")+'</select></label><button type="submit" class="btn btn-sm">Assign ownership</button></form>').join(""):"")+
+    '<button class="link-btn work-link" data-go="tax/documents">'+fyLabel(docsYear)+' · '+outstanding+' of '+docs.length+' documents unchecked</button>'+
+    '<button class="link-btn work-link" data-go="tax/returns">Review deductions, income and capital gains</button>'+
+    '<details class="work-fold"><summary>Super contributions · before 30 June '+(Number(fy)+1)+'</summary>'+
+    superContributions(fy).map(row=>'<p>'+escapeAttr(row.person)+' · '+money(row.over || row.room)+(row.over?' over cap':' concessional room')+'</p>').join("")+
+    '<button class="link-btn work-link" data-go="tax/year" data-go-record="juneMovesLedger">Review year-end actions</button></details></section>';
+}
 function drawTaxYear(){
+  const actions=document.getElementById("taxActions");
+  if(actions) actions.innerHTML=taxActionsHtml();
   // Returns and Documents share the selected year; both are rendered together so switching tab
   // never shows a stale year (v3.43.0).
   var el = document.getElementById("taxYearBody");

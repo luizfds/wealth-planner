@@ -15,11 +15,12 @@ export function reviewPayments(event){
     '<button class="btn btn-sm" data-payments="'+esc(event.id)+'">'+label+'</button>' : "";
 }
 
-export function openPayments(id){
+export function openPayments(id,itemId=""){
   const event = eventBudget(state,id);
   if(!event || event.archived) return;
   const rows = eventPayments(state,event);
   const groups=[[],[],[]];
+  const selected=eventItem(event,itemId);
   rows.forEach((t,i)=>{
     const enabled=canAllocate(state,t);
     const warning=enabled && overlaps(state,event,t).length;
@@ -32,10 +33,36 @@ export function openPayments(id){
   });
   const pending=groups[0].length+groups[1].length;
   const d=panel("Review payments",'<p>'+esc(event.name)+' · Already included in spending</p>'+
+    '<label class="work-filter">Find a payment<input type="search" class="field-control" data-find-payment placeholder="Store, item, amount or date"></label><p role="status" data-found></p>'+
     (groups[0].length?'<h3 class="manage-warning">Possible duplicates</h3>'+groups[0].join(""):"")+
     (groups[1].length?'<h3>Choose an item or keep as general</h3>'+groups[1].join(""):"")+
     (groups[2].length?'<details '+(pending?'':'open')+'><summary>Other payments · '+groups[2].length+'</summary>'+groups[2].join("")+'</details>':'')+
     '<label class="manage-match"><input type="checkbox" data-auto-items '+(event.autoItems===true?'checked':'')+'><span>Auto-assign future imports<small>Only for this event, after the same merchant goes to one item on three different days.</small></span></label>');
+  const find=d.querySelector("[data-find-payment]");
+  function filter(){
+    const query=find.value.trim().toLowerCase().replaceAll(",","");
+    let count=0;
+    for(const b of d.querySelectorAll("[data-payment]")){
+      const t=rows[Number(b.dataset.payment)];
+      const item=eventItem(event,t.eventItemId);
+      const terms=[t.what,t.amount,t.date,item?.name,item?.store,b.textContent].join(" ").toLowerCase().replaceAll(",","");
+      b.hidden=query ? !terms.includes(query) : false;
+      if(!b.hidden) count++;
+    }
+    for(const h of d.querySelectorAll("h3")){
+      let next=h.nextElementSibling;
+      while(next?.matches("[data-payment]") && next.hidden) next=next.nextElementSibling;
+      h.hidden=!next?.matches("[data-payment]");
+    }
+    const other=d.querySelector("details");
+    if(other){
+      other.hidden=!other.querySelector("[data-payment]:not([hidden])");
+      other.open=!!query || !pending;
+    }
+    d.querySelector("[data-found]").textContent=query?count+" of "+rows.length+" payments":"";
+  }
+  find.oninput=filter;
+  if(selected){ find.value=selected.name; filter(); }
   d.querySelector("[data-auto-items]").onchange=e=>{
     if(eventBudget(state,id)!==event || event.archived){ d.close(); return; }
     const enabled=e.target.checked;
@@ -78,6 +105,10 @@ function editPayment(event,t){
     '<div data-choices>'+items.map((item,i)=>'<button type="button" class="manage-row" data-choice="'+i+'"><span>'+esc(item.name)+'</span></button>').join("")+
     '<button type="button" class="manage-row" data-choice="'+items.length+'">＋ New item</button></div>'+
     '<div data-amounts hidden><p data-hint></p>'+
+    '<details class="work-fold" data-ratio><summary>Split by percentage or equally</summary>'+
+    '<label class="work-filter">Second item<select class="field-control" data-second></select></label>'+
+    '<label class="work-filter">Share for second item (%)<input class="field-control" type="number" step=".01" min="0" max="100" data-percent value="50"></label>'+
+    '<button type="button" class="btn btn-sm" data-apply-percent>Apply split</button></details>'+
     items.map((item,i)=>'<label class="manage-row"><span>'+esc(item.name)+'</span><input class="field-control" data-part="'+i+'" type="number" min="0" step=".01" inputmode="decimal" placeholder="0.00"></label>').join("")+'</div>'+
     '<div data-create hidden><label><span data-new-label>New item name</span><input class="field-control" maxlength="70" name="extra" placeholder="e.g. Delivery"></label></div>'+
     '<footer><output aria-live="polite"></output><button class="btn btn-primary">Review allocation</button></footer></form>');
@@ -97,7 +128,7 @@ function editPayment(event,t){
   }
   const inputs = [...form.querySelectorAll("[data-part]")];
   const parts = ()=>inputs.map((input,i)=>({id:items[i].id,cents:Math.round(input.valueAsNumber*100)})).filter(p=>p.cents);
-  const selected = ()=>[...form.querySelectorAll(":checked")].map(el=>matches[Number(el.dataset.match)]);
+  const selected = ()=>[...form.querySelectorAll("[data-match]:checked")].map(el=>matches[Number(el.dataset.match)]);
   const single=form.querySelector("[data-single]");
   const multiple=form.querySelector("[data-split]");
   const choices=form.querySelector("[data-choices]");
@@ -113,6 +144,9 @@ function editPayment(event,t){
     multiple.setAttribute("aria-pressed",String(split));
     choices.hidden=split;
     amounts.hidden=!split;
+    form.querySelector("[data-ratio]").hidden=replacing || !split;
+    form.querySelector("[data-percent]").disabled=replacing || !split;
+    form.querySelector("[data-second]").innerHTML=items.map((item,i)=>i===base()?"":'<option value="'+i+'">'+esc(item.name)+'</option>').join("");
     create.hidden=!split && destination!==items.length;
     create.querySelector("span").textContent=split?"New item for general spending (optional)":"New item name";
     extraInput.required=!create.hidden && !split;
@@ -151,6 +185,14 @@ function editPayment(event,t){
     if(!split) form.querySelector("output").textContent="";
     b.textContent=split?"Review allocation":"Save allocation";
   }
+  form.querySelector("[data-apply-percent]").onclick=()=>{
+    const percent=form.querySelector("[data-percent]");
+    const index=Number(form.querySelector("[data-second]").value);
+    if(!split || selected().length || index===base() || !inputs[index] || !percent.reportValidity() || !Number.isFinite(percent.valueAsNumber)) return;
+    inputs.forEach(el=>{ el.value=""; });
+    inputs[index].value=String(Math.round(total*percent.valueAsNumber/100)/100);
+    update();
+  };
   form.oninput=e=>{
     if(e.target.matches("[data-match]") && !selected().length){
       split=false;

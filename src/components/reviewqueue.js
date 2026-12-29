@@ -29,6 +29,11 @@ function reviewAmount(t){
   return (amount < 0 ? "+" : "") + fmtCurrency2.format(Math.abs(amount));
 }
 
+export function filedImports(queue){
+  const lines=new Map(budgetLineItems().map(line=>[line.id,line]));
+  return queue.filter(row=>whereItGoes(row,lines).filed);
+}
+
 export function txReviewHtml(){
   var queue = toReview(state.transactions, txReview.range);
   var head = function(sub){
@@ -66,6 +71,7 @@ export function txReviewHtml(){
       '<div class="txr-actions"><button type="button" class="btn" data-txr-rule="once">Just this once</button><button type="button" class="btn btn-primary" data-txr-rule="always">Always</button></div>';
   } else {
     const remaining = queue.length - 1;
+    const filed=remaining ? filedImports(queue) : [];
     const bulk = txReview.fromToday && remaining > 0;
     const filings = bulk ? queue.slice(1).map(row => ({ row, where: whereItGoes(row, linesById) })) : [];
     const withoutCategory = (where.filed ? 0 : 1) + filings.filter(item => !item.where.filed).length;
@@ -75,10 +81,12 @@ export function txReviewHtml(){
       '</ul>' : '';
     const bulkNote = bulk && withoutCategory ? '<p class="txr-bulk-note" id="txrBulkNote">' + withoutCategory +
       (withoutCategory === 1 ? ' transaction' : ' transactions') + ' will stay uncategorised.</p>' : '';
+    const keepFiled=filed.length && filed.length<queue.length ?
+      '<button type="button" class="btn txr-bulk" data-keep-filed>Keep '+filed.length+' filed · review '+(queue.length-filed.length)+' uncategorised</button>' : "";
     body = card + others + '<div class="txr-actions txr-main">' +
       '<button type="button" class="btn" data-txr-change><span aria-hidden="true">← </span>Change</button>' +
       '<button type="button" class="btn btn-primary" data-txr-keep>Keep<span aria-hidden="true"> →</span></button></div>' +
-      (bulk ? bulkNote + '<button type="button" class="btn txr-bulk" data-txr-keepall' + (bulkNote ? ' aria-describedby="txrBulkNote"' : '') + '>Keep all ' + queue.length + ' as shown</button>'
+      keepFiled + (bulk ? bulkNote + '<button type="button" class="btn txr-bulk" data-txr-keepall' + (bulkNote ? ' aria-describedby="txrBulkNote"' : '') + '>Keep all ' + queue.length + ' as shown</button>'
         : '<p class="txr-hint">Swipe right to keep, left to change' + (remaining > 0 ? ' · <button type="button" class="link-btn" data-txr-keepall>Keep all ' + queue.length + '</button>' : '') + '</p>');
   }
   return '<div class="review-backdrop" data-txr-backdrop><div class="review-panel txr-panel" role="dialog" aria-modal="true" aria-labelledby="txrTitle">' +

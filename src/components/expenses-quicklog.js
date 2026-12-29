@@ -574,7 +574,8 @@ function quickLogSplitHtml(){
         (state.categories.length ? '<label class="qlog-split-field">Category<select class="field-control" aria-label="Part ' + n + ' category" data-qlog-part-category="' + index + '">' + transactionCategoryOptionsHtml(part.category,line?.category) + '</select></label>' : '') +
         (parts.length > 2 ? '<button type="button" class="btn btn-sm btn-danger" data-qlog-part-remove="' + index + '" aria-label="Remove part ' + n + '">Remove</button>' : '') + '</div>';
     }).join("") + '</div>' +
-    '<div class="qlog-split-actions"><button type="button" class="btn btn-sm btn-ghost" data-qlog-part-add>+ Add part</button><span id="quickLogSplitStatus" role="status"></span></div>' +
+    '<div class="qlog-split-actions"><button type="button" class="btn btn-sm" data-qlog-even>Split equally</button>'+
+    '<button type="button" class="btn btn-sm btn-ghost" data-qlog-part-add>+ Add part</button><span id="quickLogSplitStatus" role="status"></span></div>' +
     '<button type="button" class="btn btn-primary qlog-submit" data-qlog-submit>Save split</button>' +
     '<button type="button" class="link-btn qlog-full" data-qlog-split-back>Back to log spend</button></div></div>';
 }

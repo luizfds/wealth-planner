@@ -18,7 +18,7 @@ import { clearPipConversation, loadPipConversation, pipConversationFingerprint, 
 import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses-lines.js";
-import { showExpensesSubpage, showPage } from "./nav.js";
+import { showExpensesSubpage, showPage, showAssetsSubpage, showPlanSubpage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
 import { wirePipCommandMenu } from "./pipcommandmenu.js";
@@ -28,7 +28,7 @@ import { openGoalScenario } from "./savegoals.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { monthlyGoalScenario } from "../calc/cashdecision.js";
 
-const SOURCE_LABELS = { duplicates:"Review possible duplicates", balances:"Update balances", eventLog:"Log event purchase", eventPayments:"Review payments", trips:"Open event budgets", payDraft:"Prepare pay change", moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
+const SOURCE_LABELS = { portfolio:"Open Shares", savingsGoals:"Review savings goals", duplicates:"Review possible duplicates", balances:"Update balances", eventLog:"Log event purchase", eventPayments:"Review payments", trips:"Open event budgets", payDraft:"Prepare pay change", moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -67,6 +67,11 @@ const limitLabel = {
 };
 
 async function openSource(source){
+  if(source.kind==="portfolio" || source.kind==="savingsGoals"){
+    const shares=source.kind==="portfolio";
+    if(await showPage(shares?"assets":"plan")===false) return;
+    return shares?showAssetsSubpage("Shares",{replace:true}):showPlanSubpage("goals",{replace:true});
+  }
   if(source.kind==="balances") return openBalances();
   if(source.kind==="duplicates") return showDuplicates();
   if(source.kind==="eventLog" && [...state.projects,...state.trips].some(e=>e.id===source.id && !e.archived)) return openQuickLogSheet(source.id);

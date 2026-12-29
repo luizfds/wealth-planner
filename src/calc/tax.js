@@ -517,7 +517,7 @@ export function unattributedShareHoldings(today){
     var hasStatements = Array.isArray(a.taxStatements) && a.taxStatements.length > 0;
     var hasSales = Array.isArray(a.sales) && a.sales.length > 0;
     if(!p.count && !hasStatements && !hasSales) return;
-    out.push({ what: a.what || a.symbol || "Holding", cash: Math.round(p.cash * 100) / 100,
+    out.push({ id:a.id, what: a.what || a.symbol || "Holding", cash: Math.round(p.cash * 100) / 100,
       credit: Math.round(p.credit * 100) / 100, payouts: p.count,
       statements: hasStatements, sales: (a.sales || []).length });
   });

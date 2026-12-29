@@ -1,5 +1,6 @@
 import { confirmDialog } from "../lib/dialogs.js";
 import { usualMerchantAccount, quickLogItemSuggestion } from "./expenses-quicklog.js";
+import { purchaseShares } from "../calc/cashflowlist.js";
 import { openEventSplit } from "./eventsplits.js";
 import { purchaseAllocations } from "../calc/cashflowlist.js";
 import { setRowAccount } from "../calc/accounts.js";
@@ -749,6 +750,16 @@ export function wireCashflowSheets(){
       delete quickLog.parts;
       rerenderQuickLogPreservingInput(renderQuickLogSheet);
       document.querySelector("[data-qlog-split]")?.focus({preventScroll:true});
+      return;
+    }
+    if(e.target.closest("[data-qlog-even]")){
+      const amounts=purchaseShares(document.getElementById("quickLogAmount").valueAsNumber,quickLog.parts.length);
+      if(!amounts){ showToast("Enter a total with at least one cent per part."); return; }
+      quickLog.parts.forEach((part,i)=>{
+        part.amount=String(amounts[i]);
+        document.querySelector('[data-qlog-part-amount="'+i+'"]').value=part.amount;
+      });
+      patchQuickLogSplitStatus();
       return;
     }
     const removePart = e.target.closest("[data-qlog-part-remove]");

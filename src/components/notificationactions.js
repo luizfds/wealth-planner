@@ -75,6 +75,8 @@ export async function openTransactionReviewInbox(all=false){
   var fromMoney = currentView().page === "expenses";
   if(!fromMoney && !await showPage("expenses")) return;
   showExpensesSubpage("budget", { replace: !fromMoney });
+  const filter=document.querySelector("#bhInboxBody [data-action-filter]");
+  if(filter) filter.value="";
   budgetSplitUi.inboxOpen = true;
   renderBudgetSplit();
   var row = !all && document.querySelector('[data-review-row="imported-transactions-review"]');

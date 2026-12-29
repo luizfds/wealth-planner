@@ -153,7 +153,14 @@ export function wireCards(){
   });
 }
 
-export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every control in the four parts.
+export function wireMonthReview(){
+  document.addEventListener("change",e=>{
+    if(!e.target.matches("[data-action-filter]")) return;
+    const key=e.target.value;
+    for(const section of e.target.closest(".bh-review-body").querySelectorAll("[data-review-section]")){
+      section.hidden=!!key && section.dataset.reviewSection!==key;
+    }
+  });  // Dashboard → Review (v3.54.0): every control in the four parts.
   document.addEventListener("click",e=>{
     if(e.target.closest("[data-review-all]")) openTransactionReviewInbox(true);
     if(e.target.closest("[data-review-balances]")) openBalances();
@@ -173,7 +180,15 @@ export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every con
         const record=st.monthReviews[ym] ||= {};
         const accepted=new Set(record.acceptedIncome || []);
         const key=difference.dataset.incomeDiff;
-        if(accepted.has(key)) accepted.delete(key); else accepted.add(key);
+        record.incomeReasons ||= {};
+        if(accepted.has(key)){
+          accepted.delete(key);
+          delete record.incomeReasons[key];
+        }else{
+          accepted.add(key);
+          const reason=difference.closest(".income-variance")?.querySelector("[data-income-reason]")?.value;
+          if(reason) record.incomeReasons[key]=reason;
+        }
         record.acceptedIncome=[...accepted];
       });
       renderMonthReview();

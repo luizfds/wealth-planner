@@ -267,3 +267,15 @@ export function bulkDeleteTransactions(indices){
     .sort(function(a, b){ return b - a; }).map(function(i){ return { index: i, t: state.transactions.splice(i, 1)[0] }; });
   return removed.reverse();
 }
+
+// Assign whole cents and put any residual cent(s) in the first parts.
+export function purchaseShares(total,count,percent=null){
+  const cents=Math.round(total*100);
+  if(!Number.isSafeInteger(cents) || !Number.isInteger(count) || count<2 || cents<count) return null;
+  if(percent!=null){
+    if(count!==2 || !Number.isFinite(percent)) return null;
+    const first=Math.round(cents*percent/100);
+    return first>0 && first<cents ? [first/100,(cents-first)/100] : null;
+  }
+  return Array.from({length:count},(_,i)=>(Math.floor(cents/count)+(i<cents%count?1:0))/100);
+}

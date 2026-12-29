@@ -151,15 +151,17 @@ export function monthReview(ym, opts){
 
   var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; }).map(row => {
     const due = ym === today.slice(0,7) ? scheduledPaydays(row,today) : [];
-    const monthlyDue = due.length>0 && due.every(date=>date>=ym+"-01") &&
-      incomeLinesFor(row).every(line=>line.freq==="Monthly");
+    const lines=incomeLinesFor(row);
+    // Rent and variable-cadence receipts accumulate until the month closes.
+    const monthlyDue=row.kind!=="rent" && lines.length>0 && lines.every(line=>line.freq==="Monthly" && !line.variable) &&
+      (!due.length || due.every(date=>date>=ym+"-01"));
     return { ...row, monthlyDue, expectedLater:!row.rows.length && due.length > 0 && due.every(last => last < ym + "-01") };
   });
   const incomeDifferences=income.filter(row=>row.rows.length && row.planned>0 &&
     Math.round(Math.abs(row.received-row.planned)*100)>200 && (row.monthlyDue || ym<today.slice(0,7) || row.received>row.planned))
     .map(row=>{
       const signature=JSON.stringify([row.key,row.planned,row.received]);
-      return {key:row.key,signature,accepted:rec.acceptedIncome?.includes(signature)===true};
+      return {key:row.key,signature,reason:rec.incomeReasons?.[signature] || "",accepted:rec.acceptedIncome?.includes(signature)===true};
     });
   var incReceived = income.reduce(function(s, r){ return s + r.received; }, 0);
   var incPlanned = income.reduce(function(s, r){ return s + r.planned; }, 0);

@@ -86,3 +86,16 @@ export function superContributions(fy){
       div293: round(Number(r.div293Tax) || 0) };
   });
 }
+
+export function portfolioWeights(perf){
+  const totals=new Map();
+  for(const row of perf.rows){
+    if(!(row.value>0)) continue;
+    const key=row.symbol?.trim().toUpperCase() || "holding:"+row.index;
+    const group=totals.get(key) || {name:row.symbol || row.name,value:0};
+    group.value+=row.value;
+    totals.set(key,group);
+  }
+  const sum=[...totals.values()].reduce((s,row)=>s+row.value,0);
+  return [...totals.values()].map(row=>({...row,share:row.value/sum})).sort((a,b)=>b.value-a.value);
+}

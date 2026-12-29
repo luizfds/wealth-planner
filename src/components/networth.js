@@ -1,3 +1,7 @@
+import { allocationRoom, liquidityForecast } from "../calc/liquidity.js";
+import { cashReservations } from "../calc/savegoals.js";
+import { monthlyCashFlowForecast } from "../calc/cashflow.js";
+import { liquidityInputs, liqUi } from "./dashboard.js";
 import { hiddenPartsLineHtml } from "./parts.js";
 import { state } from "../state.js";
 import { netWorthList } from "../calc/networthlist.js";
@@ -53,6 +57,23 @@ function everydayCashHtml(accounts, today){
       recordedBalanceHtml(accountBalance(account), today) + '</div>' + recordBalanceButtonHtml(account) + '</li>').join("") +
     '</ul></section>';
 }
+function availableCashHtml(){
+  if(!state.income.length && !state.shared.length) return "";
+  const f=liquidityForecast(liquidityInputs(monthlyCashFlowForecast(12).months));
+  if(f.startCash==null) return "";
+  const goals=cashReservations();
+  const {room,events}=allocationRoom(f,goals);
+  const rows=[["Cash and offsets",f.startCash],["Buying costs and settlement",f.earmarked],
+    ["Planned event payments",events],["Lowest forecast balance",f.lowest?.balance],
+    ["Emergency reserve",f.reserveTarget],["Reserved for goals",goals.total]];
+  return '<details class="work-fold"><summary>Free cash · '+(room==null?"Review inputs":money(room))+'</summary>'+
+    rows.map(([label,value])=>'<div class="work-row"><span>'+label+'</span><b>'+(value==null?"Unknown":money(value))+'</b></div>').join("")+
+    '<p class="work-note">12 months'+(liqUi.stress?' · Rates +'+Number(liqUi.stress)+' pp':'')+
+    '. We use the lower of the projected low and cash after buying costs and events. Then we deduct reserves. A negative amount is a gap.</p>'+
+    (goals.unresolved?'<button class="link-btn" data-go="plan/goals">Review shared savings</button>':
+    '<button class="link-btn" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">Explore forecast</button>')+'</details>';
+}
+
 export function netWorthPageHtml(){
   var today = localDateStr();
   const unconverted = new Set(unconvertedHoldings());
@@ -94,7 +115,7 @@ export function netWorthPageHtml(){
     [...unconverted].map(asset => '<li>' + escapeAttr(asset.what || asset.symbol || "Holding") + ' · ' +
       escapeAttr(fmtCurrency2For("USD").format(Number(asset.amount))) + '</li>').join("") +
     '</ul><button type="button" class="nw-foot-link" data-go="assets/Shares">Set the rate in Shares <span aria-hidden="true">›</span></button></section>' : "";
-  return '<div class="nw-primary">' + (showCash ? spotlight : "") + head + '</div>' + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
+  return '<div class="nw-primary">' + (showCash ? spotlight : "") + head + '</div>' + (unconverted.size?"":availableCashHtml()) + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
     const rows = g.key === "cash" && showCash ? g.rows.filter(row => !shownAccounts.has((row.kind === "loan" ? "offset:" : "asset:") + row.id)) : g.rows;
     if(!rows.length) return '<div class="nw-cash-manage">' + footHtml(g) + '</div>';
     var ci = shown.indexOf(g.key);

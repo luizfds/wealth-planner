@@ -4,10 +4,11 @@ import { transactionAccount } from "./expenses-lines.js";
 import { matchGoalContribution } from "../calc/goalcontribution.js";
 import { showToast } from "../lib/toast.js";
 import { state, storeGoalContribution } from "../state.js";
+import { allocationRoom } from "../calc/liquidity.js";
 import { goalStatus, cashReservations } from "../calc/savegoals.js";
 import { loanRateOn } from "../calc/property.js";
 import { cashDecision, projectedGoalMonth } from "../calc/cashdecision.js";
-import { offsetPlanningModel, offsetComparison, minimumCash, earmarked } from "./offsetplanner.js";
+import { offsetPlanningModel, offsetComparison, earmarked } from "./offsetplanner.js";
 import { escapeAttr as esc } from "../lib/html.js";
 import { fmtCurrency0, fmtDate, localDateStr } from "../lib/format.js";
 
@@ -59,9 +60,7 @@ export function renderCashDecision(){
   const status = goal && goalStatus(goal, today);
   const forecast = model.liquidity;
   const reserved=cashReservations();
-  const low=minimumCash(model);
-  const minimum = low==null || reserved.unresolved || forecast.missing.length || forecast.events.some(e=>e.toConfirm || e.unclassified)
-    ? null : low-reserved.total;
+  const {minimum}=allocationRoom(forecast,reserved);
   const reserve = forecast.reserveTarget;
   const offset = valid ? offsetComparison(model, source, amount, today, 365).best : null;
   const rows = valid ? cashDecision({

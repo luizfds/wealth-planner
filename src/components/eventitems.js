@@ -68,17 +68,18 @@ function rowsHtml(rows, event, accounts, today, covered){
       const account = accounts.find(option => item.paymentAccountId && option.value === item.paymentAccountId);
       const due = item.stage!=="wishlist" && !covered && !event.lineId && item.paymentDate;
       const when = due ? (due < today ? "Past planned date · " : "Planned for ") + fmtDate(due, {year:true}) : "";
-      const schedule = [!covered && (item.stage==="wishlist" ? "Wishlist" : item.stage==="committed" ? "Committed" : ""),when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
+      const schedule = [item.delivered && !item.deliveryDate && "Delivered",item.deliveryDate && ((item.delivered?"Delivered ":"Delivery ")+fmtDate(item.deliveryDate,{year:true})),!covered && (item.stage==="wishlist" ? "Wishlist" : item.stage==="committed" ? "Committed" : ""),when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
       const id = escapeAttr(item.id);
       return '<li class="event-item-row" data-event-item-row="' + id + '"><div class="event-item-line"><div class="event-item-description"><b>' +
         escapeAttr((group.name && item.name?.toLowerCase().startsWith(group.name.toLowerCase()+" - ") ? item.name.slice(group.name.length+3) : item.name) || "Unnamed item") + '</b>' +
         (remaining ? '<small>' + (paid ? money(paid) + ' logged · ' : '') + money(estimate) + ' estimated</small>' : '') +
         (schedule ? '<small' + (due && due < today ? ' class="event-payment-late"' : '') + '>' + escapeAttr(schedule) + '</small>' : '') +
         '</div><div class="event-item-value"><b>' + money(covered ? paid : remaining) + '</b><small>' +
-        (covered ? (paid > estimate ? money(paid - estimate) + ' over estimate' : 'Logged') : item.stage==='wishlist' ? 'estimate' : 'left to pay') + '</small></div></div>' +
+        (covered ? (paid > estimate ? money(paid - estimate) + ' over estimate' : 'Logged') : item.stage==='wishlist' ? 'estimate' : paid>0?'part paid · left':'left to pay') + '</small></div></div>' +
         '<div class="event-item-actions">' +
         (!event.archived && remaining > 0 ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) +
           '" data-book-item="' + id + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') +
+        (paid>0 && !event.archived?'<button type="button" class="link-btn" data-item-payments="'+escapeAttr(event.id)+'" data-payment-item="'+id+'">Payments</button>':'')+
         '<button type="button" class="btn btn-sm btn-ghost" data-edit-event-item="' + id + '" aria-label="Edit ' +
         escapeAttr(item.name) + '">Edit</button></div></li>';
     }).join("") + '</ul>';
@@ -103,6 +104,7 @@ export function eventItemsHtml(event, summary, today){
     fieldId + '"></label><datalist id="' + fieldId + '">' + stores.map(name => '<option value="' + escapeAttr(name) + '"></option>').join("") + '</datalist>' +
     '<label class="field-label">Planned amount ($)<input class="field-control" name="budget" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>' +
     (event.lineId || event.kind===SPLIT_PURCHASE_KIND ? '' : '<label class="field-label">Purchase status<select name="stage" class="field-control"><option value="wishlist">Wishlist · exclude from forecast</option><option value="planned" selected>Planned</option><option value="committed">Committed · ordered or booked</option></select></label>')+
+    (event.kind===SPLIT_PURCHASE_KIND?'':'<label class="field-label">Delivery date (optional)<input class="field-control" name="deliveryDate" type="date"></label><label class="event-forecast-mode"><input type="checkbox" name="delivered"> Delivered</label>')+
     (!event.lineId ? '<label class="field-label">Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' +
       fieldHtml({ id:"event-payment-account-" + event.id, label:"Pay from", type:"select", options:accounts,
         help:"Add an account and a date to include the payment in its 90-day forecast.", attrs:{ name:"paymentAccountId" } }) : "") +
@@ -209,6 +211,10 @@ export function wireEventItems(body){
     form.elements.name.setCustomValidity("");
     form.elements.name.value = item?.name || "";
     form.elements.store.value = storeName(item?.store) || (item ? inferredStore(event,item) : "");
+    if(form.elements.deliveryDate){
+      form.elements.deliveryDate.value=item?.deliveryDate || "";
+      form.elements.delivered.checked=!!item?.delivered;
+    }
     if(form.elements.stage) form.elements.stage.value=item?.stage || "planned";
     form.elements.budget.value = item?.budget ?? "";
     if(form.elements.paymentDate) form.elements.paymentDate.value = item?.paymentDate || "";
@@ -257,6 +263,11 @@ export function wireEventItems(body){
       else item.stage=form.elements.stage.value;
     }
     const fields = { store:storeName(form.elements.store.value) };
+    if(form.elements.deliveryDate){
+      fields.deliveryDate=form.elements.deliveryDate.value;
+      if(form.elements.delivered.checked) item.delivered=true;
+      else delete item.delivered;
+    }
     if(form.elements.paymentDate) fields.paymentDate = form.elements.paymentDate.value;
     if(form.elements.paymentAccountId) fields.paymentAccountId = form.elements.paymentAccountId.value;
     for(const [field,value] of Object.entries(fields)){

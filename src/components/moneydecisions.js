@@ -2,17 +2,17 @@ import { state, onStateReplaced, storeMoneyDecision } from "../state.js";
 import { allocationDecision, DECISION_HORIZONS, DECISION_PRIORITIES, decisionReview, decisionSnapshot, fundingCost, fundingOption, moneyDecisionQuestion } from "../calc/moneydecisions.js";
 import { loanRateOn } from "../calc/property.js";
 import { dailyBalance, forecastBalanceStatus, forecastInputs, forecastPaymentIssue, hasForecastBuffer } from "../calc/dailyforecast.js";
-import { eventPaymentSchedule } from "../calc/liquidity.js";
+import { allocationRoom, eventPaymentSchedule } from "../calc/liquidity.js";
 import { SPLIT_PURCHASE_KIND } from "../calc/purchasecheck.js";
 import { parseImportDate } from "../calc/importparse.js";
-import { goalStatus } from "../calc/savegoals.js";
+import { cashReservations, goalStatus } from "../calc/savegoals.js";
 import { addDays } from "../calc/weekrecap.js";
 import { genId } from "../lib/ids.js";
 import { escapeAttr as esc } from "../lib/html.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { keepUi } from "../lib/keepui.js";
 import { showToast } from "../lib/toast.js";
-import { earmarked, minimumCash, offsetComparison, offsetPlanningModel, sourceTiming } from "./offsetplanner.js";
+import { earmarked, offsetComparison, offsetPlanningModel, sourceTiming } from "./offsetplanner.js";
 import { transactionAccount } from "./expenses-lines.js";
 import { showPage } from "./nav.js";
 
@@ -31,6 +31,8 @@ function eligibleSources(model){
 
 function comparison(draft, model){
   const today = model.today;
+  const forecast=model.fullBudgetLiquidity || model.liquidity;
+  const {minimum,room}=allocationRoom(forecast,cashReservations());
   if(draft.purchaseId){
     const project = state.projects.find(row => row.id === draft.purchaseId && row.kind === SPLIT_PURCHASE_KIND && !row.archived);
     if(!project) return null;
@@ -44,13 +46,14 @@ function comparison(draft, model){
       const row = fundingOption(input,account,pending,project.id,today);
       if(!row) return [];
       return [{ ...row, key:account.id, title:account.name, amount, cashCost:fundingCost(source,pending,today,addDays(today,365)),
-        ready:row.ready && pending.every(event => event.date <= addDays(today,90)) }];
+        ready:row.ready && room!=null && room>=0 && pending.every(event => event.date <= addDays(today,90)) }];
     });
     const priced = rows.filter(row => row.ready && row.cashCost != null).sort((a,b) => a.cashCost - b.cashCost);
     const recommended = priced[0];
     return { title:"Fund " + project.name, amount, rows,
-      householdCash:model.liquidity.missing.length ? null : minimumCash(model,true), recommendation:recommended?.key,
-      reason:recommended ? recommended.title + " has the lowest estimated interest cost among options with a known rate and enough projected cash." :
+      householdCash:minimum, recommendation:recommended?.key,
+      reason:room==null?"Confirm household balances and goal reservations first.":room<0?
+        "The scheduled payments leave a household reserve gap of "+money(-room)+". Review timing or reduce costs.":recommended ? recommended.title + " has the lowest estimated interest cost among options with a known rate and enough projected cash." :
         "Check balances, buffers, rates and payment dates to identify a funding option." };
   }
 
@@ -71,8 +74,7 @@ function comparison(draft, model){
   const issue = input && forecastPaymentIssue(input);
   const sourceRoom = timing && input && !issue ?
     Math.min(timing.room, Math.max(0, dailyBalance({ ...input,today,days:90 }).lowest.balance - Number(input.buffer))) : null;
-  const forecast = model.fullBudgetLiquidity || model.liquidity;
-  const result = allocationDecision({ amount:draft.amount,today,minimum:forecast.missing.length ? null : minimumCash(model,true),
+  const result = allocationDecision({ amount:draft.amount,today,minimum,
     reserve:model.liquidity.reserveTarget,source,sourceRoom,priority:draft.priority,years:draft.years,offset,
     goal:status?.tracked && !status.missing.length ? { ...status, monthly:goal.plannedMonthly ?? status.pace } : null,
     mortgage:mortgage ? { ...mortgage.loan,rate:loanRateOn(mortgage.loan,today) } : null });
@@ -80,6 +82,8 @@ function comparison(draft, model){
   const names = { reserve:"Keep in " + source.name, offset:"Move into an offset",
     goal:"Set aside for " + (goal?.name || "the goal"), invest:"Invest the money", debt:"Make an extra mortgage repayment" };
   const needs = [];
+  if(room==null) needs.push("Review household commitments and shared goal balances.");
+  else needs.push("After projected payments and reserves · "+money(room)+" before this choice, using the full budget at current rates.");
   if(!current) needs.push("Update the balance for " + source.name + ".");
   if(!buffered) needs.push("Set a minimum balance for " + source.name + ".");
   if(issue?.label) needs.push("Confirm the paying account for " + issue.label + ".");
@@ -96,7 +100,7 @@ function reviewItems(today, model){
     const row = result?.rows.find(option => option.key === saved.choice);
     const next = row ? decisionSnapshot(row,row.amount ?? saved.draft.amount) : null;
     const changedPick = saved.recommendation && result?.recommendation !== saved.recommendation;
-    return { saved, message:decisionReview(saved,next,today) || (changedPick ? "Kit’s recommendation has changed." : "") };
+    return { saved, next, message:decisionReview(saved,next,today) || (changedPick ? "Kit’s recommendation has changed." : "") };
   });
 }
 
@@ -204,9 +208,19 @@ export function renderMoneyDecisions(){
   const reviews = active.length ? reviewItems(today,model) : [];
   const result = editor && (editor.compared || editor.draft.purchaseId) ? comparison(editor.draft,model) : null;
   if(editor) editor.shown = result && JSON.stringify(result);
-  const row = ({ saved:record,message }) => '<li id="money-decision-' + esc(record.id) + '"><div><strong>' + esc(record.title) + '</strong>' +
+  const delta=(before,now)=>[
+    ["Projected low",before.cash,now.cash],["Reserve gap",before.gap,now.gap],["Amount",before.amount,now.amount],["Annual cost or benefit",before.benefit,now.benefit]
+  ].filter(([,a,b])=>Number.isFinite(a) && Number.isFinite(b) && a!==b)
+    .map(([label,a,b])=>'<small>'+label+' · '+money(a)+' → '+money(b)+'</small>').join("");
+  const row = ({ saved:record,message,next=null }) => '<li id="money-decision-' + esc(record.id) + '"><div><strong>' + esc(record.title) + '</strong>' +
     '<small>' + esc(record.option + " · " + money(record.snapshot.amount)) + '</small>' +
-    '<small>' + esc(message || "Review " + date(record.reviewOn)) + '</small></div><div class="planning-actions">' +
+    '<small>' + esc(message || "Review " + date(record.reviewOn)) + '</small>'+
+    (next ? delta(record.snapshot,next) : "") +
+    (record.outcome?'<small>Recorded '+esc(record.outcome.date)+' · '+esc(record.outcome.note)+' · '+money(record.outcome.amount)+' actual vs '+money(record.outcome.estimate)+' estimated</small>':'')+
+    (!record.archived?'<details class="work-fold"><summary>Record outcome</summary><form data-outcome="'+esc(record.id)+'">'+
+      '<label>What did you decide?<input class="field-control" name="note" maxlength="140" required></label>'+
+      '<label>Actual amount ($)<input class="field-control" name="actual" type="number" min="0" step=".01" required></label>'+
+      '<button class="btn btn-sm" type="submit">Save outcome</button></form></details>':'')+'</div><div class="planning-actions">' +
     (record.archived ? '<button class="link-btn" type="button" data-restore-decision="' + esc(record.id) + '">Restore</button>' :
       '<button class="btn btn-sm" type="button" data-review-money-decision="' + esc(record.id) + '">Review decision</button>' +
       '<button class="link-btn" type="button" data-archive-decision="' + esc(record.id) + '">Archive</button>') + '</div></li>';
@@ -216,6 +230,12 @@ export function renderMoneyDecisions(){
       '<h2 class="section-title" id="moneyDecisionHeading" tabindex="-1">Money decisions</h2>' +
       (editor ? '<button class="link-btn" type="button" data-close-money-decision>Close comparison</button>' :
         '<button class="btn btn-sm" type="button" data-start-money-decision>Compare options</button>') + '</div>' +
+      (!editor ? '<details class="work-fold"><summary>Explore a financial question</summary>'+
+        [["dashboard/overview","purchaseCheck","Can we afford a purchase?"],["plan/goals","detailedCashComparison","Where should spare cash go?"],
+         ["properties","refinanceCheck","Should we refinance?"],["plan/goals","canBuyBody","Can we buy another property?"],
+         ["plan/projections","projInvestRate","How would our wealth grow?"],["plan/retirement","retirementBody","Can we retire earlier?"],
+         ["plan/scenarios","cashFlowForecastPanel","What if rates rise?"]].map(([go,id,label])=>
+        '<button type="button" class="link-btn work-link" data-go="'+go+'" data-go-record="'+id+'">'+label+'</button>').join("")+'</details>' : '')+
       (editor ? editorHtml(editor.draft,model) + '<div data-money-decision-result>' +
         (editor.compared || editor.draft.purchaseId ? resultHtml(result,editor.reviewOn || (editor.saved?.reviewOn >= today ? editor.saved.reviewOn : addDays(today,30)),
           editor.choice || editor.saved?.choice || result?.recommendation,Boolean(editor.draft.purchaseId)) : '') + '</div>' +
@@ -262,6 +282,15 @@ export function wireMoneyDecisions(){
   });
   root.addEventListener("submit", event => {
     const form = event.target;
+    if(form.matches("[data-outcome]")){
+      event.preventDefault();
+      const rec=state.moneyDecisions.find(r=>r.id===form.dataset.outcome && !r.archived);
+      const note=form.elements.note.value.trim(), amount=form.elements.actual.valueAsNumber;
+      if(!rec || !note || !Number.isFinite(amount) || amount<0) return;
+      const outcome={note,amount,date:localDateStr(),estimate:rec.snapshot.amount};
+      if(storeMoneyDecision({...rec,outcome},rec)){ renderMoneyDecisions(); showToast("Outcome saved. No transaction added."); }
+      return;
+    }
     if(!editor || !form.matches("[data-money-decision-form], [data-save-money-decision]")) return;
     event.preventDefault();
     if(form.matches("[data-money-decision-form]")){
@@ -283,7 +312,7 @@ export function wireMoneyDecisions(){
     const row = result.rows.find(option => option.key === fields.choice);
     if(!row?.ready || parseImportDate(fields.reviewOn, "DMY") !== fields.reviewOn || fields.reviewOn < today) return;
     const previous = editor.saved;
-    const record = { id:previous?.id || genId("decision"), mode:editor.draft.purchaseId ? "funding" : "cash",
+    const record = { ...(previous?.outcome?{outcome:previous.outcome}:{}), id:previous?.id || genId("decision"), mode:editor.draft.purchaseId ? "funding" : "cash",
       title:result.title, draft:{ ...editor.draft }, option:row.title, choice:row.key, snapshot:decisionSnapshot(row,row.amount ?? result.amount),
       recommendation:result.recommendation || "", assumptions:optionDetails(row), reason:result.reason, savedOn:today, reviewOn:fields.reviewOn };
     if(storeMoneyDecision(record,previous)){

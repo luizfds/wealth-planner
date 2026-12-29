@@ -19,8 +19,8 @@ export function wireTrips(){
   wireEventItems(body);
   wireEventSharing();
   document.addEventListener("click", function(e){
-    const payments=e.target.closest("[data-payments]");
-    if(payments){ openPayments(payments.dataset.payments); return; }
+    const payments=e.target.closest("[data-payments], [data-item-payments]");
+    if(payments){ openPayments(payments.dataset.payments || payments.dataset.itemPayments,payments.dataset.paymentItem); return; }
   });
   body.addEventListener("click", function(e){
     var conf = e.target.closest("[data-trip-confirm]");

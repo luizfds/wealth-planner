@@ -531,3 +531,30 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
   .mr-row:has([data-income-diff]) { display:grid; grid-template-columns:1fr auto; }
   .mr-row:has([data-income-diff]) > span { grid-column:1 / -1; overflow-wrap:anywhere; }
 }
+
+/* Household summaries use the same theme tokens as the surrounding ledgers. */
+.work-filter, .work-fold form, .work-fold form label, #taxActions form label { display:grid; gap:6px; min-width:0; }
+.work-filter, .work-fold { margin-block:12px; font-size:var(--fs-sm); }
+.work-fold { border-block:1px solid var(--border); padding-block:4px; overflow-wrap:anywhere; }
+.work-fold summary, .work-link { min-height:44px; padding-block:11px; cursor:pointer; font-weight:600; }
+.work-link { display:block; text-align:left; width:100%; white-space:normal; }
+.work-row, .work-metrics { display:flex; gap:10px; align-items:baseline; padding-block:9px; }
+.work-row { justify-content:space-between; }
+.work-row + .work-row { border-top:1px solid var(--border); }
+.work-row > * { min-width:0; overflow-wrap:anywhere; }
+.work-row b { text-align:right; font-variant-numeric:tabular-nums; }
+.work-row small, .work-note, .work-metrics span { display:block; color:var(--ink-soft); font-size:var(--fs-sm); font-weight:400; }
+.work-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.work-metrics b { display:block; color:var(--ink); font-size:var(--fs-md); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.work-fold form, #taxActions form { margin-block:12px; }
+.work-fold input, .work-fold select, #taxActions select, .work-filter input, .work-filter select { width:100%; min-width:0; max-width:100%; }
+.work-fold output { grid-column:1/-1; font-weight:600; }
+#taxActions form, .work-fold .planning-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items:end; gap:10px; }
+.bh-review-group[hidden], .manage-sheet [hidden], .cat-fold[hidden], #accountsSub-preferences details[hidden] { display:none; }
+@media (max-width:380px) {
+  .work-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.income-variance { display:flex; align-items:end; flex-wrap:wrap; gap:8px; grid-column:1/-1; width:100%; }
+.income-variance label { min-width:0; flex:1 1 140px; }
+.income-variance select { width:100%; }
+[data-line-results] .work-row { text-align:left; width:100%; min-height:44px; }

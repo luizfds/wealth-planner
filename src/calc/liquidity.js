@@ -261,3 +261,14 @@ export function liquidityForecast(o){
     startCash: known ? r2(num(o.startCash)) : null, assumptions: assumptions, missing: missing
   };
 }
+
+// The forecast low already reflects scheduled payments. Compare it with the
+// cash held back today instead of taking the same bills off the low twice.
+export function allocationRoom(f, goals){
+  const payments=(f.months || []).flatMap(m=>m.payments || []);
+  const events=r2(payments.reduce((sum,p)=>sum+(p.eventId ? Math.max(0,-p.amount) : 0),0));
+  const unknown=!!(goals.unresolved || f.missing?.length || f.events?.some(e=>e.toConfirm || e.unclassified) ||
+    !Number.isFinite(f.available) || !Number.isFinite(f.lowest?.balance) || !Number.isFinite(f.reserveTarget));
+  const minimum=unknown ? null : r2(Math.min(f.lowest.balance,f.available-events)-goals.total);
+  return { events, minimum, room:unknown ? null : r2(minimum-f.reserveTarget) };
+}

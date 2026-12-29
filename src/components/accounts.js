@@ -1,3 +1,4 @@
+import { accountReservations } from "../calc/savegoals.js";
 import { latestCardStatement } from "../calc/cardstatement.js";
 import { state } from "../state.js";
 import { ACCOUNT_TYPES, accountTypeLabel, accountSourceOptions, accountBalance, accountsOverview, cashBalanceRecords, isOwedType, isAgentType, rolledBalance } from "../calc/accounts.js";
@@ -90,9 +91,14 @@ export function accountRowHtml(a, idx, today){
     ? '<span class="acct-bal muted">pays from the rent</span>'
     : bal.balance == null
     ? '<span class="acct-bal muted">no balance</span>'
-    : '<span class="acct-bal' + (owed && bal.balance > 0 ? " owed" : "") + '">' + (owed && bal.balance > 0 ? "−" : "") + fmtCurrency0.format(Math.abs(bal.balance)) + '</span>';
+    : '<span class="acct-bal' + (owed && bal.balance > 0 ? " owed" : "") + '">' + ((owed && bal.balance > 0) || (!owed && bal.balance < 0) ? "−" : "") + fmtCurrency0.format(Math.abs(bal.balance)) + '</span>';
   var age = daysSince(bal.date, today);
   var sub = [accountTypeLabel(a.type)];
+  if(cash){
+    const info=accountReservations(a);
+    if(info.conflict || info.unresolved || (info.requested && info.requested>bal.balance)) sub.push("Review goal reservations");
+    else if(info.requested) sub.push(fmtCurrency2.format(info.requested)+" for goals · "+fmtCurrency2.format(bal.balance-info.requested)+" before bills and reserves");
+  }
   if(agent && bal.source) sub.push(bal.source.label);
   // v3.112.0: "18 Oct balance + 19 since" when what's been logged since has moved it.
   if(bal.date) sub.push(rolled.count ? shortDate(bal.date) + " balance + " + rolled.count + " since" : "updated " + shortDate(bal.date));

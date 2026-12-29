@@ -10879,6 +10879,41 @@ const JOURNEYS = {
   },
   // November 2026: trips planned with their own budget on Money → Trips, and every purchase on a trip's days asked
   // about — the plan form, the purchases already logged, Log spend (yes and no), an import, and Today's To do.
+  async householdRoadmap(page){
+    await quiet(page);
+    await page.setViewportSize({width:360,height:800});
+    const fits=async name=>check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+" overflowed");
+    await go(page,"properties");
+    await page.locator("#refinanceCheck summary").click();
+    const form=page.locator("[data-refinance]");
+    await form.getByLabel("New rate (%)").fill("2");
+    await form.getByLabel("Switching costs ($)").fill("400");
+    await form.getByText("Compare rates").click();
+    await form.locator("output").filter({hasText:"months"}).waitFor();
+    await fits("Refinance");
+    await go(page,"settings","data-accounts-sub","preferences");
+    await page.locator("[data-find-settings]").fill("unmatchedsetting");
+    check(await page.locator("#accountsSub-preferences details.ledger:visible").count()===0,"preferences filter ignored");
+    await page.locator("[data-find-settings]").fill("");
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.locator('#moneyReviewInbox').click();
+    const filter=page.locator("[data-action-filter]");
+    await filter.selectOption({index:1});
+    check(await page.locator("[data-review-section]:visible").count()===1,"action filter ignored");
+    await fits("Inbox");
+    await go(page,"plan","data-plan-sub","retirement");
+    await page.locator("#retirementBody .rt-odds").waitFor();
+    check(await page.locator("#retirementBody .rt-odds").evaluate(el=>el===el.parentElement.firstElementChild),"retirement odds must lead");
+    await fits("Retirement");
+    await go(page,"tax","data-tax-sub","year");
+    const owner=page.locator("[data-tax-owner]").first();
+    await owner.waitFor();
+    const id=await owner.getAttribute("data-tax-owner");
+    await owner.locator("select").selectOption({index:1});
+    await owner.getByText("Assign ownership").click();
+    check(await page.evaluate(async id=>(await import("/src/state.js")).state.assets.some(a=>a.id===id && a.person),id),"owner not saved");
+    await fits("Tax");
+  },
   async eventBudgetUx(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:850});
@@ -10891,7 +10926,7 @@ const JOURNEYS = {
     await page.locator("[data-qlog-close]").first().click();
     await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
     check((await event.locator('.event-breakdown').innerText()).includes('$4,090'),'the outstanding plans were not visible');
-    check(await event.getByText('Oak & Co.',{exact:true}).isVisible(),'the two quotes were not grouped by store');
+    check(await event.getByRole('heading',{name:'Oak & Co.',exact:true}).isVisible(),'the two quotes were not grouped by store');
     check(!await event.getByText('French door fridge',{exact:true}).isVisible(),'covered items competed with payments to make');
     await event.getByText('Covered items',{exact:false}).click();
     await event.getByText('French door fridge',{exact:true}).waitFor();
@@ -10908,8 +10943,10 @@ const JOURNEYS = {
     await event.getByText('Wishlist · excluded',{exact:false}).click();
     await event.getByRole('button',{name:'Edit Entry bench'}).click();
     await form.getByLabel('Purchase status').selectOption('committed');
+    await form.getByLabel('Delivery date').fill('2027-01-09');
     await form.getByRole('button',{name:'Save item'}).click();
     await event.getByText('$345.50 committed and unpaid',{exact:true}).waitFor();
+    await event.locator('.event-item-row').filter({hasText:'Entry bench'}).getByText(/Delivery/).waitFor();
     await event.locator('.event-balance').getByText('$6,634.50',{exact:true}).waitFor();
     await event.getByRole('button',{name:'Edit Entry bench'}).click();
     check(await form.getByLabel('Store').inputValue()==='Oak & Co.','the store was not saved and cleaned');
@@ -10924,6 +10961,8 @@ const JOURNEYS = {
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Event Budgets overflow at 320px');
 
     await event.locator('[data-payments]').click();
+    await page.locator('[data-find-payment]').fill("Packing");
+    check(await page.locator("[data-payment]:visible").count()===1,"payment search did not narrow results");
     await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
     const allocation=page.locator("dialog.manage-sheet");
     const move=allocation.getByRole("button",{name:"Moving and delivery"});
@@ -10935,7 +10974,11 @@ const JOURNEYS = {
     await event.locator('[data-payments]').click();
     await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
     await allocation.getByText("Split payment").click();
-    await allocation.getByLabel("Moving and delivery").fill("490");
+    await allocation.getByText("Split by percentage or equally").click();
+    await allocation.getByRole("combobox",{name:"Second item"}).selectOption({label:"Moving and delivery"});
+    await allocation.getByText("Apply split",{exact:true}).click();
+    check(await allocation.getByLabel("General spending",{exact:true}).inputValue()==="475","equal split rounded incorrectly");
+    await allocation.getByRole("spinbutton",{name:"Moving and delivery"}).fill("490");
     check(await allocation.getByLabel("General spending",{exact:true}).inputValue()==="460","automatic remainder incorrect");
     await allocation.getByText("Review allocation").click();
     check(await allocation.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"allocation overflows");
@@ -12409,6 +12452,11 @@ const JOURNEYS = {
     await decisions.getByLabel('Review on').fill('2026-11-03');
     await decisions.getByRole('button',{name:'Save decision',exact:true}).click();
     await decisions.getByText("Your review date is here.",{exact:true}).waitFor();
+    await decisions.getByText("Record outcome",{exact:true}).click();
+    await decisions.getByLabel("What did you decide?").fill("Saved a little less");
+    await decisions.getByLabel("Actual amount ($)").fill("4900");
+    await decisions.getByText("Save outcome",{exact:true}).click();
+    await decisions.getByText(/Saved a little less/).waitFor();
     check(await stored(page,"state.moneyDecisions.filter(row=>row.choice==='goal').length")===1,'the recommendation did not save');
     await go(page,'dashboard');
     const review = page.locator('[data-open-money-decision]');
@@ -12750,6 +12798,9 @@ const JOURNEYS = {
     await original.click();
     await table.getByRole('button',{name:'Split',exact:true}).click();
     const editor = table.locator('.cf-split');
+    await editor.getByLabel('First part (%)').fill('75');
+    await editor.getByText('Apply percentage').click();
+    check(await editor.getByLabel('Part 1 amount').inputValue()==='75' && await editor.getByLabel('Part 2 amount').inputValue()==='25','percentage allocation failed');
     await editor.getByLabel('Part 1 amount').fill('75');
     await editor.getByLabel('Part 2 amount').fill('25');
     await editor.getByLabel('Part 2 budget line').selectOption('example-pet-toys');

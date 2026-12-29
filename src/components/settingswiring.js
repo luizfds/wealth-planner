@@ -62,6 +62,21 @@ function refreshCategoryUi(){
   renderActualVsPlannedPanel();
 }
 export function wireSettings(){
+  document.addEventListener("input",e=>{
+    const input=e.target;
+    if(!input.matches("[data-find-category], [data-find-settings]")) return;
+    const categories=input.matches("[data-find-category]");
+    const root=input.closest(categories?"#categoriesTable":"#accountsSub-preferences");
+    const rows=root.querySelectorAll(categories?".cat-fold":"details.ledger");
+    const terms=input.value.toLowerCase().trim().split(/\s+/);
+    let shown=0;
+    for(const row of rows){
+      const text=(categories?row.querySelector(".cat-fold-name"):row).textContent.toLowerCase();
+      row.hidden=!terms.every(term=>text.includes(term));
+      if(!row.hidden) shown++;
+    }
+    root.querySelector(categories?"[data-category-status]":"[data-settings-status]").textContent=input.value?shown+" of "+rows.length+" shown":"";
+  });
   var pipWebLLMToggle = document.getElementById("pipWebLLMToggle");
   pipWebLLMToggle.checked = pipWebLLMEnabled();
   pipWebLLMToggle.addEventListener("change",function(){

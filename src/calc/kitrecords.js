@@ -1,3 +1,7 @@
+import { portfolioPerformance, portfolioWeights } from "./investments.js";
+import { eventBudgetTransactions } from "./eventsplits.js";
+import { eventBudgetItems } from "./projects.js";
+import { cashReservations } from "./savegoals.js";
 import { confirmedCardRepayments } from "./cardstatement.js";
 import { state } from "../state.js";
 import { eventIssues, eventPayments } from "./eventreview.js";
@@ -18,6 +22,27 @@ export function duplicateGroups(rows){
 }
 
 export function recordReply(question,today){
+  if(/\b(concentrat\w*|overlap\w*|largest holding)\b/i.test(question) && /\b(shares?|etfs?|portfolio|holdings?|investments?)\b/i.test(question)){
+    const weights=portfolioWeights(portfolioPerformance(state.assets));
+    return {title:"Calculated · Portfolio concentration",
+      detail:weights.length?"Share of recorded investment value by holding. I can’t determine overlap inside ETFs without their underlying holdings.":"No positive share values recorded.",
+      rows:weights.slice(0,6).map(r=>({label:r.name,value:(100*r.share).toFixed(1)+"%"})),source:{kind:"portfolio"}};
+  }
+  if(/\b(reserved|earmarked|set aside)\b/i.test(question) && /\bgoals?\b/i.test(question)){
+    const goals=cashReservations();
+    return {title:"Calculated · Savings reservations",detail:goals.unresolved?"Check overlapping goal reservations before allocating more.":money(goals.total)+" explicitly reserved. Tracking an entire balance alone does not reserve it.",
+      source:{kind:"savingsGoals"}};
+  }
+  if(/\b(committed|commitments|wishlist|ordered)\b/i.test(question) && !/\b(log|add|record)\b/i.test(question)){
+    const active=state.projects.filter(p=>!p.archived && p.items?.length);
+    const named=active.filter(p=>p.name && question.toLowerCase().includes(p.name.toLowerCase()));
+    const rows=(named.length?named:active).map(p=>{
+      const {open}=eventBudgetItems(p,eventBudgetTransactions(state,p),0);
+      const sum=stage=>open.reduce((s,r)=>s+((r.item.stage || "planned")===stage?r.remaining:0),0)/100;
+      return {label:p.name,value:money(sum("committed"))+" committed · "+money(sum("planned"))+" planned · "+money(sum("wishlist"))+" wishlist"};
+    });
+    if(rows.length) return {title:"Calculated · Outstanding event items",detail:"After recorded payments. Wishlist amounts are optional. Unallocated budget and ordinary bills are excluded.",rows,source:{kind:"trips"}};
+  }
   if(/\b(duplicates?|duplicated|double[ -]counted|charged twice)\b/i.test(question)){
     const events=eventIssues(state).filter(row=>row.duplicates.length);
     const exact=duplicateGroups(state.transactions);

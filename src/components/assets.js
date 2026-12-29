@@ -19,6 +19,7 @@ import { TIME_RANGES, rangeLabel, rangeByKey, rangeStartDate, bestFitRange, time
 import { observationDates, categorySeries, trimUntracked, allocationSeries, coverageStart } from "../calc/history.js";
 import { holdingDividend, saleCapitalGain, fifoParcels, lotsUnitsAvailable, lotsAverageCost, amitCostBaseAdjustmentPerUnit, getTaxPeople, currentTaxFy } from "../calc/tax.js";
 import { portfolioPerformance, distributionHistory, superContributions } from "../calc/investments.js";
+import { portfolioWeights } from "../calc/investments.js";
 import { moneyWeighted, classOf, MIX_CLASSES } from "../calc/investreturn.js";
 import { bench, loadBenchmarks, benchmarkCardHtml, benchmarkChartSeries, targetMixCardHtml, distributionsAheadCardHtml } from "./investreturn.js";
 import { siteJson } from "./autoprices.js";
@@ -1079,18 +1080,25 @@ function drawSharesSubpage(){
     ? '<details class="ledger" open><summary><div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Shares value over time</h2></div></summary>' +
       '<div class="ledger-body"><div id="sharesHistoryPanel"></div></div></details>'
     : "";
+  const performance=portfolioPerformance(allData.items,householdYearWindow());
+  const weights=portfolioWeights(performance);
+  const incomplete=performance.rows.some(r=>r.value>0 && !r.hasCost);
+  const portfolio=weights.length?'<details class="work-fold"><summary>Portfolio mix · '+escapeAttr(weights[0].name)+' '+fmtPercent1.format(weights[0].share)+'</summary>'+
+    '<p class="work-note">'+(incomplete?"Some cost bases are missing. Gains and total returns are incomplete.":"Total return · "+fmtCurrency0.format(performance.totalReturn)+" including distributions and recorded sales.")+'</p>'+
+    weights.map(row=>'<div class="work-row"><span>'+escapeAttr(row.name)+'</span><b>'+fmtPercent1.format(row.share)+'</b></div>').join("")+
+    '<p class="work-note">By recorded holding value. Overlap inside funds is unknown.</p></details>':"";
   var activeCount = (assetPersonFilter ? 1 : 0) + (sharesGainFilter ? 1 : 0) + (sharesSortMode ? 1 : 0);
   var controls = assetListControlsHtml('Shares', activeCount,
     '<button type="button" class="btn btn-sm btn-ghost" data-asset-list-tool="prices">Prices</button><button type="button" class="btn btn-sm btn-ghost" data-asset-list-tool="trades">Import trades</button>');
   container.innerHTML = '<div class="ledgers"><section class="ledger record-list shares-list">' + listToolbarHtml('Shares', fmtCurrency0.format(total), controls, '', {compactTotal:true,
     extraTotalHtml:'<div id="sharesGlance">' + sharesCompactGlanceHtml(allData.items.filter(function(a){ return !isSoldOut(a); })) + '</div>'}) +
     '<div class="ledger-body"><div id="assetListFilters-Shares" class="record-filter-panel"' + (assetListUi.filters === 'Shares' ? '' : ' hidden') + '><div class="record-filter-heading"><b>Filters</b><button type="button" class="btn btn-sm" data-asset-list-filters="Shares">Done</button></div>' + assetPersonSelectHtml() + toolbar + '</div>' + assetAppliedHtml('Shares') +
-    '<div class="shares-change-summary">' + sharesChangeWindowHtml() + '</div>' + fxWarn +
+    portfolio + '<div class="shares-change-summary">' + sharesChangeWindowHtml() + '</div>' + fxWarn +
     '<div class="record-tool-panel" data-asset-tool-panel="prices"' + (assetListUi.tool === 'prices' ? '' : ' hidden') + '><button type="button" class="btn btn-sm" data-asset-list-tool="">Done</button>' + (pasteTool || '<p class="record-summary">Add a holding to set its prices.</p>') + '</div>' +
     '<div class="record-tool-panel" data-asset-tool-panel="trades"' + (assetListUi.tool === 'trades' ? '' : ' hidden') + '><button type="button" class="btn btn-sm" data-asset-list-tool="">Done</button>' + tradesCardHtml() + '</div>' + body + '</div></section>' +
     (allData.items.length ? '<details class="ledger"><summary><h2 class="section-title">Gain/loss breakdown</h2></summary><div class="ledger-body">' + sharesGainLossGlanceHtml(allData.items.filter(function(a){ return !isSoldOut(a); })) + '</div></details>' : '') +
     // v3.61.0: the portfolio's performance and its distributions by year, over the same holdings.
-    (allData.items.length ? performanceCardHtml(portfolioPerformance(allData.items.map(function(a){ return a; }), householdYearWindow()), householdYearWindow().label, moneyWeighted(allData.items, localDateStr(), toAudAmount)) +
+    (allData.items.length ? performanceCardHtml(performance, householdYearWindow().label, moneyWeighted(allData.items, localDateStr(), toAudAmount)) +
       // v3.178.0 (item 203): against an index, a target mix, and what's likely to be paid in the year ahead.
       benchmarkCardHtml(undefined, assetPersonScopeNote()) + targetMixCardHtml(assetPersonScopeNote()) + distributionsAheadCardHtml(undefined, assetPersonScopeNote()) + distributionsCardHtml(distributionHistory(allData.items)) : "") +
     historyPanel + '</div>';

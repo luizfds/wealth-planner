@@ -58,3 +58,14 @@ test("cancelled items keep actual payments and never return in wishlist scenario
   assert.equal(compareSpending(copy,{total:0},0,0,"all")[0].room,9000);
   assert.equal(copy.transactions[0].amount,200);
 });
+
+import { postingEvidence } from "../src/calc/bills.js";
+test("shifted and changed bill uses a single recorded payment",()=>{
+  const days={d:[{date:"2026-12-25",id:"a",paid:true,what:"Phone",amount:100}]};
+  const tx={date:"2026-12-24",linkedExpenseId:"a",amount:80};
+  const [e]=postingEvidence(days,[tx],"2026-12-31");
+  assert.equal(e.delta,-20);
+  assert.ok(e.shifted);
+  assert.deepEqual(postingEvidence(days,[tx,tx],"2026-12-31"),[]);
+  assert.deepEqual(postingEvidence(days,[],"2026-12-31"),[]);
+});

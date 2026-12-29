@@ -88,7 +88,7 @@ export function txReviewHtml(){
       '<p class="ledger-note" style="margin:0">Next statement it files itself, and anything else from it still waiting here goes the same way.</p>' +
       (eligible.length?'<details class="work-fold"><summary>Also correct earlier imports · '+eligible.length+'</summary>'+
         eligible.map(r=>'<label class="work-row"><input type="checkbox" data-correct-old="'+escapeAttr(r.id)+'">'+fmtDate(r.date,{year:true})+' · '+reviewAmount(r)+' · '+escapeAttr(where.text)+'</label>').join("")+'</details>':'')+
-      '<div class="txr-actions"><button type="button" class="btn" data-txr-rule="once">Just this once</button><button type="button" class="btn btn-primary" data-txr-rule="always">Always</button></div>';
+      '<div class="txr-actions"><button type="button" class="btn" data-txr-rule="once">' + (eligible.length?"Apply to selected":"Just this once") + '</button><button type="button" class="btn btn-primary" data-txr-rule="always">Always</button></div>';
   } else {
     const remaining = queue.length - 1;
     const filed=remaining ? filedImports(queue) : [];

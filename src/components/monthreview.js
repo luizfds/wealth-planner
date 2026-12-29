@@ -203,6 +203,12 @@ export function monthReviewHtml(ym, today){
     body = waiting ? '<div class="mr-review-action"><p class="mr-lede">' + transactionReviewTitle(waiting) + ' for ' + escapeAttr(r.label) + '.</p>' +
       '<button type="button" class="btn btn-sm btn-primary" data-txr-open data-txr-from="' + escapeAttr(range.start) +
       '" data-txr-to="' + escapeAttr(range.end) + '">Review transactions</button></div>' : '<p class="mr-lede">No transactions to review for ' + escapeAttr(r.label) + '.</p>';
+    if(r.postings.length) body+='<details class="work-fold"><summary>Changed amounts or posting dates · '+r.postings.length+'</summary>'+
+      r.postings.map(p=>'<div class="work-row"><span>'+escapeAttr(p.name)+' · '+fmtDate(p.date)+
+        (p.shifted?'<small>Due '+fmtDate(p.due)+' · possible weekend or holiday shift</small>':'')+
+        (p.delta?'<small>'+fmtCurrency2.format(Math.abs(p.delta))+(p.delta<0?' below':' above')+' current plan</small>':'')+
+        '</span>'+(p.id?'<button class="link-btn" data-detail="transaction" data-detail-id="'+escapeAttr(p.id)+'">'+fmtCurrency2.format(p.amount)+'</button>':
+          fmtCurrency2.format(p.amount))+'</div>').join("")+'</details>';
     if(r.paymentChecks.length) body+='<h4>Payments to check</h4>'+r.paymentChecks.map(p=>
       '<p class="work-note">'+escapeAttr(p.name)+' · '+fmtDate(p.date)+' · '+escapeAttr(p.detail)+' '+fmtCurrency2.format(p.amount)+'</p>').join("")+
       '<button type="button" class="btn btn-sm" data-go="expenses/bills">Review bills</button>';

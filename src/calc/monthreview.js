@@ -1,4 +1,4 @@
-import { billsForMonth, monthlyPriceChanges } from "./bills.js";
+import { billsForMonth, postingEvidence, monthlyPriceChanges } from "./bills.js";
 import { monthBounds, shiftMonth } from "../lib/calendar.js";
 import { cardStatementActivity, cardStatementTotal, cardStatementsInMonth, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
@@ -209,6 +209,7 @@ export function monthReview(ym, opts){
 
   const asOf=ym<today.slice(0,7)?monthBounds(ym).end:today;
   const bills=billsForMonth(items,state.transactions,ym,asOf,state);
+  const postings=postingEvidence(bills.days,state.transactions,today);
   const paymentChecks=[
     ...Object.values(bills.days).flat().filter(b=>!b.dismissed && !b.agent && !b.computed && b.date<=asOf &&
       (b.remaining>0 && b.paidAmount>0 || b.paidAmount>b.amount)).map(b=>({
@@ -224,7 +225,7 @@ export function monthReview(ym, opts){
     income: income, incomeReceived: Math.round(incReceived * 100) / 100, incomePlanned: Math.round(incPlanned * 100) / 100,
     payStillToCome: payStillToCome,
     incomeDifferences, missingIncome: missingIncome,
-    statements: statements, checks: checks, paymentChecks,
+    statements: statements, checks: checks, paymentChecks, postings,
     ...monthReviewSpending(state, ym, items, opts.categoryOf)
   };
 }

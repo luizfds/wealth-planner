@@ -90,3 +90,16 @@ test("what's logged on the account inside the statement's dates and not on it is
     assert.deepEqual(BI.strayLogged().map(function(t){ return t.id; }).sort(), ["h1", "h3"], "imported as new, the hand-logged one is left over");
   });
 });
+
+test("equal amounts at unrelated named merchants need a decision before reconciliation",()=>{
+  withLedger(()=>{
+    startBankImport("Date,Description,Amount\n12/03/2026,FERN CAFE,-18.00\n","card-a.csv");
+    const row=BI.bankImport.possibleDuplicates[0];
+    BI.setIncludePossibleDuplicates(false);
+    assert.match(commitBankImport().problem,/different merchant names/);
+    assert.equal(state.transactions[0].bankWhat,undefined);
+    assert.ok(BI.setBankMatchChoice(row.row,"new"));
+    commitBankImport();
+    assert.equal(state.transactions.filter(t=>t.amount===18).length,2);
+  });
+});

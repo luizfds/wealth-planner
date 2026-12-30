@@ -17,7 +17,7 @@ import { redraw } from "../lib/views.js";
 import { state, commit, onSaved } from "../state.js";
 import { parseCsv } from "../lib/backup.js";
 import { csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
-import { matchPlannedEventPayments, matchPurchaseBillPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
+import { normaliseDescription, matchPlannedEventPayments, matchPurchaseBillPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
 import { statementCsv } from "../calc/pdfstatement.js";
 import { cleanMerchantName } from "../calc/merchantbook.js";
 import { transactionDisplayName } from "../calc/ledger.js";
@@ -377,9 +377,18 @@ function matchTargetKey(row){
   return row.matched?.key || JSON.stringify(row.matched);
 }
 function existingMatchAction(row){ return row.matched?.id && !row.matched.kind ? "match" : "skip"; }
+// Equal prices and a short posting delay alone cannot identify two named merchants.
+function merchantConflict(row){
+  const match=row.matched;
+  if(!match?.id || match.kind || match.splitGroup || match.amount!==row.amount) return false;
+  const tokens=text=>normaliseDescription(text).split(" ").filter(w=>/[a-z]/.test(w) &&
+    !["payment","card","debit","pos","purchase","australia","aus","pty","ltd","the"].includes(w));
+  const bank=tokens(row.description), logged=tokens(match.what);
+  return bank.length>0 && logged.length>0 && !logged.some(word=>bank.includes(word));
+}
 function bankMatchAction(row){
   return bankImport.matchChoices.get(paymentRowKey(row))?.action ??
-    (row.matched?.hasReceipt || row.matched?.splitReview ? null : existingMatchAction(row));
+    (row.matched?.hasReceipt || row.matched?.splitReview || merchantConflict(row) ? null : existingMatchAction(row));
 }
 export function setBankMatchChoice(rowNumber, action){
   if(!bankImport || bankImport.saveFailed) return false;
@@ -394,7 +403,7 @@ export function setIncludePossibleDuplicates(include){
   if(!bankImport || bankImport.saveFailed) return;
   const choices = new Map(bankImport.matchChoices);
   for(const row of bankImport.possibleDuplicates){
-    if(!include && row.matched?.kind === "split-review") continue;
+    if(!include && (row.matched?.kind === "split-review" || merchantConflict(row))) continue;
     choices.set(paymentRowKey(row), { action:include && row.direction === "debit" ? "new" : existingMatchAction(row), target:matchTargetKey(row) });
   }
   return rebuildReview(bankImport.parsed, bankImport.account, choices);
@@ -1496,6 +1505,7 @@ function bankLoggedMatchesHtml(receiptReview){
       '</b><span>' + date(row.date) + ' · ' + fmtCurrency2.format(row.amount) + '</span></div>' +
       '<div><span class="ledger-note">Already logged</span>' + existing + (event ? '<span class="ledger-note">' + escapeAttr(event.name) + '</span>' : '') +
       (receipts ? '<div class="bank-match-receipts">' + receipts + '</div>' : '') + '</div></div>' +
+      (merchantConflict(row)?'<p class="ledger-note">Same amount, different names. Check the dates and shop before matching.</p>':'')+
       '<div class="bank-match-buttons" role="group" aria-labelledby="' + id + '">' +
       choice(target, target === "match" ? (match.splitGroup ? "Match split purchase" : "Match existing purchase") : "Keep existing") + choice("new", "Import as new") +
       '</div>' + (action === "match" && row.direction === "debit" ? receiptSlotHtml(row, receiptReview) : "") + '</article>';
@@ -1731,7 +1741,7 @@ function bankImportActionsHtml(canImport){
     : txN ? "Import " + txN + " transaction" + (txN === 1 ? "" : "s") + " + " + loanN + " for the loan"
     : "Record " + loanN + " on the loan";
   const pending = bankImport.possibleDuplicates.filter(row => bankMatchAction(row) === null).length;
-  const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row)===null);
+  const splitPending = bankImport.possibleDuplicates.some(row=>(row.matched?.splitReview || merchantConflict(row)) && bankMatchAction(row)===null);
   const routine=canImport ? bankImport.groups.reduce((count,g)=>count+g.rows.filter(row=>followsEstablishedRule(row,g)).length,0) : 0;
   return '<div class="bank-import-actions">' +
     (routine ? '<p class="ledger-note">'+routine+' covered by existing rules. These skip the second review and stay editable in Transactions.</p>' : '') +
@@ -1924,6 +1934,9 @@ export function commitBankImport(inboxSource){
   }
   if(bankImport.possibleDuplicates.some(row => bankMatchAction(row) === null)){
     const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row) === null);
+    if(bankImport.possibleDuplicates.some(row=>merchantConflict(row) && bankMatchAction(row)===null)){
+      return { saved:false, problem:"Review the different merchant names before importing." };
+    }
     return { saved:false, problem:splitPending ? "Review the split purchases before importing." : "Review the possible receipt matches before importing." };
   }
   const debits = otherDebitGroups();

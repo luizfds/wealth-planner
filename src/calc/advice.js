@@ -151,8 +151,8 @@ export function adviceFor(opts){
   var shares = (state.assets || []).filter(function(a){ return a.category === "Shares"; });
   var sharesVal = shares.reduce(function(s, a){ return s + toAudAmount(a, Number(a.amount) || 0); }, 0);
   if(nw > 0 && propEq / nw > 0.7 && sharesVal < propEq * 0.15){
-    add({ id: "concentration", area: "investments", kind: "info", title: "Most of your wealth is one property",
-      detail: "Property equity is " + Math.round(propEq / nw * 100) + "% of net worth; shares are " + money(sharesVal) + ". A single property is one suburb and one tenant — regular buys of a broad fund would spread it, over time.",
+    add({ id: "concentration", area: "investments", kind: "info", title: "Most of your net worth is property equity",
+      detail: "Property equity is " + Math.round(propEq / nw * 100) + "% of net worth; shares are " + money(sharesVal) + ". Review how a property downturn would affect your household before investing more.",
       impactYearly: null, go: { page: "assets" } });
   }
   var tiny = shares.filter(function(a){ return (Number(a.quantity) || 0) > 0 && toAudAmount(a, Number(a.amount) || 0) < 300; });

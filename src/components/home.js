@@ -1,3 +1,13 @@
+import { offsetOpportunity } from "./offsetplanner.js";
+import { debtSchedule, propertyReturns } from "../calc/assetreports.js";
+import { holdingReturns } from "../calc/investreports.js";
+import { toAudAmount, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
+import { emergencyFund } from "../calc/emergency.js";
+import { unattributedShareHoldings } from "../calc/tax.js";
+import { retirementPlan } from "../calc/retirement.js";
+import { retirementOdds, LIVE_TO } from "../calc/outcomes.js";
+import { fireSettings } from "../calc/fire.js";
+import { monthlyPriceChanges } from "../calc/bills.js";
 import { moneyDecisionAttention } from "./moneydecisions.js";
 import { upcomingSplitPayment } from "../calc/purchasecheck.js";
 import { homeTodoItems, attentionIconHtml } from "../lib/attention.js";
@@ -140,6 +150,7 @@ export function keptMonthFigure(today = localDateStr(), review = homeMonthReview
     { label: "Money received", value: money(review.incomeReceived) },
     { label: "Monthly spending", value: money(review.spent) }
   ];
+  if(review.extraReceived) rows.push({label:"Included irregular receipts",value:money(review.extraReceived),reference:true});
   if(hasSetAsides) rows.push({ label: "Set-aside spending", value: money(review.reserveSpent), reference: true });
   if(expected) rows.push({ label: "Pay still expected", value: money(review.payStillToCome), reference: true });
   return {
@@ -202,6 +213,48 @@ function lowHouseholdCash(inputs,forecast){
   };
 }
 
+// Recompute from the same household and forecast when the user expands the detail.
+export function householdHealth(today=localDateStr()){
+  const review=homeMonthReview(today);
+  const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
+  const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
+  const fx=unconvertedHoldings().length;
+  const rows=[];
+  const add=(label,value,note,go,record="")=>rows.push('<button type="button" class="link-btn" data-go="'+go+'"'+
+    (record?' data-go-record="'+record+'"':'')+'><span>'+escapeAttr(label)+'</span><b>'+escapeAttr(value)+
+    '</b><small>'+escapeAttr(note)+'</small></button>');
+
+  const net=fx?null:totalNetWorthValue();
+  add("Net worth",net==null?"Check rates":money(net),fx?"Missing currency conversion":"Assets and equity less other debts","networth");
+  const room=forecast && !fx ? allocationRoom(forecast,cashReservations()).room:null;
+  add("After reserves",room==null?"Check inputs":money(room),"12-month cash outlook after commitments and protected savings","plan/scenarios","cashFlowForecastPanel");
+  const ef=emergencyFund({today});
+  add("Emergency cover",fx || ef.coveredMonths==null?"Check inputs":ef.coveredMonths.toFixed(1)+" months",
+    "Cash and offsets before commitments · target "+ef.months+" months","plan/goals","emergencyBody");
+  const loans=debtSchedule(state.properties,[],{today}).rows;
+  if(loans.length) add("Loan payments",money(loans.reduce((n,r)=>n+r.monthly,0))+"/mo","Scheduled property repayments","properties","propertyOverview");
+  const rentals=propertyReturns(state.properties,{today}).filter(p=>p.ip);
+  if(rentals.length) add("Rental cash flow",money(rentals.reduce((n,p)=>n+p.afterRepay,0))+"/yr","After loan repayments, before tax","properties","propertyOverview");
+  if(state.assets.some(a=>a.category==="Shares")){
+    const holdings=holdingReturns(state.assets,{today,toAud:toAudAmount,benchmark:state.benchmark});
+    const top=holdings.rows[0];
+    const complete=!fx && holdings.rows.every(r=>!r.value || r.since);
+    const annual=complete?holdings.total.annual:null;
+    add("Share return",annual==null?"Check history":(annual*100).toFixed(1)+"% p.a.",
+      annual==null?"Check dates, cost history and exchange rates":"Money-weighted, including recorded distributions","assets/Shares");
+    if(top && !fx && holdings.total.value>0) add("Largest holding",Math.round(100*top.value/holdings.total.value)+"%",top.name+" · share of portfolio by value","assets/Shares");
+  }
+  const plan=!fx && retirementPlan({},fireSettings(today));
+  const odds=plan.run && retirementOdds(plan.age,plan.inputs,{projection:state.projection});
+  add("Retirement",odds?Math.round(odds.chance*100)+"%":"Check inputs",odds?"Stopping at "+plan.age+" · simulations lasting to "+LIVE_TO+" with saved settings":"Review age and assumptions","plan/retirement","retirementBody");
+  const owners=unattributedShareHoldings(today).length;
+  add("Tax",owners?owners+" unassigned":"View estimate",owners?"Assign investment owners before relying on tax estimates":"Review ownership, deductions and tax dates","tax/year","taxActions");
+  add("Household checks",String(review.checks.length),"Data issues needing attention","dashboard/review","checksCard");
+  if(review.incomeReceived>0) add("Recorded savings",Math.round(100*(review.incomeReceived-review.spent-review.reserveSpent)/review.incomeReceived)+"%",
+    review.label+" · after set-aside spending, based on entries so far","dashboard/review","monthReviewBody");
+  return rows.join("");
+}
+
 function householdPositionHtml(review, today, inputs, forecast){
   const kept = keptMonthFigure(today, review);
   const cash = lowHouseholdCash(inputs,forecast);
@@ -212,7 +265,7 @@ function householdPositionHtml(review, today, inputs, forecast){
     row(kept.title, kept, 'data-home-kept aria-haspopup="dialog"') +
     row("Lowest household cash over 12 months", cash,
       'data-home-go="plan" data-home-sub="scenarios" data-home-scroll="#cashFlowForecastPanel" data-home-cash-breakdown') +
-    '</ul>';
+    '</ul><details class="work-fold household-health"><summary>Financial health</summary><div></div></details>';
 }
 
 function homeSummaryParts(today, opts){
@@ -230,7 +283,8 @@ function homeSummaryParts(today, opts){
     // The follow-up review: Transactions' total counts what pots paid for; this doesn't (a pot is judged over its year) —
     // so it says what it left out, and the two figures add up.
     (r.reserveSpent > 0.5 ? '<p class="home-note home-pots">Plus ' + fmtCurrency0.format(Math.round(r.reserveSpent)) + ' paid from set-aside pots — they\'re judged over their year, not this month.</p>' : '') +
-    meterHtml("Received", r.incomeReceived, r.incomePlanned, "in", null) +
+    meterHtml("Received", r.regularReceived ?? r.incomeReceived, r.incomePlanned, "in", null) +
+    (r.extraReceived?'<p class="home-note">Also received · '+money(r.extraReceived)+' irregular income</p>':'') +
     (r.missingIncome ? '<p class="home-note">' + r.missingIncome + ' income line' + (r.missingIncome === 1 ? " hasn't" : "s haven't") + ' been logged ' + escapeAttr(mp) + '.</p>' : '');
   var monthLink = '<button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="spending">See spending →</button>';
 
@@ -310,9 +364,19 @@ function homeSummaryParts(today, opts){
   const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
   const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
   const room=forecast?allocationRoom(forecast,cashReservations()).room:null;
-  const opportunity=room>0?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
+  const change=monthlyPriceChanges(habitItems,state.transactions,today).find(c=>Number(c.line.amount)<c.latest && !state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]);
+  const offset=liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
+  const prompt=offset && (!change || offset.plan.net>change.annual)?
+    '<details class="home-card work-fold"><summary>Kit · compare offset savings of '+money(offset.plan.net)+'</summary>'+
+    '<p class="home-note">Estimate · '+escapeAttr(offset.detail)+'</p>'+
+    '<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button></details>':
+    change?'<details class="home-card work-fold"><summary>Kit · '+escapeAttr(change.line.what)+' increased</summary>'+
+    '<p class="home-note">Recorded · '+fmtCurrency2.format(change.previous)+' → '+fmtCurrency2.format(change.latest)+
+    '. If repeated each month, that adds '+fmtCurrency2.format(change.annual)+' a year.</p>'+
+    '<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Check the bill and budget</button></details>':"";
+  const opportunity=prompt || (room>0 && !unconvertedHoldings().length?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
     '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
-    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>':"";
+    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>':"");
   return {
     daily: outlookHtml(today,inputs,forecast) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems)+opportunity,
     snapshot: (opts.position === false ? '' : householdPositionHtml(r, today, inputs, forecast)) + period + monthCard + savedHabitsHtml(today, habitItems) +
@@ -355,7 +419,7 @@ export var weekView = { back: 0 };
 function weekNotice(today){
   var items;
   try { items = adviceFor({ today: today }); } catch(e){ items = []; }
-  return items.filter(function(a){ return a.kind !== "good" && partAllows(a.id, state); })
+  return items.filter(function(a){ return !a.scenario && a.kind !== "good" && partAllows(a.id, state); })
     .sort(function(a, b){ return (a.kind === "risk" ? 0 : 1) - (b.kind === "risk" ? 0 : 1) || Math.abs(b.impactYearly || 0) - Math.abs(a.impactYearly || 0); })[0] || null;
 }
 export function weekRecapFor(today, back){

@@ -668,3 +668,12 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .bh-excess b{margin-inline-start:auto}
 #sharedGroups:has([data-line-results]:not([hidden])) > .m-people{display:none}
 .qlog-panel [data-complete-merchant]{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
+
+.household-health { margin-block:16px; }
+.household-health button {
+  width:100%; min-height:48px; display:flex; flex-wrap:wrap; gap:4px 12px;
+  padding-block:12px; text-align:start; white-space:normal; overflow-wrap:anywhere;
+  border-bottom:1px solid var(--border); color:var(--ink);
+}
+.household-health b { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+.household-health small { width:100%; color:var(--ink-soft); font-size:var(--fs-sm); }

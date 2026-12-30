@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultState, setState, state } from "../src/state.js";
-import { netWorthOn, shiftDate } from "../src/calc/nwhistory.js";
+import { netWorthOn, shiftDate, recordedMovement } from "../src/calc/nwhistory.js";
 
 test("net worth uses historical values, converts USD shares and caps the offset at the loan balance", t => {
   const previous = state;
@@ -40,4 +40,15 @@ test("shifting report dates clamps to the end of short months across years and l
   assert.equal(shiftDate("2024-03-31", -1), "2024-02-29");
   assert.equal(shiftDate("2024-02-29", 12), "2025-02-28");
   assert.equal(shiftDate("2026-12-31", 1), "2027-01-31");
+});
+
+test("monthly movement withholds the delta when a loan lacks an opening observation", t=>{
+  const previous=state;
+  t.after(()=>setState(previous));
+  const from="2026-09-30",to="2026-10-31";
+  const loan={what:"Home loan",balance:850,balanceHistory:[{date:to,value:850}]};
+  setState({...defaultState(),properties:[{history:[{date:from,value:1000}],loans:[loan]}]});
+  assert.deepEqual(recordedMovement(from,to,to),{missing:["Home loan"]});
+  state.properties[0].loans[0].balanceHistory.push({date:from,value:900});
+  assert.equal(recordedMovement(from,to,to).change,50);
 });

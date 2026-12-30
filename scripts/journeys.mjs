@@ -599,6 +599,21 @@ const JOURNEYS = {
     const heading=forecast.getByRole("heading",{name:"The next 90 days"});
     check(await heading.evaluate(el=>el.getBoundingClientRect().top >= document.querySelector(".app-topbar").getBoundingClientRect().bottom - 2),"The fixed header covers the forecast heading");
   },
+  async financialHealth(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    await openTodayOverview(page);
+    const panel=page.locator("#homeSnapshot .household-health");
+    await panel.locator("summary").click();
+    await panel.locator('[data-go="networth"]').waitFor({timeout:5000});
+    for(const theme of ["dark","light"]){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      check(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && !/NaN|undefined|Infinity/.test(el.innerText)),"Invalid health figures or overflow");
+    }
+    await panel.locator('[data-go="plan/retirement"]').click();
+    await page.locator("#planSub-retirement").waitFor({timeout:5000});
+  },
   async householdPosition(page){
     await quiet(page);
     page.setDefaultTimeout(7000);
@@ -10945,6 +10960,26 @@ const JOURNEYS = {
         await page.locator("#quickLogAccount").inputValue()==="demo-acct-everyday","Change details lost the merchant or account");
       await sheet.locator("[data-qlog-close]").click();
     }
+  },
+  async workHoursReview(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"plan","data-plan-sub","goals");
+    await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    const lab=page.locator("[data-lab]");
+    await lab.locator("summary").click();
+    await lab.locator("[name=salary]").fill("80000");
+    await lab.locator("[name=cut]").fill("20");
+    await lab.locator("button").click();
+    await page.getByText("Compare retirement odds",{exact:true}).click();
+    await page.locator("[data-retirement-impact]").filter({hasText:/market paths|employer contributions|retirement age/}).waitFor({timeout:5000});
+    await page.locator("[data-save-simulation] button").click({timeout:4500});
+    const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
+    await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
+    await page.getByText("Update comparison",{exact:true}).waitFor({timeout:5000});
+    check(await lab.locator("[name=cut]").inputValue()==="20","Hours lost on reopen");
+    check(await page.locator("[data-impact] .work-row").count()===2,"Unexpected purchase options");
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Hours comparison overflows");
   },
   async householdRoadmap(page){
     await quiet(page);

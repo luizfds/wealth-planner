@@ -93,7 +93,7 @@ export function decisionReview(saved, next, today){
   const changed = (before, after, limit) => before == null || after == null ? before !== after : Math.abs(after - before) >= limit;
   if(changed(saved.snapshot.cash, next.cash, 500) || changed(saved.snapshot.gap, next.gap, 100))
     return "The cash forecast changed since you saved this.";
-  if(changed(saved.snapshot.amount, next.amount, .01)) return "The amount left to pay changed.";
+  if(changed(saved.snapshot.amount, next.amount, .01)) return saved.choice==="Reduced hours"?"Your estimated monthly pay reduction changed.":"The amount left to pay changed.";
   if(changed(saved.snapshot.benefit, next.benefit, 100)) return "The estimated cost or benefit changed.";
   if(saved.reviewOn <= today) return "Your review date is here.";
   return "";
@@ -109,8 +109,9 @@ export function savedMoneyDecisions(value){
       !["cash","funding","simulation"].includes(row.mode) || typeof row.choice !== "string" || !row.choice) return false;
     const draft = row.draft;
     if(row.mode==="simulation"){
-      if(!draft || !["all","plan","ordered"].includes(draft.scope) || !["Now","Half now","In 3 months"].includes(row.choice) ||
-        ![draft.cost,draft.salary,draft.cut,draft.rate].every(n=>Number.isFinite(n) && n>=0) || draft.cost<=0 || draft.cut>100 || draft.rate>100) return false;
+      if(!draft || !["all","plan","ordered"].includes(draft.scope) || !["Now","Half now","In 3 months","Reduced hours"].includes(row.choice) ||
+        ![draft.cost,draft.salary,draft.cut,draft.rate].every(n=>Number.isFinite(n) && n>=0) || draft.cut>100 || draft.rate>100) return false;
+      if(row.choice==="Reduced hours" ? draft.cost!==0 || !draft.salary || !draft.cut : !draft.cost) return false;
       seen.add(row.id);
       return true;
     }

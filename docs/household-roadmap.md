@@ -21,7 +21,7 @@ This is the working checklist for the post-PR #659 assessment. The mobile assess
 - [x] Show expected bank deposits first and let users record a reason for a mismatch. Check rent at month end.
 - [x] Let users designate variable deposits by income line. Compare variable amounts at month end while keeping regular salary checks. See 39392e8 and b25e14b.
 - [x] Show explicit partial bills, unmatched card payments, price differences and weekend or common fixed holiday postings during close. Require a matching payment as evidence. See 4ee1d15 and 81353a8.
-- [ ] Cover regional and movable holidays. Resolve ambiguous partial imports against the right bill occurrence.
+- [x] Offer common regional and movable holiday hints with optional local dates. Let users assign partial imports already linked to a bill to a nearby occurrence.
 
 ## 2. Cash allocation
 
@@ -51,18 +51,18 @@ This is the working checklist for the post-PR #659 assessment. The mobile assess
 - [x] Support wishlist, planned and committed amounts, transaction-based paid status and an items-only forecast.
 - [x] Provide store totals, delivery status, direct payment allocation and searchable payments.
 - [x] Attach quotes, receipts and warranties to items. Track installations, cancellations and logged refunds. Move unpaid items within the same event type. See 39392e8 and b25e14b.
-- [ ] Move paid items with all affected payments and refunds after showing the impact on both budgets. Support trip-to-project transfers.
+- [x] Move ordinary paid items and linked refunds between trips and projects after comparing budget impacts. Shared or conflicting links block the move.
 - [x] Use the same forecast to compare current project plans, committed items and all items including wishlist. Exclude cancellations. See 8fae089 and b25e14b.
 
 ## 6. Financial decision centre
 
 - [x] Link purchase, spare cash, refinance, property purchase, growth, retirement and interest rate questions to Plan tools.
 - [x] Estimate a reduction in work hours through take-home pay, income tax, levy and employer super contributions. See 8fae089.
-- [ ] Run the full retirement simulation and household tax return with the proposed change. The current salary-only example does not predict retirement age.
+- [x] Run the linked income change through household tax and retirement simulations, including downside outcomes and the first age reaching 90% modelled success.
 - [x] Compare a saved option with current estimates and explain household reserve limits.
 - [x] Save a decision note and compare the actual amount with the estimate without creating a transaction.
 - [x] Carry the offset amount into Money decisions and share reserve calculations. See 8fae089.
-- [ ] Unify the specialist offset and spare cash editors while retaining their distinct assumptions.
+- [x] Carry the account and amount in both directions between offset timing and spare cash comparisons. Keep the dated offset model separate from Plan’s annual comparison.
 - [x] Lead retirement with simulation uncertainty and downside outcomes.
 
 ## 7. Proactive Kit
@@ -136,6 +136,26 @@ Branch `codex/household-intelligence` from 1988d39. Test using a synthetic house
 - [x] Today → Household overview · save four totals, reload, compare and replace or remove the baseline. These totals travel with household backups and sync. Monthly review flags changed totals after close. See dc2bacb and 5d15389.
 - [x] Plan → Goals · link an income line to a reduced-hours comparison. Check household tax, HELP and super, then save and reopen. This is an annualised estimate. See 21b84c5.
 - [x] Properties → Compare rentals · compare planned monthly cash flow and net yield. Check ownership for estimated after-tax cash. Rate sensitivity holds offsets and balances constant and estimates interest only. See f3b6049.
-- [ ] Extend common holiday rules to local exceptions and resolve ambiguous partial payments by bill occurrence. Validate the linked income scenario through retirement. Test on a physical phone.
+- [x] Add local calendar exceptions, offer a bill occurrence picker and validate linked income through retirement in the mobile browser suite.
 
 Verification included 251 passing test files, 19 browser journeys including rentalComparison, linkedHours and reviewPreferences, and the full smoke suite at 320, 390, 768 and 1280 pixels. Light and dark were both exercised at 390 and 1280 pixels.
+
+## Financial follow-through after PR #663
+
+Branch `codex/financial-follow-through` from fb00a30. Private preview before PR.
+
+### Phone review
+
+1. **Today** — expand Financial opportunities. Check up to three prompts. Project shortfalls take precedence over annual estimates. Within annual estimates Kit honours the household priority, then compares dollar impact and breaks ties by evidence. Dismiss a prompt and reload. Settings → Kit and household reviews restores dismissed prompts and accepts local holiday dates.
+2. **Money → Budget** — review an ordinary duplicate or a smaller payment filed against a recurring bill. Pick a due date within 31 days and check the remainder. Merchant rules leave linked, refunded and split purchases for explicit review. Monthly review links straight to the first outstanding section.
+3. **Money → Events** — edit a paid item, choose another event and review the two remaining budgets. Moving to a trip replaces project payment scheduling with the trip budget line. Check Add → Undo recent changes. Up to six eligible batch changes stay in memory for this session. Later changes to affected records block stale undo.
+4. **Plan → Money decisions** — change an amount in the offset planner and bring it back to Plan. Link a salary, model fewer hours and expand retirement odds. The age comparison uses 400 paths per age through 75. Tax and super changes are annual estimates held constant until retirement.
+5. **Decisions** — save two dated outcomes and compare the earlier assumptions. New scheduled purchase funding decisions also track changes in net payments for the saved items. A change in payment totals can include corrections to older records. Other outcomes are manually entered and never add a bank transaction.
+
+### Verification and open work
+
+- [x] Browser journeys cover the deposit move and undo, duplicate removal, dismissal and reload, profile preferences, offset round trip, retirement and historical outcomes. See followThrough, kitOpportunities, reviewPreferences, kitMoneyDecisions and linkedHours in scripts/journeys.mjs.
+- [x] Calculation checks cover linked refunds, instalments, duplicate safeguards, ranking and net payments in tests/household-roadmap.test.js.
+- [ ] Physical phone review, including the keyboard and long merchant names in both themes.
+- [ ] Multi-way duplicates, shared-purchase transfers and unfiled partial imports still need individual review. Extend automatic outcome tracking only where a transaction can be attributed reliably.
+- [ ] Continue evaluating Kit evidence and ranking across additional sources. A model estimate remains conditional on the entered rates and balances.

@@ -510,10 +510,13 @@ function opportunityList(today,lines,room){
       detail:"Calculated · "+fmtCurrency2.format(p.budget)+" budget less "+fmtCurrency2.format(spent)+" spent and "+fmtCurrency2.format(held)+" still committed. Based on recorded items.",
       action:'<button type="button" class="link-btn work-link" data-go="expenses/trips" data-go-record="event-budget-'+escapeAttr(p.id)+'">Review purchases</button>'});
   }
+  if(!options.length && room>0 && !unconvertedHoldings().length){
+    options.push({type:"cash",score:0,confidence:1,key:["cash",Math.round(room/100)],
+      title:"Compare spare cash",detail:"Up to "+liquidityMoney(room)+" above protected cash in the 12-month model. Check access and account timing before moving money.",
+      action:'<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button>'});
+  }
   const ranked=rankOpportunities(options,prefs);
-  if(!ranked.length) return options.length || !(room>0) || unconvertedHoldings().length?"":'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
-    '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
-    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>';
+  if(!ranked.length) return "";
   return '<section class="home-card kit-options"><h2 class="section-title">Financial opportunities</h2>'+ranked.map(o=>
     '<details class="work-fold"><summary>'+escapeAttr(o.title)+'</summary><p class="home-note">'+escapeAttr(o.detail)+'</p>'+
     '<small>Confidence · '+["","Model dependent","Recent pattern","Recorded commitments"][o.confidence]+'</small><div>'+o.action+
@@ -525,4 +528,3 @@ export function rankOpportunities(options,prefs){
   return options.filter(o=>!prefs.hidden?.includes(JSON.stringify(o.key))).sort((a,b)=>
     (b.gap||0)-(a.gap||0) || preferred(b)-preferred(a) || b.score-a.score || b.confidence-a.confidence).slice(0,3);
 }
-

@@ -443,4 +443,3 @@ function outcomeForm(record){
     '<label>Actual amount ($)<input class="field-control" name="actual" type="number" inputmode="decimal" min="0" step=".01" required></label>'+
     '<button class="btn btn-sm" type="submit">Save outcome</button></form></details>';
 }
-

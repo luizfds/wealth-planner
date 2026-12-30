@@ -12770,6 +12770,17 @@ const JOURNEYS = {
     await decisions.getByRole('heading',{name:'Money decisions'}).waitFor();
     check(await decisions.getByLabel('Amount ($)',{exact:true}).inputValue()==='5000','Kit did not prefill the amount');
     await decisions.getByLabel('Cash account',{exact:true}).selectOption({label:'High Interest Savings'});
+    const account=await decisions.locator("[name=sourceId]").inputValue();
+    await decisions.locator("[data-check-offset]").click();
+    const offset=page.locator("[data-offset-form]");
+    await offset.waitFor({timeout:5000});
+    check(await offset.locator("[name=amount]").inputValue()==="5000","Offset lost the decision amount");
+    await offset.locator("[name=amount]").fill("4731");
+    await page.locator("[data-from-offset]").click({timeout:5000});
+    await decisions.locator("[name=sourceId]").waitFor({timeout:5000});
+    check(await decisions.locator("[name=sourceId]").inputValue()===account &&
+      await decisions.locator("[name=amount]").inputValue()==="4731","Account or amount lost on return");
+    await decisions.locator("[name=amount]").fill("5000");
     await decisions.locator(".decision-start summary").click();
     await decisions.locator("[data-start-priority=goal]").click();
     check(await decisions.locator("[name=priority]").inputValue()==="goal" && await decisions.locator("[name=years]").inputValue()==="3","Decision guide failed");

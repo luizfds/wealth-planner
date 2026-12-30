@@ -1,3 +1,7 @@
+import { eventBudgetItems } from "../calc/projects.js";
+import { loanBalance } from "../calc/property.js";
+import { isActiveOn, periodsOf } from "../calc/ledger.js";
+import { fmtDate } from "../lib/format.js";
 import { offsetOpportunity } from "./offsetplanner.js";
 import { debtSchedule, propertyReturns } from "../calc/assetreports.js";
 import { holdingReturns } from "../calc/investreports.js";
@@ -7,7 +11,7 @@ import { unattributedShareHoldings } from "../calc/tax.js";
 import { retirementPlan } from "../calc/retirement.js";
 import { retirementOdds, LIVE_TO } from "../calc/outcomes.js";
 import { fireSettings } from "../calc/fire.js";
-import { monthlyPriceChanges } from "../calc/bills.js";
+import { monthlyPriceChanges, lineKind } from "../calc/bills.js";
 import { moneyDecisionAttention } from "./moneydecisions.js";
 import { upcomingSplitPayment } from "../calc/purchasecheck.js";
 import { homeTodoItems, attentionIconHtml } from "../lib/attention.js";
@@ -255,6 +259,36 @@ export function householdHealth(today=localDateStr()){
   return rows.join("");
 }
 
+export function householdSnapshot(today){
+  if(unconvertedHoldings().length) return null;
+  const loans=state.properties.flatMap(p=>p.loans || []).reduce((n,l)=>n+loanBalance(l,today),0);
+  const events=[...state.projects,...state.trips].filter(e=>!e.archived && e.items?.length);
+  const committed=events.reduce((n,e)=>n+eventBudgetItems(e,state.transactions,0).open.filter(r=>r.item.stage==="committed")
+    .reduce((sum,r)=>sum+r.remaining,0),0)/100;
+  const bills=state.shared.filter(l=>!l.computed && isActiveOn(l,today) && lineKind(l,state.transactions.filter(t=>t.linkedExpenseId===l.id))==="bill")
+    .reduce((n,l)=>n+periodsOf(Number(l.amount)||0,l.freq).yearly,0);
+  const values=[totalNetWorthValue(),loans,committed,bills].map(v=>Math.round(v*100)/100);
+  return values.every(Number.isFinite)?{date:today,net:values[0],loans:values[1],committed:values[2],bills:values[3]}:null;
+}
+
+function changeReview(today){
+  const saved=state.reviewPreferences?.baseline;
+  const current=householdSnapshot(today);
+  const fields=[["net","Net worth","networth"],["loans","Property loans","properties"],["committed","Committed items outstanding","expenses/trips"],["bills","Annual shared bills","expenses/bills"]];
+  const changes=saved && current?fields.filter(([key])=>Math.round(current[key]*100)!==Math.round(saved[key]*100)):[];
+  const title=saved?"Since "+fmtDate(saved.date,{year:true})+(current?" · "+changes.length+" changed":""):"Track household changes";
+  return '<details class="work-fold household-health"><summary>'+escapeAttr(title)+'</summary>'+
+    (!current?'<p class="work-note">Check exchange rates and balances before comparing.</p>':
+      (saved?(changes.map(([key,label,go])=>{
+        const delta=current[key]-saved[key];
+        return '<button class="link-btn" type="button" data-go="'+go+'"><span>'+label+'</span><b>'+
+          (delta>0?"+":"")+fmtCurrency2.format(delta)+'</b><small>'+fmtCurrency2.format(saved[key])+' → '+fmtCurrency2.format(current[key])+'</small></button>';
+      }).join("") || '<p>No changes to these four totals.</p>'):"")+
+      '<p class="work-note">Compare net worth, property debt, unpaid committed items and annual shared bills. These totals overlap. Your comparison stays with household data, including sync and backups, until you replace or remove it.</p>'+
+      '<button type="button" class="link-btn" data-store-snapshot>'+(saved?'Compare from today instead':'Save today’s totals')+'</button>')+
+    '<button type="button" class="link-btn" data-go="settings/preferences" data-go-record="reviewPreferences">Manage comparison and Kit</button></details>';
+}
+
 function householdPositionHtml(review, today, inputs, forecast){
   const kept = keptMonthFigure(today, review);
   const cash = lowHouseholdCash(inputs,forecast);
@@ -265,7 +299,7 @@ function householdPositionHtml(review, today, inputs, forecast){
     row(kept.title, kept, 'data-home-kept aria-haspopup="dialog"') +
     row("Lowest household cash over 12 months", cash,
       'data-home-go="plan" data-home-sub="scenarios" data-home-scroll="#cashFlowForecastPanel" data-home-cash-breakdown') +
-    '</ul><details class="work-fold household-health"><summary>Financial health</summary><div></div></details>';
+    '</ul><details class="work-fold household-health"><summary>Financial health</summary><div></div></details>'+changeReview(today);
 }
 
 function homeSummaryParts(today, opts){
@@ -364,9 +398,10 @@ function homeSummaryParts(today, opts){
   const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
   const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
   const room=forecast?allocationRoom(forecast,cashReservations()).room:null;
+  const priority=state.reviewPreferences?.priority;
   const change=monthlyPriceChanges(habitItems,state.transactions,today).find(c=>Number(c.line.amount)<c.latest && !state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]);
-  const offset=liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
-  const prompt=offset && (!change || offset.plan.net>change.annual)?
+  const offset=priority==="quiet" || liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
+  const prompt=offset && (!change || priority==="offset" || (priority!=="bills" && offset.plan.net>change.annual))?
     '<details class="home-card work-fold"><summary>Kit · compare offset savings of '+money(offset.plan.net)+'</summary>'+
     '<p class="home-note">Estimate · '+escapeAttr(offset.detail)+'</p>'+
     '<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button></details>':
@@ -374,7 +409,7 @@ function homeSummaryParts(today, opts){
     '<p class="home-note">Recorded · '+fmtCurrency2.format(change.previous)+' → '+fmtCurrency2.format(change.latest)+
     '. If repeated each month, that adds '+fmtCurrency2.format(change.annual)+' a year.</p>'+
     '<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Check the bill and budget</button></details>':"";
-  const opportunity=prompt || (room>0 && !unconvertedHoldings().length?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
+  const opportunity=priority==="quiet"?"":prompt || (room>0 && !unconvertedHoldings().length?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
     '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
     '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>':"");
   return {

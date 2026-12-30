@@ -1134,6 +1134,32 @@ function propertiesEquityDebtBarHtml(){
   }).join("");
   return '<div class="tax-waterfall-bar">' + bar + '</div><div class="tax-waterfall-legend">' + legend + '</div>';
 }
+import { propertyReturns } from "../calc/assetreports.js";
+
+export function propertyComparisonHtml(shock, today=localDateStr()){
+  const rentals=state.properties.filter(p=>p.kind==="IP");
+  const people=getTaxPeople();
+  const rates=people.map(name=>[name,computePersonTax(name).marginalRate+.02]);
+  const rateOf=p=>rates.reduce((sum,[name,rate])=>sum+rate*propertyOwnershipPct(p,name,people)/100,0);
+  const rows=propertyReturns(rentals,{today,rateOf}).map((row,i)=>{
+    const p=rentals[i];
+    const total=propertyOwnershipTotal(p);
+    const interest=(p.loans || []).reduce((sum,l)=>l.endedOn || loanPaidOut(l,today)?sum:
+      sum+Math.max(0,loanBalance(l,today)-Math.max(0,Number(l.offsetBalance)||0))*shock/100,0);
+    const owned=people.reduce((sum,name)=>sum+propertyOwnershipPct(p,name,people),0);
+    return {...row,interest,assigned:total!=null && Math.abs(total-100)<.01 && Math.abs(owned-100)<.01};
+  }).sort((a,b)=>a.afterRepay-b.afterRepay);
+  const monthly=n=>fmtCurrency0.format(n/12);
+  return '<p class="work-note">Monthly plan, lowest cash flow first. Across rentals, '+monthly(rows.reduce((a,r)=>a+r.afterRepay,0))+
+    ' after repayments. Extra interest at +'+shock+' percentage points is '+monthly(rows.reduce((a,r)=>a+r.interest,0))+' a month.</p>'+
+    rows.map(r=>'<article><h3>'+escapeAttr(r.name)+'</h3><div class="work-metrics">'+
+      [["After repayments",monthly(r.afterRepay)],["Est. after tax",r.assigned?monthly(r.afterTax):"Check owners"],
+       ["Net yield before debt",r.netYield==null?"—":(100*r.netYield).toFixed(2)+"%"],["Extra interest",monthly(r.interest)]]
+        .map(([k,v])=>'<span>'+k+'<b>'+v+'</b></span>').join("")+'</div>'+
+      '<button type="button" class="link-btn work-link" data-property-jump="'+escapeAttr(r.id)+'" data-section-key="tax">Review tax and ownership</button></article>').join("")+
+    '<p class="work-note">Tax uses each owner’s marginal rate plus 2% Medicare levy. Extra interest is before tax, assuming all loans reprice with today’s balances and offsets. Repayments may change differently.</p>';
+}
+
 function propertyOverview(){
   const root=document.getElementById("propertyOverview");
   if(!root) return;
@@ -1174,6 +1200,11 @@ function propertyOverview(){
       '<p>Add a loan to compare rates.</p>')+'</details>'+(cards?'<details class="work-fold"><summary>Property overview · '+state.properties.length+'</summary>'+
       (assets>0?'<p class="work-note">Direct property · '+(100*gross/assets).toFixed(1)+'% of recorded property and other asset values before debt, excluding separate loan offsets.</p>':"")+picker+cards+
       '<p class="work-note">Offset saving assumes the balance and rate stay constant for a year. Cash flow includes recorded expenses and repayments.</p></details>':'');
+  if(state.properties.some(p=>p.kind==="IP")) root.insertAdjacentHTML("beforeend",
+    '<details class="work-fold" data-compare-rentals><summary>Compare rentals</summary>'+
+    '<label class="work-filter">Rate increase<select class="field-control" data-rental-shock>'+
+    '<option value="1">1 percentage point</option><option value="2" selected>2 percentage points</option><option value="3">3 percentage points</option></select></label>'+
+    '<div aria-live="polite" data-rental-results></div></details>');
 }
 
 export function renderPropertiesSummary(){

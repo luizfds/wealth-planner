@@ -716,3 +716,10 @@ test("step 68: older households start without money decisions and valid choices 
   assert.deepEqual(run(68,{}).moneyDecisions,[]);
   assert.deepEqual(run(68,{ moneyDecisions:[null,{...saved, reviewOn:"2026-12-01"}, saved, saved] }).moneyDecisions,[saved]);
 });
+
+test("step 69: keep only household review totals and recognised preferences",()=>{
+  assert.deepEqual(run(69,{}).reviewPreferences,{});
+  const baseline={date:"2026-12-01",net:100,loans:80,bills:30,committed:20};
+  assert.deepEqual(run(69,{reviewPreferences:{region:"NSW",priority:"bogus",baseline:{...baseline,note:"omit"}}}).reviewPreferences,{region:"NSW",baseline});
+  assert.deepEqual(run(69,{reviewPreferences:{baseline:{...baseline,net:null}}}).reviewPreferences,{});
+});

@@ -514,7 +514,7 @@ export function wireImports(){
     const loggedMatch = e.target.closest("[data-bank-match-choice]");
     if(loggedMatch){
       const row = Number(loggedMatch.closest("[data-bank-match-row]").dataset.bankMatchRow);
-      if(setBankMatchChoice(row, loggedMatch.dataset.bankMatchChoice)) keepUi(renderBankImportPanel);
+      if(setBankMatchChoice(row, loggedMatch.dataset.bankMatchChoice,loggedMatch.dataset.purchase)) keepUi(renderBankImportPanel);
       return;
     }
     const receipt = e.target.closest("[data-bank-receipt-use], [data-bank-receipt-clear]");

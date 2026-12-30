@@ -1,13 +1,31 @@
 import { nextPayDate, isActiveOn } from "./ledger.js";
 import { billsForMonth } from "./bills.js";
 import { liquidityForecast, allocationRoom } from "./liquidity.js";
-import { incomeTaxAU, medicareLevyAU, litoAU, statutorySuperGuaranteeRate } from "./tax.js";
+import { getTaxPeople, computePersonTax, incomeTaxAU, medicareLevyAU, litoAU, statutorySuperGuaranteeRate } from "./tax.js";
 
 export function reducedHours(salary,percent,fy){
   const after=salary*(1-percent/100);
   const tax=n=>Math.max(0,incomeTaxAU(n,fy)-litoAU(n,fy))+medicareLevyAU(n,fy);
   const saving=tax(salary)-tax(after);
   return {saving,monthly:(salary-after-saving)/12,superLoss:(salary-after)*statutorySuperGuaranteeRate(fy)/100};
+}
+
+// Change only the selected pay row. A filed statement would override it, so compare
+// the two current household estimates using the same deductions and tax settings.
+export function householdHours(line,percent,items){
+  const people=getTaxPeople();
+  if(!line?.id || !people.includes(line.person) || line.incomeType!=="Gross" || line.irregular ||
+    !(line.amount>0) || !(percent>0 && percent<=100)) return null;
+  function totals(payPreview){
+    const options={householdPreview:true,payPreview,deductibleItems:items};
+    const rows=people.map(person=>computePersonTax(person,options));
+    const sum=key=>rows.reduce((n,t)=>n+t[key],0);
+    return {tax:sum("totalTax"),help:sum("helpRepayment"),cash:sum("netTakeHome"),sg:sum("sg"),superNet:sum("superNet")};
+  }
+  const before=totals(), after=totals({id:line.id,amount:Number(line.amount)*(1-percent/100)});
+  if(![...Object.values(before),...Object.values(after)].every(Number.isFinite)) return null;
+  return {before,after,person:line.person,saving:before.tax-after.tax,monthly:(before.cash-after.cash)/12,
+    superLoss:before.sg-after.sg,netSuperLoss:before.superNet-after.superNet};
 }
 
 export function compareSpending(inputs,goals,amount,monthlyLoss=0,scope="plan"){

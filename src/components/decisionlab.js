@@ -3,7 +3,8 @@ import { retirementOdds, LIVE_TO } from "../calc/outcomes.js";
 import { fireSettings } from "../calc/fire.js";
 import { unconvertedHoldings } from "../calc/engine.js";
 import { addDays } from "../calc/weekrecap.js";
-import { compareSpending, reducedHours, householdTimeline } from "../calc/decisionlab.js";
+import { isActiveOn } from "../calc/ledger.js";
+import { householdHours, compareSpending, reducedHours, householdTimeline } from "../calc/decisionlab.js";
 import { state } from "../state.js";
 import { fyOfDate } from "../calc/tax.js";
 import { emergencyFund } from "../calc/emergency.js";
@@ -13,18 +14,27 @@ import { escapeAttr } from "../lib/html.js";
 import { offsetPlanningModel } from "./offsetplanner.js";
 
 const money=n=>fmtCurrency0.format(n);
-export const labHtml='<details class="work-fold"><summary>Simulate a purchase or reduced hours</summary>'+
+function payRows(today){
+  return state.income.filter(i=>i.id && i.incomeType==="Gross" && i.person && !i.irregular && i.amount>0 && isActiveOn(i,today));
+}
+export function labHtml(today){
+  return '<details class="work-fold"><summary>Simulate a purchase or reduced hours</summary>'+
   '<form class="planning-fields" data-lab><label>Extra purchase ($)<input class="field-control" type="number" inputmode="decimal" min="0" step=".01" name="cost" placeholder="0.00"></label>'+
   '<details class="lab-settings"><summary>Reduced hours &amp; forecast settings</summary>'+
   '<label>Project payments<select class="field-control" name="scope"><option value="plan">Current forecast</option><option value="ordered">Committed items only</option><option value="all">All items including wishlist</option></select></label>'+
   '<label>Offset rate (%) if paying from offset<input class="field-control" type="number" inputmode="decimal" min="0" max="100" step=".01" name="rate" placeholder="Optional"></label>'+
+  '<label>Income to change<select class="field-control" name="payId"><option value="">Manual salary estimate</option>'+
+  payRows(today).map(i=>'<option value="'+escapeAttr(i.id)+'">'+escapeAttr(i.person+" · "+i.what)+'</option>').join("")+'</select></label>'+
   '<label>Annual gross salary ($)<input class="field-control" type="number" inputmode="decimal" min="0" step=".01" name="salary" placeholder="For reduced hours"></label>'+
   '<label>Hours reduction (%)<input class="field-control" type="number" inputmode="decimal" min="0" max="100" step=".1" name="cut" value="0"></label></details>'+
   '<button class="btn btn-primary">Compare impact</button></form><div role="region" aria-label="Comparison results" tabindex="-1" data-impact></div></details>'+
   '<details class="work-fold" data-timeline><summary>Household timeline · 12 months</summary><div></div></details>';
+}
 
 export function simulate(model,v){
-  const work=reducedHours(+v.salary,+v.cut,fyOfDate(model.today));
+  const work=v.payId && +v.cut ? householdHours(payRows(model.today).find(i=>i.id===v.payId),+v.cut,model.lines) :
+    reducedHours(+v.salary,+v.cut,fyOfDate(model.today));
+  if(!work) return {work:null,result:[]};
   const result=compareSpending(model.fullBudgetInputs || model.inputs,cashReservations(),+v.cost,work.monthly,v.scope);
   if(!+v.cost && +v.cut) return {work,result:[result[0],{...result[1],label:"Reduced hours",monthlyLoss:work.monthly}]};
   return {work,result};
@@ -43,9 +53,10 @@ function retirementImpact(day,cost,work){
   const plan=retirementPlan({},settings);
   if(!plan.run || plan.age<=plan.inputs.currentAge || plan.age>=LIVE_TO) return "Set a future retirement age in Plan to compare.";
   const inputs=plan.inputs;
-  if(work.superLoss*.85>inputs.superContributions+.01) return "Check that this salary and its employer contributions are included in Plan.";
+  const lost=work.netSuperLoss ?? work.superLoss*.85;
+  if(lost>inputs.superContributions+.01) return "Check that this salary and its employer contributions are included in Plan.";
   const proposed={...inputs,firstYearCashAdjustment:-cost,annualSavings:inputs.annualSavings-work.monthly*12,
-    superContributions:Math.max(0,inputs.superContributions-work.superLoss*.85)};
+    superContributions:Math.max(0,inputs.superContributions-lost)};
   const odds=data=>retirementOdds(plan.age,data,{projection:state.projection});
   const before=odds(inputs), after=odds(proposed);
   if(!before || !after) return "Check the retirement assumptions in Plan.";
@@ -72,7 +83,10 @@ export function wireLab(root,today,save){
     if(settings) settings.open=true;
   },true);
   root.addEventListener("input",e=>{
-    if(e.target.closest("[data-lab]")) root.querySelector("[data-impact]").textContent="";
+    if(e.target.closest("[data-lab]")){
+      if(e.target.name==="payId") e.target.form.elements.salary.closest("label").hidden=!!e.target.value;
+      root.querySelector("[data-impact]").textContent="";
+    }
   });
   root.addEventListener("submit",e=>{
     if(!e.target.matches("[data-lab]")) return;
@@ -86,7 +100,7 @@ export function wireLab(root,today,save){
       cost.setCustomValidity("");
       return;
     }
-    if(+v.cut && !+v.salary){
+    if(+v.cut && !v.payId && !+v.salary){
       e.target.querySelector("details").open=true;
       const salary=e.target.elements.salary;
       salary.setCustomValidity("Enter your gross salary for reduced hours.");
@@ -96,6 +110,7 @@ export function wireLab(root,today,save){
     }
     const model=offsetPlanningModel(today());
     const {work,result}=simulate(model,v);
+    if(!work){ output.textContent="This income is no longer available. Choose another pay line."; return; }
     const monthly=emergencyFund().monthly;
     const rows=result;
     const best=rows.filter(r=>r.label!=="Baseline" && r.room!=null).sort((a,b)=>b.room-a.room);
@@ -132,7 +147,11 @@ export function wireLab(root,today,save){
         (r.settlement.length?'<br>Lowest settlement month end '+money(Math.min(...r.settlement)):"")+'</p>').join("")+
       '</details>'+
       (+v.rate && +v.cost?'<p>Annual offset benefit forgone on the full purchase · '+money(v.cost*v.rate/100)+'. Assumes the full amount offsets interest. Shown separately.</p>':'')+
-      (+v.cut?'<p>Estimated monthly take-home reduction '+money(work.monthly)+' · annual tax saving '+money(work.saving)+' · annual employer super reduction '+money(work.superLoss)+'. Salary only, resident rates, LITO and standard Medicare levy. Excludes caps, HELP and other income.</p>':'')+
+      (work.before?'<p>Household cash change · '+money(-work.monthly)+'/mo</p><details class="work-fold"><summary>Household tax estimate · '+escapeAttr(work.person)+'</summary>'+
+        [['Annual tax and levies','tax'],['HELP repayments','help'],['Employer super','sg']].map(([label,key])=>
+          '<p class="work-note">'+label+' · '+money(work.before[key])+' → '+money(work.after[key])+'</p>').join("")+
+        '<p class="work-note">Changes one gross pay line. Uses current household income, deductions, super and family settings. Averages the annual difference over 12 months. Actual payroll timing and lodged statements can differ.</p></details>':
+      +v.cut?'<p>Estimated monthly take-home reduction '+money(work.monthly)+' · annual tax saving '+money(work.saving)+' · annual employer super reduction '+money(work.superLoss)+'. Salary only, resident rates, LITO and standard Medicare levy. Excludes caps, HELP and other income.</p>':'')+
       '<p class="work-note">Month-end estimates can miss daily shortfalls. No balances or plans changed.</p>';
     output.insertAdjacentHTML("beforeend",'<details class="work-fold"><summary>Compare retirement odds'+(+v.cost?' · full price':'')+'</summary><div data-retirement-impact></div></details>');
     const retirement=output.querySelector("[data-retirement-impact]");
@@ -140,7 +159,7 @@ export function wireLab(root,today,save){
       if(retirement.parentElement.open && !retirement.textContent) retirement.innerHTML=retirementImpact(model.today,+v.cost,work);
     };
     if(options.length){
-      const draft={cost:+v.cost,scope:v.scope,rate:+v.rate,salary:+v.salary,cut:+v.cut};
+      const draft={cost:+v.cost,scope:v.scope,rate:+v.rate,salary:v.payId?0:+v.salary,cut:+v.cut,...(v.payId && +v.cut?{payId:v.payId}:{})};
       const reviewOn=previous?.reviewOn>=model.today?previous.reviewOn:addDays(model.today,30);
       output.insertAdjacentHTML("beforeend",'<form id="saveImpact" class="planning-fields" data-save-simulation><label>Review date<input type="date" class="field-control" name="due" value="'+escapeAttr(reviewOn)+'" min="'+model.today+'" required></label>'+
         '<button type="submit" class="btn btn-sm">'+(previous?"Update":"Save")+' comparison</button></form>');
@@ -149,7 +168,7 @@ export function wireLab(root,today,save){
         event.preventDefault();
         const row=+v.cost ? options.find(r=>r.label===form.elements.choice.value) : selected;
         const current=simulate(offsetPlanningModel(today()),draft);
-        if(!row || JSON.stringify(result)!==JSON.stringify(current.result)){
+        if(!row || JSON.stringify({work,result})!==JSON.stringify(current)){
           output.textContent="Your forecast changed. Compare again before saving.";
           return;
         }

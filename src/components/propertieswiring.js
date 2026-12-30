@@ -26,7 +26,7 @@ import { findProperty, rerenderTableFor, openNewRowModal, defineSavedValue } fro
 import { recordLoanSnapshot } from "./taxwiring.js";
 import { openAddFlow } from "./addflowwiring.js";
 import { defineSection } from "../lib/sections.js";
-import { renderPropListModern, loanUi } from "./properties.js";
+import { propertyComparisonHtml, renderPropListModern, loanUi } from "./properties.js";
 import { renderSharedGroups } from "./expenses-budget.js";
 import { openStatementForm } from "./rentstatement.js";
 import { removeLedgerRecord } from "../calc/propertyactuals.js";
@@ -283,7 +283,14 @@ function wirePurchaseBills(){
 
 export function wireProperties(){
   const overview=document.getElementById("propertyOverview");
+  function compareRentals(){
+    overview.querySelector("[data-rental-results]").innerHTML=propertyComparisonHtml(Number(overview.querySelector("[data-rental-shock]").value));
+  }
+  overview?.addEventListener("toggle",e=>{
+    if(e.target.matches("[data-compare-rentals]") && e.target.open && e.target.isConnected) compareRentals();
+  },true);
   overview?.addEventListener("change",e=>{
+    if(e.target.matches("[data-rental-shock]")) compareRentals();
     if(!e.target.matches("[data-pick-property]")) return;
     for(const row of overview.querySelectorAll("[data-property-snapshot]")){
       row.hidden=!!e.target.value && row.dataset.propertySnapshot!==e.target.value;

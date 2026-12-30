@@ -599,12 +599,35 @@ const JOURNEYS = {
     const heading=forecast.getByRole("heading",{name:"The next 90 days"});
     check(await heading.evaluate(el=>el.getBoundingClientRect().top >= document.querySelector(".app-topbar").getBoundingClientRect().bottom - 2),"The fixed header covers the forecast heading");
   },
+  async reviewPreferences(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    await openTodayOverview(page);
+    const fold=page.locator("#homeSnapshot details").filter({has:page.locator("[data-store-snapshot]")});
+    await fold.locator("summary").click();
+    await fold.locator("[data-store-snapshot]").click();
+    await fold.locator("summary").filter({hasText:"Since"}).waitFor();
+    await page.reload();
+    await quiet(page);
+    await openTodayOverview(page);
+    if(!await fold.evaluate(el=>el.open)) await fold.locator("summary").click();
+    await fold.getByText("Manage comparison and Kit").click();
+    const prefs=page.locator("#reviewPreferences");
+    await prefs.locator("[data-review-pref=priority]").selectOption("quiet");
+    await prefs.locator("[data-review-pref=region]").selectOption("NSW");
+    await prefs.locator("[data-clear-review]").click();
+    check(await page.evaluate(async()=>{
+      const {state}=await import("/src/state.js");
+      return !state.reviewPreferences.baseline && state.reviewPreferences.priority==="quiet" && state.reviewPreferences.region==="NSW";
+    }),"Preference changes or removal failed");
+  },
   async financialHealth(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:740});
     await go(page,"dashboard","data-dashboard-sub","overview");
     await openTodayOverview(page);
-    const panel=page.locator("#homeSnapshot .household-health");
+    const panel=page.locator("#homeSnapshot .household-health").first();
     await panel.locator("summary").click();
     await panel.locator('[data-go="networth"]').waitFor({timeout:5000});
     for(const theme of ["dark","light"]){
@@ -10960,6 +10983,39 @@ const JOURNEYS = {
         await page.locator("#quickLogAccount").inputValue()==="demo-acct-everyday","Change details lost the merchant or account");
       await sheet.locator("[data-qlog-close]").click();
     }
+  },
+  async rentalComparison(page){
+    await quiet(page);
+    await go(page,"properties");
+    await page.locator("[data-compare-rentals] summary").click({timeout:4500});
+    for(const [width,theme,shock] of [[320,"dark","3"],[390,"light","1"]]){
+      await page.setViewportSize({width,height:740});
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await page.locator("[data-rental-shock]").selectOption(shock);
+      const result=page.locator("[data-rental-results]");
+      const txt=await result.innerText();
+      if(!txt.includes("+"+shock+" percentage") || !txt.includes("After repayments") || /NaN|undefined/.test(txt)
+        || await result.evaluate(el=>el.scrollWidth>el.clientWidth+1)) throw Error("Rental comparison layout or calculation: "+txt);
+    }
+  },
+
+  async linkedHours(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"plan","data-plan-sub","goals");
+    await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    const lab=page.locator("[data-lab]");
+    await lab.locator("summary").click();
+    await lab.locator("[name=payId]").selectOption("demo-pay-alex");
+    await lab.locator("[name=cut]").fill("20");
+    await lab.locator("button").click();
+    await page.getByText("Household tax estimate · Alex",{exact:true}).click({timeout:4500});
+    await page.locator("[data-save-simulation] button").click({timeout:4500});
+    const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
+    await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
+    await page.getByText("Update comparison",{exact:true}).waitFor({timeout:5000});
+    check(await lab.locator("[name=payId]").inputValue()==="demo-pay-alex","Pay source changed on reopen");
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Linked hours overflowed");
   },
   async workHoursReview(page){
     await quiet(page);

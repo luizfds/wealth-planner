@@ -172,7 +172,7 @@ function defineViews(){
   // entry (and rules adopted by sync) showed stale data until the tab was re-tapped.
   defineView("rules", ["settings"], renderRules, ["importRules"]);
   defineView("budgetGroupBy", ["expenses"], renderBudgetGroupByToggle, ["budgetGroupBy"]);
-  defineView("yearBasis", ["settings"], renderYearBasisPreference, ["yearBasis"]);
+  defineView("yearBasis", ["settings"], renderYearBasisPreference, ["yearBasis","reviewPreferences"]);
   // #389: the Needs target, in Preferences and under a scenario being edited. ST-9: the
   // Preferences copy now also reads the budget it measures, so it redraws when that moves.
   defineView("needsTarget", ["settings"], renderNeedsTargetPref, ["needsTarget", "shared", "home", "income", "properties"]);

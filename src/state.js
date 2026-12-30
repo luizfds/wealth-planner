@@ -110,6 +110,7 @@ export function defaultState(){
     // budgeted for it; unlinked (linkedExpenseId: null) covers a one-off that has no matching
     // budget line at all. See expenses.js's renderTransactions()/renderActualVsPlannedPanel().
     transactions: [],
+    reviewPreferences: {},
     spendingHabits: {},
     moneyDecisions: [],
     receiptInbox: [],
@@ -1271,6 +1272,17 @@ export var MIGRATION_STEPS = [
   } },
   { n: 68, name: "saved money decisions", run: function(s){
     s.moneyDecisions = savedMoneyDecisions(s.moneyDecisions);
+  } },
+  { n:69, name:"household comparison preferences", run:function(s){
+    const raw=s.reviewPreferences || {};
+    const clean={};
+    if(["ACT","NSW","NT","QLD","SA","TAS","VIC","WA"].includes(raw.region)) clean.region=raw.region;
+    if(["bills","offset","quiet"].includes(raw.priority)) clean.priority=raw.priority;
+    const b=raw.baseline;
+    if(b && /^\d{4}-\d{2}-\d{2}$/.test(b.date) && [b.net,b.loans,b.committed,b.bills].every(Number.isFinite)){
+      clean.baseline={date:b.date,net:b.net,loans:b.loans,committed:b.committed,bills:b.bills};
+    }
+    s.reviewPreferences=clean;
   } }
 ];
 

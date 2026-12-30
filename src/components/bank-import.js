@@ -20,7 +20,7 @@ import { csvUnclosedQuote, detectCsvDelimiter } from "../calc/importparse.js";
 import { normaliseDescription, matchPlannedEventPayments, matchPurchaseBillPayments, parseBankCsv, bankImportSummary, parseDiagnosis, statementTextToCsv } from "../calc/bank-import.js";
 import { statementCsv } from "../calc/pdfstatement.js";
 import { cleanMerchantName } from "../calc/merchantbook.js";
-import { transactionDisplayName } from "../calc/ledger.js";
+import { isActiveOn, transactionDisplayName } from "../calc/ledger.js";
 import { applySuggestions, learnRule, coverageOf, merchantKey, proposedLineFor, suggestedLineName, pruneRules, detectTransfer, closingBalance, matchIncomeTarget } from "../calc/import-rules.js";
 import { addTransfer, deleteTransfer } from "../calc/cashflowlist.js";
 import { accountBalance, restoreImportedBalance, setAccountBalance, isOwedType, resolveLink, loanAccountFor, addTransferAccount, removeAccounts, setRowAccount } from "../calc/accounts.js";
@@ -217,12 +217,40 @@ function takeLoanRows(suggested, statementAccount){
       repayment: bankRepaymentOf(suggested.filter(function(r){ return r.direction === "credit" && loanRowKind(r) === "repayment"; })) }
   };
 }
+// A history suggestion stays reviewable. Only a separately established rule can skip review.
+function suggestFromHistory(rows,account,lines){
+  if(!account) return;
+  const history=new Map();
+  for(const t of state.transactions){
+    if(t.account!==account || !t.reviewed || !(t.amount>0) || !t.date) continue;
+    const key=merchantKey(t.bankWhat || t.what);
+    if(!key || key.length<4) continue;
+    if(!history.has(key)) history.set(key,[]);
+    history.get(key).push(t);
+  }
+  for(const row of rows){
+    if(row.direction!=="debit" || row.duplicate || row.possibleDuplicate || row.suggestion.source==="rule" ||
+       row.suggestion.budgetRouting || row.suggestion.transferAccount) continue;
+    const previous=history.get(merchantKey(row.description));
+    if(!previous) continue;
+    const recent=previous.filter(t=>t.date<row.date).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+    const last=recent[0];
+    if(recent.length<3 || !last.linkedExpenseId || !recent.every(t=>t.linkedExpenseId===last.linkedExpenseId &&
+      t.category===last.category && !t.trip && !t.project && !t.eventItemId && !t.refundOf && !t.splitGroup && !t.forProperty)) continue;
+    const line=lines.find(l=>l.id===last.linkedExpenseId && isActiveOn(l,row.date));
+    if(!line) continue;
+    row.suggestion={source:"history",linkedExpenseId:line.id,category:state.categories.includes(last.category)?last.category:"",account,
+      budgetRouting:"history:"+line.id};
+  }
+}
+
 function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, proposedChoices = new Map(), meta = null){
   var lines = loggableBudgetLineItems();
   const previous = bankImport?.rawRows === rawRows ? bankImport : null;
   var keepAccount = previous?.account ?? null;
   var statementAccount = accountOverride ?? keepAccount ?? guessStatementAccount(fileName);
   var suggested = applySuggestions(parsed.rows, state.importRules, lines, { categories: state.categories });
+  suggestFromHistory(suggested,statementAccount,lines);
   // v3.78.0: spending inside a trip's dates goes to the trip's line, ahead of the merchant rules —
   // except bills that happen to land on those days (see calc/trips.js tripTakes).
   var protectedIds = tripProtectedLineIds();
@@ -257,8 +285,18 @@ function rebuildBankImport(parsed, fileName, rawRows, accountOverride = null, pr
   suggested = loanPart.rows;
   const possibleDuplicates = suggested.filter(row => row.possibleDuplicate && !row.duplicate);
   const matchChoices = new Map();
+  const claimed=new Set(suggested.flatMap(r=>[r.duplicateOf,r.matched?.id,...(r.matched?.partIds || [])]).filter(Boolean));
   for(const row of possibleDuplicates){
     const key = paymentRowKey(row), choice = proposedChoices.get(key);
+    if(row.matched?.selectable && choice?.action==="match" && choice.target===matchTargetKey(row)){
+      const selected=row.matched.candidates.find(c=>c.id===choice.purchase);
+      if(selected && !claimed.has(selected.id)){
+        claimed.add(selected.id);
+        row.matched={...row.matched,id:selected.id,kind:null};
+        matchChoices.set(key,choice);
+      }
+      continue;
+    }
     if(choice?.target === matchTargetKey(row) && (choice.action === "new" || choice.action === existingMatchAction(row))){
       matchChoices.set(key, choice);
     }
@@ -390,12 +428,16 @@ function bankMatchAction(row){
   return bankImport.matchChoices.get(paymentRowKey(row))?.action ??
     (row.matched?.hasReceipt || row.matched?.splitReview || merchantConflict(row) ? null : existingMatchAction(row));
 }
-export function setBankMatchChoice(rowNumber, action){
+export function setBankMatchChoice(rowNumber, action, purchase){
   if(!bankImport || bankImport.saveFailed) return false;
   const row = bankImport.possibleDuplicates.find(r => r.row === rowNumber);
-  if(!row || (action !== "new" && action !== existingMatchAction(row))) return false;
+  if(!row) return false;
+  if(row.matched?.selectable && action!=="new"){
+    if(action!=="match" || !row.matched.candidates.some(c=>c.id===purchase)) return false;
+    if(bankImport.possibleDuplicates.some(r=>r!==row && r.matched?.id===purchase)) return false;
+  }else if(action !== "new" && action !== existingMatchAction(row)) return false;
   const choices = new Map(bankImport.matchChoices);
-  choices.set(paymentRowKey(row), { action, target:matchTargetKey(row) });
+  choices.set(paymentRowKey(row), { action, target:matchTargetKey(row), ...(purchase?{purchase}:{}) });
   rebuildReview(bankImport.parsed, bankImport.account, choices);
   return true;
 }
@@ -403,6 +445,7 @@ export function setIncludePossibleDuplicates(include){
   if(!bankImport || bankImport.saveFailed) return;
   const choices = new Map(bankImport.matchChoices);
   for(const row of bankImport.possibleDuplicates){
+    if(row.matched?.selectable) continue;
     if(!include && (row.matched?.kind === "split-review" || merchantConflict(row))) continue;
     choices.set(paymentRowKey(row), { action:include && row.direction === "debit" ? "new" : existingMatchAction(row), target:matchTargetKey(row) });
   }
@@ -1326,6 +1369,7 @@ function groupRowHtml(g, billMatches, receiptReview){
   const repaymentOptions = repaymentOptionsHtml(g, allRepayments.filter(choice => choice.amount >= groupAmount));
   var badge = g.source === "rule"
     ? '<span class="bank-import-badge is-rule" title="From a rule you taught this app on an earlier import">learned</span>'
+    : g.source === "history" ? '<span class="bank-import-badge">Last 3 reviewed purchases</span>'
     : g.source === "name" ? '<span class="bank-import-badge" title="Matched to a budget line by name — worth a glance">guessed</span>'
     : g.source === "known" ? '<span class="bank-import-badge" title="A well-known business, filed where that kind of spending usually goes — worth a glance">known shop</span>'
     : g.source === "word" && g.word ? '<span class="bank-import-badge" title="Its description says what kind of place it was, so filed where that usually goes — worth a glance">guessed from “' + escapeAttr(g.word) + '”</span>' : "";
@@ -1496,8 +1540,16 @@ function bankLoggedMatchesHtml(receiptReview){
     const choice = (value, label) => '<button type="button" class="btn btn-sm" data-bank-match-choice="' + value +
       '" aria-pressed="' + (action === value) + '">' + label + '</button>';
     const existing = match.candidates ? '<b>Several purchases could match</b>' +
-      match.candidates.map(candidate=>'<p class="ledger-note">' + escapeAttr(candidate.what || "Logged purchase") +
-        ' · ' + date(candidate.date) + ' · ' + fmtCurrency2.format(candidate.amount) + '</p>' + allocationHtml(candidate)).join("") :
+      match.candidates.map(candidate=>{
+        const label=escapeAttr(candidate.what || "Logged purchase")+' · '+date(candidate.date)+' · '+fmtCurrency2.format(candidate.amount);
+        if(!match.selectable) return '<p class="ledger-note">'+label+'</p>'+allocationHtml(candidate);
+        const entry=transactions.get(candidate.id);
+        const context=[entry?.account,lines.find(l=>l.id===entry?.linkedExpenseId)?.what || entry?.category,candidate.hasReceipt?"Receipt attached":""].filter(Boolean);
+        const taken=rows.some(r=>r!==row && r.matched?.id===candidate.id);
+        return '<button class="btn bank-candidate" type="button" data-bank-match-choice="match" data-purchase="'+escapeAttr(candidate.id)+
+          '" aria-pressed="'+(match.id===candidate.id)+'"'+(taken?' disabled':'')+'>'+label+'<small>'+escapeAttr(context.join(" · "))+
+          (taken?' · Already selected':'')+'</small></button>';
+      }).join("") :
       '<b>' + escapeAttr(name) + '</b><span>' + date(match.date) + ' · ' + fmtCurrency2.format(match.amount) + '</span>' +
       allocationHtml(match) + (match.splitGroup && target === "skip" ? '<p class="ledger-note">The totals differ. Check the split amounts before matching.</p>' : '');
     return '<article class="bank-match-card" data-bank-match-row="' + row.row + '"><div class="bank-match-pair">' +
@@ -1507,7 +1559,7 @@ function bankLoggedMatchesHtml(receiptReview){
       (receipts ? '<div class="bank-match-receipts">' + receipts + '</div>' : '') + '</div></div>' +
       (merchantConflict(row)?'<p class="ledger-note">Same amount, different names. Check the dates and shop before matching.</p>':'')+
       '<div class="bank-match-buttons" role="group" aria-labelledby="' + id + '">' +
-      choice(target, target === "match" ? (match.splitGroup ? "Match split purchase" : "Match existing purchase") : "Keep existing") + choice("new", "Import as new") +
+      (match.selectable?"":choice(target, target === "match" ? (match.splitGroup ? "Match split purchase" : "Match existing purchase") : "Keep existing")) + choice("new", "Import as new") +
       '</div>' + (action === "match" && row.direction === "debit" ? receiptSlotHtml(row, receiptReview) : "") + '</article>';
   }).join("");
   return '<section class="bank-logged-matches" aria-labelledby="bankLoggedMatches"><h4 id="bankLoggedMatches">Possible matches · ' + rows.length +
@@ -1933,6 +1985,7 @@ export function commitBankImport(inboxSource){
       "A logged purchase match changed. Review the statement before importing." };
   }
   if(bankImport.possibleDuplicates.some(row => bankMatchAction(row) === null)){
+    if(bankImport.possibleDuplicates.some(row=>row.matched?.selectable && !bankMatchAction(row))) return {saved:false,problem:"Choose a logged purchase or import as new."};
     const splitPending = bankImport.possibleDuplicates.some(row=>row.matched?.splitReview && bankMatchAction(row) === null);
     if(bankImport.possibleDuplicates.some(row=>merchantConflict(row) && bankMatchAction(row)===null)){
       return { saved:false, problem:"Review the different merchant names before importing." };
@@ -2102,7 +2155,7 @@ export function commitBankImport(inboxSource){
     const suggestion = g.rows[0].suggestion;
     const followsBudgetRule = suggestion.budgetRouting && suggestion.ruleId &&
       g.choice.linkedExpenseId === suggestion.linkedExpenseId && g.choice.category === suggestion.category;
-    if(!g.tripId && !g.choice.project && !followsBudgetRule) learnRule(state.importRules, g.label, g.choice, function(){ return genId("rule"); });
+    if(g.source!=="history" && !g.tripId && !g.choice.project && !followsBudgetRule) learnRule(state.importRules, g.label, g.choice, function(){ return genId("rule"); });
     if(state.importRules.length > before) learned++;
   });
   // v3.150.0: what was logged by hand, matched to its statement row, takes the bank's amount, date

@@ -275,7 +275,7 @@ export function parseBankCsv(rows, opts){
   function matchOf(e, amount){
     if(e.ambiguous){
       const candidates = e.ambiguous.map(entry=>matchOf(entry, amount));
-      return { kind:"split-review", splitReview:true, candidates, key:JSON.stringify(candidates.map(row=>row.key || row.id)) };
+      return { kind:e.selectable?"purchase-review":"split-review", splitReview:true, selectable:!!e.selectable, candidates, key:JSON.stringify(candidates.map(row=>row.key || row.id)) };
     }
     const m = { id:e.id, date:e.date, what:e.what, amount:e.cents / 100 };
     if(e.kind !== "tx") m.kind = e.kind;
@@ -303,9 +303,14 @@ export function parseBankCsv(rows, opts){
     return hit || null;
   }
   function takePossible(test){
-    if(!splitCandidates.some(entry=>!entry.used && test(entry))) return take(test);
+    if(!opts.reviewMatches && !splitCandidates.some(entry=>!entry.used && test(entry))) return take(test);
     const hits = pool.filter(entry=>!entry.used && test(entry));
-    if(hits.length > 1) return { ambiguous:hits };
+    if(!hits.length) return null;
+    if(hits.length > 1){
+      if(hits.some(h=>h.split)) return { ambiguous:hits };
+      if(hits.every(h=>h.kind==="tx" && h.id && h.spend && !h.transaction.refundOf))
+        return { ambiguous:hits, selectable:true };
+    }
     hits[0].used = true;
     return hits[0];
   }

@@ -262,3 +262,32 @@ test("irregular deposits count once in the month received without increasing reg
     assert.equal(r.extras.length,1);
   });
 });
+
+test("a late entry changes the reviewed figures until acknowledged",()=>{
+  withState(()=>{
+    markReviewed("2026-09",true,"2026-10-01");
+    state.transactions.push({id:"late",amount:37,date:"2026-09-30"});
+    const review=()=>monthReview("2026-09",{today:"2026-10-02"});
+    assert.deepEqual(review().changes.map(c=>c.value-c.before),[37]);
+    markReviewed("2026-09",true,"2026-10-02");
+    assert.deepEqual(review().changes,[]);
+  });
+});
+
+test("linked hours model one salary, family taxes and HELP without editing income",async t=>{
+  const {householdHours}=await import("../src/calc/decisionlab.js");
+  const previous=state;
+  t.after(()=>setState(previous));
+  setState(migrateState(demoHousehold("2026-12-11")));
+  state.tax.familyThresholds=true;
+  state.tax.settings.Alex={...state.tax.settings.Alex,helpBalance:50000};
+  const line=state.income.find(i=>i.id==="demo-pay-alex");
+  const original=structuredClone(state.income);
+  const result=householdHours(line,20,[]);
+  assert.ok(result.before.help>result.after.help);
+  assert.ok(result.before.tax>result.after.tax);
+  assert.ok(result.monthly>0 && result.monthly<1960);
+  assert.ok(result.netSuperLoss>0);
+  assert.deepEqual(state.income,original);
+  assert.equal(householdHours(null,20,[]),null);
+});

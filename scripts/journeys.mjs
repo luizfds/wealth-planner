@@ -10984,6 +10984,24 @@ const JOURNEYS = {
       await sheet.locator("[data-qlog-close]").click();
     }
   },
+  async linkedHours(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"plan","data-plan-sub","goals");
+    await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    const lab=page.locator("[data-lab]");
+    await lab.locator("summary").click();
+    await lab.locator("[name=payId]").selectOption("demo-pay-alex");
+    await lab.locator("[name=cut]").fill("20");
+    await lab.locator("button").click();
+    await page.getByText("Household tax estimate · Alex",{exact:true}).click({timeout:4500});
+    await page.locator("[data-save-simulation] button").click({timeout:4500});
+    const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
+    await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
+    await page.getByText("Update comparison",{exact:true}).waitFor({timeout:5000});
+    check(await lab.locator("[name=payId]").inputValue()==="demo-pay-alex","Pay source changed on reopen");
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Linked hours overflowed");
+  },
   async workHoursReview(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:740});

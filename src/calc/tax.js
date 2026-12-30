@@ -813,7 +813,7 @@ export function phiRebateAdjustment(opts){
 function personSurchargeIncome(person, opts){
   // A named year: that year's actual taxable income (from its record), computed without the
   // household-level pieces so it can't recurse back here.
-  if(opts && opts.fy != null && !opts._inner){
+  if(opts && (opts.fy != null || opts.householdPreview) && !opts._inner){
     var r = computePersonTax(person, Object.assign({}, opts, { _inner: true }));
     return Math.max(0, r.surchargeIncome);
   }
@@ -1421,7 +1421,8 @@ export function computePersonTax(person, opts){
   // evenly between the people filing (the ATO splits it by each person's share of the premiums,
   // which the app doesn't keep); without them each person's own figure, on their own income.
   var phi = opts && opts._inner ? null : phiRebateAdjustment({
-    person: person, ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor
+    person: person, ...(yearMode ? { fy } : { scenario:opts?.scenario }), withoutRentalFor:opts?.withoutRentalFor,
+    ...(opts?.householdPreview ? {householdPreview:true,payPreview:opts.payPreview,deductibleItems}: {})
   });
   var phiShare = phi ? Math.round(phi.adjustment / Math.max(1, phi.family ? people.length : 1) * 100) / 100 : 0;
   var totalTax = incomeTax - litoApplied - excessSuperOffset + medicare + medicareSurcharge - dividends.credit - funds.credit - fito + phiShare;

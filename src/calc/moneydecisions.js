@@ -111,7 +111,8 @@ export function savedMoneyDecisions(value){
     if(row.mode==="simulation"){
       if(!draft || !["all","plan","ordered"].includes(draft.scope) || !["Now","Half now","In 3 months","Reduced hours"].includes(row.choice) ||
         ![draft.cost,draft.salary,draft.cut,draft.rate].every(n=>Number.isFinite(n) && n>=0) || draft.cut>100 || draft.rate>100) return false;
-      if(row.choice==="Reduced hours" ? draft.cost!==0 || !draft.salary || !draft.cut : !draft.cost) return false;
+      if(draft.payId!=null && (typeof draft.payId!=="string" || !draft.payId || !draft.cut)) return false;
+      if(row.choice==="Reduced hours" ? draft.cost!==0 || (!draft.salary && !draft.payId) || !draft.cut : !draft.cost) return false;
       seen.add(row.id);
       return true;
     }

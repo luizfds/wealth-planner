@@ -132,6 +132,15 @@ export function openDecisionLab(amount,saved){
   form.elements.cost.value=String(amount);
   if(saved){
     form.dataset.saved=saved.id;
+    if(saved.draft.payId){
+      form.elements.payId.value=saved.draft.payId;
+      form.querySelector("details").open=true;
+      if(!form.elements.payId.value){
+        document.querySelector("[data-impact]").textContent="Saved income unavailable. Choose an active income and enter the reduction again.";
+        return;
+      }
+      form.elements.salary.closest("label").hidden=true;
+    }
     for(const key of ["cost","salary","scope","rate","cut"]) form.elements[key].value=saved.draft[key];
   }
   form.requestSubmit();
@@ -255,7 +264,7 @@ export function renderMoneyDecisions(){
       '<h2 class="section-title" id="moneyDecisionHeading" tabindex="-1">Money decisions</h2>' +
       (editor ? '<button class="link-btn" type="button" data-close-money-decision>Close comparison</button>' :
         '<button class="btn btn-sm" type="button" data-start-money-decision>Compare options</button>') + '</div>' +
-      (!editor ? labHtml + '<details class="work-fold"><summary>Explore a financial question</summary>'+
+      (!editor ? labHtml(today) + '<details class="work-fold"><summary>Explore a financial question</summary>'+
         [["dashboard/overview","purchaseCheck","Can we afford a purchase?"],["plan/goals","detailedCashComparison","Where should spare cash go?"],
          ["properties","refinanceCheck","Should we refinance?"],["plan/goals","canBuyBody","Can we buy another property?"],
          ["plan/projections","projInvestRate","How would our wealth grow?"],["plan/retirement","retirementBody","Can we retire earlier?"],

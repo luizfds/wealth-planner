@@ -63,7 +63,7 @@ export function normaliseLayout(l){
   if(l.hidden && l.hidden.bills && l.hidden.todo) hidden.needs = true;
   var ids = INSIGHT_PANELS.map(function(p){ return p.id; });
   var pinned = (Array.isArray(l.pinned) ? l.pinned : []).filter(function(id, i, a){ return ids.indexOf(id) !== -1 && a.indexOf(id) === i; });
-  return { order: order, hidden: hidden, pinned: pinned };
+  return { order: order, hidden: hidden, pinned: pinned,...(l.paydayOpen?{paydayOpen:true}:{}),...([3,6].includes(l.outlookMonths)?{outlookMonths:l.outlookMonths}:{}) };
 }
 // Up or down one place among the cards of its own group.
 export function moveCard(l, key, dir){

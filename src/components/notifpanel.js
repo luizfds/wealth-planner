@@ -73,6 +73,7 @@ function renderNotifPanelContent(){
   var scope = panelView ? '<p class="notif-scope">About this page <button type="button" class="link-btn" data-notif-all>Show everything</button></p>' : '';
   root.innerHTML = '<div class="notif-panel" id="notifPanel" role="dialog" aria-modal="true" aria-label="What needs attention">' +
     '<div class="notif-panel-head"><h2>What needs attention</h2><button type="button" class="notif-mark-all-btn" id="notifMarkAllBtn"' + (hasUnread ? "" : " disabled") + '>Mark all read</button></div>' + scope +
+    '<button class="link-btn work-link" type="button" data-review-all>Open action inbox</button>'+
     (panelView && !all.todo.length ? "" : groupHtml("To do", all.todo, "All done — nothing needs you right now.")) +
     (all.know.length ? groupHtml("Worth knowing", all.know, "") : "") +
   '</div>';
@@ -137,6 +138,7 @@ export function wireNotifications(followItem){
     if(notifPanelOpen) positionNotifPanel(document.querySelector('.notif-bell-btn[aria-expanded="true"]'));
   });
   document.getElementById("notifPanelRoot").addEventListener("click", function(e){
+    if(e.target.closest("[data-review-all]")){ closeNotifPanel(); return; }
     if(e.target.closest("[data-notif-all]")){ panelView = null; renderNotifPanelContent(); return; }
     if(e.target.closest("#notifMarkAllBtn")){
       markAllNotificationsRead(panelView ? viewItems(panelView).todo : getNotifications());

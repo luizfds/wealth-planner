@@ -2,7 +2,7 @@
 import "./_env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareProjectPaymentDates, liquidityForecast, projectPaymentOptions } from "../src/calc/liquidity.js";
+import { eventPaymentSchedule, compareProjectPaymentDates, liquidityForecast, projectPaymentOptions } from "../src/calc/liquidity.js";
 import { calcRepaymentMonthly } from "../src/calc/property.js";
 
 const months = (net, n) => Array.from({ length: n || 12 }, (_, i) => ({ year: 2026 + Math.floor((10 + i) / 12), month: (10 + i) % 12 + 1, net: net, items: [] }));
@@ -157,4 +157,19 @@ test("a one-off payment can be compared even if the event budget is unset or alr
   assert.equal(compareProjectPaymentDates(inputs, "home", null, dates, {amount:0}), null);
   assert.equal(compareProjectPaymentDates(inputs, "home", null, dates, {amount:-1}), null);
   assert.equal(compareProjectPaymentDates({...inputs, projects:[{...bare,archived:true}]}, "home", null, dates, {amount:900}), null);
+});
+
+test("wishlist stays optional, committed deposits reduce only their outstanding amount",()=>{
+  const event={id:"e",name:"Home",budget:1000,items:[
+    {id:"chair",budget:250,stage:"wishlist",paymentDate:"2026-12-01"},
+    {id:"desk",budget:500,stage:"committed",paymentDate:"2026-12-05"},
+    {id:"lamp",budget:50}
+  ]};
+  const transactions=[{project:"e",eventItemId:"desk",amount:100,date:"2026-11-02"}];
+  const schedule=()=>eventPaymentSchedule({transactions},event,"2026-11-04");
+  assert.deepEqual(schedule().dated.map(row=>row.amount),[-400]);
+  assert.equal(schedule().rest,250);
+  event.itemsOnly=true;
+  assert.equal(schedule().rest,50);
+  assert.ok(!projectPaymentOptions(event,transactions).some(row=>row.id==="chair"));
 });

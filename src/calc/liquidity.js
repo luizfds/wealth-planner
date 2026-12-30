@@ -26,17 +26,29 @@ function itemMonth(item){
   return at && at.month >= 1 && at.month <= 12 ? at : null;
 }
 
+function unscheduledAmount(project,linked,spent,scheduled){
+  if(!project.itemsOnly && !(project.items || []).some(item=>item.stage)){
+    return r2(Math.max(0,projectRemaining(project,linked)-scheduled));
+  }
+  const outstanding=(project.items || []).reduce((sum,item)=>sum+
+    (["wishlist","cancelled"].includes(item.stage)?0:paymentRemaining(item,spent)),0);
+  const wishlist=(project.items || []).reduce((sum,item)=>sum+
+    (["wishlist","cancelled"].includes(item.stage)?paymentRemaining(item,spent):0),0);
+  const amount=project.itemsOnly ? outstanding : Math.max(outstanding,projectRemaining(project,linked)-wishlist);
+  return r2(Math.max(0,amount-scheduled));
+}
+
 export function projectPaymentOptions(project, transactions){
   const linked = transactions.filter(tx => tx.project === project.id);
   const spent = itemSpending(project, linked);
   let scheduled = 0;
   const choices = (project.items || []).flatMap(item => {
     const amount = paymentRemaining(item, spent);
-    if(!(amount > 0)) return [];
+    if(["wishlist","cancelled"].includes(item.stage) || !(amount > 0)) return [];
     if(itemMonth(item)) scheduled += amount;
     return [{ id:item.id, name:item.name, amount }];
   });
-  const rest = r2(Math.max(0, projectRemaining(project, linked) - scheduled));
+  const rest = unscheduledAmount(project,linked,spent,scheduled);
   if(rest) choices.push({ id:"", name:"Remaining event budget", amount:rest });
   return choices;
 }
@@ -84,7 +96,7 @@ export function eventPaymentSchedule(st, project, today){
   for(const item of project.archived ? [] : project.items || []){
     const date = paymentDate(item.paymentDate);
     const amount = paymentRemaining(item, spent);
-    if(!date || !amount) continue;
+    if(!date || !amount || ["wishlist","cancelled"].includes(item.stage)) continue;
     scheduled += amount;
     dated.push({ date, amount: -amount, accountId: item.paymentAccountId,
       what: project.name + " · " + item.name, eventId: project.id, itemId: item.id, kind: "event" });
@@ -98,7 +110,7 @@ export function eventPaymentSchedule(st, project, today){
     dated.push({ date: tx.date, amount: -amount, accountId: account?.id, transactionId: tx.id,
       what: project.name + " · " + item.name + " (recorded)", eventId: project.id, kind: "event" });
   }
-  return { dated, rest: project.archived ? 0 : r2(Math.max(0, projectRemaining(project, linked) - scheduled)) };
+  return { dated, rest: project.archived ? 0 : unscheduledAmount(project,linked,spent,scheduled) };
 }
 
 // Buying and both forecasts use the logged costs that have been paid through
@@ -141,9 +153,9 @@ function projectCashEntries(st, project, today, start, missing){
   const fallback = ym(project.month);
   if(rest && fallback && fallback.month >= 1 && fallback.month <= 12){
     const index = idx(start, fallback);
-    if(index >= 0 || dated.length) entries.push({ index: Math.max(0, index), eventId: project.id,
+    if(index >= 0 || dated.length || project.itemsOnly || project.items?.some(item=>item.stage==="committed")) entries.push({ index: Math.max(0, index), eventId: project.id,
       what: project.name + (dated.length ? " · remaining budget" : ""), amount: -rest });
-  }else if(rest && (project.items || []).some(item => item.paymentDate)){
+  }else if(rest && (project.itemsOnly || (project.items || []).some(item => item.paymentDate || item.stage==="committed"))){
     missing.push(project.name + " has remaining spending with no forecast month.");
   }
   return entries;
@@ -248,4 +260,18 @@ export function liquidityForecast(o){
     shortfall: known && lowest.balance < 0 ? r2(-lowest.balance) : 0,
     startCash: known ? r2(num(o.startCash)) : null, assumptions: assumptions, missing: missing
   };
+}
+
+// The forecast low already reflects scheduled payments. Compare it with the
+// cash held back today instead of taking the same bills off the low twice.
+export function allocationRoom(f, goals){
+  const payments=(f.months || []).flatMap(m=>m.payments || []);
+  const events=r2(payments.reduce((sum,p)=>sum+(p.eventId ? Math.max(0,-p.amount) : 0),0));
+  const unknown=!!(goals.unresolved || f.missing?.length || f.events?.some(e=>e.toConfirm || e.unclassified) ||
+    !Number.isFinite(f.available) || !Number.isFinite(f.lowest?.balance) || !Number.isFinite(f.reserveTarget));
+  // Only user-designated reservations overlap. Protect any excess independently.
+  const overlap=unknown?0:r2(Math.min(goals.emergency||0,f.reserveTarget)+
+    Math.min(goals.settlement||0,(f.events||[]).reduce((s,e)=>s+Math.max(0,e.cashToBring||0),0)));
+  const minimum=unknown ? null : r2(Math.min(f.lowest.balance,f.available-events)-goals.total+overlap);
+  return { events, minimum, ...(overlap?{overlap}:{}), room:unknown ? null : r2(minimum-f.reserveTarget) };
 }

@@ -348,11 +348,12 @@ function groupTotalHtml(g, allGroups){
   var hours = g.key === "__household" ? everyonesHours(allGroups || computeIncomeGroups()) : hoursPerWeekOf(g.key);
   var suffix = showAsOption(incomeShowAs()).suffix;
   var reg = g.key === "__household" ? null : regularTakeHome(g.key);
-  var lead = reg == null ? g.monthly : reg;
+  const deposit=g.key==="__household"?null:receiptTargets().find(t=>t.key==="net:"+g.key);
+  var lead = deposit?.monthly>0 ? deposit.monthly : reg == null ? g.monthly : reg;
   var v = shownAmount(lead, hours);
   if(v == null) return '<span role="img" aria-label="Hourly income unavailable" aria-describedby="incomeHourlyHelp">—</span>';
-  var all = reg != null && Math.abs(g.monthly - reg) >= 1 ? shownAmount(g.monthly, hours) : null;
-  return v + '<span>' + suffix + '</span>' + (all ? '<small class="m-card-total-all">' + all + suffix + ' all in</small>' : '');
+  var all = reg != null && Math.abs(g.monthly - lead) >= 1 ? shownAmount(g.monthly, hours) : null;
+  return v + '<span>' + suffix + '</span>' + (deposit?.monthly>0?'<small class="m-card-total-all">Expected deposit</small>':"") + (all ? '<small class="m-card-total-all">' + all + suffix + ' all in</small>' : '');
 }
 function rowAmountText(item, monthly){
   var v = shownAmount(monthly, hoursPerWeekOf(incomeGroupKey(item)), fmtCurrency2);
@@ -596,6 +597,8 @@ export function modernIncomeRowHtml(item, idx, colorIdx){
       field("f-amount", "Amount", {type:"number",value:item.amount,attrs:{step:"0.01"},
         help:isGrossRef ? "A negative amount adjusts this person’s combined gross pay. Tax and super are recalculated; no payment is recorded." : "A negative amount reduces planned take-home income. It does not record a payment."}) +
       field("f-freq", "Frequency", {type:"select",value:item.freq,options:options(FREQS)}) +
+      field("f-variable","Deposit matching",{type:"select",value:item.variable?"variable":"fixed",
+        options:[{value:"fixed",label:"Regular pay"},{value:"variable",label:"Variable · check at month end"}]})+
       field("f-superincluded", "Super treatment", {
         type:"select",value:item.superMode || "On top",options:options(SUPER_MODES),
         help:"Whether employer super is included in Amount, added on top, or not applicable."

@@ -542,3 +542,59 @@ export function unloggedCardRepayments(accounts, transactions, transfers, today,
   });
   return out;
 }
+
+// Compare one monthly charge with two stable earlier bills. Do not treat
+// split payments, credits or variable shopping totals as a tariff change.
+export function monthlyPriceChanges(lines,transactions,today){
+  const months=new Map();
+  for(const tx of transactions){
+    if(!tx.linkedExpenseId || !tx.date || tx.date>today || tx.splitGroup) continue;
+    const key=tx.linkedExpenseId;
+    if(!months.has(key)) months.set(key,[]);
+    months.get(key).push(tx);
+  }
+  const index=date=>Number(date.slice(0,4))*12+Number(date.slice(5,7));
+  return lines.flatMap(line=>{
+    if(!line.id || line.freq!=="Monthly" || line.computed || line.irregular || line.endDate && line.endDate<today) return [];
+    const rows=months.get(line.id) || [];
+    if(rows.length<3 || lineKind(line,rows)!=="bill") return [];
+    rows.sort((a,b)=>b.date.localeCompare(a.date));
+    const [a,b,c,d]=rows;
+    if(index(today)-index(a.date)>1 || index(a.date)-index(b.date)!==1 ||
+      index(b.date)-index(c.date)!==1 || (d && index(d.date)===index(c.date))) return [];
+    const previous=Number(b.amount), latest=Number(a.amount);
+    if(!(previous>0 && previous===Number(c.amount) && latest-previous>=Math.max(2,previous*.03))) return [];
+    return [{line,previous,latest,date:a.date,annual:Math.round((latest-previous)*1200)/100}];
+  }).sort((a,b)=>b.annual-a.annual);
+}
+
+// A posting date is evidence, not permission to change a contractual due date.
+// Limit the explanation to common fixed holidays and weekends. Never infer a
+// payment from a holiday alone, or re-use one payment for two occurrences.
+export function postingEvidence(days,transactions,asOf){
+  const groups=new Map();
+  for(const b of Object.values(days).flat()){
+    if(b.computed || b.dismissed || b.agent || !b.paid || b.paymentId || b.date>asOf) continue;
+    if(!groups.has(b.id)) groups.set(b.id,[]);
+    groups.get(b.id).push(b);
+  }
+  const matches=new Map();
+  for(const tx of transactions){
+    if(!tx.date || tx.date>asOf || !(tx.amount>0) || tx.billOccurrence || tx.splitGroup) continue;
+    const bills=groups.get(tx.linkedExpenseId);
+    if(!bills) continue;
+    const nearby=bills.filter(b=>Math.abs(daysBetween(tx.date,b.date))<=PAID_WINDOW_DAYS);
+    if(nearby.length!==1) continue;
+    const bill=nearby[0];
+    if(!matches.has(bill)) matches.set(bill,[]);
+    matches.get(bill).push(tx);
+  }
+  return [...matches].flatMap(([bill,rows])=>{
+    if(rows.length!==1) return [];
+    const tx=rows[0];
+    const delta=Math.round((tx.amount-bill.amount)*100)/100;
+    const shifted=tx.date!==bill.date && ([0,6].includes(parseCalendarDate(bill.date).getDay()) ||
+      ["01-01","01-26","04-25","12-25","12-26"].includes(bill.date.slice(5)));
+    return delta || shifted?[{name:bill.what,due:bill.date,date:tx.date,amount:Number(tx.amount),delta,shifted,id:tx.id}]:[];
+  });
+}

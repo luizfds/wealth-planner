@@ -2,7 +2,7 @@ import { openTransactionReviewInbox, followNotificationItem as openReviewTask } 
 import { openBalances } from "./balancesheet.js";
 import { openSpendingHabit } from "./spendinghabits.js";
 import { openFigureDetails } from "./figuredetails.js";
-import { billPayingAccounts, receivingAccounts, todayCashModel } from "./todayverdict.js";
+import { billPayingAccounts, receivingAccounts, focusAccountForecast, todayCashModel } from "./todayverdict.js";
 import { accountFor } from "../calc/accountlinks.js";
 import { accountTypeLabel, setRowAccount } from "../calc/accounts.js";
 import { allBudgetLines } from "./expenses-lines.js";
@@ -27,7 +27,7 @@ import { fmtDate, localDateStr, parseAmountInput } from "../lib/format.js";
 import { selectDialog, textDialog } from "../lib/dialogs.js";
 import { loadHomeLayout, saveHomeLayout, moveCard, applyHomeLayout, homeArrangeHtml } from "../lib/homelayout.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { state, commit, setState } from "../state.js";
+import { state, saveBatch, commit, setState } from "../state.js";
 import { archiveScenario, restoreScenario, deleteArchived, archiveBlocker, restoredName } from "../calc/scenarioarchive.js";
 import { renderBenchmarks, setBenchmarkField, applyBenchmarkPaste, addGoal, setGoalField, removeGoal, setPropertyMarketField } from "./benchmarks.js";
 import { openReceivedSheetFor } from "./cashflowwiring.js";
@@ -153,7 +153,14 @@ export function wireCards(){
   });
 }
 
-export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every control in the four parts.
+export function wireMonthReview(){
+  document.addEventListener("change",e=>{
+    if(!e.target.matches("[data-action-filter]")) return;
+    const key=e.target.value;
+    for(const section of e.target.closest(".bh-review-body").querySelectorAll("[data-review-section]")){
+      section.hidden=!!key && section.dataset.reviewSection!==key;
+    }
+  });  // Dashboard → Review (v3.54.0): every control in the four parts.
   document.addEventListener("click",e=>{
     if(e.target.closest("[data-review-all]")) openTransactionReviewInbox(true);
     if(e.target.closest("[data-review-balances]")) openBalances();
@@ -165,6 +172,28 @@ export function wireMonthReview(){  // Dashboard → Review (v3.54.0): every con
   });
   monthReviewBody = document.getElementById("monthReviewBody");
   monthReviewBody.addEventListener("click", function(e){
+    const difference=e.target.closest("[data-income-diff]");
+    if(difference){
+      const ym=reviewMonthShown();
+      saveBatch(["monthReviews"],"Income review updated",st=>{
+        st.monthReviews ||= {};
+        const record=st.monthReviews[ym] ||= {};
+        const accepted=new Set(record.acceptedIncome || []);
+        const key=difference.dataset.incomeDiff;
+        record.incomeReasons ||= {};
+        if(accepted.has(key)){
+          accepted.delete(key);
+          delete record.incomeReasons[key];
+        }else{
+          accepted.add(key);
+          const reason=difference.closest(".income-variance")?.querySelector("[data-income-reason]")?.value;
+          if(reason) record.incomeReasons[key]=reason;
+        }
+        record.acceptedIncome=[...accepted];
+      });
+      renderMonthReview();
+      return;
+    }
     var step = e.target.closest("[data-mr-step]");
     if(step && !step.disabled){ stepReviewMonth(Number(step.getAttribute("data-mr-step"))); renderMonthReview(); return; }
     if(e.target.closest("[data-mr-intro-ok]")){ dismissReviewIntro(); renderMonthReview(); return; }
@@ -327,7 +356,7 @@ function savePaydaySetup(record, field, value, touched, message){
     else record[field] = previous;
   } });
   if(saved){
-    document.querySelector("#homeDaily .today-verdict button")?.focus({ preventScroll:true });
+    focusAccountForecast();
     showToast(message);
   }
 }
@@ -406,7 +435,7 @@ async function confirmBillPayer(line, today){
     }
   } });
   if(saved){
-    document.querySelector("#homeDaily .today-verdict button")?.focus({ preventScroll:true });
+    focusAccountForecast();
     showToast("Paying account saved. Cash forecast updated.");
   }
 }
@@ -420,6 +449,16 @@ async function openAccountForecast(id){
 }
 
 export function wireHomeSummary(){
+  document.getElementById("homeDaily").addEventListener("change",e=>{
+    if(!e.target.matches("[data-home-horizon],[data-home-payday]")) return;
+    const layout=loadHomeLayout();
+    if(e.target.matches("[data-home-horizon]")) layout.outlookMonths=Number(e.target.value);
+    else layout.paydayOpen=e.target.checked;
+    saveHomeLayout(layout);
+    renderHomeSummary();
+    const control=document.querySelector(e.target.matches("[data-home-horizon]")?"[data-home-horizon]":"[data-home-payday]");
+    if(control){ control.closest("details").open=true; control.focus(); }
+  });
   wirePlanningSuggestions();
   wireCashShortfall(renderHomeSummary);
   document.getElementById("homePlanningDetails").addEventListener("toggle", function(e){

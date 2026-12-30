@@ -97,7 +97,7 @@ export function filterBarHtml(entries, lines, options){
     listActionsHtml('Transaction tools', '<button type="button" class="btn btn-sm btn-ghost" data-cf-select aria-pressed="' + txSelect.on + '">' + (txSelect.on ? 'Done selecting' : 'Select transactions') + '</button><button type="button" class="btn btn-sm btn-ghost" data-cf-transfer>+ Transfer</button><button type="button" class="btn btn-sm btn-ghost" data-cf-import>Import a statement</button>' + txViewToggleHtml());
   return '<div class="cf-filters">' +
     listToolbarHtml(opts.dateLabel || 'Transactions', opts.total || fmtCurrency0.format(0), controls, 'totalTransactionsAmount', { totalLabel: 'Spending' }) +
-    '<div id="cfSearchRow" class="record-search-row"' + (txFilterPanel.search || txFilters.text ? '' : ' hidden') + '><input type="search" class="field-control cf-search-input" data-cf-filter="text" value="' + escapeAttr(txFilters.text) + '" placeholder="Search name or account" aria-label="Search transactions"></div>' +
+    '<div id="cfSearchRow" class="record-search-row"' + (txFilterPanel.search || txFilters.text ? '' : ' hidden') + '><input type="search" class="field-control cf-search-input" data-cf-filter="text" value="' + escapeAttr(txFilters.text) + '" placeholder="Merchant, amount, date or account" aria-label="Search transactions"></div>' +
     (txFilterPanel.open ? '<div class="record-filter-panel" id="cfFilterRow">' +
       '<div class="record-filter-heading"><b>Filters</b><button type="button" class="btn btn-sm" data-cf-panel>Done</button></div>' +
       '<div class="record-filter-choices">' + (opts.scopeHtml || '') + '</div>' +
@@ -239,6 +239,8 @@ export function splitEditorHtml(t, idx, lineOptionsFor){
         '<input class="field-control" type="number" step="0.01" data-cf-split-amt="' + i + '" value="' + (p.amount !== "" && p.amount != null ? p.amount : "") + '" aria-label="Part ' + (i + 1) + ' amount">' +
         (parts.length > 2 ? '<button type="button" class="btn btn-danger btn-sm" data-cf-split-del="' + i + '" aria-label="Remove part ' + (i + 1) + '">✕</button>' : '<span></span>') + '</div>';
     }).join("") +
+    '<div class="planning-actions"><button type="button" class="btn btn-sm" data-split-even>Split equally</button>'+
+      (parts.length===2?'<label>First part (%)<input class="field-control" type="number" min=".01" max="99.99" step=".01" data-first-percent value="50"></label><button type="button" class="btn btn-sm" data-split-percent>Apply percentage</button>':"")+'</div>'+
     '<div class="cf-split-foot"><button type="button" class="btn btn-sm btn-ghost" data-cf-split-add>+ Part</button>' +
       '<span class="cf-split-left' + (Math.abs(left) >= 0.01 ? " warn" : "") + '">' + (Math.abs(left) < 0.01 ? "All placed" : fmtCurrency2.format(Math.abs(left)) + (left > 0 ? " left to place" : " too much")) + '</span>' +
       '<button type="button" class="btn btn-sm btn-primary" data-cf-split-save' + (Math.abs(left) >= 0.01 ? " disabled" : "") + '>Save split</button>' +

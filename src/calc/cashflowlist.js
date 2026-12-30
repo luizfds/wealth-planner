@@ -67,7 +67,9 @@ const searchText = value=>String(value || "").toLowerCase().normalize("NFD").rep
 const searchWords = value=>value.replace(/[^\p{L}\p{N}]+/gu," ").trim();
 export function matchesCashflowText(entry, text){
   const query = searchText(text).trim(), words = searchWords(query);
-  return !query || [entry.label,entry.account,entry.purchaseName].some(value=>{
+  const fields=[entry.label,entry.account,entry.purchaseName,entry.date,String(entry.amount ?? "")].map(searchText);
+  const terms=query.split(/\s+/);
+  return !query || terms.every(term=>fields.some(field=>field.includes(term))) || [entry.label,entry.account,entry.purchaseName].some(value=>{
     const normalized = searchText(value);
     return normalized.includes(query) || (words && searchWords(normalized).includes(words));
   });
@@ -266,4 +268,16 @@ export function bulkDeleteTransactions(indices){
   var removed = indices.filter(i => state.transactions[i] && !sharedEventForTransaction(state, state.transactions[i]))
     .sort(function(a, b){ return b - a; }).map(function(i){ return { index: i, t: state.transactions.splice(i, 1)[0] }; });
   return removed.reverse();
+}
+
+// Assign whole cents and put any residual cent(s) in the first parts.
+export function purchaseShares(total,count,percent=null){
+  const cents=Math.round(total*100);
+  if(!Number.isSafeInteger(cents) || !Number.isInteger(count) || count<2 || cents<count) return null;
+  if(percent!=null){
+    if(count!==2 || !Number.isFinite(percent)) return null;
+    const first=Math.round(cents*percent/100);
+    return first>0 && first<cents ? [first/100,(cents-first)/100] : null;
+  }
+  return Array.from({length:count},(_,i)=>(Math.floor(cents/count)+(i<cents%count?1:0))/100);
 }

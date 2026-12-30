@@ -63,6 +63,7 @@ export function goalProgress(g, today){
   var out = { id: g.id, name: g.name || "Savings goal", target: r2(Number(g.target) || 0), by: g.by || "", planned: r2(Number(g.plannedMonthly) || 0),
     planYear: g.planYear, yearEnd: year ? year.end : null, from: null, fromYearStart: false, start: null, actual: s.current, expected: null, gap: null,
     tolerance: null, monthsIn: 0, pace: null, forecast: null, planAtYearEnd: null, adjust: null, status: "no-data", problem: "", stale: staleAccounts(g, today) };
+  if(s.allocationIssues.length){ out.problem = "Review the amounts reserved for shared goals in " + s.allocationIssues.join(", ") + "."; return out; }
   if(s.missing.length){ out.problem = "No balance for " + s.missing.join(", ") + "."; return out; }
   // Where it started: as saved, or the plan year's start from history.
   var from = g.planFrom, start = g.planStart != null ? Number(g.planStart) : null;

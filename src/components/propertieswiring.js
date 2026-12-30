@@ -9,7 +9,7 @@ import { renderNotifBadge } from "./notifpanel.js";
 import { logAgentStatement, removeAgentStatement, statementTotals } from "../calc/agentstatement.js";
 import { recalcComputedItems } from "../calc/engine.js";
 import { agentStatementFromLines } from "../calc/pdfstatement.js";
-import { financialYearOf, fyLabel, recordRateChange, sortedRateHistory, loanRateOn } from "../calc/property.js";
+import { propertyGearingAnnual, loanPaidOut, refinanceEstimate, loanBalance, financialYearOf, fyLabel, recordRateChange, sortedRateHistory, loanRateOn } from "../calc/property.js";
 import { recordRentReview } from "../calc/propertylife.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, fmtDate } from "../lib/format.js";
 import { pdfLines } from "../lib/pdftext.js";
@@ -282,6 +282,32 @@ function wirePurchaseBills(){
 }
 
 export function wireProperties(){
+  const overview=document.getElementById("propertyOverview");
+  overview?.addEventListener("click",e=>{
+    const jump=e.target.closest("[data-property-jump]");
+    if(jump) document.getElementById("property-card-"+jump.dataset.propertyJump)?.scrollIntoView({block:"start"});
+  });
+  overview?.addEventListener("input",e=>{ if(e.target.form) e.target.form.querySelector("output").textContent=""; });
+  overview?.addEventListener("submit",e=>{
+    e.preventDefault();
+    const form=e.target;
+    if(form.matches("[data-hold]")){
+      const p=state.properties.find(row=>row.id===form.dataset.hold);
+      if(!p) return;
+      const v=Object.fromEntries(new FormData(form));
+      const debt=(p.loans||[]).filter(l=>!l.endedOn && !loanPaidOut(l)).reduce((n,l)=>n+loanBalance(l),0);
+      const insurance=v.renewal-v.premium;
+      const flow=propertyGearingAnnual(p)-insurance-v.maintenance+52*v.rent;
+      form.querySelector("output").textContent="Insurance change "+fmtCurrency2.format(insurance)+"/yr · reserve "+fmtCurrency2.format(v.maintenance/12)+
+        "/mo · hold cash flow "+fmtCurrency2.format(flow/12)+"/mo · sell now "+(p.value?fmtCurrency2.format(p.value-debt-v.selling):"enter a property value")+" before tax.";
+      return;
+    }
+    const loan=state.properties.flatMap(p=>p.loans || []).find(l=>l.id===form.elements.loan.value);
+    if(!loan) return;
+    const result=refinanceEstimate(loanBalance(loan),Number(loan.offsetBalance)||0,loanRateOn(loan,localDateStr()),form.elements.rate.valueAsNumber,form.elements.fees.valueAsNumber);
+    form.querySelector("output").textContent=!result?"Check the loan balance.":result.months==null?"No interest saving at this rate.":
+      fmtCurrency2.format(result.annual)+" estimated interest saved a year · "+result.months+" months to recover costs.";
+  });
   wirePurchaseBills();
   // November 2026: a property's Money → its transactions, under Transactions' Property chip.
   document.addEventListener("click", function(e){

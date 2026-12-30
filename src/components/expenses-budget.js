@@ -1,4 +1,5 @@
 // ---------------- The Budget page itself: the grouped list, the plan, the group-by toggle, and a line's scenario overrides. Split out of components/expenses.js (item 272). ----------------
+import { shiftMonth } from "../lib/calendar.js";
 import { keepUi } from "../lib/keepui.js";
 import { periodsOf, resolveSharedAmount } from "../calc/ledger.js";
 import { scenarioTotals, currentScenario, savingsBreakdown } from "../calc/engine.js";
@@ -114,6 +115,39 @@ export function renderSharedGroups(){
   var barHtml = '<div class="bl-bar"><div class="bl-chips" role="group" aria-label="Show lines">' + chip("look", "Needs a look", counts.look) + chip("spent", "Spent this month", counts.spent) + chip("all", "All", counts.all) + '</div>' +
     // The follow-up review: Adjust the plan is its own fold under the lines — no second way in from here.
     '<div class="seg-control bl-sort" role="group" aria-label="Order">' + seg("big", "Biggest") + seg("az", "A–Z") + '</div></div>';
+  const month=localDateStr().slice(0,7);
+  const totals=new Map();
+  for(const tx of state.transactions){
+    if(!tx.linkedExpenseId || tx.project || !tx.date) continue;
+    const key=tx.linkedExpenseId+"|"+tx.date.slice(0,7);
+    totals.set(key,(totals.get(key)||0)+Number(tx.amount));
+  }
+  const health=groups.filter(g=>!g.inactive).flatMap(g=>g.members).flatMap(({item})=>{
+    if(!item.id || item.freq!=="Monthly" || item.computed || item.irregular) return [];
+    const plan=monthlyOf(item);
+    const values=Array.from({length:6},(_,i)=>totals.get(item.id+"|"+shiftMonth(month,-i-1)) || 0);
+    const count=values.filter(n=>n>plan+2).length;
+    if(!(plan>0) || !count) return [];
+    const kind=count>=4?"Recurring overrun":values[0]>plan && values[0]>values[1] && values[1]===values[2] && values[1]>0?"Possible price rise":"Occasional overrun";
+    return [{item,count,kind,avg:values.reduce((a,b)=>a+b,0)/6}];
+  }).sort((a,b)=>b.count-a.count);
+  if(health.length) barHtml+='<details class="work-fold"><summary>Budget patterns · last 6 complete months</summary>'+
+    '<p class="work-note">Compared with today’s plan. Months without logged spending count as zero.</p>'+
+    health.map(({item,count,kind,avg})=>'<button type="button" class="link-btn work-row" data-detail="line" data-detail-id="'+escapeAttr(item.id)+'"><span>'+
+      escapeAttr(item.what)+'<small>'+escapeAttr(kind)+' · '+count+' of 6</small></span><b>'+fmtCurrency0.format(avg)+'/mo</b></button>').join("")+'</details>';
+  barHtml+='<label class="work-filter">Search all budget lines<input type="search" class="field-control" data-find-line placeholder="Name, category or account"></label><div data-line-results hidden></div>';
+  container.oninput=e=>{
+    if(!e.target.matches("[data-find-line]")) return;
+    const query=e.target.value.trim().toLowerCase();
+    const output=container.querySelector("[data-line-results]");
+    output.hidden=!query;
+    if(!query){ output.textContent=""; return; }
+    const matches=groups.flatMap(g=>g.members).filter(({item})=>item.id && !item.mortgageBudget &&
+      query.split(/\s+/).every(part=>[item.what,item.category,item.account].join(" ").toLowerCase().includes(part)));
+    output.innerHTML=matches.map(({item})=>'<button type="button" class="work-row link-btn" data-detail="line" data-detail-id="'+
+      escapeAttr(item.id)+'"><span>'+escapeAttr(item.what || "Line")+'</span><b>'+fmtCurrency2.format(monthlyOf(item))+'/mo</b></button>').join("") ||
+      '<p class="work-note">No matching budget lines</p>';
+  };
   if(!shown.length){
     container.innerHTML = compositionHtml + barHtml + emptyStateHtml(filter === "look" ? "Nothing needs a look — every line is on track this month." : "Nothing spent on a line yet this month.", { attrs: { "data-line-filter": "all" }, label: "Show all lines" });
     renderPropertyExpensesSummary();

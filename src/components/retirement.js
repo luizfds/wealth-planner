@@ -51,7 +51,7 @@ export function retirementHtml(today){
   var headline = plan.earliest == null
     ? '<div class="rt-head warn"><span>On these numbers, not before 75</span><b>—</b><small>Try the levers below — spending, saving or super.</small></div>'
     : safeAge != null
-      ? '<div class="rt-head"><span>To be safe in 9 runs of 10, you could stop working at</span><b>' + safeAge + '</b><small>' + inYears(safeAge) + ' — spending ' + money(inp.annualExpenses) + ' a year in today\'s dollars' +
+      ? '<div class="rt-head"><span>Age when funds last in 9 runs of 10</span><b>' + safeAge + '</b><small>' + inYears(safeAge) + ' — spending ' + money(inp.annualExpenses) + ' a year in today\'s dollars' +
         (safeAge > plan.earliest ? '. With the same return every year it would be ' + plan.earliest + ' — markets rarely oblige.' : '.') + '</small></div>'
       : '<div class="rt-head mid"><span>With the same return every year you could stop at</span><b>' + plan.earliest + '</b><small>' + inYears(plan.earliest) + ' — but with returns that rise and fall, not 9 runs in 10 by 75. Try the levers below.</small></div>';
   var expenses = retireLevers.annualExpenses != null ? retireLevers.annualExpenses : Math.round(inp.annualExpenses / 1000) * 1000;
@@ -64,15 +64,15 @@ export function retirementHtml(today){
     '<div class="' + (run.bridgeSurvives ? "ok" : "bad") + '"><span>' + (run.bridgeYears ? "Bridge to " + inp.preservationAge + " — " + run.bridgeYears + " years on money outside super" : "No bridge needed — super is open by then") + '</span>' +
       '<b>' + (run.bridgeYears ? money(run.accessibleAtRetire) + " of " + money(run.bridgeNeeded) + " needed" : "✓") + '</b></div>' +
     '<div class="' + (run.potSustains ? "ok" : "bad") + '"><span>From ' + inp.preservationAge + ': everything has to sustain a 4% draw</span><b>' + money(run.potAtPreservation) + ' of ' + money(run.targetFI) + '</b></div>' +
-    '<p class="rt-verdict ' + (run.passes ? "ok" : "bad") + '">' + (run.passes ? "Stopping at " + run.retireAge + " works on these numbers." : "Stopping at " + run.retireAge + " doesn't work yet" + (run.bridgeSurvives ? " — the pot at " + inp.preservationAge + " falls short." : " — the money outside super runs out before " + inp.preservationAge + ".")) + '</p></div>' : '';
+    '<p class="rt-verdict ' + (run.passes ? "ok" : "bad") + '">' + (run.passes ? "At " + run.retireAge + ", the steady-return calculation covers spending." : "Stopping at " + run.retireAge + " doesn't work yet" + (run.bridgeSurvives ? " — the pot at " + inp.preservationAge + " falls short." : " — the money outside super runs out before " + inp.preservationAge + ".")) + '</p></div>' : '';
   // v3.125.0: the same plan with returns that rise and fall — how often it lasts, and the age that
   // makes it 9 in 10.
   var odds = run ? retirementOdds(plan.age, inp, { projection: state.projection }) : null;
   if(!odds) safeAge = null;
-  var oddsHtml = odds ? '<div class="rt-odds ' + (odds.chance >= 0.9 ? "ok" : odds.chance >= 0.7 ? "mid" : "bad") + '"><span>With returns that rise and fall</span>' +
+  var oddsHtml = odds ? '<div class="rt-odds ' + (odds.chance >= 0.9 ? "ok" : odds.chance >= 0.7 ? "mid" : "bad") + '"><span>Retirement at ' + plan.age + ' · modelled success</span>' +
     '<b>' + Math.round(odds.chance * 100) + '%</b><small>of ' + odds.runs.toLocaleString("en-AU") + ' runs of stopping at ' + plan.age + ' last to ' + LIVE_TO +
     (odds.chance < 0.995 ? '; in the worst tenth the money runs out by ' + odds.worstTenthLastsTo : '') + '. ' +
-    (safeAge != null ? (safeAge <= plan.age ? 'At ' + plan.age + ' the odds are already 9 in 10 or better.' : 'For 9 in 10, stop at ' + safeAge + '.') : 'Not 9 in 10 by 75 on these numbers.') + '</small></div>' : '';
+    (safeAge != null ? (safeAge <= plan.age ? 'At ' + plan.age + ' the odds are already 9 in 10 or better.' : 'For 9 in 10, compare age ' + safeAge + '.') : 'Not 9 in 10 by 75 on these numbers.') + '</small></div>' : '';
   var dd = run ? drawdownHtml(plan, run) : '';
   var lev = '<div class="rt-levers"><div class="property-section-title">What changes it</div>' + plan.levers.map(function(l){
     return '<div class="rt-lever"><span>' + l.label + '</span><b>' + (l.age == null ? "—" : l.years > 0 ? l.years + " year" + (l.years === 1 ? "" : "s") + " sooner (" + l.age + ")" : "no change") + '</b></div>';
@@ -84,7 +84,7 @@ export function retirementHtml(today){
     '<div><span>Super cap room this year</span><b>' + money(room) + '</b><small>' + (room > 0 ? "Concessional room left across " + sc.length + " " + (sc.length === 1 ? "person" : "people") + " — the “extra into super” lever, before tax." : "Caps are used.") + '</small><button type="button" class="link-btn" data-rt-go="super">Super →</button></div>' +
     '<div><span>Savings goals</span><b>' + go.goals.length + '</b><small>' + (go.neededMonthly ? money(go.neededMonthly) + "/mo going to goals comes out of what's saved for retirement." : "None taking from the monthly surplus.") + '</small><button type="button" class="link-btn" data-rt-go="goals">Goals →</button></div>' +
     '<div><span>Progress to the 4% number</span><b>' + (plan.progress != null ? fmtPercent0.format(Math.min(1, plan.progress)) : "—") + '</b><small>' + money(inp.split.accessible + inp.split.superValue) + ' of ' + money(plan.fiNumber) + ' (super and accessible money).</small></div></div>';
-  return headline + ages + sliders + check + oddsHtml + dd + lev + links +
+  return oddsHtml + headline + ages + sliders + '<details class="work-fold"><summary>Steady-return calculation</summary>'+check+'</details>' + dd + lev + links +
     '<p class="ledger-note" style="margin:8px 0 0">In today\'s dollars at a real return of ' + (Math.round(inp.realReturn * 1000) / 10) + '% (Plan → Projections sets the rates). A guide, not advice: the checks above assume a steady return, spending and the 4% rule; the odds draw each year\'s return around that rate, ' + (Number(state.projection.investVolatility != null ? state.projection.investVolatility : 12)) + '% up or down typically (Plan → Projections), and spend the same each year to ' + LIVE_TO + '.</p>';
 }
 

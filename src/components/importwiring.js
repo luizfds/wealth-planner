@@ -1,3 +1,4 @@
+import { focusAccountForecast } from "./todayverdict.js";
 // ---------------- Bringing data in, wired (v3.206.1, item 237) ----------------
 //
 // A payslip, spreadsheets for expenses, income and assets, a bank CSV or PDF, and statements from a folder.
@@ -431,9 +432,7 @@ export function wireImports(){
     clearForecastHandoff();
     if(await showPage("dashboard") === false) return;
     showDashboardSubpage("overview", { replace:true });
-    const verdict = document.querySelector("#homeDaily .today-verdict button");
-    verdict?.scrollIntoView({ block:"center" });
-    verdict?.focus({ preventScroll:true });
+    focusAccountForecast();
   });
   onStateReplaced(source => {
     if(source === "tab-merge" && bankImport?.saveFailed) return;

@@ -11,11 +11,11 @@ import { canFileEvent, fileProject, eventBudget, eventItem, sharedEventForTransa
 import { setAccountBalance, accountBalance } from "../calc/accounts.js";
 import { linkTransaction, targetById, purchaseCostChoices, propertyPurchaseBills, propertyPaymentTarget } from "../calc/propertymoney.js";
 import { txForUi, recordPropertyPayment } from "./propertymoney.js";
-import { addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions, retainSplitReceipts } from "../calc/cashflowlist.js";
+import { purchaseShares, addTransfer, deleteTransfer, splitTransaction, unsplit, bulkEditTransactions, bulkDeleteTransactions, retainSplitReceipts } from "../calc/cashflowlist.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { attachReceipt, detachReceipt } from "../calc/receipts.js";
 import { deleteIncomeReceived } from "../calc/received.js";
-import { toReview, keepTransaction, refileTransaction, applyRuleFromReview, keepAll, ruleOfferFor } from "../calc/reviewqueue.js";
+import { merchantEvidence, toReview, keepTransaction, refileTransaction, applyRuleFromReview, keepAll, ruleOfferFor } from "../calc/reviewqueue.js";
 import { saveView, deleteView, applyView, FILTER_FIELDS } from "../calc/txviews.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, parseAmountInput } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -34,7 +34,7 @@ import { offerTour } from "./tourwiring.js";
 import { showPage, showExpensesSubpage } from "./nav.js";
 import { receiptHolder } from "./receipts.js";
 import { reviewPurchaseInvoice } from "./purchaseinvoicewiring.js";
-import { txReview, txReviewHtml } from "./reviewqueue.js";
+import { txReview, txReviewHtml, filedImports } from "./reviewqueue.js";
 import { rerenderTableFor, closeActiveModernRow, wireModernRowToggle, openNewRowModal, defineSavedValue } from "./rows.js";
 import { renderTaxYear } from "./taxyear.js";
 import { defineSection } from "../lib/sections.js";
@@ -275,6 +275,15 @@ function onCashflowListClick(e){
     showUndoToast("Deleted " + removed.length + " transaction" + (removed.length === 1 ? "" : "s") + (removed.length < del.length ? " · shared history kept" : ""), function(){ undoReceipts(); removed.forEach(function(x){ state.transactions.splice(x.index, 0, x.t); }); afterTransactionsChange(); });
     return;
   }
+  if(b.matches("[data-split-even], [data-split-percent]")){
+    const purchase=state.transactions[splitEditing.idx];
+    const percent=b.hasAttribute("data-split-even")?null:b.closest(".cf-split").querySelector("[data-first-percent]").valueAsNumber;
+    const amounts=purchaseShares(purchase?.amount,splitEditing.parts.length,percent);
+    if(!amounts){ showToast("Choose a split with at least one cent per part."); return; }
+    splitEditing.parts.forEach((part,i)=>{ part.amount=amounts[i]; });
+    renderTransactions();
+    return;
+  }
   if(b.hasAttribute("data-cf-split-add")){ splitEditing.parts.push({ linkedExpenseId: null, amount: "" }); renderTransactions(); return; }
   if(b.hasAttribute("data-cf-split-del")){ splitEditing.parts.splice(Number(b.getAttribute("data-cf-split-del")), 1); renderTransactions(); return; }
   if(b.hasAttribute("data-cf-split-cancel")){ splitEditing.idx = null; splitEditing.parts = []; renderTransactions(); return; }
@@ -436,7 +445,8 @@ function txrChange(){
   txReview.editingId = t.id; txReview.mode = "change"; renderTxReview();
 }
 function afterReceiptChange(owner){
-  if(owner.startsWith("purchase-invoice:")) commit(["purchases"]);
+  if(owner.startsWith("event-item:")) commit(["projects","trips"]);
+  else if(owner.startsWith("purchase-invoice:")) commit(["purchases"]);
   else if(owner.startsWith("property-invoice:")) commit(["properties"]);
   else { persist(); renderTransactions(); rerenderTableFor("shared"); renderTaxYear(); }
 }
@@ -873,10 +883,20 @@ export function wireReviewQueue(){
     if(e.target.closest("[data-txr-keep]")){ txrKeep(); return; }
     if(e.target.closest("[data-txr-change]")){ txrChange(); return; }
     if(e.target.closest("[data-txr-back]")){ txReview.mode = "card"; renderTxReview(); return; }
+    if(e.target.closest("[data-keep-filed]")){
+      const rows=filedImports(toReview(state.transactions,txReview.range));
+      saveTxReview(rows,()=>{ rows.forEach(keepTransaction); return rows.length; });
+      return;
+    }
     if(e.target.closest("[data-txr-keepall]")){
       const queue = toReview(state.transactions, txReview.range);
       const saved = saveTxReview(queue, () => keepAll(state.transactions, txReview.range));
       if(saved && !txReview.fromToday) showToast("Kept " + queue.length + " as filed");
+      return;
+    }
+    if(e.target.closest("[data-txr-event]")){
+      const charge=txrCurrent();
+      if(charge) requestCloseActiveOverlay().then(closed=>{ if(closed && state.transactions.includes(charge)) openAllocation(charge); });
       return;
     }
     if(e.target.closest("[data-txr-save]")){
@@ -895,8 +915,12 @@ export function wireReviewQueue(){
       if(!cur || cur.id !== txReview.editingId){ finishTxReview(0); return; }
       const always = rule.getAttribute("data-txr-rule") === "always";
       const rows = always ? toReview(state.transactions, txReview.range) : [cur];
+      const ids=new Set([...txReviewRoot.querySelectorAll("[data-correct-old]:checked")].map(el=>el.dataset.correctOld));
+      const older=merchantEvidence(state.transactions,cur).eligible.filter(row=>ids.has(row.id));
+      rows.push(...older);
       let also = 0;
       const saved = saveTxReview(rows, () => {
+        for(const row of older) refileTransaction(row,txReview.choice);
         refileTransaction(cur, txReview.choice);
         if(always) also = applyRuleFromReview(state.importRules, state.transactions, cur, txReview.choice, () => genId("rule"), txReview.range);
         return also + 1;

@@ -1,0 +1,115 @@
+# Wealth Planner household roadmap
+
+This is the working checklist for the post-PR #659 assessment. The mobile assessment used a synthetic household. Impact is a product judgement out of ten. A tick means implemented on this branch. Open boxes include partial work. Deployment and user acceptance are separate from implementation.
+
+| Batch | Focus | Impact | Effort |
+|---|---|---:|---|
+| 1 | Accuracy and reconciliation | 10 | Medium |
+| 2 | Cash allocation and goal protection | 10 | High |
+| 3 | Today financial outlook | 10 | Medium |
+| 4 | Unified action inbox | 9 | High |
+| 5 | Purchase and commitment management | 9 | Medium |
+| 6 | Financial decision centre | 10 | High |
+| 7 | Proactive Kit intelligence | 9 | High |
+| 8 | Property and investment dashboards | 8 | High |
+| 9 | Tax action centre | 8 | Medium |
+| 10 | Reports and settings | 7 | Medium |
+
+## 1. Accuracy and reconciliation
+
+- [x] Flag differences beyond $2 for completed months and scheduled monthly pay due now. Accept and undo by deposit and plan amount.
+- [x] Show expected bank deposits first and let users record a reason for a mismatch. Check rent at month end.
+- [x] Let users designate variable deposits by income line. Compare variable amounts at month end while keeping regular salary checks. See 39392e8 and b25e14b.
+- [x] Show explicit partial bills, unmatched card payments, price differences and weekend or common fixed holiday postings during close. Require a matching payment as evidence. See 4ee1d15 and 81353a8.
+- [ ] Cover regional and movable holidays. Resolve ambiguous partial imports against the right bill occurrence.
+
+## 2. Cash allocation
+
+- [x] Distinguish tracking from fixed reservations, prevent overlapping goal progress and protect reservations in offset timing and cash comparisons.
+- [x] Show cash, commitments, reserves and free cash consistently across Accounts, Today and Kit.
+- [x] Let goals explicitly count toward emergency or settlement protection, capped by the modelled need. See 4ee1d15.
+
+## 3. Today
+
+- [x] Lead with the household’s 12-month outlook and fold routine payday detail. Retain urgent account warnings.
+- [x] Add 3, 6 and 12 month outlooks, payday expansion, an in-session low balance change and a 12-month spare cash opportunity. See e9b1458.
+- [ ] Compare changes between visits with a household-specific private baseline. The current comparison resets when the household reloads.
+- [x] Group outlook, urgent tasks, upcoming commitments and opportunities while keeping account warnings and habit prompts accessible.
+
+## 4. Unified action inbox
+
+- [x] Prioritise urgent actions and separate routine notices from household, import, receipt and event tasks.
+- [x] Keep confidently filed imports together and leave uncategorised rows for review.
+- [x] Split purchases between two destinations equally or by percentage.
+- [x] Show duplicate, event and unusual amount evidence with the current import. Search across name, account, amount and date. Offer opt-in corrections to earlier imports with matching merchant, account and filing. See d960351 and b25e14b.
+- [ ] Finish non-event duplicates and ambiguous matches without leaving review. Keep corrections explicit for split, refunded or document-linked purchases.
+- [x] Show monthly totals and search budget lines by name, category or account.
+- [x] Keep all-line groups collapsed by default and compare the last six full months with the current plan. Highlight recurring and occasional overruns and potential price changes. See e9b1458.
+
+## 5. Purchase and commitment management
+
+- [x] Support wishlist, planned and committed amounts, transaction-based paid status and an items-only forecast.
+- [x] Provide store totals, delivery status, direct payment allocation and searchable payments.
+- [x] Attach quotes, receipts and warranties to items. Track installations, cancellations and logged refunds. Move unpaid items within the same event type. See 39392e8 and b25e14b.
+- [ ] Move paid items with all affected payments and refunds after showing the impact on both budgets. Support trip-to-project transfers.
+- [x] Use the same forecast to compare current project plans, committed items and all items including wishlist. Exclude cancellations. See 8fae089 and b25e14b.
+
+## 6. Financial decision centre
+
+- [x] Link purchase, spare cash, refinance, property purchase, growth, retirement and interest rate questions to Plan tools.
+- [x] Estimate a reduction in work hours through take-home pay, income tax, levy and employer super contributions. See 8fae089.
+- [ ] Run the full retirement simulation and household tax return with the proposed change. The current salary-only example does not predict retirement age.
+- [x] Compare a saved option with current estimates and explain household reserve limits.
+- [x] Save a decision note and compare the actual amount with the estimate without creating a transaction.
+- [x] Carry the offset amount into Money decisions and share reserve calculations. See 8fae089.
+- [ ] Unify the specialist offset and spare cash editors while retaining their distinct assumptions.
+- [x] Lead retirement with simulation uncertainty and downside outcomes.
+
+## 7. Proactive Kit
+
+- [x] Explain committed purchases, savings protection and investment concentration with evidence and actions.
+- [x] Show annual impact and payment history for increases after two stable monthly payments.
+- [x] Label evidence for purchases, cash forecasts, records and proposed actions. Carry a purchase amount from Kit to Plan. See 441223d and f8019b0.
+- [ ] Complete evidence labels for legacy Kit replies and mixed answers.
+- [x] Surface settlement, mortgage expiry and goal pace prompts in the existing inbox alongside duplicate, tax and saved decision reviews. See 441223d.
+- [ ] Rank non-urgent prompts by comparable impact and confidence across sources.
+
+## 8. Property and investments
+
+- [x] Provide a property overview with equity, debt, cash flow, rates and offset benefit.
+- [x] Surface portfolio return and holding concentration, with explicit limits for missing costs and ETF overlap.
+- [x] Estimate refinance break-even after fees and surface the next fixed term expiry.
+- [x] Compare premiums, rent changes, maintenance reserves and pre-tax sale proceeds. Reference the settlement commitments used by the cash forecast. See dac0563 and 441223d.
+- [x] Show direct property exposure and overlapping ETF constituents using supplied percentages. Never scale partial lists to 100%. See 441223d and dac0563.
+
+## 9. Tax action centre
+
+- [x] Prioritise missing ownership and allow direct correction. Show supporting document progress, refund or payable and super actions.
+- [x] Link recorded deductions without receipts, capital gains, evidence and the financial year end to Tax actions. See dac0563.
+
+## 10. Reporting and settings
+
+- [x] Prioritise month, cash flow, wealth changes, investment and property performance and annual tax reports. Preserve the searchable catalogue.
+- [x] Explain budget changes using the same drill-down data as the report.
+- [x] Explain the latest complete month from the net worth check only when the recorded movement reconciles to a cent and there are no stale or newly started balances. See dac0563.
+- [x] Simplify category management and improve settings discovery.
+
+## Cross-page workflows
+
+- [x] Reconciliation and merchant memory in Money → Transactions → Review imports. A correction to an older entry requires its own selection.
+- [x] Plan → Money decisions → Household timeline includes dated purchase payments, deliveries, installations, settlements, annual bills, irregular income, expiring fixed terms, decision reviews and financial year end. See 8fae089 and f8019b0.
+- [x] Plan → Money decisions → Simulate a purchase or reduced hours compares now, half the price now and a three-month delay. The 12-month forecast uses month-end balances. Always check the source account separately.
+- [x] Save a purchase comparison with a review date, reopen it from Plan and compare the forecast again. Saving does not post a payment. See `16d087f`.
+
+## Verification and handover
+
+The first implementation is in `0dd5b86`. The follow-up in `be7330c` extends all ten areas. At `16d087f`, all 251 test files and static checks passed. Targeted browser runs during this round covered the mobile household roadmap, import and event review, bills, investments, goals and reports. The final simulator run checked Kit’s $15,000 example through saving and reopening it. A batch stays open while it has unchecked items. For each follow-up, tick the smallest completed item, link the commit or PR and record the relevant regression check here.
+
+- `tests/decisionlab.test.js` covers cancellations, purchase timing, reduced hours, shared reserves, imported transactions, fund exposures, bill postings and attachment backup.
+- Calculation coverage in `tests/household-roadmap.test.js` includes shared cash, bill increases, splits, refinance costs, portfolio mix and Kit.
+- Run `npm test` and `npm run check`. For the main mobile flows run `SPEED=0 JOURNEYS=householdRoadmap,eventBudgetUx,splitstatementpurchase,kitMoneyDecisions,moneyreviewinbox,monthlyReviewUx node scripts/journeys.mjs`.
+- [ ] Review the private preview on a phone and record any changes before opening a PR.
+
+## Review protocol
+
+Use synthetic household data only. Check narrow mobile layouts, light and dark themes, shared calculations, persistence and undo. Run npm test, npm run check and the affected browser journeys. Preview privately before merging. Keep open tasks here until verified.

@@ -17,12 +17,12 @@ import { loanHoldsFees, planFromPurchase } from "../calc/purchase.js";
 import { planForPurchase } from "../calc/integrity.js";
 import { trimReport, setLinesToSpending, spendingDrift } from "../calc/trim.js";
 import { looksLikeAgentAccount, makeAgentAccount } from "../calc/agentstatement.js";
-import { phiPremiumsAnnual, personTaxSettings, computePersonTax } from "../calc/tax.js";
+import { getTaxPeople, unattributedShareHoldings, phiPremiumsAnnual, personTaxSettings, computePersonTax } from "../calc/tax.js";
 import { setUseBudgetLines, setLineExcluded, setRentalActual } from "../calc/taxyear.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { onHorizontalSwipe } from "../lib/swipe.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { state, persist, commit, setState } from "../state.js";
+import { state, saveBatch, persist, commit, setState } from "../state.js";
 import { openAddFlow } from "./addflowwiring.js";
 import { renderCards, renderDetail } from "./dashboard.js";
 import { budgetLineItems } from "./expenses-lines.js";
@@ -240,7 +240,21 @@ var HC_FIXES = {
   } }
 };
 
-export function wireTax(){  peopleTable = document.getElementById("peopleTable");
+export function wireTax(){
+  document.getElementById("taxActions")?.addEventListener("submit",e=>{
+    const form=e.target;
+    if(!form.matches("[data-tax-owner]")) return;
+    e.preventDefault();
+    const id=form.dataset.taxOwner, person=form.elements.owner.value;
+    const holding=state.assets.find(a=>a.id===id && a.category==="Shares" && !a.person);
+    if(!id || !holding || !getTaxPeople().includes(person) || !unattributedShareHoldings().some(h=>h.id===id)) return;
+    saveBatch(["assets","income"],"Ownership assigned",()=>{
+      holding.person=person;
+      recalcComputedItems();
+    });
+    renderTaxYear();
+  });
+  peopleTable = document.getElementById("peopleTable");
   // A person's manual sacrifice fold stays as it was left across the card's redraws (toggle doesn't bubble: caught).
   document.addEventListener("toggle", function(e){
     var f = e.target && e.target.matches && e.target.matches("[data-tax-sac-fold]") ? e.target : null;

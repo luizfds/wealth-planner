@@ -462,7 +462,11 @@ export function reportChooserResultsHtml(query){
     }).join('') + '</section>';
   }).join('');
   var pins = pinsHtml(null, query);
-  return pins + recentHtml + catalogue + more +
+  const highlights=text?"":'<details class="work-fold"><summary>Household reports</summary>'+
+    [["month","Monthly summary"],["cashflow","Cash flow"],["nwcheck","Net worth changes"],["invest","Investment returns"],["property","Property performance"],["tax","Annual tax"]]
+      .filter(([key])=>available.some(r=>r.key===key))
+      .map(([key,label])=>'<button type="button" class="link-btn work-link" data-report-recent="'+key+'">'+label+'</button>').join("")+'</details>';
+  return pins + highlights + recentHtml + catalogue + more +
     (!matches.length && !pins ? '<p>No reports match “' + escapeAttr(query || '') + '”.</p><button type="button" class="btn btn-sm" data-report-search-clear>Clear search</button>' : '');
 }
 // v3.124.0: what a printout opens with — whose it is, what it is, for when, and when it was printed.
@@ -540,6 +544,16 @@ function spendingHistoryFold(opts){
     spendingHistoryHtml((opts.spendingRows || spendingTransactions(state)).filter(t => t.date && t.date <= through),
       { through: through, groupOf: opts.groupOf || opts.categoryOf, groupLabel: opts.groupLabel }) + '</details>';
 }
+export function budgetDriversHtml(rep){
+  if(rep.key!=="budget" || rep.reviewMonth) return "";
+  const over=rep.rows.filter(row=>row.drill && row.cells.diff>0).sort((a,b)=>b.cells.diff-a.cells.diff);
+  const total=rep.rows.find(row=>row.cls==="total")?.cells.diff;
+  if(!over.length || !Number.isFinite(total)) return "";
+  return '<section class="work-fold"><h3>'+fmtCurrency2.format(Math.abs(total))+(total>0?" over plan":total<0?" under plan":" difference")+'</h3>'+
+    '<p class="work-note">Largest amounts above plan for this period. Open a line for the payments behind it.</p>'+
+    over.slice(0,3).map(r=>'<div class="work-row">'+reportRowName(rep,r,rep.columns[0])+'<b>+'+fmtCurrency2.format(r.cells.diff)+'</b></div>').join("")+'</section>';
+}
+
 export function reportsPageHtml(opts){
   // v3.68.0: the year-end pack is a checklist with hand-off buttons, not a table.
   if(reportShown.key === "yearend") return pickerHtml() + yearEndHtml() + familyViewsHtml();
@@ -551,7 +565,7 @@ export function reportsPageHtml(opts){
   return '<section class="rp-sheet" id="reportSheet">' + pickerHtml(rep.title, reportSubtitle(rep, opts)) + frameControlsHtml(rep, opts) +
       (rep.key === "categories" ? spendingHistoryFold(opts) : '') +
       (rep.sections ? yearReviewSectionsHtml(rep.sections, false, nextYearPlanHtml(opts)) + (reportIsEmpty(rep) ? '' : '<details class="yr-figures"><summary>The year in figures</summary>' + storyHtml(rep) + reportPresentationHtml(rep) + '</details>')
-        : reportIsEmpty(rep) ? reportEmptyHtml(rep) : storyHtml(rep) + reportChartHtml(chartOf(rep)) + reportPresentationHtml(rep) + drillHtml(rep, opts)) +
+        : reportIsEmpty(rep) ? reportEmptyHtml(rep) : storyHtml(rep) + budgetDriversHtml(rep) + reportChartHtml(chartOf(rep)) + reportPresentationHtml(rep) + drillHtml(rep, opts)) +
       reportDisclosureHtml(reportDisclosure(state, localDateStr(), reportIsEmpty(rep) ? Object.assign({}, rep, { note: null }) : rep)) +
       (rep.note && !reportIsEmpty(rep) ? '<p class="ledger-note rp-note">' + escapeAttr(rep.note) + '</p>' : '') +
       actions + '</section>' + familyViewsHtml() + planningReadinessHtml(state, localDateStr());

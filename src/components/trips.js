@@ -96,6 +96,26 @@ function eventFiguresHtml(left, items){
       ' a day for ' + left.daysLeft + ' day' + (left.daysLeft === 1 ? '' : 's') + (planned ? ' after planned items' : '') + '</p>' : '') + '</div>';
 }
 
+function storeSummary(items){
+  const stores=new Map();
+  for(const row of [...items.open,...items.covered]){
+    const name=row.item.store?.trim();
+    if(!name) continue;
+    const key=name.toLowerCase();
+    if(!stores.has(key)) stores.set(key,{name,paid:0,left:0,deliveries:[]});
+    const group=stores.get(key);
+    group.paid+=row.paid;
+    if(!["wishlist","cancelled"].includes(row.item.stage)) group.left+=row.remaining;
+    if(row.item.deliveryDate && !row.item.delivered) group.deliveries.push(row.item.deliveryDate);
+  }
+  if(!stores.size) return "";
+  return '<details class="work-fold"><summary>Stores · '+stores.size+'</summary>'+
+    [...stores.values()].map(group=>'<div class="work-row"><span>'+escapeAttr(group.name)+
+      (group.deliveries.length?'<small>Next delivery · '+escapeAttr(fmtDate(group.deliveries.sort()[0],{year:true}))+'</small>':'')+
+      '</span><b>'+eventMoney(group.paid/100)+' paid<small>'+eventMoney(group.left/100)+' left</small></b></div>').join("")+
+    '<small>Items with a store only. Remaining amounts exclude wishlist items.</small></details>';
+}
+
 function eventCardHtml(event, today, lineName, fromSavings, sharing){
   var status = tripStatus(event, today);
   var transactions = eventBudgetTransactions(state, event);
@@ -123,7 +143,7 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
     eventEditorHtml(event) +
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +
-    reviewPayments(event) + eventItemsHtml(event,items,today) +
+    reviewPayments(event) + storeSummary(items) + eventItemsHtml(event,items,today) +
     '<div class="event-spending-links">' +
       '<button type="button" class="btn btn-sm btn-ghost" data-sv data-sv-trip="' + id + '">Its transactions</button>' +
       (items.unassigned > 0 && (items.open.length || items.covered.length) ? '<small>' + eventMoney(items.unassigned / 100) + ' general spending · included above</small>' : '') + '</div>' + timingSpend +

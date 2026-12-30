@@ -364,6 +364,7 @@
           <div class="page-intro-actions"><button type="button" class="btn btn-sm btn-ghost" data-import-open="payslip" aria-haspopup="dialog">Import data…</button></div>
         </div>
         <div class="ledgers">
+          <div id="taxActions" tabindex="-1"></div>
           <details class="ledger" id="juneMovesLedger">
             <summary>
               <div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Before 30 June</h2></div>
@@ -773,6 +774,8 @@
         </div>
         </div>
         <div class="accounts-subpage" id="accountsSub-preferences" hidden>
+          <label class="work-filter">Find a preference<input type="search" class="field-control" data-find-settings placeholder="Search settings"></label>
+          <small role="status" data-settings-status></small>
         <div class="page-intro-row">
           <p class="page-intro help">Manage your household and device preferences.</p>
         </div>
@@ -904,6 +907,7 @@
           <h2 class="section-title">Owned properties</h2>
           <span class="ledger-total" id="propertiesListValue" hidden>Total <b id="propertiesListTotal">—</b></span>
         </div>
+        <div id="propertyOverview"></div>
         <div id="propertiesBody"></div>
         <button type="button" class="btn btn-sm" id="addPropertyBtn">+ Add property</button>
         <details class="mobile-fold" id="propertyPortfolioFold" data-mobile-fold data-remember-fold open>

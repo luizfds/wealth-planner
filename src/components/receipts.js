@@ -17,8 +17,12 @@ function sizeText(n){ n = Number(n) || 0; return n >= 1048576 ? (Math.round(n / 
 // An owner key → the object whose `receipts` it is: "tx:<id>" / "txi:<index>", "line:<id>",
 // "ded:<fy>:<person>:<index>", "ev:<fy>:<evidence key>" (whose holder is made on the way).
 export function receiptHolder(key, create){
-  var m = /^(tx|txi|line|ded|ev|purchase-invoice|property-invoice):(.*)$/.exec(String(key || ""));
+  var m = /^(tx|txi|line|ded|ev|event-item|purchase-invoice|property-invoice):(.*)$/.exec(String(key || ""));
   if(!m) return null;
+  if(m[1]==="event-item"){
+    const [id,item]=JSON.parse(m[2]);
+    return [...state.projects,...state.trips].find(p=>p.id===id)?.items?.find(i=>i.id===item) || null;
+  }
   if(m[1] === "tx") return (state.transactions || []).find(function(t){ return t && t.id === m[2]; }) || null;
   if(m[1] === "txi") return state.transactions[Number(m[2])] || null;
   if(m[1] === "line"){

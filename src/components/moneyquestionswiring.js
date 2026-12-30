@@ -3,7 +3,7 @@ import { recordReply } from "../calc/kitrecords.js";
 import { openBalances } from "./balancesheet.js";
 import { openPayments } from "./eventreview.js";
 import { showDuplicates } from "./duplicates.js";
-import { moneyDecisionReply, openMoneyDecision } from "./moneydecisions.js";
+import { openDecisionLab, moneyDecisionReply, openMoneyDecision } from "./moneydecisions.js";
 import { mountSplitPurchase, openScheduledPurchase, splitPurchaseReply } from "./splitpurchase.js";
 import { openPurchaseCheck, purchaseCheckReply } from "./purchasecheck.js";
 import { state, onStateReplaced } from "../state.js";
@@ -18,7 +18,7 @@ import { clearPipConversation, loadPipConversation, pipConversationFingerprint, 
 import { PIP_WEBLLM_KEY, WEBLLM_DOWNLOAD_SIZE, pipWebLLMEnabled, webllmProvider } from "../lib/pipwebllm.js";
 import { overlayOpen, pushActiveOverlay, requestCloseActiveOverlay } from "../lib/overlaystack.js";
 import { budgetLineItems } from "./expenses-lines.js";
-import { showExpensesSubpage, showPage } from "./nav.js";
+import { showExpensesSubpage, showPage, showAssetsSubpage, showPlanSubpage } from "./nav.js";
 import { applyPeriod } from "./period.js";
 import { openFilteredTransactions } from "./spendingwiring.js";
 import { wirePipCommandMenu } from "./pipcommandmenu.js";
@@ -28,7 +28,7 @@ import { openGoalScenario } from "./savegoals.js";
 import { goalStatus } from "../calc/savegoals.js";
 import { monthlyGoalScenario } from "../calc/cashdecision.js";
 
-const SOURCE_LABELS = { duplicates:"Review possible duplicates", balances:"Update balances", eventLog:"Log event purchase", eventPayments:"Review payments", trips:"Open event budgets", payDraft:"Prepare pay change", moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
+const SOURCE_LABELS = { simulate:"Compare purchase timing", portfolio:"Open Shares", savingsGoals:"Review savings goals", duplicates:"Review possible duplicates", balances:"Update balances", eventLog:"Log event purchase", eventPayments:"Review payments", trips:"Open event budgets", payDraft:"Prepare pay change", moneyDecision:"Compare options in Plan", transactions:"See transactions", budget:"Open Budget", bills:"Open Bills", income:"Open Income", accounts:"Open Accounts", purchase:"Open purchase check", cashAccount:"See account forecast", goalScenario:"View scenario" };
 const PIP_MODEL_KEY = "wealthPlanner.pipLocalModel";
 // A device that lost its GPU mid-answer stays unsuitable for the session, so
 // the re-enable loop never restarts — including after a page reload.
@@ -67,6 +67,17 @@ const limitLabel = {
 };
 
 async function openSource(source){
+  if(source.kind==="simulate"){
+    if(await showPage("plan")===false) return;
+    await showPlanSubpage("goals",{replace:true});
+    openDecisionLab(source.amount);
+    return;
+  }
+  if(source.kind==="portfolio" || source.kind==="savingsGoals"){
+    const shares=source.kind==="portfolio";
+    if(await showPage(shares?"assets":"plan")===false) return;
+    return shares?showAssetsSubpage("Shares",{replace:true}):showPlanSubpage("goals",{replace:true});
+  }
   if(source.kind==="balances") return openBalances();
   if(source.kind==="duplicates") return showDuplicates();
   if(source.kind==="eventLog" && [...state.projects,...state.trips].some(e=>e.id===source.id && !e.archived)) return openQuickLogSheet(source.id);
@@ -304,7 +315,12 @@ export function openMoneyQuestions(opener, context = {}){
       today, baseMonth:selectedMonth(today), yearWindow:selectedYearWindow(today), monthlyOf:line=>periodsOf(resolveSharedAmount(line,scenario),line.freq).monthly };
     const conversational = slash ? null : recordReply(question,today) || pipConversationReply(question,thread.lastSource);
     const contextual = !slash && !conversational ? paydayPipReply(question,today) || goalReply(question,today,context.goalId) : null;
-    const purchase = !slash && !conversational && !contextual ? splitPurchaseReply(question) || purchaseCheckReply(question,today) || moneyDecisionReply(question) : null;
+    const additional=/^can (?:we|i) (?:spend|afford) (?:another |an extra )\$?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?) on [^?]+[?]?$/i.exec(question.trim());
+    const extra=additional && Number(additional[1].replaceAll(",",""));
+    const simulation=extra>0 && Number.isSafeInteger(Math.round(extra*100))?{
+      title:"Forecast · Extra purchase",detail:"Compare "+fmtCurrency2.format(extra)+" now, half the amount or a three-month delay. Check that the purchase isn’t already included in your plan.",
+      source:{kind:"simulate",amount:extra}}:null;
+    const purchase = !slash && !conversational && !contextual ? splitPurchaseReply(question) || purchaseCheckReply(question,today) || simulation || moneyDecisionReply(question) : null;
     const budget = !slash && !conversational && !contextual && !purchase ? answerPipBudgetTrial(question,opts,thread.budgetContext) : null;
     const builtIn = conversational || contextual || purchase || budget || (slash && answerPipCommand(slash.command,slash.args,opts,thread.context));
     let {answer,interpreted} = builtIn ? {answer:builtIn,interpreted:""} : answerPipQuestion(question,opts,thread.context,thread.clarification);
@@ -405,6 +421,11 @@ export function openMoneyQuestions(opener, context = {}){
   function renderAnswer(card,{answer,interpreted,method}){
     if(interpreted) append(card,"p","I read this as “"+interpreted+"”");
     if(method) append(card,"p",method);
+    const kind=answer.source?.kind;
+    const label=["purchase","scheduledPurchase","cashAccount","goalScenario"].includes(kind)?"Forecast":
+      ["moneyDecision","payDraft","eventLog","splitPurchase","duplicates"].includes(kind)?"Suggestion":
+      ["transactions","eventPayments","balances"].includes(kind)?"Recorded activity":null;
+    if(label && !/^(Forecast|Calculated|Recorded|Suggestion)/.test(answer.title || "")) append(card,"small",label,"work-note");
     if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);
     if(answer.rows?.length){
@@ -423,6 +444,11 @@ export function openMoneyQuestions(opener, context = {}){
       const button = append(card,"button",SOURCE_LABELS[answer.source.kind],"link-btn");
       button.type = "button";
       button.addEventListener("click",()=>{ nextSource = answer.source; close(); });
+      if(answer.source.kind==="purchase" && answer.source.amount>0){
+        const compare=append(card,"button","Compare now, half or later","link-btn work-link");
+        compare.type="button";
+        compare.addEventListener("click",()=>{ nextSource={kind:"simulate",amount:answer.source.amount}; close(); });
+      }
     }
     if(answer.commands){
       const button = append(card,"button","Browse commands","link-btn");

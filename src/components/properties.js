@@ -1,7 +1,8 @@
+import { totalAssetsValue } from "../calc/engine.js";
 import { draftFieldKey, errorSummaryLiveHtml } from "../lib/error-summary.js";
 import { state, persist } from "../state.js";
 import {
-  propertyEquityToday, propertyGearingAnnual, propertyLoanRepaymentMonthly, loanRepaymentDisplay,
+  loanRateOn, propertyEquityToday, propertyGearingAnnual, propertyLoanRepaymentMonthly, loanRepaymentDisplay,
   propertyDepreciationForWindow, financialYearOf, fyLabel,
   propertyCapitalGain, propertyYieldOnCost, propertyLVR, propertyNetLVR, propertiesTotalValue, propertiesTotalEquityToday, propertiesOffsetTotal,
   propertiesTotalMortgageBalance, propertiesNetCashFlowMonthly, propertiesWeightedGrossYield,
@@ -1133,7 +1134,46 @@ function propertiesEquityDebtBarHtml(){
   }).join("");
   return '<div class="tax-waterfall-bar">' + bar + '</div><div class="tax-waterfall-legend">' + legend + '</div>';
 }
+function propertyOverview(){
+  const root=document.getElementById("propertyOverview");
+  if(!root) return;
+  const loans=[];
+  const today=localDateStr();
+  const gross=state.properties.reduce((sum,p)=>sum+Math.max(0,Number(p.value)||0),0);
+  const assets=totalAssetsValue()+gross;
+  const cards=state.properties.map(p=>{
+    const live=(p.loans || []).filter(l=>!loanPaidOut(l) && !l.endedOn);
+    const debt=live.reduce((s,l)=>s+loanBalance(l),0);
+    const avoided=live.reduce((s,l)=>s+Math.min(loanBalance(l),Number(l.offsetBalance)||0)*loanRateOn(l,today)/100,0);
+    const expiry=live.map(l=>fixedRateView(l,today)).filter(Boolean).sort((a,b)=>a.fixedUntil.localeCompare(b.fixedUntil))[0];
+    live.forEach(l=>loans.push({p,l}));
+    return '<article><h3>'+escapeAttr(p.what || "Property")+'</h3><div class="work-metrics">'+
+      [["Value",p.value],["Equity incl. offset",propertyEquityToday(p)],["Loans",debt],["Net / month",propertyGearingAnnual(p)/12],["Offset saving / yr",avoided]]
+      .map(([k,v])=>'<span>'+k+'<b>'+fmtCurrency0.format(Number(v)||0)+'</b></span>').join("")+
+      '<span>Rates<b>'+(live.map(l=>loanRateOn(l,today)+"%").join(" · ") || "—")+'</b></span></div>'+
+      (expiry?'<p class="work-note">Next fixed term ends '+escapeAttr(fmtDate(expiry.fixedUntil,{year:true}))+' · estimated repayment change '+fmtCurrency0.format(expiry.change)+'/mo</p>':"")+
+      '<details class="work-fold"><summary>Review holding costs and sale proceeds</summary><form class="planning-fields" data-hold="'+escapeAttr(p.id)+'">'+
+      [["premium","Current insurance / year"],["renewal","Renewal quote / year"],["maintenance","Extra maintenance reserve / year"],["selling","Selling costs"]]
+        .map(([key,label])=>'<label>'+escapeAttr(label)+' ($)<input type="number" class="field-control" name="'+key+'" min="0" step=".01" value="0" required></label>').join("")+
+      '<label>Weekly rent change ($)<input type="number" class="field-control" name="rent" value="0" step=".01" required></label>'+
+      '<button type="submit" class="btn btn-sm">Review estimates</button><output aria-live="polite"></output></form>'+
+      '<p class="work-note">Uses current value and outstanding debt. Excludes offset cash, tax, growth and vacancy. Enter only changes to the current plan.</p></details>'+
+      '<button type="button" class="link-btn work-link" data-property-jump="'+escapeAttr(p.id)+'">Manage property</button></article>';
+  }).join("");
+  root.innerHTML='<details class="work-fold" id="refinanceCheck"><summary>Refinance break-even</summary>'+
+    (loans.length?'<form class="planning-fields" data-refinance><label>Loan<select class="field-control" name="loan">'+
+      loans.map(({p,l})=>'<option value="'+escapeAttr(l.id)+'">'+escapeAttr(p.what+" · "+(l.what || "Loan"))+' · '+loanRateOn(l,today)+'%</option>').join("")+
+      '</select></label><label>New rate (%)<input class="field-control" type="number" min="0" step=".01" required name="rate"></label>'+
+      '<label>Switching costs ($)<input class="field-control" type="number" min="0" step=".01" required name="fees"></label>'+
+      '<button class="btn btn-sm" type="submit">Compare rates</button><output aria-live="polite"></output></form>'+
+      '<p class="work-note">Before tax, using today’s balance and the same offset. Excludes future rate changes, repayments and ongoing fee differences.</p>':
+      '<p>Add a loan to compare rates.</p>')+'</details>'+(cards?'<details class="work-fold"><summary>Property overview · '+state.properties.length+'</summary>'+
+      (assets>0?'<p class="work-note">Direct property · '+(100*gross/assets).toFixed(1)+'% of recorded property and other asset values before debt, excluding separate loan offsets.</p>':"")+cards+
+      '<p class="work-note">Offset saving assumes the balance and rate stay constant for a year. Cash flow includes recorded expenses and repayments.</p></details>':'');
+}
+
 export function renderPropertiesSummary(){
+  propertyOverview();
   var summary = document.getElementById("propertiesSummary");
   if(summary) summary.hidden = !state.properties.length;
   var fold = document.getElementById("propertyPortfolioFold");

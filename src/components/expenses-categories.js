@@ -82,7 +82,8 @@ export function renderCategories(){
     container.innerHTML = '<p class="ledger-note" style="margin:0">No categories yet — add one below to start grouping budget lines for the spending charts.</p>';
     return;
   }
-  container.innerHTML = '<div class="m-rows">' + state.categories.map(categoryRowHtml).join("") + '</div>';
+  const search=state.categories.length>5?'<label class="work-filter">Find category<input type="search" class="field-control" data-find-category placeholder="Category name"></label><small role="status" data-category-status></small>':"";
+  container.innerHTML = search+'<div class="m-rows">' + state.categories.map(categoryRowHtml).join("") + '</div>';
 }
 
 export function addCategory(){

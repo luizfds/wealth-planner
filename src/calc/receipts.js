@@ -23,6 +23,7 @@ export function* receiptOwners(st){
       if(Array.isArray(row?.receipts) && row.receipts.length) yield { ...context, kind, row, index, refs:row.receipts };
     }
   }
+  for(const event of [...(st.projects||[]),...(st.trips||[])]) yield* holders(event.items,"event-item",{event});
   yield* holders(st.transactions, "transaction");
   yield* holders(st.receiptInbox, "receipt-inbox");
   yield* holders(st.shared, "line");

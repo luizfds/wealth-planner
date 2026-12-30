@@ -934,7 +934,13 @@ const JOURNEYS = {
       const m = await import('/src/state.js'), a = await import('/src/calc/accounts.js');
       const pick = m.state.accounts.find(x => x.type === 'savings' && a.accountBalance(x).balance != null) || m.state.accounts.find(x => x.type !== 'credit' && x.type !== 'loan' && x.type !== 'agent' && a.accountBalance(x).balance != null);
       const b = a.accountBalance(pick).balance;
+      // A single goal tracks the full balance. Also check that a second goal needs an allocation.
+      const {goalProgress}=await import('/src/calc/planprogress.js');
+      m.state.savingsGoals=[{id:"other",accounts:[pick.name]}];
       m.state.savingsGoals.push({ id: 'sgplan', name: 'Trip A', target: b + 12000, by: '2027-08-01', accounts: [pick.name], plannedMonthly: 1000, planYear: 'FY26/27', planFrom: '2026-08-01', planStart: b });
+      const conflict=goalProgress(m.state.savingsGoals[1],"2026-11-03");
+      if(conflict.status!=="no-data" || !conflict.problem.includes("shared goals")) throw new Error("Shared balance counted twice");
+      m.state.savingsGoals.shift();
       m.commit(['savingsGoals']);
       return { name: pick.name, off: m.state.planCheckIn };
     });
@@ -3939,8 +3945,9 @@ const JOURNEYS = {
     }
     // Categories, folded: fewer controls than one per name, delete and look each.
     await go(page, 'settings', 'data-accounts-sub', 'categories');
+    await page.locator('#categoriesTable [data-find-category]').waitFor({state:"visible"});
     const counts = await page.evaluate(() => ({ rows: document.querySelectorAll('#categoriesTable .cat-fold').length,
-      shown: [...document.querySelectorAll('#categoriesTable button, #categoriesTable input, #categoriesTable summary')].filter(e => e.checkVisibility()).length }));
+      shown: [...document.querySelectorAll('#categoriesTable .cat-fold button, #categoriesTable .cat-fold input, #categoriesTable .cat-fold summary')].filter(e => e.checkVisibility()).length }));
     check(counts.rows > 3 && counts.shown === counts.rows, 'Categories is not folded to one control a row: ' + JSON.stringify(counts));
     // The count of screens opened: on this device, never in the household, forgotten on request.
     await go(page, 'expenses', 'data-expenses-sub', 'spending');
@@ -6606,6 +6613,10 @@ const JOURNEYS = {
     await eventually(async () => await savedGoal("target") === 15000);
     check(await savedGoal("target") === 15000, "a valid target didn't save");
     check(await page.evaluate(t => !document.querySelector(t).hasAttribute("aria-invalid"), target), "the target's message stayed after a valid one");
+    const share=page.locator('#savingsGoalsBody [data-goal-reserve]:visible').first();
+    await share.fill("1200.50");
+    await share.press("Tab");
+    await eventually(async()=>Object.values(await savedGoal("reservations") || {}).includes(1200.5));
     // Home → Benchmarks: the paste box has a visible label, and each price field says what it is.
     await go(page, "dashboard", "data-dashboard-sub", "benchmarks");
     await page.evaluate(() => document.querySelectorAll(".app-page:not([hidden]) details.bm-prices").forEach(d => d.open = true));
@@ -7739,7 +7750,7 @@ const JOURNEYS = {
     await go(page,'dashboard');
     const home=page.locator('#homeSummary');
     check(!await home.locator('#homePlanningDetails').evaluate(e => e.open), 'overview and planning tools are collapsed initially');
-    check(await home.locator('[data-home-card="verdict"]').isVisible(), 'Today does not open with a payday verdict');
+    check(await home.locator('[data-home-card="outlook"]').isVisible(), 'Today does not open with a household outlook');
     check(JSON.stringify(await home.locator('#homeDaily .home-grid > [data-home-card]').evaluateAll(es => es.map(e => e.dataset.homeCard))) === '["needs","coming"]', 'the daily queue and upcoming bills are out of order');
     await home.locator('#homePlanningDetails > summary').click();
     check(!await home.locator('.wk-details').evaluate(e=>e.open), 'weekly recap is not collapsed by default');
@@ -9775,7 +9786,7 @@ const JOURNEYS = {
     await go(page,'dashboard','data-dashboard-sub','overview');
     // The lowest-cash row lives in Household overview, which only draws its rows once open.
     await openTodayOverview(page);
-    await page.locator('[data-home-scroll="#cashFlowForecastPanel"]').click();
+    await page.locator('#homeSnapshot [data-home-scroll="#cashFlowForecastPanel"]').click();
     await chart.waitFor({state:'visible'});
 
     await go(page,'expenses','data-expenses-sub','spending');
@@ -10709,7 +10720,7 @@ const JOURNEYS = {
     const handoff = page.locator('#bankForecastHandoff');
     await handoff.getByText("Statement saved",{exact:true}).waitFor();
     await handoff.getByRole('button',{name:'Check cash through payday'}).click();
-    const verdict = page.locator('#homeDaily .today-verdict');
+    const verdict = page.locator('#homeDaily [data-home-card="verdict"]');
     const fix = verdict.getByRole('button',{name:'Check paying account',exact:true});
     await fix.click();
     const payer = page.getByRole('dialog',{name:'Check paying account'});
@@ -10875,6 +10886,108 @@ const JOURNEYS = {
   },
   // November 2026: trips planned with their own budget on Money → Trips, and every purchase on a trip's days asked
   // about — the plan form, the purchases already logged, Log spend (yes and no), an import, and Today's To do.
+  async householdRoadmap(page){
+    await quiet(page);
+    await page.setViewportSize({width:360,height:800});
+    const fits=async name=>check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+" overflowed");
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    const horizon=page.locator("[data-home-horizon]");
+    check(!await horizon.isVisible(),"Outlook settings should start closed");
+    await page.locator(".outlook-details summary").click();
+    await horizon.selectOption("6");
+    check(await horizon.isVisible() && await horizon.inputValue()==="6","Forecast selection lost");
+    await horizon.selectOption("12");
+    await go(page,"properties");
+    await page.locator("#refinanceCheck summary").click();
+    const form=page.locator("[data-refinance]");
+    await form.getByLabel("New rate (%)").fill("2");
+    await form.getByLabel("Switching costs ($)").fill("400");
+    await form.getByText("Compare rates").click();
+    await form.locator("output").filter({hasText:"months"}).waitFor();
+    await fits("Refinance");
+    await page.getByText(/^Property overview ·/).first().click();
+    const hold=page.locator("[data-hold]").first();
+    await hold.locator("..").locator("summary").click();
+    await hold.locator('[name="maintenance"]').fill("1200");
+    await hold.getByText("Review estimates").click();
+    await hold.locator("output").filter({hasText:"$100.00/mo"}).waitFor();
+    await fits("Property costs");
+    await go(page,"assets","data-assets-sub","Shares");
+    await page.getByText(/^Portfolio mix ·/).first().click();
+    await page.getByText(/^Fund overlap ·/).first().click();
+    const fund=page.locator("[data-composition]").first();
+    await fund.locator("textarea").fill("ASX:BHP 8");
+    await fits("Fund holdings");
+    await fund.locator("button").click();
+    check(await stored(page,'state.assets.some(a=>a.composition==="ASX:BHP 8")'),"fund weights missing");
+    await go(page,"settings","data-accounts-sub","preferences");
+    await page.locator("[data-find-settings]").fill("unmatchedsetting");
+    check(await page.locator("#accountsSub-preferences details.ledger:visible").count()===0,"preferences filter ignored");
+    await page.locator("[data-find-settings]").fill("");
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.locator('#moneyReviewInbox').click();
+    const filter=page.locator("[data-action-filter]");
+    await filter.selectOption({index:1});
+    check(await page.locator("[data-review-section]:visible").count()===1,"action filter ignored");
+    await fits("Inbox");
+    await go(page,"plan","data-plan-sub","goals");
+    await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    check(!await page.locator("[data-lab] [name=salary]").isVisible(),"Advanced fields crowd the purchase form");
+    const lab=page.locator("[data-lab]");
+    await lab.locator("summary").click();
+    await lab.locator("[name=salary]").fill("80000");
+    await lab.locator("[name=cut]").fill("20");
+    await lab.locator("button").click();
+    check(await page.locator("[data-impact] .work-row").count()===2,"Hours alone should show only baseline and reduced income");
+    await lab.locator("[name=cut]").fill("0");
+    await lab.locator("summary").click();
+    await page.locator("[data-lab] [name=cost]").fill("2000");
+    await page.locator("[data-lab] button").click();
+    await page.locator("[data-impact] .work-row strong").filter({hasText:/^Half now$/}).waitFor();
+    await page.getByText("Household timeline · 12 months",{exact:true}).click();
+    await page.locator("[data-timeline] button").first().waitFor();
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:784});
+      for(const theme of ["dark","light"]){
+        await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        await fits("Decision simulator");
+        const figures=page.locator("[data-impact] .work-row b, [data-timeline] button b");
+        check(await figures.evaluateAll(nodes=>nodes.length>1 && nodes.every(el=>{
+          const range=document.createRange();
+          range.selectNodeContents(el);
+          const box=el.getBoundingClientRect();
+          return range.getClientRects().length===1 && box.right<=innerWidth && box.left>=0;
+        })),"Decision amounts wrapped or clipped at "+width+" in "+theme);
+      }
+    }
+    await page.setViewportSize({width:360,height:800});
+    await go(page,"plan","data-plan-sub","retirement");
+    await page.locator("#retirementBody .rt-odds").waitFor();
+    check(await page.locator("#retirementBody .rt-odds").evaluate(el=>el===el.parentElement.firstElementChild),"retirement odds must lead");
+    await fits("Retirement");
+    await go(page,"tax","data-tax-sub","year");
+    const owner=page.locator("[data-tax-owner]").first();
+    await owner.waitFor();
+    const id=await owner.getAttribute("data-tax-owner");
+    await owner.locator("select").selectOption({index:1});
+    await owner.getByText("Assign ownership").click();
+    check(await page.evaluate(async id=>(await import("/src/state.js")).state.assets.some(a=>a.id===id && a.person),id),"owner not saved");
+    await fits("Tax");
+    await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).click();
+    const kit=page.getByRole("dialog",{name:"Ask Kit"});
+    await kit.getByLabel("Your question").fill("Can we spend another $15,000 on furniture?");
+    await kit.getByLabel("Your question").press("Enter");
+    await kit.getByText("Compare purchase timing",{exact:true}).click();
+    await page.locator("[data-impact] .work-row strong").filter({hasText:/^Half now$/}).waitFor();
+    check(await page.locator("[data-lab] [name=cost]").inputValue()==="15000","Kit did not carry over purchase amount");
+    check(await page.locator("[data-impact]").evaluate(el=>el===document.activeElement),"Kit should focus results");
+    const save=page.locator("[data-save-simulation]");
+    await save.locator("input").fill("2035-12-31");
+    await save.locator("button").click();
+    const saved=page.locator(".decision-list li").filter({hasText:"Purchase comparison"}).first();
+    await saved.getByText("Review decision",{exact:true}).click();
+    await page.getByText("Update comparison",{exact:true}).waitFor();
+  },
   async eventBudgetUx(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:850});
@@ -10887,7 +11000,7 @@ const JOURNEYS = {
     await page.locator("[data-qlog-close]").first().click();
     await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
     check((await event.locator('.event-breakdown').innerText()).includes('$4,090'),'the outstanding plans were not visible');
-    check(await event.getByText('Oak & Co.',{exact:true}).isVisible(),'the two quotes were not grouped by store');
+    check(await event.getByRole('heading',{name:'Oak & Co.',exact:true}).isVisible(),'the two quotes were not grouped by store');
     check(!await event.getByText('French door fridge',{exact:true}).isVisible(),'covered items competed with payments to make');
     await event.getByText('Covered items',{exact:false}).click();
     await event.getByText('French door fridge',{exact:true}).waitFor();
@@ -10896,9 +11009,18 @@ const JOURNEYS = {
     await form.getByLabel('Item name').fill('Entry bench');
     await form.getByLabel('Store').fill('  Oak & Co.  ');
     await form.getByLabel('Planned amount ($)').fill('345.50');
+    await form.getByLabel('Purchase status').selectOption('wishlist');
     await page.evaluate(async()=>{(await import('/src/components/trips.js')).renderTrips();});
     check(await form.getByLabel('Store').inputValue()==='  Oak & Co.  ','redrawing lost the store draft');
     await form.getByRole('button',{name:'Save item'}).click();
+    await event.locator('.event-balance').getByText('$6,980',{exact:true}).waitFor();
+    await event.getByText('Wishlist · excluded',{exact:false}).click();
+    await event.getByRole('button',{name:'Edit Entry bench'}).click();
+    await form.getByLabel('Purchase status').selectOption('committed');
+    await form.getByLabel('Delivery date').fill('2027-01-09');
+    await form.getByRole('button',{name:'Save item'}).click();
+    await event.getByText('$345.50 committed and unpaid',{exact:true}).waitFor();
+    await event.locator('.event-item-row').filter({hasText:'Entry bench'}).getByText(/Delivery/).waitFor();
     await event.locator('.event-balance').getByText('$6,634.50',{exact:true}).waitFor();
     await event.getByRole('button',{name:'Edit Entry bench'}).click();
     check(await form.getByLabel('Store').inputValue()==='Oak & Co.','the store was not saved and cleaned');
@@ -10913,6 +11035,8 @@ const JOURNEYS = {
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Event Budgets overflow at 320px');
 
     await event.locator('[data-payments]').click();
+    await page.locator('[data-find-payment]').fill("Packing");
+    check(await page.locator("[data-payment]:visible").count()===1,"payment search did not narrow results");
     await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
     const allocation=page.locator("dialog.manage-sheet");
     const move=allocation.getByRole("button",{name:"Moving and delivery"});
@@ -10924,7 +11048,11 @@ const JOURNEYS = {
     await event.locator('[data-payments]').click();
     await page.locator('[data-payment]').filter({hasText:"Packing supplies"}).click();
     await allocation.getByText("Split payment").click();
-    await allocation.getByLabel("Moving and delivery").fill("490");
+    await allocation.getByText("Split by percentage or equally").click();
+    await allocation.getByRole("combobox",{name:"Second item"}).selectOption({label:"Moving and delivery"});
+    await allocation.getByText("Apply split",{exact:true}).click();
+    check(await allocation.getByLabel("General spending",{exact:true}).inputValue()==="475","equal split rounded incorrectly");
+    await allocation.getByRole("spinbutton",{name:"Moving and delivery"}).fill("490");
     check(await allocation.getByLabel("General spending",{exact:true}).inputValue()==="460","automatic remainder incorrect");
     await allocation.getByText("Review allocation").click();
     check(await allocation.evaluate(d=>d.scrollWidth<=d.clientWidth+1),"allocation overflows");
@@ -12398,6 +12526,11 @@ const JOURNEYS = {
     await decisions.getByLabel('Review on').fill('2026-11-03');
     await decisions.getByRole('button',{name:'Save decision',exact:true}).click();
     await decisions.getByText("Your review date is here.",{exact:true}).waitFor();
+    await decisions.getByText("Record outcome",{exact:true}).click();
+    await decisions.getByLabel("What did you decide?").fill("Saved a little less");
+    await decisions.getByLabel("Actual amount ($)").fill("4900");
+    await decisions.getByText("Save outcome",{exact:true}).click();
+    await decisions.getByText(/Saved a little less/).waitFor();
     check(await stored(page,"state.moneyDecisions.filter(row=>row.choice==='goal').length")===1,'the recommendation did not save');
     await go(page,'dashboard');
     const review = page.locator('[data-open-money-decision]');
@@ -12739,6 +12872,9 @@ const JOURNEYS = {
     await original.click();
     await table.getByRole('button',{name:'Split',exact:true}).click();
     const editor = table.locator('.cf-split');
+    await editor.getByLabel('First part (%)').fill('75');
+    await editor.getByText('Apply percentage').click();
+    check(await editor.getByLabel('Part 1 amount').inputValue()==='75' && await editor.getByLabel('Part 2 amount').inputValue()==='25','percentage allocation failed');
     await editor.getByLabel('Part 1 amount').fill('75');
     await editor.getByLabel('Part 2 amount').fill('25');
     await editor.getByLabel('Part 2 budget line').selectOption('example-pet-toys');

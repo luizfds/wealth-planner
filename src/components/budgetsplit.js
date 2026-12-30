@@ -1,5 +1,10 @@
+import { goalStatus } from "../calc/savegoals.js";
+import { settlementCommitments } from "../calc/liquidity.js";
+import { fixedRateView } from "../calc/propertylife.js";
+import { unattributedShareHoldings } from "../calc/tax.js";
+import { moneyDecisionAttention } from "./moneydecisions.js";
 import { eventIssues } from "../calc/eventreview.js";
-import { homeTodoItems } from "../lib/attention.js";
+import { todoItems } from "../lib/attention.js";
 import { budgetTransactions, sharedCostsByLine } from "../calc/eventsplits.js";
 import { repaymentSummaryText } from "./eventsplits.js";
 // ---------------- Money → Budget, the top: one answer first (November 2026) — calc/budgetsplit.js, calc/tidyinbox.js ----
@@ -15,7 +20,7 @@ import { inboxCards } from "../calc/tidyinbox.js";
 import { propertySuggestions, lineSuggestions, isPropertyMoney, propertyCache } from "../calc/propertymoney.js";
 import { trimReport, spendingDrift } from "../calc/trim.js";
 import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurring.js";
-import { billsForMonth } from "../calc/bills.js";
+import { monthlyPriceChanges, billsForMonth } from "../calc/bills.js";
 import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
 import { currentScenario, scenarioBudgetComposition } from "../calc/engine.js";
 import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
@@ -77,7 +82,7 @@ export function budgetSplitModel(today){
   return { ym: ym, today: today, lines: lines.length, split: split, notices: notices, essentials,
     importReviews: importReviewItems(bankReviewDraftSummary(), reviewCount()),
     receiptInbox: state.receiptInbox || [],
-    tasks:reviewTasks(notices),
+    tasks:reviewTasks(notices,today,lines,spending),
     pace: lifestylePace(planLines, spending, ym, today, { split: split }),
     pots: pots(lines, budgetRows, today, { monthlyOf: monthlyOf }),
     sharedCosts: sharedCostsByLine(state, today),
@@ -95,8 +100,14 @@ export function renderBudgetSplit(){
     var open = d.hasAttribute("data-review-row") ? budgetSplitUi.reviewRows : budgetSplitUi.reviewGroups;
     if(d.open) open.add(key); else open.delete(key);
   });
+  const activeGroup=el.querySelector("[data-action-filter]")?.value;
   const breakdownOpen = el.querySelector(".bh-breakdown")?.open;
   el.innerHTML = budgetSplitHtml(budgetSplitModel());
+  const filter=el.querySelector("[data-action-filter]");
+  if(activeGroup && filter && [...filter.options].some(o=>o.value===activeGroup)){
+    filter.value=activeGroup;
+    for(const section of el.querySelectorAll("[data-review-section]")) section.hidden=section.dataset.reviewSection!==activeGroup;
+  }
   const breakdown = el.querySelector(".bh-breakdown");
   if(breakdownOpen && breakdown) breakdown.open = true;
 }
@@ -151,18 +162,56 @@ function reviewCardBody(c){
 }
 
 var TIDY_KINDS = new Set(["misfiled", "property", "propline"]);
-function reviewTasks(notices){
-  const tasks=eventIssues(state).map(({event,duplicates,general})=>({
+function reviewTasks(notices,today,lines,spending){
+  const tasks=eventIssues(state).map(i=>({...i,duplicates:i.duplicates.filter(t=>t.reviewed!==false),
+    general:i.general.filter(t=>t.reviewed!==false)})).filter(i=>i.duplicates.length || i.general.length).map(({event,duplicates,general})=>({
     id:"event-review-"+event.id,type:"trip",label:event.name,
     title:duplicates.length ? "Check possible duplicate payments" : "Assign purchases or keep as general spending",
     detail:[duplicates.length ? duplicates.length+" possible overlaps" : "",general.length ? general.length+" purchases without items" : ""].filter(Boolean).join(" · "),
     control:'<button class="link-btn" data-payments="'+escapeAttr(event.id)+'">Review payments →</button>'
   }));
-  for(const n of homeTodoItems()){
-    if(n.type==="txreview" || notices.some(row=>row.id===n.id) || !(n.type==="review" || n.type==="account" || n.action==="catchup" || n.action==="autopay" || n.severity==="bad")) continue;
+  for(const n of todoItems()){
+    if(n.type==="txreview" || notices.some(row=>row.id===n.id)) continue;
     tasks.push({...n,control:'<button class="link-btn" data-review-task="'+escapeAttr(n.id)+'">Review →</button>'});
   }
-  return tasks;
+  const decision=moneyDecisionAttention(today);
+  if(decision) tasks.unshift({id:"decision-"+decision.saved.id,type:"review",title:decision.message,
+    label:decision.saved.title,detail:decision.saved.option,control:'<button class="link-btn" data-open-money-decision="'+escapeAttr(decision.saved.id)+'">Compare again</button>'});
+  const missing=unattributedShareHoldings(today);
+  if(missing.length) tasks.push({id:"tax-owner",type:"review",title:"Assign investment ownership",label:"Tax · "+missing.length+" missing",
+    detail:"Check who owns each holding before relying on tax estimates.",control:'<button class="link-btn" data-go="tax/year" data-go-record="taxActions">Review ownership</button>'});
+  for(const change of monthlyPriceChanges(lines,spending,today)){
+    tasks.push({id:"price-"+change.line.id,type:"review",label:"Kit · Monthly bill",title:change.line.what+" increased",
+      detail:"Recorded "+fmtCurrency2.format(change.previous)+" → "+fmtCurrency2.format(change.latest)+". If repeated, that adds "+fmtCurrency2.format(change.annual)+" per year.",
+      control:'<button class="link-btn" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Review history and budget</button>'});
+  }
+  for(const s of settlementCommitments(state,today)){
+    if(!s.date || s.date<today || Date.parse(s.date)-Date.parse(today)>90*86400000) continue;
+    tasks.push({id:"settle-"+s.purchaseId,type:"review",severity:"bad",label:"Kit · Forecast",title:s.name+" · settlement "+s.date,
+      detail:fmtCurrency2.format(-s.amount)+" cash at settlement, excluding separately scheduled costs."+
+        (s.figures.toConfirm || s.figures.unclassified?" Check unconfirmed amounts.":""),
+      control:'<button class="link-btn" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">Check funding</button>'});
+  }
+  for(const p of state.properties) for(const loan of p.loans || []){
+    const expiry=!loan.endedOn && fixedRateView(loan,today);
+    if(!expiry || expiry.months>3) continue;
+    tasks.push({id:"expiry-"+loan.id,type:"review",label:"Kit · Forecast",title:p.what+" · fixed rate ends "+expiry.fixedUntil,
+      detail:"Modelled repayment change "+fmtCurrency2.format(expiry.change)+"/month. Confirm the follow-on rate.",
+      control:'<button class="link-btn" data-go="properties" data-go-record="refinanceCheck">Compare rates</button>'});
+  }
+  for(const goal of state.savingsGoals || []){
+    const status=goalStatus(goal,today);
+    if(status.status!=="behind" || !Number.isFinite(status.pace)) continue;
+    tasks.push({id:"pace-"+goal.id,type:"review",label:"Kit · Suggestion",title:goal.name+" · review savings pace",
+      detail:fmtCurrency2.format(status.neededMonthly)+(status.overdue?" needed now":" needed per month at the current target date"),
+      control:'<button class="link-btn" data-go="plan/goals">Review target</button>'});
+  }
+  const seen=new Set();
+  return tasks.filter(task=>{
+    if(seen.has(task.id)) return false;
+    seen.add(task.id);
+    return true;
+  }).sort((a,b)=>Number(b.severity==="bad")-Number(a.severity==="bad"));
 }
 
 var REVIEW_GROUPS = [
@@ -246,12 +295,16 @@ function budgetReviewHtml(cards, notices, imports, receipts, tasks=[]){
   ];
   var names = REVIEW_GROUPS.filter(function(group, i){ return groups[i].length; }).map(function(group){ return group.title; }).join(" · ");
   var open = budgetSplitUi.inboxOpen;
+  const filters=open && groups.filter(rows=>rows.length).length>1 ?
+    '<label class="work-filter">Action inbox<select class="field-control" data-action-filter><option value="">All groups · '+count+'</option>'+
+    REVIEW_GROUPS.map((group,i)=>groups[i].length?'<option value="'+group.key+'">'+group.title+' · '+groups[i].length+'</option>':"").join("")+
+    '</select></label>' : "";
   var sections = open ? REVIEW_GROUPS.map(function(group, i){ return reviewGroupHtml(group, groups[i]); }).join("") : "";
   return '<div class="bh-review"><div class="bh-review-head"><button type="button" class="bh-review-toggle" id="moneyReviewInbox" data-inbox-toggle aria-expanded="' + open +
     '" aria-controls="bhInboxBody"><span class="bh-review-toggle-text"><b>' + count + ' to look at</b><small>' + names +
     '</small></span><span class="bh-review-action">' + (open ? "Close" : "Review") +
     '<span class="bh-review-chevron" aria-hidden="true"></span></span></button>' + add + '</div><div class="bh-review-body" id="bhInboxBody"' + (open ? "" : " hidden") + '>' +
-    sections + (open ? '<div class="bh-review-footer"><button type="button" class="link-btn" data-review-jump="allSuggestions">Open budget tools →</button></div>' : "") + '</div></div>';
+    filters + sections + (open ? '<div class="bh-review-footer"><button type="button" class="link-btn" data-review-jump="allSuggestions">Open budget tools →</button></div>' : "") + '</div></div>';
 }
 
 function costAnswerForm(id, saved){
@@ -309,6 +362,8 @@ export function budgetSplitHtml(m){
   var words = paceWords(p);
   // 1. The answer.
   // November 2026: the answer sits on a band in Money's colour (the colour system); the split under it stays on white.
+  const planned=s.essential.planned+s.lifestyle.planned+s.other.planned;
+  const spent=s.essential.spent+s.lifestyle.spent+s.other.spent;
   var hero = '<section class="bh-hero" aria-labelledby="budgetHeadline"><div class="bh-band">' +
     // The section's heading (h2): the Lines, Coming up and Pots under it are h3, so the page reads in order.
     '<div class="bh-hero-top"><h2 class="bh-h" id="budgetHeadline">' + (hasLifestyle ? (p.left < 0 ? "Lifestyle over the plan" : "Left for Lifestyle") : "Spent on Lifestyle") + '</h2><span>' + escapeAttr(when) + '</span></div>' +
@@ -319,7 +374,7 @@ export function budgetSplitHtml(m){
     '</div>' + (isNow ? '<button type="button" class="btn btn-sm bh-log-spend" data-budget-log-spend aria-haspopup="dialog">Log spend</button>' : '') + '</div>' +
     (hasLifestyle ? '<div class="bh-spend-track' + (p.left < 0 ? ' over' : '') + '" aria-hidden="true"><span style="width:' + pct(p.spent, p.planned) + '%"></span></div>' +
       '<p class="bh-actual"><span><strong>' + money(p.spent) + '</strong> spent</span><span>' + money(p.planned) + ' planned</span></p>' : '') +
-    '</div><details class="bh-breakdown"><summary>Budget breakdown</summary>' +
+    '</div><div class="work-metrics" aria-label="Monthly spending excluding set-aside pots"><span>Planned<b>'+money(planned)+'</b></span><span>Spent<b>'+money(spent)+'</b></span><span>'+(spent>planned?'Over':'Left')+'<b>'+money(Math.abs(planned-spent))+'</b></span></div><small class="work-note">Monthly spending excluding set-aside pots</small><details class="bh-breakdown"><summary>Budget breakdown</summary>' +
     (hasLifestyle ? '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' + paceSvgHtml(p) : '') +
     '<div class="bh-minis">' + miniBar("Essentials", "needs", s.essential.spent, s.essential.planned) + miniBar("Lifestyle", "wants", s.lifestyle.spent, s.lifestyle.planned) + '</div>' +
     (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b>. See Transactions.</p>' : '') +

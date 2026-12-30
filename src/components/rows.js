@@ -204,6 +204,7 @@ function onLedgerInput(e){
   else if(e.target.classList.contains("f-sacrificevalue")){ var sacrificeRead = readField(e.target, RULES.sacrifice); if(!sacrificeRead) return; item.sacrificeValue = sacrificeRead.value; }
   // The pay schedule: one of these per row, whichever the frequency calls for. structural,
   // because the row's "Next pay …" sub-line is derived from it and has to be re-rendered.
+  else if(e.target.classList.contains("f-variable")){ item.variable=e.target.value==="variable"; structural=true; }
   else if(e.target.classList.contains("f-payday")){ item.payDay = e.target.value === "last" ? "last" : (e.target.value ? Number(e.target.value) : null); structural = true; }
   else if(e.target.classList.contains("f-payweekday")){ item.payWeekday = e.target.value === "" ? null : Number(e.target.value); structural = true; }
   else if(e.target.classList.contains("f-payanchor")){ item.payAnchor = e.target.value || ""; structural = true; }

@@ -981,3 +981,10 @@ export function landTaxForProperty(propertyId){
 export function totalLandTax(){
   return landTaxByState().reduce(function(sum, g){ return sum + g.tax; }, 0);
 }
+
+// Simple before-tax interest comparison on a constant balance.
+export function refinanceEstimate(balance,offset,currentRate,newRate,fees){
+  if(![balance,offset,currentRate,newRate,fees].every(v=>Number.isFinite(v) && v>=0) || !balance) return null;
+  const annual=Math.round(Math.max(0,balance-offset)*(currentRate-newRate))/100;
+  return {annual,months:annual>0?Math.ceil(fees*12/annual):null};
+}

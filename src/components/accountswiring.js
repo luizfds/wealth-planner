@@ -294,10 +294,25 @@ export function wireGoals(){
     if(i == null) return;
     var g = state.savingsGoals[Number(i)];
     if(!g) return;
-    if(t.hasAttribute("data-goal-acct")){
+    if(t.hasAttribute("data-cover")){
+      if(t.value) g.cover=t.value;
+      else delete g.cover;
+    } else if(t.hasAttribute("data-goal-reserve")){
+      const id=t.dataset.goalReserve;
+      if(!state.accounts.some(a=>a.id===id && g.accounts.includes(a.name)) || !t.reportValidity()) return;
+      g.reservations={...g.reservations};
+      if(t.value==="") delete g.reservations[id];
+      else g.reservations[id]=Math.round(t.valueAsNumber*100)/100;
+    } else if(t.hasAttribute("data-goal-acct")){
       var n = t.getAttribute("data-goal-acct");
       g.accounts = g.accounts.filter(function(x){ return x !== n; });
       if(t.checked) g.accounts.push(n);
+      const field=t.closest("label").nextElementSibling;
+      if(field?.hasAttribute("data-goal-reservation")){
+        field.hidden=!t.checked;
+        const input=field.querySelector("input");
+        if(!t.checked && input){ input.value=""; if(g.reservations) delete g.reservations[input.dataset.goalReserve]; }
+      }
     } else {
       var f = t.getAttribute("data-goal-field");
       // #263: a target is saved only when it reads — blank was saved as 0 and a negative clamped to 0.

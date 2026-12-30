@@ -56,3 +56,19 @@ export function keepAll(transactions, range){
   queue.forEach(keepTransaction);
   return queue.length;
 }
+
+// Only suggest rewriting earlier reviewed imports with identical bank wording,
+// account and filing. Never recategorise linked purchases or payments in bulk.
+export function merchantEvidence(rows,t){
+  const key=ruleOfferFor(t)?.key;
+  const history=key?rows.filter(r=>r!==t && r.date<=t.date && r.amount>0 && ruleOfferFor(r)?.key===key)
+    .sort((a,b)=>b.date.localeCompare(a.date)):[];
+  const past=history.filter(r=>r.date<t.date);
+  const avg=past.length?past.reduce((n,r)=>n+Number(r.amount),0)/past.length:0;
+  const safe=r=>r.amount>0 && !r.project && !r.trip && !r.splitGroup && !r.refundOf && !r.billOccurrence &&
+    !r.forProperty && !r.eventItemId && !r.transfer && !r.receipts?.length;
+  const eligible=safe(t) && t.account?past.filter(r=>safe(r) && r.reviewed===true && r.id && r.what===t.what &&
+    r.account===t.account && (r.linkedExpenseId||"")===(t.linkedExpenseId||"") && (r.category||"")===(t.category||"")):[];
+  return {history,eligible,avg,unusual:past.length>=3 && t.amount>avg*2,
+    duplicate:history.find(r=>r.date===t.date && r.account===t.account && r.amount===t.amount && !r.splitGroup && !t.splitGroup)};
+}

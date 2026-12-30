@@ -11,7 +11,8 @@ import { compareOffsets, billIncreases, priceOffsetAllocations, transferTiming }
 import { computePersonTax, getTaxPeople, taxTablesFor } from "../calc/tax.js";
 import { loanBalance, loanRateOn, propertyOwnershipTotal } from "../calc/property.js";
 import { purchaseFigures } from "../calc/purchase.js";
-import { liquidityForecast } from "../calc/liquidity.js";
+import { accountReservations, cashReservations } from "../calc/savegoals.js";
+import { allocationRoom, liquidityForecast } from "../calc/liquidity.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { addDays } from "../calc/weekrecap.js";
 import { rolledBalance } from "../calc/accounts.js";
@@ -122,10 +123,13 @@ export function sourceTiming(data, source, amount, start = data.today){
     data.accountForecasts.set(account.id, accountForecast(state, account, data.today, 90, { items:data.lines, accountOf:transactionAccount }));
   }
   const forecast = data.accountForecasts.get(account.id);
-  const pending = pendingShortfallAmount(state,account.id);
+  const protectedCash=cashReservations();
+  if(protectedCash.unresolved) return null;
+  const pending = pendingShortfallAmount(state,account.id)+accountReservations(account).requested;
   const f = forecast && pending ? { ...forecast, points:forecast.points.map(point => ({ ...point,balance:point.balance-pending })) } : forecast;
-  const minimum = minimumCash(data, true);
-  const room = minimum == null ? null : Math.max(0, minimum - (data.liquidity.reserveTarget || 0));
+  const allocation=allocationRoom(data.fullBudgetLiquidity || data.liquidity,protectedCash);
+  if(allocation.room==null) return null;
+  const room=Math.max(0,allocation.room);
   if(start === data.today) return transferTiming(f, amount, room, source.balance-pending);
   if(!f || start < data.today || start > f.points.at(-1).date) return null;
   return transferTiming({ ...f, points:f.points.filter(point => point.date >= start) }, amount, room);
@@ -267,6 +271,7 @@ export function renderOffsetPlanner(){
   const minimum = minimumCash(data);
   const fullBudgetMinimum = data.fullBudgetLiquidity ? minimumCash(data, true) : null;
   root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
+    (amount>0?'<button type="button" class="link-btn work-link" data-compare-spare="'+amount+'">Compare this amount with other options</button>':"")+
     '<h2 class="section-title" id="offsetPlannerTitle" tabindex="-1">Where should spare cash go?</h2>' +
     '<p class="planning-note">Compare your offsets against keeping the cash where it is.</p>' +
     '<form class="planning-fields" data-offset-form>' +

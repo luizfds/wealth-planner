@@ -113,3 +113,15 @@ The first implementation is in `0dd5b86`. The follow-up in `be7330c` extends all
 ## Review protocol
 
 Use synthetic household data only. Check narrow mobile layouts, light and dark themes, shared calculations, persistence and undo. Run npm test, npm run check and the affected browser journeys. Preview privately before merging. Keep open tasks here until verified.
+
+## Decision review after PR #661
+
+See [assessment and phone review sequence](audits/financial-review-661.md) for baseline findings, evidence and limits. Work is on `codex/financial-review`.
+
+- [x] Require explicit reconciliation of conflicting merchant names at the same price. See a9bb214 and bankimport-match tests.
+- [x] Count dated irregular receipts and explain monthly spending and recorded net worth changes. See 3995940 and 7c4860b, monthreview and nwhistory tests.
+- [x] Save and reopen a standalone work-hours comparison. Compare retirement paths with the full first-year purchase and reduced take-home pay. See 79a661d and b9061c4, workHoursReview.
+- [x] Open a linked financial health summary from Today. Separate household notices from scenario findings. See 45b9178, financialHealth and householdPosition.
+- [x] Cap proposed offset transfers by protected room and surface one annual impact in Today. See 2c198b5.
+- [ ] Expand salary-only tax assumptions to the full household return, match ambiguous non-event imports to a chosen candidate, and validate impact ranking across additional prompt types.
+- [ ] Review the private preview on a physical phone before requesting a PR.

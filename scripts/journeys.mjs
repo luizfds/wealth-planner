@@ -10984,6 +10984,21 @@ const JOURNEYS = {
       await sheet.locator("[data-qlog-close]").click();
     }
   },
+  async rentalComparison(page){
+    await quiet(page);
+    await go(page,"properties");
+    await page.locator("[data-compare-rentals] summary").click({timeout:4500});
+    for(const [width,theme,shock] of [[320,"dark","3"],[390,"light","1"]]){
+      await page.setViewportSize({width,height:740});
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await page.locator("[data-rental-shock]").selectOption(shock);
+      const result=page.locator("[data-rental-results]");
+      const txt=await result.innerText();
+      if(!txt.includes("+"+shock+" percentage") || !txt.includes("After repayments") || /NaN|undefined/.test(txt)
+        || await result.evaluate(el=>el.scrollWidth>el.clientWidth+1)) throw Error("Rental comparison layout or calculation: "+txt);
+    }
+  },
+
   async linkedHours(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:740});

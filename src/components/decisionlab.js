@@ -79,16 +79,25 @@ export function wireLab(root,today,save){
       best[0].label+" leaves the most room above reserves. Check the payment date before committing.";
     const scope=e.target.elements.scope.selectedOptions[0].textContent;
     const heading=+v.cost?money(+v.cost)+" purchase":"Income comparison";
+    const options=+v.cost>0 ? result.slice(1).filter(r=>r.room!=null) : [];
+    const previous=state.moneyDecisions.find(r=>r.id===e.target.dataset.saved);
+    const selected=options.find(r=>r.label===previous?.choice) || options[0];
     output.innerHTML='<h3>'+heading+(+v.cut?' · '+Number(v.cut)+'% fewer hours':'')+'</h3>'+
       '<p class="work-note">12 months · '+escapeAttr(scope)+'</p><strong>'+escapeAttr(guide)+'</strong>'+
-      '<p class="impact-label">Cash after reserves</p>'+
-      rows.map(r=>'<div class="work-row"><strong>'+escapeAttr(r.label)+'</strong>'+
-        (r.room==null?'<span>'+escapeAttr(r.reason || "Review goals, reserves and settlement inputs.")+'</span>':
-          '<b'+(r.room<0?' class="impact-gap"':'')+'>'+money(r.room)+'</b>')+'</div>').join("")+
+      '<p class="impact-label">Cash after reserves'+(options.length?' · Choose one to track':'')+'</p>'+
+      rows.map(r=>{
+        const amount=r.room==null?'<span>'+escapeAttr(r.reason || "Review goals, reserves and settlement inputs.")+'</span>':
+          '<b'+(r.room<0?' class="impact-gap"':'')+'>'+money(r.room)+'</b>';
+        const label='<strong>'+escapeAttr(r.label)+'</strong>';
+        if(!options.includes(r)) return '<div class="work-row">'+label+amount+'</div>';
+        return '<label class="work-row impact-choice"><input type="radio" form="saveImpact" name="choice" value="'+escapeAttr(r.label)+'"'+
+          (r===selected?' checked':'')+'>'+label+amount+'</label>';
+      }).join("")+
+      (options.length?'<small class="work-note">Half now assumes you spend half the amount, with no later payment.</small>':'')+
       '<details><summary>Cash lows &amp; assumptions</summary>'+
       '<p class="work-note">Full budget at current rates. All options use the same project scope.'+
       (+v.cut?' Reduced hours start now in each alternative.':'')+
-      (+v.cost?' Half now models only half the purchase, with no later payment.':'')+'</p>'+
+      '</p>'+
       rows.filter(r=>r.room!=null).map(r=>'<p><strong>'+escapeAttr(r.label)+'</strong> · Low '+money(r.low)+
         (monthly>0 && r.low>=0?' · '+(r.low/monthly).toFixed(1)+' months of essentials':'')+
         (r.settlement.length?'<br>Lowest settlement month end '+money(Math.min(...r.settlement)):"")+'</p>').join("")+
@@ -96,14 +105,10 @@ export function wireLab(root,today,save){
       (+v.rate && +v.cost?'<p>Annual offset benefit forgone on the full purchase · '+money(v.cost*v.rate/100)+'. Assumes the full amount offsets interest. Shown separately.</p>':'')+
       (+v.cut?'<p>Estimated monthly take-home reduction '+money(work.monthly)+' · annual tax saving '+money(work.saving)+' · annual employer super reduction '+money(work.superLoss)+'. Salary only, resident rates, LITO and standard Medicare levy. Excludes caps, HELP and other income.</p>':'')+
       '<p class="work-note">Month-end estimates can miss daily shortfalls. No balances or plans changed.</p>';
-    const options=result.slice(1).filter(r=>r.room!=null);
     if(+v.cost>0 && options.length){
       const draft={cost:+v.cost,scope:v.scope,rate:+v.rate,salary:+v.salary,cut:+v.cut};
-      const previous=state.moneyDecisions.find(r=>r.id===e.target.dataset.saved);
       const reviewOn=previous?.reviewOn>=model.today?previous.reviewOn:addDays(model.today,30);
-      output.insertAdjacentHTML("beforeend",'<form class="planning-fields" data-save-simulation><label>Track an option<select class="field-control" name="choice">'+
-        options.map(r=>'<option'+(r.label===previous?.choice?' selected':'')+'>'+escapeAttr(r.label)+'</option>').join("")+
-        '</select></label><label>Review date<input type="date" class="field-control" name="due" value="'+escapeAttr(reviewOn)+'" min="'+model.today+'" required></label>'+
+      output.insertAdjacentHTML("beforeend",'<form id="saveImpact" class="planning-fields" data-save-simulation><label>Review date<input type="date" class="field-control" name="due" value="'+escapeAttr(reviewOn)+'" min="'+model.today+'" required></label>'+
         '<button type="submit" class="btn btn-sm">'+(previous?"Update":"Save")+' comparison</button></form>');
       const form=output.querySelector("[data-save-simulation]");
       form.onsubmit=event=>{

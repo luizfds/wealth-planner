@@ -283,9 +283,21 @@ function wirePurchaseBills(){
 
 export function wireProperties(){
   const overview=document.getElementById("propertyOverview");
+  overview?.addEventListener("change",e=>{
+    if(!e.target.matches("[data-pick-property]")) return;
+    for(const row of overview.querySelectorAll("[data-property-snapshot]")){
+      row.hidden=!!e.target.value && row.dataset.propertySnapshot!==e.target.value;
+    }
+  });
   overview?.addEventListener("click",e=>{
     const jump=e.target.closest("[data-property-jump]");
-    if(jump) document.getElementById("property-card-"+jump.dataset.propertyJump)?.scrollIntoView({block:"start"});
+    if(!jump) return;
+    const card=document.getElementById("property-card-"+jump.dataset.propertyJump);
+    if(!card) return;
+    const tab=card.querySelector('[data-prop-tab][data-tab="'+CSS.escape(jump.dataset.sectionKey || "overview")+'"]');
+    tab?.click();
+    (tab || card).scrollIntoView({block:"center"});
+    tab?.focus({preventScroll:true});
   });
   overview?.addEventListener("input",e=>{ if(e.target.form) e.target.form.querySelector("output").textContent=""; });
   overview?.addEventListener("submit",e=>{

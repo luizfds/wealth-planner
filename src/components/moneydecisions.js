@@ -166,6 +166,10 @@ function editorHtml(draft, model){
       '<p class="planning-note">Compare the outstanding payments using each account’s next 90 days and the estimated interest cost over 12 months.</p>';
   }
   return '<form data-money-decision-form class="planning-fields">' +
+    '<details class="work-fold decision-start"><summary>Help me choose a timeframe</summary>'+
+    '<p class="work-note">Start with a priority and timeframe. You can change both before comparing.</p>'+
+    '<div class="property-shortcuts">'+Object.entries({access:1,goal:3,growth:5}).map(([key,years])=>
+      '<button type="button" class="btn btn-sm" data-start-priority="'+key+'" data-years="'+years+'">'+choices[key]+' · '+horizons[years]+'</button>').join("")+'</div></details>' +
     choice("Cash account","sourceId",eligibleSources(model).map(source => ({ id:source.linked.id,name:source.name })),draft.sourceId,"Choose an account") +
     '<label class="field">Amount ($)<input class="field-control" type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" value="' + esc(draft.amount) + '" required></label>' +
     choice("What matters most?","priority",Object.entries(choices).map(([id,name]) => ({ id,name })),draft.priority,"Choose a priority") +
@@ -287,6 +291,18 @@ export function wireMoneyDecisions(){
     if(item) openMoneyDecision({ purchaseId:item.dataset.compareFunding, id:item.dataset.openMoneyDecision });
   });
   root.addEventListener("click", event => {
+    const preset=event.target.closest("[data-start-priority]");
+    if(preset){
+      const fields=preset.form.elements;
+      fields.priority.value=preset.dataset.startPriority;
+      fields.years.value=preset.dataset.years;
+      const goal=fields.priority.value==="goal";
+      if(goal && !fields.goalId.value && fields.goalId.options.length===2) fields.goalId.selectedIndex=1;
+      fields.priority.dispatchEvent(new Event("input",{bubbles:true}));
+      preset.closest("details").open=false;
+      (goal && !fields.goalId.value ? fields.goalId : fields.amount).focus();
+      return;
+    }
     if(event.target.closest("[data-start-money-decision]")){ openMoneyDecision(); return; }
     if(event.target.closest("[data-close-money-decision]")){ editor = null; renderMoneyDecisions(); root.querySelector("[data-start-money-decision]")?.focus(); return; }
     const review = event.target.closest("[data-review-money-decision]");

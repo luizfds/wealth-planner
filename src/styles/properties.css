@@ -843,3 +843,5 @@
 .ls-sc-top b{ font-size:var(--fs-sm); font-weight:600; }
 .ls-sc-top span{ font-family: var(--font-num); font-weight:600; white-space:nowrap; }
 .ls-sc small{ display:block; margin-top:2px; font-size:var(--fs-xs); color: var(--ink-soft); line-height:1.45; }
+.property-shortcuts { display:flex; gap:6px; flex-wrap:wrap; }
+.property-shortcuts .btn { flex:auto; min-height:44px; }

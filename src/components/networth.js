@@ -1,16 +1,17 @@
 import { allocationRoom, liquidityForecast } from "../calc/liquidity.js";
-import { cashReservations } from "../calc/savegoals.js";
+import { accountReservations, cashReservations } from "../calc/savegoals.js";
 import { monthlyCashFlowForecast } from "../calc/cashflow.js";
 import { liquidityInputs, liqUi } from "./dashboard.js";
 import { hiddenPartsLineHtml } from "./parts.js";
-import { state } from "../state.js";
+import { state, saveBatch } from "../state.js";
 import { netWorthList } from "../calc/networthlist.js";
 import { netWorthComponents, toAudAmount, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
 import { accountBalance, loggedSinceRecorded } from "../calc/accounts.js";
 import { estimatesUplift } from "../calc/estimates.js";
 import { localDateStr, fmtDate } from "../lib/format.js";
 import { detailLinkHtml } from "./detail.js";
-import { fmtCurrency0, fmtCurrency2For } from "../lib/format.js";
+import { panel } from "./manage.js";
+import { fmtCurrency0, fmtCurrency2, fmtCurrency2For } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { emptyStateHtml } from "../lib/empty.js";
 import { openFigureDetails } from "./figuredetails.js";
@@ -57,6 +58,64 @@ function everydayCashHtml(accounts, today){
       recordedBalanceHtml(accountBalance(account), today) + '</div>' + recordBalanceButtonHtml(account) + '</li>').join("") +
     '</ul></section>';
 }
+// A blank amount only tracks a single linked goal. Explicit zero releases its reserve.
+function linkedGoals(account){
+  return state.savingsGoals.filter(g=>g.accounts?.includes(account.name));
+}
+function reserveEditor(id){
+  const account=state.accounts.find(a=>a.id===id);
+  if(!account) return;
+  const goals=linkedGoals(account);
+  if(!goals.length) return;
+  const {limit,shared}=accountReservations(account);
+  const signature=()=>JSON.stringify([state.accounts.find(a=>a.id===id),linkedGoals(account),accountReservations(account)]);
+  const snapshot=signature();
+  const dialog=panel("Allocate savings",'<form class="reserve-editor"><strong>'+escapeAttr(account.name)+' · '+fmtCurrency2.format(limit)+'</strong>'+
+    '<p class="work-note">'+(shared?'Give each goal a share. Enter zero to release a share.':'Leave blank to track the balance without reserving it.')+' This does not transfer money.</p>'+
+    goals.map(g=>'<label>'+escapeAttr(g.name)+' ($)<input type="number" class="field-control" min="0" step="0.01" inputmode="decimal" '+
+      (shared?'required ':'')+'value="'+escapeAttr(String(g.reservations?.[id]??""))+'"></label>').join("")+
+    '<output aria-live="polite"></output><button class="btn btn-primary">Save allocations</button></form>');
+  const form=dialog.querySelector("form");
+  const fields=[...form.querySelectorAll("input")];
+  const output=form.querySelector("output");
+  function refresh(){
+    const left=Math.round(limit*100)-fields.reduce((sum,f)=>sum+Math.round(Number(f.value)*100),0);
+    form.querySelector("button").disabled=left<0 || fields.some(f=>!f.validity.valid);
+    output.textContent=fmtCurrency2.format(Math.abs(left)/100)+(left<0?" over the balance":" unallocated to goals");
+    output.classList.toggle("cash-gap",left<0);
+  }
+  refresh();
+  form.oninput=refresh;
+  form.onsubmit=e=>{
+    e.preventDefault();
+    refresh();
+    if(form.querySelector("button").disabled) return;
+    if(signature()!==snapshot || goals.some((g,i)=>linkedGoals(account)[i]!==g)){
+      output.textContent="The account or goals changed. Reopen allocations.";
+      return;
+    }
+    if(saveBatch(["savingsGoals"],"Allocations updated",()=>{
+      goals.forEach((g,i)=>{
+        g.reservations={...g.reservations};
+        if(!fields[i].value) delete g.reservations[id];
+        else g.reservations[id]=Math.round(fields[i].valueAsNumber*100)/100;
+      });
+    })) dialog.close();
+    else output.textContent="Could not save allocations. Reopen and try again.";
+  };
+}
+function allocationsHtml(){
+  const accounts=state.accounts.filter(a=>a.id && ["savings","everyday","offset"].includes(a.type) && linkedGoals(a).length);
+  return '<details class="work-fold allocations"><summary>Allocate savings</summary>'+
+    accounts.map(a=>{
+      const {limit,requested,unresolved,conflict}=accountReservations(a);
+      return '<button type="button" class="link-btn work-row" data-allocate="'+escapeAttr(a.id)+'"><span>'+escapeAttr(a.name)+
+        '<small>'+fmtCurrency2.format(requested)+' reserved of '+fmtCurrency2.format(limit)+'</small></span><b>'+
+        (unresolved || conflict?"Resolve":"Edit")+'</b></button>';
+    }).join("")+
+    '<button class="link-btn work-link" data-go="plan/goals" data-go-record="savingsGoalsBody">Link accounts to savings goals</button></details>';
+}
+
 function availableCashHtml(){
   if(!state.income.length && !state.shared.length) return "";
   const f=liquidityForecast(liquidityInputs(monthlyCashFlowForecast(12).months));
@@ -66,10 +125,15 @@ function availableCashHtml(){
   const rows=[["Cash and offsets",f.startCash],["Buying costs and settlement",f.earmarked],
     ["Planned event payments",events],["Lowest forecast balance",f.lowest?.balance],
     ["Emergency reserve",f.reserveTarget],["Additional goal reserves",goals.total-(overlap||0)]];
-  return '<details class="work-fold"><summary>Free cash · '+(room==null?"Review inputs":money(room))+'</summary>'+
+  const reserved=room==null?null:f.reserveTarget+goals.total-(overlap||0);
+  return '<details class="work-fold cash-position"><summary><span>Cash &amp; offsets<b>'+money(f.startCash)+'</b></span>'+
+    '<span>Reserves<b>'+(reserved==null?'Review':money(reserved))+'</b></span>'+
+    '<span>'+(room<0?'Funding gap':'Free cash')+'<b class="'+(room<0?'cash-gap':'')+'">'+(room==null?'Review':money(Math.abs(room)))+'</b></span>'+
+    '<small>12-month outlook · See calculation</small></summary>'+
+    (room==null?'<p class="work-note">'+escapeAttr(goals.unresolved?'Check allocations shared across goals.':f.missing?.[0] || 'Check reserve and settlement inputs.')+'</p>':'')+
     rows.map(([label,value])=>'<div class="work-row"><span>'+label+'</span><b>'+(value==null?"Unknown":money(value))+'</b></div>').join("")+
     '<p class="work-note">12 months'+(liqUi.stress?' · Rates +'+Number(liqUi.stress)+' pp':'')+
-    '. We use the lower of the projected low and cash after buying costs and events. Then we deduct reserves. A negative amount is a gap.</p>'+
+    '. We use the lower of the projected low and cash after buying costs and events. Then we deduct reserves. A gap is the amount needed to keep those reserves intact.</p>'+
     (goals.unresolved?'<button class="link-btn" data-go="plan/goals">Review shared savings</button>':
     '<button class="link-btn" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">Explore forecast</button>')+'</details>';
 }
@@ -115,7 +179,7 @@ export function netWorthPageHtml(){
     [...unconverted].map(asset => '<li>' + escapeAttr(asset.what || asset.symbol || "Holding") + ' · ' +
       escapeAttr(fmtCurrency2For("USD").format(Number(asset.amount))) + '</li>').join("") +
     '</ul><button type="button" class="nw-foot-link" data-go="assets/Shares">Set the rate in Shares <span aria-hidden="true">›</span></button></section>' : "";
-  return '<div class="nw-primary">' + (showCash ? spotlight : "") + head + '</div>' + (unconverted.size?"":availableCashHtml()) + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
+  return '<div class="nw-primary">' + (showCash ? spotlight : "") + head + '</div>' + (unconverted.size?"":availableCashHtml()) + allocationsHtml() + fxWarn + chips + '<div class="nw-groups">' + groups.map(function(g){
     const rows = g.key === "cash" && showCash ? g.rows.filter(row => !shownAccounts.has((row.kind === "loan" ? "offset:" : "asset:") + row.id)) : g.rows;
     if(!rows.length) return '<div class="nw-cash-manage">' + footHtml(g) + '</div>';
     var ci = shown.indexOf(g.key);
@@ -148,6 +212,8 @@ export function renderNetWorthPage(){
 
 export function wireNetWorthFigures(){
   document.getElementById("netWorthBody").addEventListener("click", event => {
+    const edit=event.target.closest("[data-allocate]");
+    if(edit){ reserveEditor(edit.dataset.allocate); return; }
     const button = event.target.closest("[data-networth-calculation]");
     if(!button) return;
     const parts = netWorthComponents();

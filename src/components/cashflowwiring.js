@@ -1,5 +1,5 @@
 import { confirmDialog } from "../lib/dialogs.js";
-import { usualMerchantAccount, quickLogItemSuggestion } from "./expenses-quicklog.js";
+import { merchantCompletions, repeatPurchases, usualMerchantAccount, quickLogItemSuggestion } from "./expenses-quicklog.js";
 import { purchaseShares } from "../calc/cashflowlist.js";
 import { openEventSplit } from "./eventsplits.js";
 import { purchaseAllocations } from "../calc/cashflowlist.js";
@@ -296,6 +296,8 @@ function rerenderQuickLogPreservingInput(apply){
   var newNote = document.getElementById("quickLogNote");
   if(newAmount) newAmount.value = amount;
   if(newNote) newNote.value = note;
+  const picks=document.querySelector(".qlog-repeat");
+  if(picks) picks.hidden=!!note.trim();
   var panel = document.querySelector(".qlog-panel");
   if(panel) panel.scrollTop = scroll;
   updateQuickLogItemHint();
@@ -721,6 +723,38 @@ export function wireCashflowSheets(){
       return;
     }
     if(e.target.closest("[data-tx-add-full]")){ performQuickLog(true); return; }
+    const repeat=e.target.closest("[data-qlog-repeat],[data-complete-merchant]");
+    if(repeat){
+      const note=document.getElementById("quickLogNote");
+      const completion=repeat.dataset.completeMerchant;
+      const pick=completion ? merchantCompletions(note.value).find(p=>p.name===completion) :
+        quickLog.picks[repeat.dataset.qlogRepeat];
+      if(!pick || (!completion && (note.value.trim() || !repeatPurchases(localDateStr()).some(p=>JSON.stringify(p)===JSON.stringify(pick))))){
+        showToast("Details changed. Choose the purchase details below.");
+        return;
+      }
+      note.value=pick.name;
+      rerenderQuickLogPreservingInput(()=>{
+        quickLog.repeat=pick;
+        quickLog.projectId=pick.project;
+        quickLog.accountId=pick.account;
+        const line=budgetLineItems().find(row=>row.id===pick.line);
+        quickLog.category=line?.category===pick.category ? "" : pick.category;
+        quickLog.chipFilter="";
+        setQuickLogLink(pick.line);
+        renderQuickLogSheet();
+      });
+      document.querySelector(".qlog-panel").scrollTop=0;
+      const amount=document.getElementById("quickLogAmount");
+      (amount.value ? document.querySelector("[data-qlog-submit]") : amount).focus({preventScroll:true});
+      return;
+    }
+    if(e.target.closest("[data-qlog-edit]")){
+      delete quickLog.repeat;
+      rerenderQuickLogPreservingInput(renderQuickLogSheet);
+      document.getElementById("quickLogNote").focus();
+      return;
+    }
     if(e.target.closest("[data-qlog-suggestion]")){
       const note=document.getElementById("quickLogNote").value;
       const choice = quickLog.projectId ? null : quickLogMerchantSuggestion(note,quickLog.date || localDateStr());
@@ -917,7 +951,12 @@ export function wireCashflowSheets(){
       if(e.target.id === "quickLogAmount" || e.target.hasAttribute("data-qlog-part-amount")) patchQuickLogSplitStatus();
       return;
     }
-    if(e.target.id === "quickLogNote"){ patchQuickLogSuggestion(); return; }
+    if(e.target.id === "quickLogNote"){
+      const picks=document.querySelector(".qlog-repeat");
+      if(picks) picks.hidden=!!e.target.value.trim();
+      patchQuickLogSuggestion();
+      return;
+    }
     if(e.target.id === "quickLogSearch"){ setQuickLogChipFilter(e.target.value); return; }
     // A desktop keyboard has a minus key, so a negative amount typed straight into the field is
     // the natural thing to do there — and it must mean the same as tapping Refund, not quietly

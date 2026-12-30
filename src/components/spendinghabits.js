@@ -26,9 +26,10 @@ export function habitPromptHtml(today, items){
     others.map(h=>'<li><button type="button" data-habit-upcoming="'+esc(h.key)+'" aria-haspopup="dialog"><span><strong>'+esc(h.label)+'</strong><small>'+esc(habitDate(h,today))+'</small></span><b>~'+money(h.amount)+'</b></button></li>').join("")+'</ul></details>' : "";
   const caption = habit.settings.status === "active" ? "Kit · Upcoming habit" : "Kit noticed a routine";
   return '<section class="home-habit" data-home-card="habit" aria-label="Upcoming spending habit">' +
-    '<div class="home-position"><button type="button" data-habit-prompt="' + esc(habit.key) + '" aria-haspopup="dialog">' +
+    '<div class="habit-action"><div class="home-position"><button type="button" data-habit-prompt="' + esc(habit.key) + '" aria-haspopup="dialog">' +
     '<span><small>' + caption + '</small><strong>' + esc(habit.label) + '</strong><small>' + esc(habitDate(habit, today)) +
-    '</small></span><b>~' + money(habit.amount) + ' <span aria-hidden="true">›</span></b></button></div>'+more+'</section>';
+    '</small></span><b>~' + money(habit.amount) + ' <span aria-hidden="true">›</span></b></button></div>'+
+    '<button type="button" class="btn btn-sm" data-log-habit="'+esc(habit.key)+'" data-habit-date="'+esc(habit.due)+'" aria-haspopup="dialog">Log purchase</button></div>'+more+'</section>';
 }
 
 export function savedHabitsHtml(today, items){
@@ -76,7 +77,14 @@ async function editHabit(habit){
   saveHabit(habit, { amount:input.trim() ? Math.round(parseAmountInput(input) * 100) / 100 : null }, "Habit estimate saved");
 }
 
+function logHabit(key,due,opener){
+  const current=upcomingHabits(state,localDateStr(),budgetLineItems()).find(h=>h.key===key && h.due===due);
+  if(!current){ showToast("This reminder has changed. Check Today."); return; }
+  openQuickLogSheet(null,null,null,opener,null,habitDraft(current));
+}
+
 export function openSpendingHabit(opener){
+  if(opener.dataset.logHabit) return logHabit(opener.dataset.logHabit,opener.dataset.habitDate,opener);
   const today = localDateStr(), items = budgetLineItems();
   const key = opener.dataset.habitPrompt || opener.dataset.habitUpcoming || opener.dataset.habitManage;
   const habit = !opener.dataset.habitManage ? upcomingHabits(state,today,items).find(h=>h.key===key) :
@@ -93,11 +101,7 @@ export function openSpendingHabit(opener){
   const actions = [];
   if(habit.due) actions.push({
     label:"Log purchase",
-    run:()=>{
-      const current=upcomingHabits(state,localDateStr(),budgetLineItems()).find(h=>h.key===key && h.due===habit.due);
-      if(!current){ showToast("This reminder has changed. Check Today."); return; }
-      openQuickLogSheet(null,null,null,opener,null,habitDraft(current));
-    }
+    run:()=>logHabit(key,habit.due,opener)
   });
   if(!active) actions.push({
     label:paused ? "Resume habit" : "Yes, expect it",

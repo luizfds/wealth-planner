@@ -13,6 +13,50 @@ import { removeTrip, answerTrips } from "../calc/trips.js";
 import { renderTrips, tripsUi, tripToConfirm } from "./trips.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 
+function toggleShop(card,open){
+  const toggle=card.querySelector("[data-shop-toggle]");
+  toggle.setAttribute("aria-expanded",String(open));
+  toggle.textContent=open?"Back to overview":"Shopping list";
+  const template=card.querySelector("[data-shop-template]");
+  if(open){
+    template.after(template.content.cloneNode(true));
+    card.querySelector(".shop-view").hidden=false;
+  }else card.querySelector(".shop-view")?.remove();
+  card.classList.toggle("shopping",open);
+}
+
+function shopAction(button){
+  const card=button.closest("[data-event-id]");
+  const view=card.querySelector(".shop-view");
+  if(button.hasAttribute("data-shop-filter")){
+    const key=button.dataset.shopFilter;
+    for(const option of view.querySelectorAll("[data-shop-filter]")) option.setAttribute("aria-pressed",String(button===option));
+    let count=0;
+    for(const row of view.querySelectorAll("[data-shop-tags]")){
+      row.hidden=key!=="all" && !row.dataset.shopTags.split(" ").includes(key);
+      if(!row.hidden) count++;
+    }
+    for(const group of view.querySelectorAll("section")) group.hidden=!group.querySelector(".shop-row:not([hidden])");
+    view.querySelector("[data-shop-status]").textContent=count?count+" "+(count===1?"item":"items"):"No items in this view.";
+    return;
+  }
+  if(button.hasAttribute("data-shop-toggle")){
+    toggleShop(card,!view);
+    return;
+  }
+  toggleShop(card,false);
+  const id=button.dataset.shopEdit;
+  const target=card.querySelector(id?'[data-edit-event-item="'+CSS.escape(id)+'"]':"[data-add-event-item]");
+  if(!target) return;
+  for(const filter of card.querySelectorAll("[data-find-item],[data-item-state]")){
+    filter.value="";
+    filter.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  const fold=target.closest(".event-covered");
+  if(fold) fold.open=true;
+  target.click();
+}
+
 export function wireTrips(){
   var body = document.getElementById("tripsBody");
   wireFurnishing(body, renderTrips);
@@ -23,6 +67,8 @@ export function wireTrips(){
     if(payments){ openPayments(payments.dataset.payments || payments.dataset.itemPayments,payments.dataset.paymentItem); return; }
   });
   body.addEventListener("click", function(e){
+    const shop=e.target.closest("[data-shop-toggle],[data-shop-edit],[data-shop-add],[data-shop-filter]");
+    if(shop){ shopAction(shop); return; }
     var conf = e.target.closest("[data-trip-confirm]");
     if(conf){
       var cid = conf.getAttribute("data-trip-confirm");

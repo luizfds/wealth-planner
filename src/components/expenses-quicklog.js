@@ -80,6 +80,7 @@ export function openQuickLog(projectId, itemId, payment, receipt, draft){
   // submit stamped tripNo instead. The answer state is now quickLog.tripNo (the trip id the
   // user tapped "No, everyday" for), set by the trip question's No button.
   quickLog = { projectId: typeof projectId === "string" ? projectId : null, linkedId: null, dateOpen: false, showAllChips: false, chipFilter: "", sign: 1, refundOf: null, tripNo: null };
+  if(!payment && !receipt && !projectId && !draft) quickLog.picks=repeatPurchases(localDateStr());
   if(payment) Object.assign(quickLog, { propertyMode:true, propertyId:payment.id, costId:payment.cost, accountId:payment.accountId, dateOpen:true, payment });
   if(receipt) Object.assign(quickLog, { receipt, date:receipt.details.date || localDateStr(), dateOpen:true });
   var event = eventBudget(state, quickLog.projectId);
@@ -205,6 +206,7 @@ export function setQuickLogChipFilter(value){
 // signed from here. Typing "-" on a keyboard that has one flips the toggle instead (see app.js),
 export function setQuickLogSign(sign){
   if(!quickLog) return;
+  delete quickLog.repeat;
   quickLog.sign = sign < 0 ? -1 : 1;
   // "Which purchase does this undo" only means anything in Refund mode — dropping back to Spend
   // and leaving a selection behind would tag an ordinary spend as refunding something.
@@ -402,6 +404,56 @@ export function usualMerchantAccount(note,date=localDateStr()){
   if(recent.length<2) return null;
   const accounts=recent.map(t=>accountFor(t,"account",state));
   return accounts[0]?.id && accounts.every(a=>a===accounts[0]) ? accounts[0] : null;
+}
+
+// A shortcut is an explicit choice. Never carry over an amount or guess between
+// different accounts, budget lines or events for the same place.
+export function repeatPurchases(today){
+  const groups=new Map();
+  for(const tx of state.transactions){
+    if(!(tx.amount>0) || !tx.date || tx.date>today || !tx.what) continue;
+    const key=merchantGroupKey(tx.what);
+    if(key.length<3) continue;
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(tx);
+  }
+  const recent=Array.from(groups.values()).filter(rows=>rows.length>=2)
+    .map(rows=>rows.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4))
+    .sort((a,b)=>b[0].date.localeCompare(a[0].date));
+  const picks=[];
+  for(const rows of recent.slice(0,12)){
+    const tx=rows[0];
+    const account=accountFor(tx,"account",state);
+    const id=tx.project || tx.trip || "";
+    if(!account || account.archived || rows.some(t=>t.forProperty || t.splitGroup || t.eventItemId ||
+      t.linkedExpenseId!==tx.linkedExpenseId || t.category!==tx.category ||
+      (t.project || t.trip || "")!==id || accountFor(t,"account",state)!==account)) continue;
+    const event=id && eventBudget(state,id);
+    if(id && (!event || !event.name || event.archived || event.splitWithFriends || event.kind===SPLIT_PURCHASE_KIND ||
+      !event.to || event.to<today || event.from>today)) continue;
+    const choice=id ? null : quickLogMerchantSuggestion(tx.what,today);
+    if(!id && (!choice?.line || choice.line.id!==tx.linkedExpenseId)) continue;
+    const category=id ? tx.category : choice.category || choice.line.category;
+    if(category && !state.categories.includes(category)) continue;
+    picks.push({name:tx.what.trim(),line:choice?.line?.id || "",project:id,account:account.id,
+      accountName:account.name,destination:event?.name || choice.line.what,category:category || ""});
+    if(picks.length===2) break;
+  }
+  return picks;
+}
+
+function repeatHtml(){
+  const pick=quickLog.repeat;
+  if(pick){
+    const context=[pick.destination,pick.category!==pick.destination && pick.category,pick.accountName].filter(Boolean);
+    return '<div class="qlog-picked"><strong>'+escapeAttr(pick.name)+'</strong><span>'+escapeAttr("Today · "+context.join(" · "))+
+      '</span><button type="button" class="link-btn" data-qlog-edit>Change details</button></div>';
+  }
+  if(!quickLog.picks?.length || quickLog.linkedId || quickLog.projectId || quickLog.propertyMode ||
+    quickLog.accountId || quickLog.category || quickLog.dateOpen || quickLog.sign<0) return "";
+  return '<div class="qlog-repeat"><div class="qlog-section-label">Repeat a purchase</div>'+
+    quickLog.picks.map((p,i)=>'<button type="button" data-qlog-repeat="'+i+'"><strong>'+escapeAttr(p.name)+
+      '</strong><span>'+escapeAttr(p.destination+" · "+p.accountName)+'</span></button>').join("")+'</div>';
 }
 
 export function quickLogItemSuggestion(note){
@@ -617,7 +669,10 @@ export function renderQuickLogSheet(){
       '<div class="review-head"><h4>' + title + '</h4>' +
       '<button type="button" class="icon-btn" data-qlog-close aria-label="Close">✕</button></div>' +
       (quickLog.receipt ? '<p class="field-help qlog-receipt">Receipt to attach · ' + escapeAttr(quickLog.receipt.ref.name) + '</p>' : '') +
-      quickLogAmountRowHtml() +
+      quickLogAmountRowHtml() + repeatHtml() +
+      '<div class="qlog-editable"'+(quickLog.repeat?' hidden':'')+'>'+
+      '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + noteLabel + '" aria-label="' + noteLabel + '">' +
+      (canSplitQuickLog() || (event && quickLog.sign>0 && !quickLog.scheduledPurchase) ? '<div id="quickLogSuggestion"></div>' : '') +
       (quickLog.payment ? "" : '<div class="qlog-section-label">What was it for?</div>' +
       quickLogSearchHtml() +
       quickLogChipsHtml() +
@@ -627,18 +682,16 @@ export function renderQuickLogSheet(){
       (canShare ? '<label class="qlog-share-toggle" data-level="advanced"><input type="checkbox" id="quickLogShare"' +
         (quickLog.share ? ' checked' : '') + '> Split with friends</label>' : '') +
       quickLogRefundChipsHtml(item) +
-      '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + noteLabel + '" aria-label="' + noteLabel + '">' +
-      (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) +
-        (canSplitQuickLog() || (event && quickLog.sign>0 && !quickLog.scheduledPurchase) ? '<div id="quickLogSuggestion"></div>' : '') + quickLogCategoryHtml(item)) +
-      quickLogDateRowHtml() +
+      (quickLog.payment ? "" : quickLogMerchantChipsHtml(item) + quickLogCategoryHtml(item)) +
       paymentAccount +
+      quickLogDateRowHtml() + '</div>' +
       '<div id="quickLogTrip">' + quickLogTripHtml(quickLog.date) + '</div>' +
-      '<button type="button" class="btn review-log-btn qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
-        (canShare && quickLog.share ? "Continue to split" : title) + '</button>' +
+      '<button type="button" class="btn btn-primary qlog-submit' + (quickLog.sign < 0 ? " is-refund" : "") + '" data-qlog-submit>' +
+        (canShare && quickLog.share ? "Continue to split" : quickLog.repeat ? "Save purchase" : title) + '</button>' +
       (canSplitQuickLog() ? '<button type="button" class="link-btn qlog-full" data-qlog-split>Split purchase</button>' : '') +
       // The follow-up review: the page had a second button for this beside + Log spend; it's the sheet's way further.
       '<button type="button" class="link-btn qlog-full" data-tx-add-full>' +
-        ((quickLog.receipt || creatingCost) ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field — account, link, description →') + '</button>' +
+        ((quickLog.receipt || creatingCost) ? (canShare && quickLog.share ? 'Continue to split' : title) + ' and edit details →' : 'Every field →') + '</button>' +
     '</div></div>';
   focusOnOpen(root.querySelector("#quickLogAmount"), root.querySelector("[data-qlog-close]"), { preventScroll:true });
 }

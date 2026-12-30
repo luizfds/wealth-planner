@@ -13,7 +13,7 @@ import { escapeAttr as esc } from "../lib/html.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { keepUi } from "../lib/keepui.js";
 import { showToast } from "../lib/toast.js";
-import { earmarked, offsetComparison, offsetPlanningModel, sourceTiming } from "./offsetplanner.js";
+import { openOffsetEditor, earmarked, offsetComparison, offsetPlanningModel, sourceTiming } from "./offsetplanner.js";
 import { transactionAccount } from "./expenses-lines.js";
 import { showPage } from "./nav.js";
 
@@ -152,7 +152,7 @@ export async function openMoneyDecision(source = {}){
   if(saved?.mode==="simulation") return openDecisionLab(saved.draft.cost,saved);
   const model = offsetPlanningModel(localDateStr());
   editor = { saved, draft:saved ? { ...saved.draft } : {
-    purchaseId:source.purchaseId || "", sourceId:eligibleSources(model)[0]?.linked.id || "",
+    purchaseId:source.purchaseId || "", sourceId:source.accountId || eligibleSources(model)[0]?.linked.id || "",
     amount:source.amount || "", goalId:"", mortgageId:"", priority:"", years:""
   }, compared:!!saved };
   renderMoneyDecisions();
@@ -181,6 +181,7 @@ function editorHtml(draft, model){
       '<button type="button" class="btn btn-sm" data-start-priority="'+key+'" data-years="'+years+'">'+choices[key]+' · '+horizons[years]+'</button>').join("")+'</div></details>' +
     choice("Cash account","sourceId",eligibleSources(model).map(source => ({ id:source.linked.id,name:source.name })),draft.sourceId,"Choose an account") +
     '<label class="field">Amount ($)<input class="field-control" type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" value="' + esc(draft.amount) + '" required></label>' +
+    '<button type="button" class="link-btn work-link" data-check-offset>Check offset dates and interest for this amount</button>'+
     choice("What matters most?","priority",Object.entries(choices).map(([id,name]) => ({ id,name })),draft.priority,"Choose a priority") +
     choice("When might you need it?","years",Object.entries(horizons).map(([id,name]) => ({ id,name })),draft.years,"Choose a timeframe") +
     choice("Goal to compare","goalId",state.savingsGoals.map(goal => ({ id:goal.id,name:goal.name })),draft.goalId,"Optional") +
@@ -250,11 +251,7 @@ export function renderMoneyDecisions(){
     '<small>' + esc(record.option + " · " + money(record.snapshot.amount)+(record.choice==="Reduced hours"?" less per month":"")) + '</small>' +
     '<small>' + esc(message || "Review " + date(record.reviewOn)) + '</small>'+
     (next ? delta(record.snapshot,next) : "") +
-    (record.outcome?'<small>Recorded '+esc(record.outcome.date)+' · '+esc(record.outcome.note)+' · '+money(record.outcome.amount)+' actual vs '+money(record.outcome.estimate)+' estimated</small>':'')+
-    (!record.archived?'<details class="work-fold"><summary>Record outcome</summary><form data-outcome="'+esc(record.id)+'">'+
-      '<label>What did you decide?<input class="field-control" name="note" maxlength="140" required></label>'+
-      '<label>'+(record.choice==="Reduced hours"?"Monthly pay reduction":"Actual amount")+' ($)<input class="field-control" name="actual" type="number" min="0" step=".01" required></label>'+
-      '<button class="btn btn-sm" type="submit">Save outcome</button></form></details>':'')+'</div><div class="planning-actions">' +
+    outcomeLog(record)+(!record.archived?outcomeForm(record):"")+'</div><div class="planning-actions">' +
     (record.archived ? '<button class="link-btn" type="button" data-restore-decision="' + esc(record.id) + '">Restore</button>' :
       '<button class="btn btn-sm" type="button" data-review-money-decision="' + esc(record.id) + '">Review decision</button>' +
       '<button class="link-btn" type="button" data-archive-decision="' + esc(record.id) + '">Archive</button>') + '</div></li>';
@@ -295,7 +292,25 @@ export function wireMoneyDecisions(){
   });
   document.addEventListener("click", event => {
     const spare=event.target.closest("[data-compare-spare]");
-    if(spare){ openMoneyDecision({amount:Number(spare.dataset.compareSpare)}); return; }
+    if(spare){
+      const form=document.querySelector("[data-offset-form]");
+      if(spare.hasAttribute("data-from-offset") && form){
+        if(!form.reportValidity()) return;
+        const source=eligibleSources(offsetPlanningModel(localDateStr())).find(r=>r.id===form.elements.source.value);
+        if(!source){ showToast("Choose an eligible linked cash account first."); return; }
+        openMoneyDecision({amount:form.elements.amount.valueAsNumber,accountId:source.linked.id});
+      }else openMoneyDecision({amount:Number(spare.dataset.compareSpare)});
+      return;
+    }
+    if(event.target.closest("[data-check-offset]")){
+      const form=root.querySelector("[data-money-decision-form]");
+      const source=eligibleSources(offsetPlanningModel(localDateStr())).find(r=>r.linked.id===form.elements.sourceId.value);
+      if(!source || !form.elements.amount.reportValidity() || !form.elements.amount.valueAsNumber){
+        showToast("Choose a cash account and enter an amount."); return;
+      }
+      openOffsetEditor(source.id,form.elements.amount.valueAsNumber);
+      return;
+    }
     const item = event.target.closest("[data-compare-funding], [data-open-money-decision]");
     if(item) openMoneyDecision({ purchaseId:item.dataset.compareFunding, id:item.dataset.openMoneyDecision });
   });
@@ -343,8 +358,13 @@ export function wireMoneyDecisions(){
       const rec=state.moneyDecisions.find(r=>r.id===form.dataset.outcome && !r.archived);
       const note=form.elements.note.value.trim(), amount=form.elements.actual.valueAsNumber;
       if(!rec || !note || !Number.isFinite(amount) || amount<0) return;
-      const outcome={note,amount,date:localDateStr(),estimate:rec.snapshot.amount};
-      if(storeMoneyDecision({...rec,outcome},rec)){ renderMoneyDecisions(); showToast("Outcome saved. No transaction added."); }
+      const benefit=form.elements.metric.value==="benefit";
+      const estimate=benefit?rec.snapshot.benefit:rec.snapshot.amount;
+      if(!Number.isFinite(estimate)) return;
+      const history=[rec.outcome,...(Array.isArray(rec.history)?rec.history:[])].filter(Boolean);
+      const outcome={note,amount,date:localDateStr(),estimate,metric:benefit?"Annual benefit":rec.choice==="Reduced hours"?"Monthly pay reduction":"Amount",
+        assumptions:[rec.savedOn,rec.option,rec.assumptions || rec.reason].filter(Boolean).join(" · ")};
+      if(storeMoneyDecision({...rec,history,outcome},rec)){ renderMoneyDecisions(); showToast("Outcome saved. No transaction added."); }
       return;
     }
     if(!editor || !form.matches("[data-money-decision-form], [data-save-money-decision]")) return;
@@ -368,7 +388,7 @@ export function wireMoneyDecisions(){
     const row = result.rows.find(option => option.key === fields.choice);
     if(!row?.ready || parseImportDate(fields.reviewOn, "DMY") !== fields.reviewOn || fields.reviewOn < today) return;
     const previous = editor.saved;
-    const record = { ...(previous?.outcome?{outcome:previous.outcome}:{}), id:previous?.id || genId("decision"), mode:editor.draft.purchaseId ? "funding" : "cash",
+    const record = { ...(previous?.outcome?{outcome:previous.outcome,history:previous.history}:{}), id:previous?.id || genId("decision"), mode:editor.draft.purchaseId ? "funding" : "cash",
       title:result.title, draft:{ ...editor.draft }, option:row.title, choice:row.key, snapshot:decisionSnapshot(row,row.amount ?? result.amount),
       recommendation:result.recommendation || "", assumptions:optionDetails(row), reason:result.reason, savedOn:today, reviewOn:fields.reviewOn };
     if(storeMoneyDecision(record,previous)){
@@ -379,3 +399,28 @@ export function wireMoneyDecisions(){
     }
   });
 }
+function outcomeLog(record){
+  const rows=[record.outcome,...(Array.isArray(record.history)?record.history:[])].filter(o=>o && Number.isFinite(o.estimate) && Number.isFinite(o.amount));
+  if(!rows.length) return "";
+  const entry=o=>{
+    const delta=Math.round((o.amount-o.estimate)*100)/100;
+    return '<div class="decision-observation"><small>Recorded '+esc(o.date)+' · '+esc(o.note)+'</small>'+
+      '<strong>'+money(o.amount)+' actual vs '+money(o.estimate)+' estimated</strong>'+
+      '<small>'+(delta?money(Math.abs(delta))+(delta>0?' above':' below')+' estimate':'Matches estimate')+
+      ' · '+esc(o.metric || "Amount")+'</small>'+
+      (o.assumptions?'<small>'+esc(o.assumptions)+'</small>':'')+'</div>';
+  };
+  return entry(rows[0])+(rows.length>1?'<details class="work-fold"><summary>Earlier outcomes · '+(rows.length-1)+'</summary>'+
+    rows.slice(1).map(entry).join("")+'</details>':'');
+}
+
+function outcomeForm(record){
+  const metrics=[["amount",record.choice==="Reduced hours"?"Monthly pay reduction":"Amount"]];
+  if(Number.isFinite(record.snapshot.benefit) && record.snapshot.benefit>0) metrics.push(["benefit","Annual benefit"]);
+  return '<details class="work-fold"><summary>Record outcome</summary><form class="planning-fields" data-outcome="'+esc(record.id)+'">'+
+    '<label>What did you decide?<input class="field-control" name="note" maxlength="140" required></label>'+
+    '<label>Compare with<select class="field-control" name="metric">'+metrics.map(([key,label])=>'<option value="'+key+'">'+label+' · '+money(record.snapshot[key])+'</option>').join("")+'</select></label>'+
+    '<label>Actual amount ($)<input class="field-control" name="actual" type="number" inputmode="decimal" min="0" step=".01" required></label>'+
+    '<button class="btn btn-sm" type="submit">Save outcome</button></form></details>';
+}
+

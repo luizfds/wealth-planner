@@ -625,3 +625,7 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .habit-action { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .habit-action .home-position { flex:1 1 220px; min-width:0; }
 .habit-action .btn { flex:1 0 auto; min-height:44px; }
+
+.pref-shortcuts:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.pref-shortcuts button { flex:auto; min-height:44px; }
+#accountsSub-preferences details.ledger > summary { scroll-margin-top:calc(var(--topbar-h, 76px) + 8px); }

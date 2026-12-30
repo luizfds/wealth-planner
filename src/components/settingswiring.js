@@ -62,6 +62,30 @@ function refreshCategoryUi(){
   renderActualVsPlannedPanel();
 }
 export function wireSettings(){
+  const search=document.querySelector("[data-find-settings]");
+  if(search){
+    const shortcuts=document.createElement("div");
+    shortcuts.className="pref-shortcuts";
+    const links=[["Year","yearBasisControl"],["Budget target","needsTargetPref"],["Kit","pipWebLLMToggle"],["Display","showHelpToggle"]];
+    for(const [label,id] of links){
+      const group=document.getElementById(id)?.closest("details.ledger");
+      if(!group) continue;
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="btn btn-sm";
+      button.textContent=label;
+      button.addEventListener("click",()=>{
+        search.value="";
+        search.dispatchEvent(new Event("input",{bubbles:true}));
+        group.open=true;
+        const summary=group.querySelector("summary");
+        summary.focus({preventScroll:true});
+        summary.scrollIntoView({block:"start"});
+      });
+      shortcuts.append(button);
+    }
+    search.closest("label").after(shortcuts);
+  }
   document.addEventListener("input",e=>{
     const input=e.target;
     if(!input.matches("[data-find-category], [data-find-settings]")) return;
@@ -75,7 +99,17 @@ export function wireSettings(){
       row.hidden=!terms.every(term=>text.includes(term));
       if(!row.hidden) shown++;
     }
-    root.querySelector(categories?"[data-category-status]":"[data-settings-status]").textContent=input.value?shown+" of "+rows.length+" shown":"";
+    if(!categories){
+      const active=!!input.value.trim();
+      root.querySelector(".pref-shortcuts").hidden=active;
+      for(const row of rows){
+        if(active && !("beforeFind" in row.dataset)) row.dataset.beforeFind=String(row.open);
+        if(active && shown===1 && !row.hidden) row.open=true;
+        else if("beforeFind" in row.dataset) row.open=row.dataset.beforeFind==="true";
+        if(!active) delete row.dataset.beforeFind;
+      }
+    }
+    root.querySelector(categories?"[data-category-status]":"[data-settings-status]").textContent=input.value.trim()?(shown?shown+" of "+rows.length+" shown":"No matches. Try a shorter search."):"";
   });
   var pipWebLLMToggle = document.getElementById("pipWebLLMToggle");
   pipWebLLMToggle.checked = pipWebLLMEnabled();

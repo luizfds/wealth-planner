@@ -617,3 +617,11 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 @media(max-width:480px){
   [data-property-snapshot] .work-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+[data-impact] .impact-choice { min-height:48px; align-items:center; cursor:pointer; }
+[data-impact] .impact-choice input { width:20px; height:20px; margin:0; accent-color:var(--brass); }
+[data-impact] .impact-choice:has(:checked) { color:var(--brass-strong); background:var(--brass-wash); }
+[data-impact] .impact-choice:focus-within { box-shadow:var(--focus-ring); }
+.habit-action { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.habit-action .home-position { flex:1 1 220px; min-width:0; }
+.habit-action .btn { flex:1 0 auto; min-height:44px; }

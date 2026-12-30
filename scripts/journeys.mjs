@@ -10921,7 +10921,10 @@ const JOURNEYS = {
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       await page.locator("#budgetSplitBody").getByRole("button",{name:"Log spend",exact:true}).first().click({timeout:6000});
       const sheet=page.locator(".qlog-panel");
-      await sheet.locator("[data-qlog-repeat]").filter({hasText:"Marigold Fresh"}).click({timeout:3000});
+      if(width===320){
+        await page.locator("#quickLogNote").fill("Mari");
+        await sheet.locator("[data-complete-merchant]").filter({hasText:"Marigold Fresh"}).click({timeout:3000});
+      }else await sheet.locator("[data-qlog-repeat]").filter({hasText:"Marigold Fresh"}).click({timeout:3000});
       check(await page.locator("#quickLogAmount").evaluate(el=>el===document.activeElement && !el.value),"Repeat should focus a blank amount");
       await page.locator("#quickLogAmount").fill("85.61");
       check(await page.locator("#quickLogAmount").inputValue()==="85.61","Amount changed");

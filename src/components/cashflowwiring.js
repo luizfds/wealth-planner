@@ -1,5 +1,5 @@
 import { confirmDialog } from "../lib/dialogs.js";
-import { repeatPurchases, usualMerchantAccount, quickLogItemSuggestion } from "./expenses-quicklog.js";
+import { merchantCompletions, repeatPurchases, usualMerchantAccount, quickLogItemSuggestion } from "./expenses-quicklog.js";
 import { purchaseShares } from "../calc/cashflowlist.js";
 import { openEventSplit } from "./eventsplits.js";
 import { purchaseAllocations } from "../calc/cashflowlist.js";
@@ -723,11 +723,13 @@ export function wireCashflowSheets(){
       return;
     }
     if(e.target.closest("[data-tx-add-full]")){ performQuickLog(true); return; }
-    const repeat=e.target.closest("[data-qlog-repeat]");
+    const repeat=e.target.closest("[data-qlog-repeat],[data-complete-merchant]");
     if(repeat){
-      const pick=quickLog.picks[repeat.dataset.qlogRepeat];
       const note=document.getElementById("quickLogNote");
-      if(note.value.trim() || !repeatPurchases(localDateStr()).some(p=>JSON.stringify(p)===JSON.stringify(pick))){
+      const completion=repeat.dataset.completeMerchant;
+      const pick=completion ? merchantCompletions(note.value).find(p=>p.name===completion) :
+        quickLog.picks[repeat.dataset.qlogRepeat];
+      if(!pick || (!completion && (note.value.trim() || !repeatPurchases(localDateStr()).some(p=>JSON.stringify(p)===JSON.stringify(pick))))){
         showToast("Details changed. Choose the purchase details below.");
         return;
       }

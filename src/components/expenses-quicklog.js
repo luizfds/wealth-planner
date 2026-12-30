@@ -410,12 +410,13 @@ export function usualMerchantAccount(note,date=localDateStr()){
 
 // A shortcut is an explicit choice. Never carry over an amount or guess between
 // different accounts, budget lines or events for the same place.
-export function repeatPurchases(today){
+export function repeatPurchases(today,query=""){
+  const fragment=merchantGroupKey(query);
   const groups=new Map();
   for(const tx of state.transactions){
     if(!(tx.amount>0) || !tx.date || tx.date>today || !tx.what) continue;
     const key=merchantGroupKey(tx.what);
-    if(key.length<3) continue;
+    if(key.length<3 || (fragment && !key.includes(fragment))) continue;
     if(!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(tx);
   }
@@ -464,6 +465,13 @@ export function quickLogItemSuggestion(note){
   return suggestedItem(state,event,{project:event.id,what:note,date:quickLog.date || localDateStr()})?.item;
 }
 
+export function merchantCompletions(note){
+  if(!quickLog.picks || quickLog.projectId || quickLog.accountId || quickLog.linkedId ||
+    quickLog.category || quickLog.propertyMode || quickLog.dateOpen || quickLog.parts ||
+    quickLog.sign<0 || merchantGroupKey(note).length<3) return [];
+  return repeatPurchases(localDateStr(),note).filter(p=>merchantGroupKey(p.name)!==merchantGroupKey(note));
+}
+
 export function patchQuickLogSuggestion(){
   const slot = document.getElementById("quickLogSuggestion");
   if(!slot) return;
@@ -475,7 +483,10 @@ export function patchQuickLogSuggestion(){
   const accountLabel = !quickLog.accountId && account ? account.name : "";
   const label = [suggested?.name,choice?.line?.id !== current?.id ? choice?.line?.what : "",
     choice?.category !== (quickLog.category || current?.category) ? choice?.category : "",accountLabel].filter(Boolean).join(" · ");
-  slot.innerHTML = label ? '<button type="button" class="qlog-chip" data-qlog-suggestion>Use ' + escapeAttr(label) + '</button>' : "";
+  const matches=label ? [] : merchantCompletions(note);
+  slot.innerHTML = label ? '<button type="button" class="qlog-chip" data-qlog-suggestion>Use ' + escapeAttr(label) + '</button>' :
+    matches.map(p=>'<button type="button" class="qlog-chip" data-complete-merchant="'+escapeAttr(p.name)+'">'+
+      escapeAttr([p.name,p.destination,p.accountName].join(" · "))+'</button>').join("");
 }
 // setQuickLogChipFilter).
 

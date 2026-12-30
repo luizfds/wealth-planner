@@ -3,7 +3,7 @@ import { monthBounds, shiftMonth } from "../lib/calendar.js";
 import { cardStatementActivity, cardStatementTotal, cardStatementsInMonth, setCardStatement } from "./cardstatement.js";
 import { state } from "../state.js";
 import { currentStatementCycle, plannedBudgetInWindow, lastPayDate } from "./ledger.js";
-import { incomeActuals } from "./received.js";
+import { incomeActuals, receivedFor } from "./received.js";
 import { dataHealthChecks } from "./health.js";
 import { accountBalance, forEachAccountMovement, isOwedType } from "./accounts.js";
 import { claimItems } from "./claims.js";
@@ -150,7 +150,14 @@ export function monthReview(ym, opts){
   var rec = (state.monthReviews && state.monthReviews[ym]) || {};
   var today = opts.today || localDateStr();
 
-  var income = incomeActuals(ym).filter(function(r){ return !r.irregular && r.kind !== "payout"; }).map(row => {
+  const targets=incomeActuals(ym);
+  // Irregular targets use an annual window. Read the actual calendar month separately.
+  // Distributions stay in investment reporting as they may have been reinvested.
+  const window=monthBounds(ym);
+  const extras=targets.filter(t=>t.irregular && t.kind!=="payout").flatMap(t=>
+    receivedFor(t.key,window.start,window.end).map(row=>({label:t.label,date:row.date,amount:Number(row.amount)||0})));
+  const extraReceived=roundMoney(extras.reduce((sum,row)=>sum+row.amount,0));
+  var income = targets.filter(function(r){ return !r.irregular && r.kind !== "payout"; }).map(row => {
     const due = ym === today.slice(0,7) ? scheduledPaydays(row,today) : [];
     const lines=incomeLinesFor(row);
     // Rent and variable-cadence receipts accumulate until the month closes.
@@ -222,7 +229,8 @@ export function monthReview(ym, opts){
   var checks = dataHealthChecks({ items: items, today: opts.today }).filter(function(c){ return c.severity !== "info"; });
   return {
     ym: ym, label: monthLabel(ym), done: rec.done || null,
-    income: income, incomeReceived: Math.round(incReceived * 100) / 100, incomePlanned: Math.round(incPlanned * 100) / 100,
+    extras, extraReceived, regularReceived:roundMoney(incReceived),
+    income: income, incomeReceived: roundMoney(incReceived+extraReceived), incomePlanned: Math.round(incPlanned * 100) / 100,
     payStillToCome: payStillToCome,
     incomeDifferences, missingIncome: missingIncome,
     statements: statements, checks: checks, paymentChecks, postings,

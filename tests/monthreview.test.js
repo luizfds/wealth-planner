@@ -252,3 +252,13 @@ test("income differences track the amounts accepted and ignore rounding",()=>wit
   row.amount=302.01;
   assert.equal(diff().accepted,false);
 }));
+
+test("irregular deposits count once in the month received without increasing regular expectations",()=>{
+  withState(items=>{
+    state.income.push({id:"extra",what:"Consulting",incomeType:"Net",irregular:true,amount:1200,freq:"Yearly"});
+    for(const date of ["2026-09-25","2026-10-01"])state.incomeLog.push({id:date,target:"income:extra",date,amount:525.25});
+    const r=monthReview("2026-09",{items,today:"2026-10-03"});
+    assert.deepEqual([r.regularReceived,r.extraReceived,r.incomeReceived,r.incomePlanned],[4950,525.25,5475.25,5300]);
+    assert.equal(r.extras.length,1);
+  });
+});

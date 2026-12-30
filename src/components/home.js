@@ -140,6 +140,7 @@ export function keptMonthFigure(today = localDateStr(), review = homeMonthReview
     { label: "Money received", value: money(review.incomeReceived) },
     { label: "Monthly spending", value: money(review.spent) }
   ];
+  if(review.extraReceived) rows.push({label:"Included irregular receipts",value:money(review.extraReceived),reference:true});
   if(hasSetAsides) rows.push({ label: "Set-aside spending", value: money(review.reserveSpent), reference: true });
   if(expected) rows.push({ label: "Pay still expected", value: money(review.payStillToCome), reference: true });
   return {
@@ -230,7 +231,8 @@ function homeSummaryParts(today, opts){
     // The follow-up review: Transactions' total counts what pots paid for; this doesn't (a pot is judged over its year) —
     // so it says what it left out, and the two figures add up.
     (r.reserveSpent > 0.5 ? '<p class="home-note home-pots">Plus ' + fmtCurrency0.format(Math.round(r.reserveSpent)) + ' paid from set-aside pots — they\'re judged over their year, not this month.</p>' : '') +
-    meterHtml("Received", r.incomeReceived, r.incomePlanned, "in", null) +
+    meterHtml("Received", r.regularReceived ?? r.incomeReceived, r.incomePlanned, "in", null) +
+    (r.extraReceived?'<p class="home-note">Also received · '+money(r.extraReceived)+' irregular income</p>':'') +
     (r.missingIncome ? '<p class="home-note">' + r.missingIncome + ' income line' + (r.missingIncome === 1 ? " hasn't" : "s haven't") + ' been logged ' + escapeAttr(mp) + '.</p>' : '');
   var monthLink = '<button type="button" class="link-btn home-link" data-home-go="expenses" data-home-sub="spending">See spending →</button>';
 

@@ -10956,9 +10956,12 @@ const JOURNEYS = {
     await lab.locator("[name=salary]").fill("80000");
     await lab.locator("[name=cut]").fill("20");
     await lab.locator("button").click();
+    await page.getByText("Compare retirement odds",{exact:true}).click();
+    await page.locator("[data-retirement-impact]").filter({hasText:/market paths|employer contributions|retirement age/}).waitFor({timeout:5000});
     await page.locator("[data-save-simulation] button").click({timeout:4500});
     const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
     await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
+    await page.getByText("Update comparison",{exact:true}).waitFor({timeout:5000});
     check(await lab.locator("[name=cut]").inputValue()==="20","Hours lost on reopen");
     check(await page.locator("[data-impact] .work-row").count()===2,"Unexpected purchase options");
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Hours comparison overflows");

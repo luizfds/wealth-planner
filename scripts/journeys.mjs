@@ -10886,6 +10886,41 @@ const JOURNEYS = {
   },
   // November 2026: trips planned with their own budget on Money → Trips, and every purchase on a trip's days asked
   // about — the plan form, the purchases already logged, Log spend (yes and no), an import, and Today's To do.
+  async mobileCapture(page){
+    await quiet(page);
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.evaluate(async()=>{
+      const {state}=await import("/src/state.js");
+      const {localDateStr}=await import("/src/lib/format.js");
+      for(const id of ["a","b"])state.transactions.unshift({id,what:"Marigold Fresh",amount:54.2,linkedExpenseId:"demo-groceries",account:"Everyday Account",date:localDateStr(),category:"Groceries"});
+    });
+    for(const width of [320,360,390,430])for(const theme of ["dark","light"]){
+      await page.setViewportSize({width,height:740});
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await page.locator("#budgetSplitBody").getByRole("button",{name:"Log spend",exact:true}).first().click({timeout:6000});
+      const sheet=page.locator(".qlog-panel");
+      await sheet.locator("[data-qlog-repeat]").filter({hasText:"Marigold Fresh"}).click({timeout:3000});
+      check(await page.locator("#quickLogAmount").evaluate(el=>el===document.activeElement && !el.value),"Repeat should focus a blank amount");
+      await page.locator("#quickLogAmount").fill("85.61");
+      check(await page.locator("#quickLogAmount").inputValue()==="85.61","Amount changed");
+      check(await sheet.evaluate(el=>el.scrollHeight<=el.clientHeight+1 && el.scrollWidth<=el.clientWidth+1),
+        "Repeat purchase needs scrolling at "+width+" "+theme);
+      if(width===430 && theme==="light"){
+        await sheet.getByRole("button",{name:"Save purchase"}).click();
+        await sheet.waitFor({state:"hidden"});
+        check(await page.evaluate(async()=>{
+          const {state}=await import("/src/state.js");
+          const rows=state.transactions.filter(t=>t.what==="Marigold Fresh" && t.amount===85.61);
+          return rows.length===1 && rows[0].linkedExpenseId==="demo-groceries" && rows[0].account==="Everyday Account";
+        }),"Repeat saved the wrong purchase");
+        return;
+      }
+      await sheet.locator("[data-qlog-edit]").click();
+      check(await page.locator("#quickLogNote").inputValue()==="Marigold Fresh" &&
+        await page.locator("#quickLogAccount").inputValue()==="demo-acct-everyday","Change details lost the merchant or account");
+      await sheet.locator("[data-qlog-close]").click();
+    }
+  },
   async householdRoadmap(page){
     await quiet(page);
     await page.setViewportSize({width:360,height:800});

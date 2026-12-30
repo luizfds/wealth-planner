@@ -32,7 +32,7 @@ import { archiveScenario, restoreScenario, deleteArchived, archiveBlocker, resto
 import { renderBenchmarks, setBenchmarkField, applyBenchmarkPaste, addGoal, setGoalField, removeGoal, setPropertyMarketField } from "./benchmarks.js";
 import { openReceivedSheetFor } from "./cashflowwiring.js";
 import { renderHealth } from "./health.js";
-import { householdHealth, keptMonthFigure, renderHomeSummary, weekView } from "./home.js";
+import { householdSnapshot, householdHealth, keptMonthFigure, renderHomeSummary, weekView } from "./home.js";
 import { renderMonthReview, stepReviewMonth, reviewMonthShown, setReviewMonth, setReviewStep, dismissReviewIntro } from "./monthreview.js";
 import { showPage, showDashboardSubpage, showExpensesSubpage, showAccountsSubpage, showTaxSubpage, showPlanSubpage, currentPageId } from "./nav.js";
 import { renderGoalsTab, goalOpen } from "./savegoals.js";
@@ -214,6 +214,11 @@ export function wireMonthReview(){
       if(where === "checks"){ showAccountsSubpage("checks"); renderHealth(); }
       else if(where === "accounts"){ showPage("accounts"); }
       else { showPage("expenses"); showExpensesSubpage("spending", { replace: true }); var importCard = document.getElementById("bankImportCard"); if(importCard){ importCard.open = true; setTimeout(function(){ importCard.scrollIntoView({ behavior: "smooth", block: "start" }); }, 80); } }
+      return;
+    }
+    const update=e.target.closest("[data-review-update]");
+    if(update){
+      saveBatch(["monthReviews"],"Reviewed totals updated",()=>{ markReviewed(update.dataset.reviewUpdate,true,localDateStr()); });
       return;
     }
     var done = e.target.closest("[data-mr-done]");
@@ -449,8 +454,16 @@ async function openAccountForecast(id){
 }
 
 export function wireHomeSummary(){
+  document.getElementById("homeSnapshot").addEventListener("click",e=>{
+    if(!e.target.closest("[data-store-snapshot]")) return;
+    const baseline=householdSnapshot(localDateStr());
+    if(!baseline){ showToast("Check balances before saving."); return; }
+    saveBatch(["reviewPreferences"],"Comparison saved",()=>{
+      state.reviewPreferences={...state.reviewPreferences,baseline};
+    });
+  });
   document.getElementById("homeSnapshot").addEventListener("toggle",event=>{
-    if(event.target.matches(".household-health") && event.target.open){
+    if(event.target.matches(".household-health") && event.target.open && event.target.querySelector(":scope > div")){
       event.target.querySelector("div").innerHTML=householdHealth();
     }
   },true);

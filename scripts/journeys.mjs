@@ -604,7 +604,7 @@ const JOURNEYS = {
     await page.setViewportSize({width:320,height:740});
     await go(page,"dashboard","data-dashboard-sub","overview");
     await openTodayOverview(page);
-    const panel=page.locator("#homeSnapshot .household-health");
+    const panel=page.locator("#homeSnapshot .household-health").first();
     await panel.locator("summary").click();
     await panel.locator('[data-go="networth"]').waitFor({timeout:5000});
     for(const theme of ["dark","light"]){

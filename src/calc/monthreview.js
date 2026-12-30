@@ -227,14 +227,20 @@ export function monthReview(ym, opts){
       .map(b=>({name:b.line.what,date:b.date,detail:"Monthly increase",amount:b.latest-b.previous}))
   ];
   var checks = dataHealthChecks({ items: items, today: opts.today }).filter(function(c){ return c.severity !== "info"; });
+  const spending=monthReviewSpending(state,ym,items,opts.categoryOf);
+  const totals={income:roundMoney(incReceived+extraReceived),spent:spending.spent,reserves:spending.reserveSpent};
+  const changes=rec.done && rec.totals ? Object.entries(totals).filter(([key,value])=>
+    Number.isFinite(rec.totals[key]) && rec.totals[key]!==value).map(([key,value])=>({
+      label:{income:"Receipts",spent:"Spending",reserves:"Set-asides"}[key],before:rec.totals[key],value
+    })) : [];
   return {
-    ym: ym, label: monthLabel(ym), done: rec.done || null,
+    ym: ym, label: monthLabel(ym), done: rec.done || null, changes,
     extras, extraReceived, regularReceived:roundMoney(incReceived),
     income: income, incomeReceived: roundMoney(incReceived+extraReceived), incomePlanned: Math.round(incPlanned * 100) / 100,
     payStillToCome: payStillToCome,
     incomeDifferences, missingIncome: missingIncome,
     statements: statements, checks: checks, paymentChecks, postings,
-    ...monthReviewSpending(state, ym, items, opts.categoryOf)
+    ...spending
   };
 }
 
@@ -306,5 +312,12 @@ export function setStatementAmount(ym, account, amount, closing){
 export function markReviewed(ym, on, today){
   if(!state.monthReviews || typeof state.monthReviews !== "object") state.monthReviews = {};
   var rec = state.monthReviews[ym] || (state.monthReviews[ym] = {});
-  if(on) rec.done = today || localDateStr(); else delete rec.done;
+  if(on){
+    const r=monthReview(ym,{today});
+    rec.done=today || localDateStr();
+    rec.totals={income:r.incomeReceived,spent:r.spent,reserves:r.reserveSpent};
+  }else{
+    delete rec.done;
+    delete rec.totals;
+  }
 }

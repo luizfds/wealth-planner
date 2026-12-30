@@ -262,3 +262,14 @@ test("irregular deposits count once in the month received without increasing reg
     assert.equal(r.extras.length,1);
   });
 });
+
+test("a late entry changes the reviewed figures until acknowledged",()=>{
+  withState(()=>{
+    markReviewed("2026-09",true,"2026-10-01");
+    state.transactions.push({id:"late",amount:37,date:"2026-09-30"});
+    const review=()=>monthReview("2026-09",{today:"2026-10-02"});
+    assert.deepEqual(review().changes.map(c=>c.value-c.before),[37]);
+    markReviewed("2026-09",true,"2026-10-02");
+    assert.deepEqual(review().changes,[]);
+  });
+});

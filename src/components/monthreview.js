@@ -71,7 +71,7 @@ function stepStatus(key, r, balances, bank, plan, waiting){
     return balances.length || bank.some(b => b.statement) ? "ok" : "skip";
   }
   if(key === "checks") return r.paymentChecks.length || r.checks.length || waiting ? "todo" : "ok";
-  return r.done ? "ok" : "todo";
+  return r.done && !r.changes.length ? "ok" : "todo";
 }
 // Accounts with a balance, and whether it was updated on or after the month's last day.
 function balanceRows(ym, today){
@@ -146,7 +146,7 @@ export function monthReviewHtml(ym, today){
   var head = '<div class="mr-head"><button type="button" class="icon-btn" data-mr-step="-1" aria-label="Previous month">‹</button>' +
     '<h2>' + escapeAttr(r.label) + '</h2>' +
     '<button type="button" class="icon-btn" data-mr-step="1" aria-label="Next month"' + (ym >= today.slice(0, 7) ? " disabled" : "") + '>›</button>' +
-    (r.done ? '<span class="mr-done">Reviewed ' + escapeAttr(fmtDate(r.done, { year: true })) + '</span>' : '') + '</div>';
+    (r.changes.length ? '<span class="mr-done">Changed since review</span>' : r.done ? '<span class="mr-done">Reviewed ' + escapeAttr(fmtDate(r.done, { year: true })) + '</span>' : '') + '</div>';
 
   const guide=!introDismissed && !anyReviewDone() ? '<button class="btn btn-sm btn-ghost" data-mr-intro-ok>Start the review</button>' : "";
   var STEPS_NOW = steps();
@@ -238,7 +238,7 @@ export function monthReviewHtml(ym, today){
     const outstanding = STEPS_NOW.flatMap((step, i) => step.key !== "summary" && statuses[i] === "todo" ?
       ['<li><button type="button" class="btn btn-sm btn-ghost" data-mr-to="' + i + '">' + escapeAttr(step.title) + '</button></li>'] : []);
     const checklist = outstanding.length ? '<div class="mr-bank"><h4>Still to review</h4><ul class="mr-bank-rows">' +
-      outstanding.join("") + '</ul></div>' : '<p class="ledger-note">The checks for this month are up to date.</p>';
+      outstanding.join("") + '</ul></div>' : '<p class="ledger-note">No other checks need attention.</p>';
     const kept = (saved<0?"Spending exceeded receipts by "+money(-saved):"You kept "+money(saved)) + (r.reserveRows.length ? " before set-asides" : "");
     const receipts=r.extras.length?'<details class="work-fold"><summary>Included irregular receipts · '+fmtCurrency2.format(r.extraReceived)+'</summary>'+
       r.extras.map(x=>'<p class="work-row"><span>'+escapeAttr(x.label)+' · '+fmtDate(x.date)+'</span><b>'+fmtCurrency2.format(x.amount)+'</b></p>').join("")+
@@ -247,7 +247,10 @@ export function monthReviewHtml(ym, today){
     const variance=driver?'<p class="work-note">Largest spending overrun · '+escapeAttr(driver.category)+' was '+fmtCurrency2.format(driver.actual-driver.planned)+' above plan.</p>':"";
     const pending=r.income.filter(x=>x.expectedLater || (x.rows.length && x.planned-x.received>2 && !r.incomeDifferences.some(d=>d.key===x.key))).length;
     const pendingNote=pending?'<button type="button" class="link-btn work-link" data-mr-to="0">Income still pending · '+pending+'</button>':"";
-    body = pendingNote + '<p class="mr-lede">' + (saved<0 ? kept+"." : saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
+    const late=r.changes.length?'<div class="mr-bank"><h4>Changed since '+fmtDate(r.done,{year:true})+'</h4>'+
+      r.changes.map(c=>'<p class="work-note">'+c.label+' · '+fmtCurrency2.format(c.before)+' → '+fmtCurrency2.format(c.value)+'</p>').join("")+
+      '<button type="button" class="btn btn-sm" data-review-update="'+escapeAttr(ym)+'">Accept updated totals</button></div>':"";
+    body = late + pendingNote + '<p class="mr-lede">' + (saved<0 ? kept+"." : saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>regular plan ' + money(r.incomePlanned) + '</small></div>' +
       '<div><span>Monthly spending</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
       '<div><span>' + (r.reserveRows.length ? 'Kept before set-asides' : 'Kept') + '</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +

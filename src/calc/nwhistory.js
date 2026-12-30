@@ -54,3 +54,18 @@ export function shiftDate(iso, months){
   var dt = new Date(y, m, Math.min(d, last));
   return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
 }
+
+// A missing opening loan balance would otherwise fall back to today's debt in both snapshots.
+export function recordedMovement(from,to,today){
+  if(from>=to || to>today || !(state.assets.length || state.properties.length || state.debts.length)) return null;
+  const opening=netWorthOn(from,today), closing=netWorthOn(to,today);
+  const missing=new Set([...opening.partial,...closing.partial]);
+  for(const p of state.properties) for(const loan of p.loans || []){
+    if((loan.balance || loan.balanceHistory?.length) && valueOn(loan.balanceHistory,from)==null)
+      missing.add(loan.what || p.what || "Loan balance");
+    if((loan.offsetBalance || loan.offsetHistory?.length) && valueOn(loan.offsetHistory,from)==null)
+      missing.add((loan.what || p.what || "Loan")+" offset");
+  }
+  if(missing.size) return {missing:[...missing]};
+  return {opening,closing,change:Math.round((closing.total-opening.total)*100)/100};
+}

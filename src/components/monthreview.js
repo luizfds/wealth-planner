@@ -1,3 +1,5 @@
+import { recordedMovement } from "../calc/nwhistory.js";
+import { netWorthMovers } from "../calc/nwauto.js";
 import { bankBalanceReview, monthReview, reviewMonth, shiftMonth, monthBounds } from "../calc/monthreview.js";
 import { accountBalance } from "../calc/accounts.js";
 import { state } from "../state.js";
@@ -118,6 +120,22 @@ function bankBalancesHtml(bank, ym, today){
     '<button type="button" class="btn btn-sm btn-ghost" data-mr-go="import">Import a bank statement</button></section>';
 }
 
+function movementHtml(ym,today){
+  const from=monthBounds(shiftMonth(ym,-1)).end;
+  const to=ym===today.slice(0,7)?today:monthBounds(ym).end;
+  const move=recordedMovement(from,to,today);
+  if(!move) return "";
+  const summary=move.missing?"Net worth · incomplete history":"Net worth · "+(move.change>0?"+":"")+fmtCurrency2.format(move.change);
+  const detail=move.missing?'<p class="work-note">Check balances or exchange rates for '+escapeAttr(move.missing.join(", "))+' before comparing.</p>':
+    '<p class="work-note">Last values recorded by '+fmtDate(from,{year:true})+' and '+fmtDate(to,{year:true})+
+    '. Changes include contributions and revaluations. Debt reductions increase net worth.</p>'+
+    '<strong>'+fmtCurrency2.format(move.opening.total)+' → '+fmtCurrency2.format(move.closing.total)+'</strong>'+
+    netWorthMovers(move.opening.parts,move.closing.parts).map(row=>'<p class="work-row"><span>'+escapeAttr(row.label)+
+      '</span><b>'+(row.change>0?"+":"")+fmtCurrency2.format(row.change)+'</b></p>').join("");
+  return '<details class="work-fold"><summary>'+summary+'</summary>'+detail+
+    '<button type="button" class="link-btn work-link" data-go="networth">View accounts</button></details>';
+}
+
 export function monthReviewHtml(ym, today){
   today = today || localDateStr();
   ym = ym || reviewMonthShown();
@@ -233,7 +251,7 @@ export function monthReviewHtml(ym, today){
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>regular plan ' + money(r.incomePlanned) + '</small></div>' +
       '<div><span>Monthly spending</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
       '<div><span>' + (r.reserveRows.length ? 'Kept before set-asides' : 'Kept') + '</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +
-      receipts + variance +
+      receipts + variance + movementHtml(ym,today) +
       '<p class="ledger-note" style="margin:6px 0 0">From ' + r.transactions + ' transaction' + (r.transactions === 1 ? '' : 's') + ' logged in the month.' +
         (r.reserveRows.length ? ' After ' + money(r.reserveSpent) + ' in set-aside spending, you kept ' + money(saved - r.reserveSpent) + '.' : '') + '</p>' +
       '<button type="button" class="btn btn-sm btn-ghost" data-review-budget-month="' + escapeAttr(ym) + '">See spending breakdown</button>' + checklist;

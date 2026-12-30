@@ -76,3 +76,22 @@ test("trip transfer previews linked refunds without changing the source or movin
   st.eventSharing=[{id:"home",purchases:[{transactionId:"a"}]}];
   assert.equal(itemTransfer(st,from,to,item),null);
 });
+
+import { instalmentChoices, billsForMonth } from "../src/calc/bills.js";
+import { removableDuplicate } from "../src/calc/reviewqueue.js";
+test("a short payment can be assigned explicitly without closing the whole bill",()=>{
+  const line={id:"net",what:"Internet",amount:100,freq:"Monthly",billKind:"bill"};
+  const tx={id:"new",date:"2026-06-24",amount:30,linkedExpenseId:"net"};
+  const rows=[{...tx,id:"old",amount:100,date:"2026-05-20"},tx];
+  const choices=instalmentChoices(line,rows,tx);
+  assert.equal(choices[0].date,"2026-06-20");
+  tx.billOccurrence={lineId:"net",due:choices[0].date,expected:100};
+  assert.equal(billsForMonth([line],rows,"2026-06","2026-06-25").days["2026-06-20"][0].remaining,70);
+});
+test("only one ordinary duplicate can be removed and linked refunds block it",()=>{
+  const t={id:"new",reviewed:false,what:"Coffee Corner",account:"Daily",amount:20,date:"2026-06-01"};
+  const old={...t,id:"old",reviewed:true};
+  assert.equal(removableDuplicate([old,t],t),old);
+  assert.equal(removableDuplicate([old,t,{refundOf:t.id}],t),null);
+  assert.equal(removableDuplicate([old,t,{...old,id:"third"}],t),null);
+});

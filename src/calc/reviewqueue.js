@@ -72,3 +72,13 @@ export function merchantEvidence(rows,t){
   return {history,eligible,avg,unusual:past.length>=3 && t.amount>avg*2,
     duplicate:history.find(r=>r.date===t.date && r.account===t.account && r.amount===t.amount && !r.splitGroup && !t.splitGroup)};
 }
+
+export function removableDuplicate(rows,t){
+  const ordinary=r=>r.id && r.account && r.amount>0 && !r.splitGroup && !r.billOccurrence && !r.forProperty &&
+    !r.project && !r.trip && !r.eventItemId && !r.refundOf && !r.transfer && !r.receipts?.length &&
+    !rows.some(other=>other.refundOf===r.id);
+  if(!t || t.reviewed!==false || !ordinary(t)) return null;
+  const matches=merchantEvidence(rows,t).history.filter(r=>r.date===t.date && r.account===t.account && r.amount===t.amount);
+  const r=matches[0];
+  return matches.length===1 && r.id!==t.id && ordinary(r) && r.what===t.what && r.accountId===t.accountId ? r : null;
+}

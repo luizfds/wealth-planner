@@ -15,7 +15,8 @@ import { purchaseShares, addTransfer, deleteTransfer, splitTransaction, unsplit,
 import { transactionDisplayName } from "../calc/ledger.js";
 import { attachReceipt, detachReceipt } from "../calc/receipts.js";
 import { deleteIncomeReceived } from "../calc/received.js";
-import { merchantEvidence, toReview, keepTransaction, refileTransaction, applyRuleFromReview, keepAll, ruleOfferFor } from "../calc/reviewqueue.js";
+import { instalmentChoices } from "../calc/bills.js";
+import { removableDuplicate, merchantEvidence, toReview, keepTransaction, refileTransaction, applyRuleFromReview, keepAll, ruleOfferFor } from "../calc/reviewqueue.js";
 import { saveView, deleteView, applyView, FILTER_FIELDS } from "../calc/txviews.js";
 import { fmtCurrency0, fmtCurrency2, localDateStr, parseAmountInput } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -24,7 +25,7 @@ import { hasArchivedHousehold } from "../lib/safekeeping.js";
 import { onHorizontalSwipe } from "../lib/swipe.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { focusOnOpen } from "../lib/formfocus.js";
-import { state, persist, commit, genId, storageWriteProblem } from "../state.js";
+import { state, saveBatch, persist, commit, genId, storageWriteProblem } from "../state.js";
 import { txFilters, txSelect, transferForm, splitEditing, resetTxFilters, setTxGrid, txFilterPanel, transferHint, txViewForm } from "./cashflow.js";
 import { afterReceivedChange } from "./redraw.js";
 import { transactionSummaryText, budgetLineItems, transactionAccount, transactionCategoryOptionsHtml } from "./expenses-lines.js";
@@ -892,6 +893,25 @@ export function wireReviewQueue(){
       const queue = toReview(state.transactions, txReview.range);
       const saved = saveTxReview(queue, () => keepAll(state.transactions, txReview.range));
       if(saved && !txReview.fromToday) showToast("Kept " + queue.length + " as filed");
+      return;
+    }
+    const correction=e.target.closest("[data-drop-copy],[data-instalment]");
+    if(correction){
+      const tx=txrCurrent();
+      if(!tx) return;
+      if(correction.dataset.dropCopy){
+        if(removableDuplicate(state.transactions,tx)?.id!==correction.dataset.dropCopy || sharedEventForTransaction(state,tx)) return;
+        if(saveBatch(["transactions"],"Duplicate removed",household=>{
+          household.transactions=household.transactions.filter(r=>r!==tx);
+        })) finishTxReview(1);
+      }else{
+        const line=budgetLineItems().find(r=>r.id===tx.linkedExpenseId);
+        const bill=instalmentChoices(line,state.transactions,tx,state).find(b=>b.date===correction.dataset.instalment);
+        if(bill && saveBatch(["transactions"],"Bill payment matched",()=>{
+          tx.billOccurrence={lineId:bill.id,due:bill.date,expected:bill.amount};
+          keepTransaction(tx);
+        })) finishTxReview(1);
+      }
       return;
     }
     if(e.target.closest("[data-txr-event]")){

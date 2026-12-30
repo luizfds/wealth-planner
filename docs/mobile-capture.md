@@ -24,3 +24,18 @@ Distance from the bottom of the initial viewport to the bottom of the save butto
 | Event purchase | 228 → 0 px | 185 → 0 px |
 
 The two shortcuts make the initial manual sheet about 150 px taller. Typing a merchant or selecting a budget line hides them. Review with a physical phone keyboard, large text and long merchant names before expanding suggestions. Keep the existing receipt, property and split flows separate from repeat purchases.
+
+## Combined review on codex/mobile-capture
+
+The measurements above describe the initial repeat-purchase change. The following pass also shortens the initial list to four budget lines for ordinary spending, with search and More for the rest.
+
+| Screen | What to try |
+| --- | --- |
+| Budget | Compare the Lifestyle figure with Monthly budget. Expand the latter for spending across the household, excluding set-aside pots. |
+| Log spend | Enter a merchant first or use a recent purchase. Check the selected account, change the line and verify the amount stays put. |
+| Event budgets | On events with three or more items, search a store and filter by Part paid or Covered. Clear the filters to return to the original groups. The overall budget always covers the full event. |
+| Accounts | Expand the cash and reserves summary for a breakdown. A funding gap means the model cannot maintain the reserves across the forecast period. |
+| Property | Open Property overview. With multiple properties, select one to review its loans, equity and cash flow. |
+| Plan | Compare a purchase and select a timing row. Save and reopen the comparison to check the selection. Half now models a smaller purchase with no second instalment. |
+| Today | Use Log purchase beside a Kit routine. It opens an editable draft. Tap the routine itself for the evidence. |
+| Settings | Open Preferences and use the shortcuts or search. One matching section opens automatically. |

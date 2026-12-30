@@ -33,7 +33,7 @@ This is the working checklist for the post-PR #659 assessment. The mobile assess
 
 - [x] Lead with the household’s 12-month outlook and fold routine payday detail. Retain urgent account warnings.
 - [x] Add 3, 6 and 12 month outlooks, payday expansion, an in-session low balance change and a 12-month spare cash opportunity. See e9b1458.
-- [ ] Compare changes between visits with a household-specific private baseline. The current comparison resets when the household reloads.
+- [x] Compare changes between visits using an opt-in household baseline stored with household data.
 - [x] Group outlook, urgent tasks, upcoming commitments and opportunities while keeping account warnings and habit prompts accessible.
 
 ## 4. Unified action inbox
@@ -123,5 +123,19 @@ See [assessment and phone review sequence](audits/financial-review-661.md) for b
 - [x] Save and reopen a standalone work-hours comparison. Compare retirement paths with the full first-year purchase and reduced take-home pay. See 79a661d and b9061c4, workHoursReview.
 - [x] Open a linked financial health summary from Today. Separate household notices from scenario findings. See 45b9178, financialHealth and householdPosition.
 - [x] Cap proposed offset transfers by protected room and surface one annual impact in Today. See 2c198b5.
-- [ ] Expand salary-only tax assumptions to the full household return, match ambiguous non-event imports to a chosen candidate, and validate impact ranking across additional prompt types.
+- [x] Add a linked household tax estimate and allow an explicit choice between competing ordinary purchases.
+- [ ] Validate impact ranking across additional prompt types.
 - [ ] Review the private preview on a physical phone before requesting a PR.
+
+## Household intelligence after PR #662
+
+Branch `codex/household-intelligence` from 1988d39. Test using a synthetic household.
+
+- [x] Bank import · choose a competing ordinary purchase explicitly. Repeated consistent merchant history on the same account can suggest a category. Check the suggestion before importing. See 70b9caf.
+- [x] Settings → Preferences · choose a state or territory for common holiday posting hints and prioritise bill or offset opportunities in Kit. Hints alone never mark a bill paid. See 11ab486.
+- [x] Today → Household overview · save four totals, reload, compare and replace or remove the baseline. These totals travel with household backups and sync. Monthly review flags changed totals after close. See dc2bacb and 5d15389.
+- [x] Plan → Goals · link an income line to a reduced-hours comparison. Check household tax, HELP and super, then save and reopen. This is an annualised estimate. See 21b84c5.
+- [x] Properties → Compare rentals · compare planned monthly cash flow and net yield. Check ownership for estimated after-tax cash. Rate sensitivity holds offsets and balances constant and estimates interest only. See f3b6049.
+- [ ] Extend common holiday rules to local exceptions and resolve ambiguous partial payments by bill occurrence. Validate the linked income scenario through retirement. Test on a physical phone.
+
+Verification included 251 passing test files, 19 browser journeys including rentalComparison, linkedHours and reviewPreferences, and the full smoke suite at 320, 390, 768 and 1280 pixels. Light and dark were both exercised at 390 and 1280 pixels.

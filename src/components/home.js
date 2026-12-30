@@ -312,7 +312,7 @@ function homeSummaryParts(today, opts){
   const room=forecast?allocationRoom(forecast,cashReservations()).room:null;
   const opportunity=room>0?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
     '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
-    '<button class="link-btn work-link" data-home-go="plan" data-home-sub="goals" data-home-scroll="#moneyDecisions">Compare options</button></details>':"";
+    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>':"";
   return {
     daily: outlookHtml(today,inputs,forecast) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems)+opportunity,
     snapshot: (opts.position === false ? '' : householdPositionHtml(r, today, inputs, forecast)) + period + monthCard + savedHabitsHtml(today, habitItems) +

@@ -12600,7 +12600,9 @@ const JOURNEYS = {
     await decisions.getByRole('heading',{name:'Money decisions'}).waitFor();
     check(await decisions.getByLabel('Amount ($)',{exact:true}).inputValue()==='5000','Kit did not prefill the amount');
     await decisions.getByLabel('Cash account',{exact:true}).selectOption({label:'High Interest Savings'});
-    await decisions.getByLabel('What matters most?',{exact:true}).selectOption('goal');
+    await decisions.locator(".decision-start summary").click();
+    await decisions.locator("[data-start-priority=goal]").click();
+    check(await decisions.locator("[name=priority]").inputValue()==="goal" && await decisions.locator("[name=years]").inputValue()==="3","Decision guide failed");
     await decisions.getByLabel('When might you need it?',{exact:true}).selectOption('1');
     await decisions.getByLabel('Goal to compare',{exact:true}).selectOption({label:'Renovation'});
     await decisions.getByRole('button',{name:'Compare options',exact:true}).click();

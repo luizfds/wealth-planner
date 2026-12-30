@@ -659,3 +659,5 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .reserve-editor .field-control { min-width:0; width:100%; font-size:16px; min-height:44px; }
 .reserve-editor output { font-weight:600; }
 .reserve-editor .cash-gap { color:var(--bad-ink); }
+.decision-start{grid-column:1/-1;min-width:0}
+.decision-start .btn{white-space:normal;text-align:start;min-height:44px}

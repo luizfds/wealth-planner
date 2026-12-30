@@ -599,6 +599,21 @@ const JOURNEYS = {
     const heading=forecast.getByRole("heading",{name:"The next 90 days"});
     check(await heading.evaluate(el=>el.getBoundingClientRect().top >= document.querySelector(".app-topbar").getBoundingClientRect().bottom - 2),"The fixed header covers the forecast heading");
   },
+  async financialHealth(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    await openTodayOverview(page);
+    const panel=page.locator("#homeSnapshot .household-health");
+    await panel.locator("summary").click();
+    await panel.locator('[data-go="networth"]').waitFor({timeout:5000});
+    for(const theme of ["dark","light"]){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      check(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && !/NaN|undefined|Infinity/.test(el.innerText)),"Invalid health figures or overflow");
+    }
+    await panel.locator('[data-go="plan/retirement"]').click();
+    await page.locator("#planSub-retirement").waitFor({timeout:5000});
+  },
   async householdPosition(page){
     await quiet(page);
     page.setDefaultTimeout(7000);

@@ -10956,6 +10956,8 @@ const JOURNEYS = {
     await fund.locator("button").click();
     check(await stored(page,'state.assets.some(a=>a.composition==="ASX:BHP 8")'),"fund weights missing");
     await go(page,"settings","data-accounts-sub","preferences");
+    await page.locator(".pref-shortcuts").getByText("Year",{exact:true}).click();
+    check(await page.locator("#yearBasisControl").isVisible(),"Year shortcut did not open settings");
     await page.locator("[data-find-settings]").fill("unmatchedsetting");
     check(await page.locator("#accountsSub-preferences details.ledger:visible").count()===0,"preferences filter ignored");
     await page.locator("[data-find-settings]").fill("");
@@ -11016,12 +11018,14 @@ const JOURNEYS = {
     await page.locator("[data-impact] .work-row strong").filter({hasText:/^Half now$/}).waitFor();
     check(await page.locator("[data-lab] [name=cost]").inputValue()==="15000","Kit did not carry over purchase amount");
     check(await page.locator("[data-impact]").evaluate(el=>el===document.activeElement),"Kit should focus results");
+    await page.locator(".impact-choice").filter({hasText:"Half now"}).click();
     const save=page.locator("[data-save-simulation]");
     await save.locator("input").fill("2035-12-31");
     await save.locator("button").click();
     const saved=page.locator(".decision-list li").filter({hasText:"Purchase comparison"}).first();
     await saved.getByText("Review decision",{exact:true}).click();
     await page.getByText("Update comparison",{exact:true}).waitFor();
+    check(await page.locator(".impact-choice input:checked").inputValue()==="Half now","Reopened the wrong comparison");
   },
   async eventBudgetUx(page){
     await quiet(page);
@@ -11037,6 +11041,14 @@ const JOURNEYS = {
     check((await event.locator('.event-breakdown').innerText()).includes('$4,090'),'the outstanding plans were not visible');
     check(await event.getByRole('heading',{name:'Oak & Co.',exact:true}).isVisible(),'the two quotes were not grouped by store');
     check(!await event.getByText('French door fridge',{exact:true}).isVisible(),'covered items competed with payments to make');
+    const find=event.locator("[data-find-item]");
+    await find.fill("home electric");
+    check(await event.locator(".event-item-row:visible").count()===2,"Store search missed covered items");
+    await find.fill("");
+    await event.locator("[data-item-state]").selectOption("partial");
+    check(await event.locator(".event-item-row:visible").count()===1 && await event.getByText("Modular sofa",{exact:true}).isVisible(),"Part payments filter");
+    await event.locator("[data-item-state]").selectOption("");
+    check(!await event.getByText("French door fridge",{exact:true}).isVisible(),"Filter lost the initial collapse state");
     await event.getByText('Covered items',{exact:false}).click();
     await event.getByText('French door fridge',{exact:true}).waitFor();
     await event.getByRole('button',{name:'+ Add item',exact:true}).click();
@@ -12649,6 +12661,9 @@ const JOURNEYS = {
     await page.locator('.app-topbar').getByRole('button',{name:'Ask Kit',exact:true}).waitFor();
     const row = page.locator('[data-habit-prompt]');
     await row.getByText('Example Training',{exact:true}).waitFor();
+    await page.locator("[data-log-habit]").click();
+    check(await page.locator("#quickLogNote").inputValue()==="Example Training","Quick reminder opened the wrong purchase");
+    await page.locator("[data-qlog-close]").first().click();
     check(await row.count()===1,'Today surfaced more than one habit');
     await row.click();
     const details = page.getByRole('dialog',{name:'Example Training'});

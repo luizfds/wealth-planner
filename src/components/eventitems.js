@@ -79,17 +79,18 @@ function rowsHtml(rows, event, accounts, today, covered){
         (schedule ? '<small' + (due && due < today ? ' class="event-payment-late"' : '') + '>' + escapeAttr(schedule) + '</small>' : '') +
         '</div><div class="event-item-value"><b>' + money(covered || item.stage==='cancelled' ? paid : remaining) + '</b><small>' +
         (item.stage==='cancelled' ? 'net paid' : covered ? (paid > estimate ? money(paid - estimate) + ' over estimate' : 'Logged') : item.stage==='wishlist' ? 'estimate' : paid>0?'part paid · left':'left to pay') + '</small></div></div>' +
-        '<details class="work-fold"><summary>Quotes, receipts and warranty'+(item.receipts?.length?' · '+item.receipts.length:'')+'</summary>'+
-        receiptsFieldHtml("event-item:"+JSON.stringify([event.id,item.id]),item.receipts,{label:"Attach document"})+
-        state.transactions.filter(t=>(t.project || t.trip)===event.id && t.eventItemId===item.id && t.id).map(t=>
-          '<button type="button" class="link-btn work-link" data-detail="transaction" data-detail-id="'+escapeAttr(t.id)+'">'+
-          fmtDate(t.date)+' · '+(t.amount<0?'Refund':'Payment')+' '+fmtCurrency2.format(Math.abs(t.amount))+'</button>').join("")+'</details>'+
         '<div class="event-item-actions">' +
         (!event.archived && item.stage!=="cancelled" && remaining > 0 ? '<button type="button" class="btn btn-sm" data-book-trip="' + escapeAttr(event.id) +
           '" data-book-item="' + id + '" aria-label="Log payment for ' + escapeAttr(item.name) + '">Log payment</button>' : '') +
         (paid>0 && !event.archived?'<button type="button" class="link-btn" data-item-payments="'+escapeAttr(event.id)+'" data-payment-item="'+id+'">Payments</button>':'')+
         '<button type="button" class="btn btn-sm btn-ghost" data-edit-event-item="' + id + '" aria-label="Edit ' +
-        escapeAttr(item.name) + '">Edit</button></div></li>';
+        escapeAttr(item.name) + '">Edit</button></div>'+
+        '<details class="work-fold"><summary>Quotes, receipts and warranty'+(item.receipts?.length?' · '+item.receipts.length:'')+'</summary>'+
+        receiptsFieldHtml("event-item:"+JSON.stringify([event.id,item.id]),item.receipts,{label:"Attach document"})+
+        state.transactions.filter(t=>(t.project || t.trip)===event.id && t.eventItemId===item.id && t.id).map(t=>
+          '<button type="button" class="link-btn work-link" data-detail="transaction" data-detail-id="'+escapeAttr(t.id)+'">'+
+          fmtDate(t.date)+' · '+(t.amount<0?'Refund':'Payment')+' '+fmtCurrency2.format(Math.abs(t.amount))+'</button>').join("")+'</details>'+
+        '</li>';
     }).join("") + '</ul>';
   }).join("");
 }
@@ -126,7 +127,8 @@ export function eventItemsHtml(event, summary, today){
     '<button class="btn btn-sm btn-ghost" type="button" data-cancel-event-item>Cancel</button>' +
     '<button class="btn btn-sm btn-danger" type="button" data-remove-event-item hidden>Remove item</button></div></form></div>' +
     (!event.lineId && !event.archived && event.kind!==SPLIT_PURCHASE_KIND ?
-      '<label class="event-forecast-mode"><input type="checkbox" data-items-only '+(event.itemsOnly?'checked':'')+'> Forecast only planned and committed items</label><p class="event-items-note">When off, the remaining budget is also forecast in the event month. Wishlist items are excluded.</p>' : '')+
+      '<details class="event-forecast-pref"><summary>Forecast · '+(event.itemsOnly?'Planned and committed only':'Include remaining budget')+'</summary>'+
+      '<label class="event-forecast-mode"><input type="checkbox" data-items-only '+(event.itemsOnly?'checked':'')+'> Forecast only planned and committed items</label><p class="event-items-note">When off, the remaining budget is also forecast in the event month. Wishlist items are excluded.</p></details>' : '')+
     (committed ? '<p class="event-items-note">'+money(committed)+' committed and unpaid</p>' : '')+
     (open.length ? '<h5 class="event-items-label">To pay <span>' + open.length + '</span></h5>' + rowsHtml(open,event,accounts,today,false) :
       wishlist.length ? '' : '<p class="event-items-note">' + (covered.length ? 'All planned amounts are covered.' : 'Add an item to set aside part of this budget.') + '</p>') +

@@ -2903,3 +2903,4 @@
 @media(max-width:359px){
   .item-search { grid-template-columns:minmax(0,1fr); }
 }
+.event-forecast-pref > summary { min-height:44px; padding-block:12px; font-size:var(--fs-sm); color:var(--ink-soft); cursor:pointer; }

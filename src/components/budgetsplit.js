@@ -376,7 +376,7 @@ export function budgetSplitHtml(m){
       '<p class="bh-actual"><span><strong>' + money(p.spent) + '</strong> spent</span><span>' + money(p.planned) + ' planned</span></p>' : '') +
     '</div><details class="bh-breakdown"><summary><span>Monthly budget</span><span class="bh-total'+(spent>planned?' over':'')+'">'+
       money(Math.abs(planned-spent))+(spent>planned?' over':' left')+'</span></summary>'+
-    '<p class="bh-actual"><span><strong>'+money(spent)+'</strong> spent</span><span>'+money(planned)+' planned</span></p>'+
+    '<p class="bh-month-actual"><span><strong>'+money(spent)+'</strong> spent</span><span>'+money(planned)+' planned</span></p>'+
     '<p class="bh-note">Includes Essentials, Lifestyle and unlinked spending. Excludes set-aside pots.</p>'+
     (hasLifestyle ? '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' + paceSvgHtml(p) : '') +
     '<div class="bh-minis">' + miniBar("Essentials", "needs", s.essential.spent, s.essential.planned) + miniBar("Lifestyle", "wants", s.lifestyle.spent, s.lifestyle.planned) + '</div>' +

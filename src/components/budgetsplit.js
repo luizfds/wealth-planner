@@ -21,9 +21,9 @@ import { propertySuggestions, lineSuggestions, isPropertyMoney, propertyCache } 
 import { trimReport, spendingDrift } from "../calc/trim.js";
 import { recurringBudgetTransactions, unbudgetedRecurring } from "../calc/recurring.js";
 import { monthlyPriceChanges, billsForMonth } from "../calc/bills.js";
-import { periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
+import { isActiveOn, periodsOf, resolveSharedAmount, selectedMonth, monthPhrase } from "../calc/ledger.js";
 import { currentScenario, scenarioBudgetComposition } from "../calc/engine.js";
-import { loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
+import { lineStatus, loggableBudgetLineItems, budgetLineItems } from "./expenses-lines.js";
 import { currentStrays } from "./tidy.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
@@ -79,7 +79,12 @@ export function budgetSplitModel(today){
     var here = viewItems({ page: "expenses", sub: "budget" }, today);
     notices = here.todo.filter(n => n.type !== "txreview").concat(here.know);
   } catch(e){ notices = []; }
-  return { ym: ym, today: today, lines: lines.length, split: split, notices: notices, essentials,
+  // Use the same billing windows as the line detail, only for the current month.
+  const overruns=ym===today.slice(0,7) ? lines.filter(l=>isActiveOn(l,today)).flatMap(l=>{
+    const status=lineStatus(l,null,budgetRows);
+    return status.over ? [{id:l.id,name:l.what,amount:status.spent-status.target}] : [];
+  }).sort((a,b)=>b.amount-a.amount) : [];
+  return { overruns, ym: ym, today: today, lines: lines.length, split: split, notices: notices, essentials,
     importReviews: importReviewItems(bankReviewDraftSummary(), reviewCount()),
     receiptInbox: state.receiptInbox || [],
     tasks:reviewTasks(notices,today,lines,spending),
@@ -387,8 +392,18 @@ export function budgetSplitHtml(m){
       m.essentials.target + '% target</button></p>') +
     '</details></section>';
   // 2. What needs you.
-  var inbox = budgetReviewHtml(m.inbox, notices, imports, receipts,m.tasks) + costCheckInHtml(m.question, m.savedCosts);
+  const over=m.overruns || [];
+  const attention=over.length ? '<details class="work-fold"><summary>Over budget · '+over.length+' active '+(over.length===1?'line':'lines')+'</summary>'+
+    '<p class="work-note">Largest differences first, using each line’s billing period.</p>'+
+    over.map(row=>'<button class="link-btn work-row bh-excess" type="button" data-detail="line" data-detail-id="'+escapeAttr(row.id)+'"><span>'+
+      escapeAttr(row.name || "Budget line")+'</span><b>'+fmtCurrency2.format(row.amount)+' over</b></button>').join("")+'</details>' : "";
+  const next=isNow && !budgetSplitUi.inboxOpen && ["settle-","expiry-","price-","pace-"]
+    .map(prefix=>m.tasks?.find(task=>task.label?.startsWith("Kit · ") && task.id?.startsWith(prefix))).find(Boolean);
+  const tip=next ? '<div class="bh-tip"><small>'+escapeAttr(next.label)+'</small><strong>'+escapeAttr(next.title)+
+    '</strong><span>'+escapeAttr(next.detail)+'</span>'+next.control+'</div>' : "";
+  var inbox = attention + tip + budgetReviewHtml(m.inbox, notices, imports, receipts,m.tasks) + costCheckInHtml(m.question, m.savedCosts);
   const related = '<nav class="bh-related" aria-label="Related Money views">' +
+    '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/budget" data-go-record="findBudgetLine">Find a budget line</button>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/bills">Bills and calendar</button>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/income">Income received</button></nav>';
   // Set-aside costs and their balances.

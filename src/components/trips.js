@@ -205,6 +205,7 @@ function splitHtml(lineId, lineName){
     (segs ? '<div class="trip-split-bar" role="img" aria-label="' + escapeAttr(fmtCurrency0.format(s.given) + " given to " + s.trips.length + " trips of " + fmtCurrency0.format(s.yearly)) + '">' + segs + '</div>' : '') +
     '<p class="ledger-note">' + (s.trips.length ? 'Split across ' + s.trips.length + ' event' + (s.trips.length === 1 ? '' : 's') + ': ' + fmtCurrency0.format(s.given) + ' · ' : '') +
       (s.unallocated >= 0 ? '<b>' + fmtCurrency0.format(s.unallocated) + ' available for other events</b>' : '<b class="is-over">' + fmtCurrency0.format(-s.unallocated) + ' more than the line has</b> — raise it on Budget, or trim a trip') + '</p>' +
+    '<button type="button" class="link-btn work-link" data-go="settings/preferences" data-go-record="yearBasisControl">Change household year</button>' +
   '</div>';
 }
 

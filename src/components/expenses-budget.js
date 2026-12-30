@@ -135,7 +135,7 @@ export function renderSharedGroups(){
     '<p class="work-note">Compared with today’s plan. Months without logged spending count as zero.</p>'+
     health.map(({item,count,kind,avg})=>'<button type="button" class="link-btn work-row" data-detail="line" data-detail-id="'+escapeAttr(item.id)+'"><span>'+
       escapeAttr(item.what)+'<small>'+escapeAttr(kind)+' · '+count+' of 6</small></span><b>'+fmtCurrency0.format(avg)+'/mo</b></button>').join("")+'</details>';
-  barHtml+='<label class="work-filter">Search all budget lines<input type="search" class="field-control" data-find-line placeholder="Name, category or account"></label><div data-line-results hidden></div>';
+  barHtml+='<label class="work-filter">Search all budget lines<input type="search" class="field-control" id="findBudgetLine" data-find-line placeholder="Name, category or account"></label><div data-line-results hidden></div>';
   container.oninput=e=>{
     if(!e.target.matches("[data-find-line]")) return;
     const query=e.target.value.trim().toLowerCase();

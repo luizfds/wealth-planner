@@ -39,3 +39,11 @@ The measurements above describe the initial repeat-purchase change. The followin
 | Plan | Compare a purchase and select a timing row. Save and reopen the comparison to check the selection. Half now models a smaller purchase with no second instalment. |
 | Today | Use Log purchase beside a Kit routine. It opens an editable draft. Tap the routine itself for the evidence. |
 | Settings | Open Preferences and use the shortcuts or search. One matching section opens automatically. |
+
+### Follow-up checks for PR #661
+
+- In Log spend, type three letters of a merchant with consistent recent purchases. Choose a suggestion and check the account and destination. Enter the new amount yourself.
+- In Budget, open Over budget to see excess amounts in descending order. Each uses its own billing window. With the inbox closed, Kit highlights one current settlement, rate expiry, bill increase or savings pace issue when available.
+- In Event budgets, use Shopping list to group by store, filter and edit. The Trips year link changes the household preference.
+- In Accounts, open Allocate savings. Try assigning more than the balance to two linked goals, then correct the amounts and save. Check Undo. This sets reservations without transferring funds.
+- Open a property section from its overview. On Today, use Compare options when the forecast has spare cash. In Plan, try a timeframe suggestion and change it before comparing.

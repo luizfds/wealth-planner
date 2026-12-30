@@ -236,11 +236,17 @@ export function wireNavigation(){
     else if(sub && page === "dashboard") showDashboardSubpage(sub, { replace: true });
     var record = go.getAttribute("data-go-record");
     if(record) setTimeout(function(){
+      const search=page==="settings" && document.querySelector("[data-find-settings]");
+      if(search?.value){
+        search.value="";
+        search.dispatchEvent(new Event("input",{bubbles:true}));
+      }
       var el = document.getElementById(record);
       if(!el) return;
       for(var fold = el.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
       el.scrollIntoView({ block: "center", behavior: "smooth" });
-      el.focus({ preventScroll:true });
+      const focusTarget=page==="settings" && (el.querySelector("button[aria-pressed=true]") || el.querySelector("input,select,button"));
+      (focusTarget || el).focus({ preventScroll:true });
     }, 300);
   });
   // ---------------- Page navigation ----------------

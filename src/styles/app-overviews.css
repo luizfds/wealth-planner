@@ -661,3 +661,10 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .reserve-editor .cash-gap { color:var(--bad-ink); }
 .decision-start{grid-column:1/-1;min-width:0}
 .decision-start .btn{white-space:normal;text-align:start;min-height:44px}
+.bh-tip{display:grid;gap:6px;overflow-wrap:anywhere;font-size:var(--fs-sm)}
+.bh-tip small,.bh-tip span{color:var(--muted)}
+.bh-tip button{text-align:start;min-height:44px;justify-self:start;white-space:normal}
+.bh-excess{width:100%;min-height:48px;text-align:start;flex-wrap:wrap;overflow-wrap:anywhere}
+.bh-excess b{margin-inline-start:auto}
+#sharedGroups:has([data-line-results]:not([hidden])) > .m-people{display:none}
+.qlog-panel [data-complete-merchant]{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}

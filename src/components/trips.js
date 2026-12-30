@@ -172,7 +172,7 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
       (event.archived ? '' : '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button>') +
       '<button type="button" class="btn btn-sm btn-ghost" data-project-edit="' + id + '">Edit budget<span class="visually-hidden"> for ' + name + '</span></button></div>' +
     (shop?'<div class="shop-nav"><button class="btn btn-sm" type="button" data-shop-toggle aria-expanded="false">Shopping list</button>'+
-      (event.items.length?'<button class="link-btn" type="button" data-shop-add>Add item</button>':'')+'</div><template data-shop-template>'+shop+'</template>':'')+
+      (event.items.length?'<button class="link-btn" type="button" data-shop-add>+ Add planned item</button>':'')+'</div><template data-shop-template>'+shop+'</template>':'')+
     eventEditorHtml(event) +
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +

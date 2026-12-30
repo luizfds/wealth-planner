@@ -656,13 +656,13 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 .allocations .work-row { width:100%; text-align:left; align-items:center; min-height:48px; }
 .reserve-editor, .reserve-editor label { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere; }
 .reserve-editor { gap:16px; }
-.reserve-editor .field-control { min-width:0; width:100%; font-size:16px; min-height:44px; }
+.reserve-editor .field-control { min-width:0; width:100%; font-size:var(--fs-lg); min-height:44px; }
 .reserve-editor output { font-weight:600; }
 .reserve-editor .cash-gap { color:var(--bad-ink); }
 .decision-start{grid-column:1/-1;min-width:0}
 .decision-start .btn{white-space:normal;text-align:start;min-height:44px}
 .bh-tip{display:grid;gap:6px;overflow-wrap:anywhere;font-size:var(--fs-sm)}
-.bh-tip small,.bh-tip span{color:var(--muted)}
+.bh-tip small,.bh-tip span{color:var(--ink-soft)}
 .bh-tip button{text-align:start;min-height:44px;justify-self:start;white-space:normal}
 .bh-excess{width:100%;min-height:48px;text-align:start;flex-wrap:wrap;overflow-wrap:anywhere}
 .bh-excess b{margin-inline-start:auto}

@@ -326,7 +326,9 @@ function quickLogMerchantChipsHtml(item){
   const event=eventBudget(state,quickLog.projectId);
   const history=event ? state.transactions.filter(t=>(t.project||t.trip)===event.id && t.amount>0 &&
     (!quickLog.eventItemId || t.eventItemId===quickLog.eventItemId)) : state.transactions;
-  var recents = recentMerchants(history, item ? item.id : null, 5);
+  const repeats=!item && !event && quickLog.sign>0 ? quickLog.picks || [] : [];
+  var recents = recentMerchants(history, item ? item.id : null, 5)
+    .filter(name=>!repeats.some(p=>p.name===name)).slice(0,3);
   if(!recents.length) return "";
   return '<div class="qlog-merchants" role="group" aria-label="Recent places">' +
     recents.map(function(name){
@@ -484,7 +486,7 @@ function quickLogSearchHtml(){
   // Backdating can bring archived lines back into the picker, so include them when deciding whether this sheet needs search.
   if(!(state.projects || []).length && !(state.trips || []).length && loggableBudgetLineItems().length <= QUICK_LOG_CHIP_COUNT) return "";
   return '<input type="search" id="quickLogSearch" class="qlog-search" value="' + escapeAttr(quickLog.chipFilter || "") + '"' +
-    ' placeholder="Search budget lines or events…" aria-label="Search budget lines or events" autocomplete="off">';
+    ' placeholder="Find a line or event…" aria-label="Search budget lines or events" autocomplete="off">';
 }
 
 function quickLogChipHtml(item){
@@ -517,7 +519,8 @@ function quickLogChipsHtml(){
   var today = quickLog.date || localDateStr();
   var ordered = quickLogChipOrder(today,quickLog.linkedId);
   var filter = (quickLog.chipFilter || "").trim();
-  var hasMore = ordered.length > QUICK_LOG_CHIP_COUNT;
+  const limit=quickLog.sign>0 && !quickLog.receipt ? 4 : QUICK_LOG_CHIP_COUNT;
+  var hasMore = ordered.length > limit;
   var events = availableEventBudgets(state, quickLog.projectId);
   var recent = new Map();
   (state.transactions || []).forEach(function(t){
@@ -543,7 +546,11 @@ function quickLogChipsHtml(){
       return item.id === quickLog.linkedId;
     });
   } else {
-    shown = (quickLog.showAllChips || !hasMore) ? ordered : ordered.slice(0, QUICK_LOG_CHIP_COUNT);
+    shown = (quickLog.showAllChips || !hasMore) ? ordered : ordered.slice(0, limit);
+    if(quickLog.linkedId && !shown.some(line=>line.id===quickLog.linkedId)){
+      const picked=ordered.find(line=>line.id===quickLog.linkedId);
+      if(picked) shown=[picked,...shown.slice(0,limit-1)];
+    }
   }
   var chips = shown.map(quickLogChipHtml).join("");
   // "One-off" sits last, not first: it's the fallback for spend with no budget line, and putting
@@ -673,7 +680,7 @@ export function renderQuickLogSheet(){
       '<div class="qlog-editable"'+(quickLog.repeat?' hidden':'')+'>'+
       '<input type="text" id="quickLogNote" class="qlog-note field-control" placeholder="' + noteLabel + '" aria-label="' + noteLabel + '">' +
       (canSplitQuickLog() || (event && quickLog.sign>0 && !quickLog.scheduledPurchase) ? '<div id="quickLogSuggestion"></div>' : '') +
-      (quickLog.payment ? "" : '<div class="qlog-section-label">What was it for?</div>' +
+      (quickLog.payment ? "" : '<div class="qlog-section-label">Budget line or event</div>' +
       quickLogSearchHtml() +
       quickLogChipsHtml() +
       '<p class="qlog-context">' + escapeAttr(quickLogContextText(item)) + '</p>') +

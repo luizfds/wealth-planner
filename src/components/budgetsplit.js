@@ -374,7 +374,10 @@ export function budgetSplitHtml(m){
     '</div>' + (isNow ? '<button type="button" class="btn btn-sm bh-log-spend" data-budget-log-spend aria-haspopup="dialog">Log spend</button>' : '') + '</div>' +
     (hasLifestyle ? '<div class="bh-spend-track' + (p.left < 0 ? ' over' : '') + '" aria-hidden="true"><span style="width:' + pct(p.spent, p.planned) + '%"></span></div>' +
       '<p class="bh-actual"><span><strong>' + money(p.spent) + '</strong> spent</span><span>' + money(p.planned) + ' planned</span></p>' : '') +
-    '</div><div class="work-metrics" aria-label="Monthly spending excluding set-aside pots"><span>Planned<b>'+money(planned)+'</b></span><span>Spent<b>'+money(spent)+'</b></span><span>'+(spent>planned?'Over':'Left')+'<b>'+money(Math.abs(planned-spent))+'</b></span></div><small class="work-note">Monthly spending excluding set-aside pots</small><details class="bh-breakdown"><summary>Budget breakdown</summary>' +
+    '</div><details class="bh-breakdown"><summary><span>Monthly budget</span><span class="bh-total'+(spent>planned?' over':'')+'">'+
+      money(Math.abs(planned-spent))+(spent>planned?' over':' left')+'</span></summary>'+
+    '<p class="bh-actual"><span><strong>'+money(spent)+'</strong> spent</span><span>'+money(planned)+' planned</span></p>'+
+    '<p class="bh-note">Includes Essentials, Lifestyle and unlinked spending. Excludes set-aside pots.</p>'+
     (hasLifestyle ? '<p class="bh-pace-words ' + words.cls + '">' + escapeAttr(words.text) + '</p>' + paceSvgHtml(p) : '') +
     '<div class="bh-minis">' + miniBar("Essentials", "needs", s.essential.spent, s.essential.planned) + miniBar("Lifestyle", "wants", s.lifestyle.spent, s.lifestyle.planned) + '</div>' +
     (s.other.spent > 0.5 ? '<p class="bh-note">Also spent ' + escapeAttr(isNow ? "this month" : monthPhrase(m.ym)) + ' on no budget line: <b>' + money(s.other.spent) + '</b>. See Transactions.</p>' : '') +

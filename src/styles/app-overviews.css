@@ -589,3 +589,15 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
   body:is([data-current-page="dashboard"],[data-current-page="plan"]) .app-topbar { padding-inline:8px; gap:4px; }
   body[data-current-page="dashboard"] .app-topbar h1 { font-size:var(--fs-lg); }
 }
+
+.bh-breakdown > summary .bh-total { margin-left:auto; font-variant-numeric:tabular-nums; }
+.bh-breakdown .bh-total.over { color:var(--bad-ink); }
+.bh-breakdown .bh-actual { margin:6px 0; }
+.bh-breakdown > summary { min-height:48px; flex-wrap:wrap; }
+.bh-hero .bh-hero-balance { flex-wrap:wrap; }
+.bh-hero .bh-hero-balance > div { flex:1 1 130px; }
+@media(max-width:880px){
+  .qlog-panel :is(.qlog-chip,.qlog-merchant-chip,.qlog-date-toggle) { min-height:44px; }
+  .qlog-panel .qlog-chips { gap:6px; }
+  .qlog-panel .qlog-note { margin-top:0; }
+}

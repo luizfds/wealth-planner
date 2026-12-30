@@ -102,3 +102,11 @@ test("one-off gaps come first, annual estimates respect priority, hidden evidenc
   assert.deepEqual(rankOpportunities(rows,{}),[rows[2],rows[1],rows[0]]);
   assert.deepEqual(rankOpportunities(rows,{priority:"bills",hidden:['["c"]']}),[rows[0],rows[1],rows[3]]);
 });
+
+import { fundingProgress } from "../src/calc/moneydecisions.js";
+test("saved funding comparison excludes prior deposits, future dates and unrelated items, including refunds once",()=>{
+  const rec={mode:"funding",draft:{purchaseId:"p"},snapshot:{amount:900},fundingBaseline:{itemIds:["sofa"],paid:100}};
+  const payment={id:"a",project:"p",eventItemId:"sofa",date:"2026-12-01",amount:1000};
+  const rows=[payment,{...payment,id:"b",amount:-50,refundOf:"a"},{...payment,id:"c",date:"2027-01-02"},{...payment,id:"d",eventItemId:"table"}];
+  assert.deepEqual(fundingProgress(rec,rows,"2026-12-28"),{change:850,difference:-50});
+});

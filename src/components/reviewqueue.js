@@ -95,7 +95,7 @@ export function txReviewHtml(){
     var shop = name;
     var to = txReview.choice.linkedExpenseId ? (linesById.get(txReview.choice.linkedExpenseId)?.what || "that line") : txReview.choice.category;
     body = '<p class="txr-ask">Always file <b>' + escapeAttr(shop) + '</b> under <b>' + escapeAttr(to || "that") + '</b>?</p>' +
-      '<p class="ledger-note" style="margin:0">Next statement it files itself, and anything else from it still waiting here goes the same way.</p>' +
+      '<p class="ledger-note" style="margin:0">Next statement it files itself, and applies the rule to eligible purchases waiting here. Linked and split purchases stay for review.</p>' +
       (eligible.length?'<details class="work-fold"><summary>Also correct earlier imports · '+eligible.length+'</summary>'+
         eligible.map(r=>'<label class="work-row"><input type="checkbox" data-correct-old="'+escapeAttr(r.id)+'">'+fmtDate(r.date,{year:true})+' · '+reviewAmount(r)+' · '+escapeAttr(where.text)+'</label>').join("")+'</details>':'')+
       '<div class="txr-actions"><button type="button" class="btn" data-txr-rule="once">' + (eligible.length?"Apply to selected":"Just this once") + '</button><button type="button" class="btn btn-primary" data-txr-rule="always">Always</button></div>';

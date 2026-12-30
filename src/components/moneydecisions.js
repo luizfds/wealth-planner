@@ -1,6 +1,6 @@
 import { labHtml, wireLab, simulate, simulationSnapshot } from "./decisionlab.js";
 import { state, onStateReplaced, storeMoneyDecision } from "../state.js";
-import { allocationDecision, DECISION_HORIZONS, DECISION_PRIORITIES, decisionReview, decisionSnapshot, fundingCost, fundingOption, moneyDecisionQuestion } from "../calc/moneydecisions.js";
+import { fundingProgress, netForItems, allocationDecision, DECISION_HORIZONS, DECISION_PRIORITIES, decisionReview, decisionSnapshot, fundingCost, fundingOption, moneyDecisionQuestion } from "../calc/moneydecisions.js";
 import { loanRateOn } from "../calc/property.js";
 import { dailyBalance, forecastBalanceStatus, forecastInputs, forecastPaymentIssue, hasForecastBuffer } from "../calc/dailyforecast.js";
 import { allocationRoom, eventPaymentSchedule } from "../calc/liquidity.js";
@@ -251,7 +251,7 @@ export function renderMoneyDecisions(){
     '<small>' + esc(record.option + " · " + money(record.snapshot.amount)+(record.choice==="Reduced hours"?" less per month":"")) + '</small>' +
     '<small>' + esc(message || "Review " + date(record.reviewOn)) + '</small>'+
     (next ? delta(record.snapshot,next) : "") +
-    outcomeLog(record)+(!record.archived?outcomeForm(record):"")+'</div><div class="planning-actions">' +
+    fundingStatus(record,today)+outcomeLog(record)+(!record.archived?outcomeForm(record):"")+'</div><div class="planning-actions">' +
     (record.archived ? '<button class="link-btn" type="button" data-restore-decision="' + esc(record.id) + '">Restore</button>' :
       '<button class="btn btn-sm" type="button" data-review-money-decision="' + esc(record.id) + '">Review decision</button>' +
       '<button class="link-btn" type="button" data-archive-decision="' + esc(record.id) + '">Archive</button>') + '</div></li>';
@@ -362,7 +362,7 @@ export function wireMoneyDecisions(){
       const estimate=benefit?rec.snapshot.benefit:rec.snapshot.amount;
       if(!Number.isFinite(estimate)) return;
       const history=[rec.outcome,...(Array.isArray(rec.history)?rec.history:[])].filter(Boolean);
-      const outcome={note,amount,date:localDateStr(),estimate,metric:benefit?"Annual benefit":rec.choice==="Reduced hours"?"Monthly pay reduction":"Amount",
+      const outcome={note,amount,date:localDateStr(),estimate,metric:benefit?benefitLabel(rec):rec.choice==="Reduced hours"?"Monthly pay reduction":"Amount",
         assumptions:[rec.savedOn,rec.option,rec.assumptions || rec.reason].filter(Boolean).join(" · ")};
       if(storeMoneyDecision({...rec,history,outcome},rec)){ renderMoneyDecisions(); showToast("Outcome saved. No transaction added."); }
       return;
@@ -391,6 +391,11 @@ export function wireMoneyDecisions(){
     const record = { ...(previous?.outcome?{outcome:previous.outcome,history:previous.history}:{}), id:previous?.id || genId("decision"), mode:editor.draft.purchaseId ? "funding" : "cash",
       title:result.title, draft:{ ...editor.draft }, option:row.title, choice:row.key, snapshot:decisionSnapshot(row,row.amount ?? result.amount),
       recommendation:result.recommendation || "", assumptions:optionDetails(row), reason:result.reason, savedOn:today, reviewOn:fields.reviewOn };
+    if(record.mode==="funding"){
+      const project=state.projects.find(p=>p.id===record.draft.purchaseId);
+      const itemIds=eventPaymentSchedule(state,project,today).dated.map(p=>p.itemId).filter(Boolean);
+      record.fundingBaseline={itemIds,paid:netForItems(state.transactions,project.id,itemIds,today)};
+    }
     if(storeMoneyDecision(record,previous)){
       editor = null;
       renderMoneyDecisions();
@@ -399,6 +404,16 @@ export function wireMoneyDecisions(){
     }
   });
 }
+function fundingStatus(record,today){
+  const status=fundingProgress(record,state.transactions,today);
+  if(!status || record.archived) return "";
+  const project=state.projects.find(p=>p.id===record.draft.purchaseId);
+  if(!project || !record.fundingBaseline.itemIds.every(id=>project.items?.some(i=>i.id===id))) return '<small>Check the saved item links before comparing payments.</small>';
+  return '<button type="button" class="link-btn work-link" data-go="expenses/trips" data-go-record="event-budget-'+esc(project.id)+'">'+
+    money(status.change)+' net change in payments since '+date(record.savedOn)+' · '+
+    (status.difference?money(Math.abs(status.difference))+(status.difference>0?" above":" below")+" estimate":"matches estimate")+'</button>';
+}
+
 function outcomeLog(record){
   const rows=[record.outcome,...(Array.isArray(record.history)?record.history:[])].filter(o=>o && Number.isFinite(o.estimate) && Number.isFinite(o.amount));
   if(!rows.length) return "";
@@ -414,9 +429,14 @@ function outcomeLog(record){
     rows.slice(1).map(entry).join("")+'</details>':'');
 }
 
+function benefitLabel(record){
+  if(record.mode==="funding") return "Interest cost to first anniversary";
+  return ["debt","offset"].includes(record.choice)?"Annual interest saving":"Annual opportunity cost";
+}
+
 function outcomeForm(record){
   const metrics=[["amount",record.choice==="Reduced hours"?"Monthly pay reduction":"Amount"]];
-  if(Number.isFinite(record.snapshot.benefit) && record.snapshot.benefit>0) metrics.push(["benefit","Annual benefit"]);
+  if(Number.isFinite(record.snapshot.benefit) && record.snapshot.benefit>0) metrics.push(["benefit",benefitLabel(record)]);
   return '<details class="work-fold" data-outcome-editor><summary>Record outcome</summary><form class="planning-fields" data-outcome="'+esc(record.id)+'">'+
     '<label>What did you decide?<input class="field-control" name="note" maxlength="140" required></label>'+
     '<label>Compare with<select class="field-control" name="metric">'+metrics.map(([key,label])=>'<option value="'+key+'">'+label+' · '+money(record.snapshot[key])+'</option>').join("")+'</select></label>'+

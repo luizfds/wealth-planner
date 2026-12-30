@@ -645,8 +645,11 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
   .bh-review-head .bh-review-toggle-text small { display:none; }
   .bh-review-head .bh-review-toggle { gap:4px 10px; }
 }
-@media(max-width:360px){
+@media(max-width:360px) and (min-height:260px){
   body:is([data-current-page="properties"],[data-current-page="settings"]) .app-topbar.is-compact .app-topbar-left { flex-direction:column; align-items:flex-start; gap:0; }
   body:is([data-current-page="properties"],[data-current-page="settings"]) .app-topbar.is-compact .page-back { margin:0; min-height:44px; }
   body:is([data-current-page="properties"],[data-current-page="settings"]) .app-topbar.is-compact h1 { font-size:var(--fs-md); }
+}
+@media(max-height:259px) and (max-width:880px){
+  .app-topbar.is-compact { padding-block:calc(2px + env(safe-area-inset-top)) 2px; }
 }

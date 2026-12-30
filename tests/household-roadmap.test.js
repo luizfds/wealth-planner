@@ -95,3 +95,10 @@ test("only one ordinary duplicate can be removed and linked refunds block it",()
   assert.equal(removableDuplicate([old,t,{refundOf:t.id}],t),null);
   assert.equal(removableDuplicate([old,t,{...old,id:"third"}],t),null);
 });
+
+import { rankOpportunities } from "../src/components/home.js";
+test("one-off gaps come first, annual estimates respect priority, hidden evidence stays out",()=>{
+  const rows=[{key:["a"],score:30,type:"bills"},{key:["b"],score:55,type:"offset"},{key:["c"],score:0,gap:50},{key:["d"],score:20}];
+  assert.deepEqual(rankOpportunities(rows,{}),[rows[2],rows[1],rows[0]]);
+  assert.deepEqual(rankOpportunities(rows,{priority:"bills",hidden:['["c"]']}),[rows[0],rows[1],rows[3]]);
+});

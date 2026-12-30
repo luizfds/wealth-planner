@@ -1278,6 +1278,8 @@ export var MIGRATION_STEPS = [
     const clean={};
     if(["ACT","NSW","NT","QLD","SA","TAS","VIC","WA"].includes(raw.region)) clean.region=raw.region;
     if(["bills","offset","quiet"].includes(raw.priority)) clean.priority=raw.priority;
+    if(Array.isArray(raw.hidden)) clean.hidden=raw.hidden.filter(k=>typeof k==="string" && k.length<512).slice(-60);
+    if(Array.isArray(raw.localDates)) clean.localDates=raw.localDates.filter(k=>typeof k==="string" && /^\d{4}-\d{2}-\d{2}$/.test(k)).slice(-60);
     const b=raw.baseline;
     if(b && /^\d{4}-\d{2}-\d{2}$/.test(b.date) && [b.net,b.loans,b.committed,b.bills].every(Number.isFinite)){
       clean.baseline={date:b.date,net:b.net,loans:b.loans,committed:b.committed,bills:b.bills};

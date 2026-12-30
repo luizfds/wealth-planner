@@ -1,4 +1,5 @@
-import { eventBudgetItems } from "../calc/projects.js";
+import { eventBudgetTransactions } from "../calc/eventsplits.js";
+import { projectSpent, eventBudgetItems } from "../calc/projects.js";
 import { loanBalance } from "../calc/property.js";
 import { isActiveOn, periodsOf } from "../calc/ledger.js";
 import { fmtDate } from "../lib/format.js";
@@ -398,20 +399,7 @@ function homeSummaryParts(today, opts){
   const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
   const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
   const room=forecast?allocationRoom(forecast,cashReservations()).room:null;
-  const priority=state.reviewPreferences?.priority;
-  const change=monthlyPriceChanges(habitItems,state.transactions,today).find(c=>Number(c.line.amount)<c.latest && !state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]);
-  const offset=priority==="quiet" || liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
-  const prompt=offset && (!change || priority==="offset" || (priority!=="bills" && offset.plan.net>change.annual))?
-    '<details class="home-card work-fold"><summary>Kit · compare offset savings of '+money(offset.plan.net)+'</summary>'+
-    '<p class="home-note">Estimate · '+escapeAttr(offset.detail)+'</p>'+
-    '<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button></details>':
-    change?'<details class="home-card work-fold"><summary>Kit · '+escapeAttr(change.line.what)+' increased</summary>'+
-    '<p class="home-note">Recorded · '+fmtCurrency2.format(change.previous)+' → '+fmtCurrency2.format(change.latest)+
-    '. If repeated each month, that adds '+fmtCurrency2.format(change.annual)+' a year.</p>'+
-    '<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Check the bill and budget</button></details>':"";
-  const opportunity=priority==="quiet"?"":prompt || (room>0 && !unconvertedHoldings().length?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
-    '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
-    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>':"");
+  const opportunity=opportunityList(today,habitItems,room);
   return {
     daily: outlookHtml(today,inputs,forecast) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems)+opportunity,
     snapshot: (opts.position === false ? '' : householdPositionHtml(r, today, inputs, forecast)) + period + monthCard + savedHabitsHtml(today, habitItems) +
@@ -494,3 +482,47 @@ export function weekCardHtml(today, recap){
       biggest + '</div>' +
     (foot ? '<div class="wk-foot">' + foot + '</div>' : '') + '</details></section>';
 }
+
+function opportunityList(today,lines,room){
+  const prefs=state.reviewPreferences || {};
+  if(prefs.priority==="quiet") return "";
+  const options=[];
+  for(const c of monthlyPriceChanges(lines,state.transactions,today)){
+    if(Number(c.line.amount)>=c.latest || state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]) continue;
+    options.push({type:"bills",score:c.annual,confidence:2,key:["bill",c.line.id,c.previous,c.latest],
+      title:c.line.what+" increased",detail:"Recorded · "+fmtCurrency2.format(c.previous)+" → "+fmtCurrency2.format(c.latest)+
+        ". If repeated each month, that adds "+fmtCurrency2.format(c.annual)+" a year. Two earlier payments agreed. Check whether the increase is permanent.",
+      action:'<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(c.line.id)+'">Check the bill and budget</button>'});
+  }
+  const offset=liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
+  if(offset) options.push({type:"offset",score:offset.plan.net,confidence:1,key:["offset",offset.id,Math.round(offset.plan.net/10)],
+    title:"Compare offset savings of "+money(offset.plan.net),detail:"Estimate · "+offset.detail+" Depends on future balances and rates.",
+    action:'<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button>'});
+  for(const p of state.projects){
+    if(p.archived || !(p.budget>0) || !p.items?.some(i=>i.stage==="committed")) continue;
+    const rows=eventBudgetTransactions(state,p);
+    const spent=projectSpent(p,rows);
+    const held=eventBudgetItems(p,rows,spent).open.reduce((s,r)=>s+(r.item.stage==="committed"?r.remaining:0),0)/100;
+    const free=Math.round((p.budget-spent-held)*100)/100;
+    if(!held || free>p.budget*.2) continue;
+    options.push({type:"event",score:0,confidence:3,gap:Math.max(0,-free),key:["event",p.id,Math.round(free/10),Math.round(held/10)],
+      title:p.name+" · "+fmtCurrency2.format(Math.abs(free))+(free<0?" over budget":" uncommitted"),
+      detail:"Calculated · "+fmtCurrency2.format(p.budget)+" budget less "+fmtCurrency2.format(spent)+" spent and "+fmtCurrency2.format(held)+" still committed. Based on recorded items.",
+      action:'<button type="button" class="link-btn work-link" data-go="expenses/trips" data-go-record="event-budget-'+escapeAttr(p.id)+'">Review purchases</button>'});
+  }
+  const ranked=rankOpportunities(options,prefs);
+  if(!ranked.length) return options.length || !(room>0) || unconvertedHoldings().length?"":'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
+    '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
+    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>';
+  return '<section class="home-card kit-options"><h2 class="section-title">Financial opportunities</h2>'+ranked.map(o=>
+    '<details class="work-fold"><summary>'+escapeAttr(o.title)+'</summary><p class="home-note">'+escapeAttr(o.detail)+'</p>'+
+    '<small>Confidence · '+["","Model dependent","Recent pattern","Recorded commitments"][o.confidence]+'</small><div>'+o.action+
+    '<button type="button" class="link-btn work-link" data-hide-opportunity="'+escapeAttr(JSON.stringify(o.key))+'">Dismiss</button></div></details>').join("")+'</section>';
+}
+
+export function rankOpportunities(options,prefs){
+  const preferred=o=>Number(o.type===prefs.priority);
+  return options.filter(o=>!prefs.hidden?.includes(JSON.stringify(o.key))).sort((a,b)=>
+    (b.gap||0)-(a.gap||0) || preferred(b)-preferred(a) || b.score-a.score || b.confidence-a.confidence).slice(0,3);
+}
+

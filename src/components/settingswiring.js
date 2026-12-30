@@ -66,12 +66,12 @@ export function wireSettings(){
   preferences?.addEventListener("change",e=>{
     const key=e.target.dataset.reviewPref;
     if(!["region","priority"].includes(key)) return;
-    saveBatch(["reviewPreferences"],"Preference updated",()=>{
-      state.reviewPreferences={...state.reviewPreferences,[key]:e.target.value};
+    saveBatch(["reviewPreferences"],"Preference updated",household=>{
+      household.reviewPreferences={...household.reviewPreferences,[key]:e.target.value};
     });
   });
   preferences?.querySelector("[data-clear-review]")?.addEventListener("click",()=>{
-    saveBatch(["reviewPreferences"],"Saved comparison removed",()=>{ delete state.reviewPreferences.baseline; });
+    saveBatch(["reviewPreferences"],"Saved comparison removed",household=>{ delete household.reviewPreferences.baseline; });
   });
   const search=document.querySelector("[data-find-settings]");
   if(search){

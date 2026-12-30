@@ -458,8 +458,8 @@ export function wireHomeSummary(){
     if(!e.target.closest("[data-store-snapshot]")) return;
     const baseline=householdSnapshot(localDateStr());
     if(!baseline){ showToast("Check balances before saving."); return; }
-    saveBatch(["reviewPreferences"],"Comparison saved",()=>{
-      state.reviewPreferences={...state.reviewPreferences,baseline};
+    saveBatch(["reviewPreferences"],"Comparison saved",household=>{
+      household.reviewPreferences={...household.reviewPreferences,baseline};
     });
   });
   document.getElementById("homeSnapshot").addEventListener("toggle",event=>{

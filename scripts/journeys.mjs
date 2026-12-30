@@ -599,6 +599,29 @@ const JOURNEYS = {
     const heading=forecast.getByRole("heading",{name:"The next 90 days"});
     check(await heading.evaluate(el=>el.getBoundingClientRect().top >= document.querySelector(".app-topbar").getBoundingClientRect().bottom - 2),"The fixed header covers the forecast heading");
   },
+  async reviewPreferences(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    await openTodayOverview(page);
+    const fold=page.locator("#homeSnapshot details").filter({has:page.locator("[data-store-snapshot]")});
+    await fold.locator("summary").click();
+    await fold.locator("[data-store-snapshot]").click();
+    await fold.locator("summary").filter({hasText:"Since"}).waitFor();
+    await page.reload();
+    await quiet(page);
+    await openTodayOverview(page);
+    if(!await fold.evaluate(el=>el.open)) await fold.locator("summary").click();
+    await fold.getByText("Manage comparison and Kit").click();
+    const prefs=page.locator("#reviewPreferences");
+    await prefs.locator("[data-review-pref=priority]").selectOption("quiet");
+    await prefs.locator("[data-review-pref=region]").selectOption("NSW");
+    await prefs.locator("[data-clear-review]").click();
+    check(await page.evaluate(async()=>{
+      const {state}=await import("/src/state.js");
+      return !state.reviewPreferences.baseline && state.reviewPreferences.priority==="quiet" && state.reviewPreferences.region==="NSW";
+    }),"Preference changes or removal failed");
+  },
   async financialHealth(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:740});

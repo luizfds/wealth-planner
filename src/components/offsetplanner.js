@@ -177,6 +177,12 @@ function proposals(today){
   return proposalsFrom(data, today);
 }
 
+export function offsetOpportunity(today,room){
+  if(!(room>0) || !Object.values(settings().accounts || {}).some(Boolean)) return null;
+  const suggestion=proposals(today).find(s=>s.plan && s.plan.amount<=room && s.plan.net>0 && !settings().decisions[s.id]);
+  return suggestion || null;
+}
+
 function proposalsFrom(data, today){
   const f = data.liquidity;
   const suggestions = billIncreases(data.lines, state.transactions, today).map(({ id, title, detail }) => ({
@@ -211,7 +217,8 @@ function proposalsFrom(data, today){
   const minimum = minimumCash(data, true);
   if(minimum != null && threshold > 0 && !f.missing.length && !f.events.some(e => e.toConfirm || e.unclassified) &&
     state.income.length && data.lines.length){
-    const spare = Math.floor(minimum - threshold);
+    const protectedRoom=allocationRoom(data.fullBudgetLiquidity || f,cashReservations()).room;
+    const spare = Math.floor(Math.min(minimum - threshold,protectedRoom ?? 0));
     const pendingSources = new Set(Object.values(settings().decisions)
       .filter(decision => decision?.status === "confirmed" && !decision.doneOn && decision.plan)
       .map(decision => decision.plan.source));
@@ -541,4 +548,5 @@ export function wirePlanningSuggestions(){
     updateOffsetPlanning({ decisions: { ...settings().decisions, [id]: decision } });
   }
   document.getElementById("planningInsights")?.addEventListener("click", handle);
+  document.getElementById("homeDaily")?.addEventListener("click",handle);
 }

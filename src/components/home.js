@@ -1,3 +1,4 @@
+import { offsetOpportunity } from "./offsetplanner.js";
 import { debtSchedule, propertyReturns } from "../calc/assetreports.js";
 import { holdingReturns } from "../calc/investreports.js";
 import { toAudAmount, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
@@ -363,8 +364,13 @@ function homeSummaryParts(today, opts){
   const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
   const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
   const room=forecast?allocationRoom(forecast,cashReservations()).room:null;
-  const change=monthlyPriceChanges(habitItems,state.transactions,today).find(c=>Number(c.line.amount)<c.latest);
-  const prompt=change?'<details class="home-card work-fold"><summary>Kit · '+escapeAttr(change.line.what)+' increased</summary>'+
+  const change=monthlyPriceChanges(habitItems,state.transactions,today).find(c=>Number(c.line.amount)<c.latest && !state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]);
+  const offset=liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
+  const prompt=offset && (!change || offset.plan.net>change.annual)?
+    '<details class="home-card work-fold"><summary>Kit · compare offset savings of '+money(offset.plan.net)+'</summary>'+
+    '<p class="home-note">Estimate · '+escapeAttr(offset.detail)+'</p>'+
+    '<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button></details>':
+    change?'<details class="home-card work-fold"><summary>Kit · '+escapeAttr(change.line.what)+' increased</summary>'+
     '<p class="home-note">Recorded · '+fmtCurrency2.format(change.previous)+' → '+fmtCurrency2.format(change.latest)+
     '. If repeated each month, that adds '+fmtCurrency2.format(change.annual)+' a year.</p>'+
     '<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Check the bill and budget</button></details>':"";

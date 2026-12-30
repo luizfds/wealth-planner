@@ -103,3 +103,32 @@ test("equal amounts at unrelated named merchants need a decision before reconcil
     assert.equal(state.transactions.filter(t=>t.amount===18).length,2);
   });
 });
+
+test("choose a specific same-price purchase once and preserve links",()=>{
+  withLedger(()=>{
+    state.transactions.push({...state.transactions[0],id:"h3",what:"Software renewal"});
+    startBankImport("Date,Description,Amount\n12/03/2026,SOFTWARE STORE,-18.00\n12/03/2026,SOFTWARE SHOP,-18.00\n","card-a.csv");
+    const [first,second]=BI.bankImport.possibleDuplicates;
+    assert.match(commitBankImport().problem,/Choose a logged/);
+    assert.ok(BI.setBankMatchChoice(first.row,"match","h3"));
+    assert.equal(BI.setBankMatchChoice(second.row,"match","h3"),false);
+    assert.ok(BI.setBankMatchChoice(second.row,"match","h1"));
+    commitBankImport();
+    assert.equal(state.transactions.find(t=>t.id==="h3").bankWhat,"SOFTWARE STORE");
+    assert.equal(state.transactions[0].bankWhat,"SOFTWARE SHOP");
+    assert.equal(state.transactions.length,3);
+  });
+});
+
+test("consistent reviewed purchases suggest a line without minting a permanent rule",()=>{
+  withLedger(()=>{
+    state.transactions=[1,2,3].map(i=>({id:"past"+i,account:"Card A",date:"2026-02-0"+i,
+      amount:20,what:"Langtree Kiosk",reviewed:true,linkedExpenseId:"l1"}));
+    startBankImport("Date,Description,Amount\n12/03/2026,LANGTREE KIOSK,-13.00\n","Card A.csv");
+    BI.setStatementAccount("Card A");
+    assert.equal(BI.bankImport.groups[0].source,"history");
+    assert.equal(BI.bankImport.groups[0].choice.linkedExpenseId,"l1");
+    commitBankImport();
+    assert.equal(state.importRules.length,0);
+  });
+});

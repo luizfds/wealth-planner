@@ -11,6 +11,15 @@ export function renderYearBasisPreference(){
   const prefs=document.getElementById("reviewPreferences");
   if(prefs){
     for(const field of prefs.querySelectorAll("[data-review-pref]")) field.value=state.reviewPreferences?.[field.dataset.reviewPref] || "";
+    const restore=prefs.querySelector("[data-reset-hidden]");
+    if(restore) restore.hidden=!state.reviewPreferences?.hidden?.length;
+    const dates=prefs.querySelector("[data-local-dates]");
+    if(dates) dates.replaceChildren(...(state.reviewPreferences?.localDates || []).map(day=>{
+      const button=document.createElement("button");
+      button.type="button"; button.className="btn btn-sm"; button.dataset.removeLocal=day;
+      button.textContent="Remove "+day;
+      return button;
+    }));
     const remove=prefs.querySelector("[data-clear-review]");
     if(remove) remove.hidden=!state.reviewPreferences?.baseline;
   }

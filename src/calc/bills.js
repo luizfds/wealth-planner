@@ -594,7 +594,7 @@ export function postingHoliday(date,region){
   return region==="WA" && first && [3,6].includes(month);
 }
 
-export function postingEvidence(days,transactions,asOf,region){
+export function postingEvidence(days,transactions,asOf,region,localDates=[]){
   const groups=new Map();
   for(const b of Object.values(days).flat()){
     if(b.computed || b.dismissed || b.agent || !b.paid || b.paymentId || b.date>asOf) continue;
@@ -617,7 +617,7 @@ export function postingEvidence(days,transactions,asOf,region){
     const tx=rows[0];
     const delta=Math.round((tx.amount-bill.amount)*100)/100;
     const shifted=tx.date!==bill.date && ([0,6].includes(parseCalendarDate(bill.date).getDay()) ||
-      postingHoliday(bill.date,region));
+      postingHoliday(bill.date,region) || localDates.includes(bill.date));
     return delta || shifted?[{name:bill.what,due:bill.date,date:tx.date,amount:Number(tx.amount),delta,shifted,id:tx.id}]:[];
   });
 }

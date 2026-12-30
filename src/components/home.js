@@ -521,7 +521,7 @@ function opportunityList(today,lines,room){
 }
 
 export function rankOpportunities(options,prefs){
-  const preferred=o=>Number(o.type===prefs.priority);
+  const preferred=o=>Number(!!prefs.priority && o.type===prefs.priority);
   return options.filter(o=>!prefs.hidden?.includes(JSON.stringify(o.key))).sort((a,b)=>
     (b.gap||0)-(a.gap||0) || preferred(b)-preferred(a) || b.score-a.score || b.confidence-a.confidence).slice(0,3);
 }

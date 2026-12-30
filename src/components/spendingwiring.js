@@ -404,22 +404,13 @@ function openTxReview(button){
 }
 function txrCurrent(){ return toReview(state.transactions, txReview.range)[0]; }
 function saveTxReview(rows, change, saveRule = false){
-  const before = rows.map(row => [row, { ...row }]);
-  const ruleList = state.importRules;
-  const rules = saveRule ? structuredClone(ruleList) : null;
-  const n = change();
-  if(!n){ finishTxReview(0); return false; }
-  let saved = true;
-  commit(saveRule ? ["transactions", "importRules"] : ["transactions"], { rollback:() => {
-    saved = false;
-    for(const [row, previous] of before){
-      for(const key of ["reviewed", "linkedExpenseId", "category"]){
-        if(Object.hasOwn(previous, key)) row[key] = previous[key];
-        else delete row[key];
-      }
-    }
-    if(rules) ruleList.splice(0, ruleList.length, ...rules);
-  } });
+  if(!rows.length){ finishTxReview(0); return false; }
+  let n=0;
+  const saved=saveBatch(saveRule?["transactions","importRules"]:["transactions"],
+    saveRule?"Merchant rule and purchases updated":"Transactions reviewed",()=>{
+      n=change();
+      return n>0;
+    });
   if(saved) finishTxReview(n);
   return saved;
 }

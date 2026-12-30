@@ -73,6 +73,19 @@ export function wireSettings(){
   preferences?.querySelector("[data-clear-review]")?.addEventListener("click",()=>{
     saveBatch(["reviewPreferences"],"Saved comparison removed",household=>{ delete household.reviewPreferences.baseline; });
   });
+  preferences?.addEventListener("click",e=>{
+    if(e.target.closest("[data-reset-hidden]")) saveBatch(["reviewPreferences"],"Opportunities restored",st=>{delete st.reviewPreferences.hidden;});
+    const date=e.target.closest("[data-remove-local]")?.dataset.removeLocal;
+    if(date) saveBatch(["reviewPreferences"],"Local date removed",st=>{
+      st.reviewPreferences.localDates=st.reviewPreferences.localDates.filter(d=>d!==date);
+    });
+  });
+  preferences?.querySelector("[data-local-holiday]")?.addEventListener("change",e=>{
+    const date=e.target.value, dates=state.reviewPreferences?.localDates || [];
+    if(!date || dates.includes(date) || dates.length>=60) return;
+    saveBatch(["reviewPreferences"],"Local holiday added",st=>{st.reviewPreferences.localDates=[...dates,date].sort();});
+    e.target.value="";
+  });
   const search=document.querySelector("[data-find-settings]");
   if(search){
     const shortcuts=document.createElement("div");

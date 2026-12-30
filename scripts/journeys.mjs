@@ -10886,6 +10886,28 @@ const JOURNEYS = {
   },
   // November 2026: trips planned with their own budget on Money → Trips, and every purchase on a trip's days asked
   // about — the plan form, the purchases already logged, Log spend (yes and no), an import, and Today's To do.
+  async mobileAllocations(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"networth");
+    await page.evaluate(async()=>{
+      const {state}=await import("/src/state.js");
+      const account=state.accounts.find(a=>a.id==="demo-acct-savings");
+      state.savingsGoals=["A","B"].map((name,i)=>({id:"test"+i,name,target:10000,accounts:[account.name]}));
+      (await import("/src/components/networth.js")).renderNetWorthPage();
+    });
+    await page.locator(".allocations summary").click();
+    await page.locator('[data-allocate="demo-acct-savings"]').click();
+    const editor=page.locator(".reserve-editor");
+    const inputs=editor.locator("input");
+    await inputs.first().fill("99999999");
+    await inputs.last().fill("2");
+    check(await editor.locator("button").isDisabled(),"Allowed over-allocation");
+    await inputs.first().fill("1");
+    await editor.locator("button").click();
+    await editor.waitFor({state:"hidden"});
+    check(await page.evaluate(async()=>(await import("/src/state.js")).state.savingsGoals[1].reservations["demo-acct-savings"]===2),"Allocation was not saved");
+  },
   async mobileCapture(page){
     await quiet(page);
     await go(page,"expenses","data-expenses-sub","budget");
@@ -10947,6 +10969,11 @@ const JOURNEYS = {
     await hold.getByText("Review estimates").click();
     await hold.locator("output").filter({hasText:"$100.00/mo"}).waitFor();
     await fits("Property costs");
+    const jump=page.locator("[data-section-key]").first();
+    const section=await jump.getAttribute("data-section-key");
+    const propertyId=await jump.getAttribute("data-property-jump");
+    await jump.click();
+    await page.locator('[data-prop-tab="'+propertyId+'"][data-tab="'+section+'"][aria-selected="true"]').waitFor();
     await go(page,"assets","data-assets-sub","Shares");
     await page.getByText(/^Portfolio mix ·/).first().click();
     await page.getByText(/^Fund overlap ·/).first().click();
@@ -11041,6 +11068,12 @@ const JOURNEYS = {
     check((await event.locator('.event-breakdown').innerText()).includes('$4,090'),'the outstanding plans were not visible');
     check(await event.getByRole('heading',{name:'Oak & Co.',exact:true}).isVisible(),'the two quotes were not grouped by store');
     check(!await event.getByText('French door fridge',{exact:true}).isVisible(),'covered items competed with payments to make');
+    await event.locator("[data-shop-toggle]").click();
+    await event.locator("[data-shop-filter=pay]").click();
+    await event.locator('[data-shop-edit="demo-sofa"]').click();
+    const editForm=event.locator("[data-event-item-form]");
+    check(/sofa/i.test(await editForm.getByLabel("Item name").inputValue()),"Shopping list opened the wrong item");
+    await editForm.locator("[data-cancel-event-item]").click();
     const find=event.locator("[data-find-item]");
     await find.fill("home electric");
     check(await event.locator(".event-item-row:visible").count()===2,"Store search missed covered items");

@@ -20,7 +20,7 @@ export function compareSpending(inputs,goals,amount,monthlyLoss=0,scope="plan"){
     return {label,room,low:room==null?null:forecast.lowest.balance,reason:forecast.missing[0],
       settlement:room==null?null:forecast.events.map(e=>forecast.months[e.index].balance)};
   }
-  return [run("Baseline",0,0,0),run("Now",amount,0,monthlyLoss),run("Half now",amount/2,0,monthlyLoss),
+  return [run("Baseline",0,0,0),run("Now",amount,0,monthlyLoss),run("Half now",Math.round(amount*50)/100,0,monthlyLoss),
     ...(inputs.months.length>3?[run("In 3 months",amount,3,monthlyLoss)]:[])];
 }
 

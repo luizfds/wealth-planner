@@ -238,13 +238,13 @@ export function renderMoneyDecisions(){
   ].filter(([,a,b])=>Number.isFinite(a) && Number.isFinite(b) && a!==b)
     .map(([label,a,b])=>'<small>'+label+' · '+money(a)+' → '+money(b)+'</small>').join("");
   const row = ({ saved:record,message,next=null }) => '<li id="money-decision-' + esc(record.id) + '"><div><strong>' + esc(record.title) + '</strong>' +
-    '<small>' + esc(record.option + " · " + money(record.snapshot.amount)) + '</small>' +
+    '<small>' + esc(record.option + " · " + money(record.snapshot.amount)+(record.choice==="Reduced hours"?" less per month":"")) + '</small>' +
     '<small>' + esc(message || "Review " + date(record.reviewOn)) + '</small>'+
     (next ? delta(record.snapshot,next) : "") +
     (record.outcome?'<small>Recorded '+esc(record.outcome.date)+' · '+esc(record.outcome.note)+' · '+money(record.outcome.amount)+' actual vs '+money(record.outcome.estimate)+' estimated</small>':'')+
     (!record.archived?'<details class="work-fold"><summary>Record outcome</summary><form data-outcome="'+esc(record.id)+'">'+
       '<label>What did you decide?<input class="field-control" name="note" maxlength="140" required></label>'+
-      '<label>Actual amount ($)<input class="field-control" name="actual" type="number" min="0" step=".01" required></label>'+
+      '<label>'+(record.choice==="Reduced hours"?"Monthly pay reduction":"Actual amount")+' ($)<input class="field-control" name="actual" type="number" min="0" step=".01" required></label>'+
       '<button class="btn btn-sm" type="submit">Save outcome</button></form></details>':'')+'</div><div class="planning-actions">' +
     (record.archived ? '<button class="link-btn" type="button" data-restore-decision="' + esc(record.id) + '">Restore</button>' :
       '<button class="btn btn-sm" type="button" data-review-money-decision="' + esc(record.id) + '">Review decision</button>' +
@@ -278,7 +278,7 @@ export function wireMoneyDecisions(){
   const root = document.getElementById("moneyDecisions");
   wireLab(root,localDateStr,(previous,draft,row,reviewOn,reason)=>{
     const rec={...previous,id:previous?.id || genId("decision"),mode:"simulation",draft,choice:row.label,
-      title:"Purchase comparison",option:row.label,savedOn:localDateStr(),reviewOn,reason,snapshot:simulationSnapshot(row,draft)};
+      title:draft.cost?"Purchase comparison":"Work hours comparison",option:row.label,savedOn:localDateStr(),reviewOn,reason,snapshot:simulationSnapshot(row,draft)};
     if(storeMoneyDecision(rec,previous)){
       renderMoneyDecisions();
       showToast("Saved to Plan. No purchase recorded.");

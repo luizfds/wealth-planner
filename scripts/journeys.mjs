@@ -10946,6 +10946,23 @@ const JOURNEYS = {
       await sheet.locator("[data-qlog-close]").click();
     }
   },
+  async workHoursReview(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:740});
+    await go(page,"plan","data-plan-sub","goals");
+    await page.getByText("Simulate a purchase or reduced hours",{exact:true}).click();
+    const lab=page.locator("[data-lab]");
+    await lab.locator("summary").click();
+    await lab.locator("[name=salary]").fill("80000");
+    await lab.locator("[name=cut]").fill("20");
+    await lab.locator("button").click();
+    await page.locator("[data-save-simulation] button").click({timeout:4500});
+    const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
+    await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
+    check(await lab.locator("[name=cut]").inputValue()==="20","Hours lost on reopen");
+    check(await page.locator("[data-impact] .work-row").count()===2,"Unexpected purchase options");
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Hours comparison overflows");
+  },
   async householdRoadmap(page){
     await quiet(page);
     await page.setViewportSize({width:360,height:800});

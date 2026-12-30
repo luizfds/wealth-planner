@@ -569,9 +569,32 @@ export function monthlyPriceChanges(lines,transactions,today){
 }
 
 // A posting date is evidence, not permission to change a contractual due date.
-// Limit the explanation to common fixed holidays and weekends. Never infer a
-// payment from a holiday alone, or re-use one payment for two occurrences.
-export function postingEvidence(days,transactions,asOf){
+// Gregorian Easter (Meeus/Jones/Butcher). A calendar hint is never evidence of payment.
+function easterSunday(year){
+  const a=year%19,b=Math.floor(year/100),c=year%100;
+  const f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3);
+  const h=(19*a+b-Math.floor(b/4)-g+15)%30;
+  const l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7;
+  const m=Math.floor((a+11*h+22*l)/451);
+  const day=h+l-7*m+114;
+  return new Date(Date.UTC(year,Math.floor(day/31)-1,day%31+1)).toISOString().slice(0,10);
+}
+
+export function postingHoliday(date,region){
+  const d=parseCalendarDate(date), year=d.getFullYear(), month=d.getMonth()+1, day=d.getDate();
+  if(["01-01","01-26","04-25","12-25","12-26"].includes(date.slice(5))) return true;
+  if([-2,1].includes(daysBetween(date,easterSunday(year)))) return true;
+  const monday=d.getDay()===1, first=monday && day<=7, second=monday && day>=8 && day<=14;
+  if(month===1 && monday && [2,3,27,28].includes(day)) return true;
+  if(month===12 && (day===27 || day===28) && [1,2].includes(d.getDay())) return true;
+  if(month===6 && second && ["NSW","VIC","ACT","SA","NT","TAS"].includes(region)) return true;
+  if(month===10 && first && ["NSW","ACT","SA","QLD"].includes(region)) return true;
+  if(month===5 && first && ["QLD","NT"].includes(region)) return true;
+  if(month===3 && second && ["VIC","ACT","SA","TAS"].includes(region)) return true;
+  return region==="WA" && first && [3,6].includes(month);
+}
+
+export function postingEvidence(days,transactions,asOf,region){
   const groups=new Map();
   for(const b of Object.values(days).flat()){
     if(b.computed || b.dismissed || b.agent || !b.paid || b.paymentId || b.date>asOf) continue;
@@ -594,7 +617,7 @@ export function postingEvidence(days,transactions,asOf){
     const tx=rows[0];
     const delta=Math.round((tx.amount-bill.amount)*100)/100;
     const shifted=tx.date!==bill.date && ([0,6].includes(parseCalendarDate(bill.date).getDay()) ||
-      ["01-01","01-26","04-25","12-25","12-26"].includes(bill.date.slice(5)));
+      postingHoliday(bill.date,region));
     return delta || shifted?[{name:bill.what,due:bill.date,date:tx.date,amount:Number(tx.amount),delta,shifted,id:tx.id}]:[];
   });
 }

@@ -14,7 +14,7 @@ import { startActivityLog, setDevicePerson } from "../lib/activity.js";
 import { errorLog, clearErrorLog } from "../lib/errorlog.js";
 import { PIP_WEBLLM_KEY, pipWebLLMEnabled, setPipWebLLMEnabled } from "../lib/pipwebllm.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
-import { state, persist, genId, onSaved, commit } from "../state.js";
+import { state, persist, genId, onSaved, commit, saveBatch } from "../state.js";
 import { readInput } from "../lib/validate.js";
 import { setNeedsTarget } from "../calc/needstarget.js";
 import { setPlanCheckIn } from "../calc/planprogress.js";
@@ -62,6 +62,17 @@ function refreshCategoryUi(){
   renderActualVsPlannedPanel();
 }
 export function wireSettings(){
+  const preferences=document.getElementById("reviewPreferences");
+  preferences?.addEventListener("change",e=>{
+    const key=e.target.dataset.reviewPref;
+    if(!["region","priority"].includes(key)) return;
+    saveBatch(["reviewPreferences"],"Preference updated",()=>{
+      state.reviewPreferences={...state.reviewPreferences,[key]:e.target.value};
+    });
+  });
+  preferences?.querySelector("[data-clear-review]")?.addEventListener("click",()=>{
+    saveBatch(["reviewPreferences"],"Saved comparison removed",()=>{ delete state.reviewPreferences.baseline; });
+  });
   const search=document.querySelector("[data-find-settings]");
   if(search){
     const shortcuts=document.createElement("div");

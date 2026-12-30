@@ -833,6 +833,16 @@
               <p class="ledger-note" style="margin-left:0;margin-top:12px" id="yearBasisNote"></p>
             </div>
           </details>
+          <details class="ledger">
+            <summary><div class="ledger-title"><svg class="ledger-caret" width="9" height="9" viewBox="0 0 8 8"><path d="M1 0l6 4-6 4z" fill="currentColor"/></svg><h2 class="section-title">Kit and household reviews</h2></div></summary>
+            <div class="ledger-body" id="reviewPreferences">
+              <label class="work-filter">Today’s recommendation<select class="field-control" data-review-pref="priority"><option value="">Largest annual impact</option><option value="bills">Bill increases first</option><option value="offset">Offset savings first</option><option value="quiet">Hide opportunities</option></select></label>
+              <label class="work-filter">Bill posting calendar<select class="field-control" data-review-pref="region"><option value="">National holidays only</option><option>ACT</option><option>NSW</option><option>NT</option><option>QLD</option><option>SA</option><option>TAS</option><option>VIC</option><option>WA</option></select></label>
+              <p class="ledger-note">Selected public holidays help explain posting delays. They never mark a bill paid.</p>
+              <p class="ledger-note">Save a comparison in Today → Household overview. Totals stay in your household data and are included in sync and backups.</p>
+              <button type="button" class="btn btn-sm btn-danger" data-clear-review>Remove saved comparison</button>
+            </div>
+          </details>
           <!-- #389: one household setting, also changed beside a scenario's comparison on Plan → Scenarios. -->
           <details class="ledger">
             <summary>

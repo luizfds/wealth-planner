@@ -2,7 +2,7 @@ import "./_env.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { state } from "../src/state.js";
-import { occurrencesBetween, billsForMonth, billsToConfirm, billPaymentOccurrence } from "../src/calc/bills.js";
+import { postingHoliday, occurrencesBetween, billsForMonth, billsToConfirm, billPaymentOccurrence } from "../src/calc/bills.js";
 import { forecastInputs } from "../src/calc/dailyforecast.js";
 import { cardStatementSnapshot } from "../src/calc/cardstatement.js";
 import { billsCalendarHtml } from "../src/components/cashflow.js";
@@ -475,4 +475,12 @@ test("a $0 bill has no occurrence to chase (T-13)", function(){
   var r = billsForMonth(items, tx, "2026-12", "2026-12-11", {});
   assert.deepEqual(Object.keys(r.days), []);
   assert.deepEqual(upcomingBills(items, tx, "2026-12-11", 14, {}), []);
+});
+
+test("posting calendar covers moving Easter dates and regional Mondays",()=>{
+  for(const day of ["2026-04-03","2026-04-06","2027-03-26","2027-03-29","2027-12-28"])assert.equal(postingHoliday(day),true);
+  assert.equal(postingHoliday("2026-05-04","QLD"),true);
+  assert.equal(postingHoliday("2026-05-04","NSW"),false);
+  assert.equal(postingHoliday("2026-06-08","NSW"),true);
+  assert.equal(postingHoliday("2026-06-08","WA"),false);
 });

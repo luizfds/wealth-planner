@@ -8,6 +8,12 @@ import { renderActualVsPlannedPanel, renderTransactions } from "./expenses-trans
 
 // Which twelve months the household counts as a year — rendered here rather than in app.js because
 export function renderYearBasisPreference(){
+  const prefs=document.getElementById("reviewPreferences");
+  if(prefs){
+    for(const field of prefs.querySelectorAll("[data-review-pref]")) field.value=state.reviewPreferences?.[field.dataset.reviewPref] || "";
+    const remove=prefs.querySelector("[data-clear-review]");
+    if(remove) remove.hidden=!state.reviewPreferences?.baseline;
+  }
   var group = document.getElementById("yearBasisControl");
   var basis = householdYearBasis();
   if(group){

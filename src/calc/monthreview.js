@@ -216,7 +216,7 @@ export function monthReview(ym, opts){
 
   const asOf=ym<today.slice(0,7)?monthBounds(ym).end:today;
   const bills=billsForMonth(items,state.transactions,ym,asOf,state);
-  const postings=postingEvidence(bills.days,state.transactions,today);
+  const postings=postingEvidence(bills.days,state.transactions,today,state.reviewPreferences?.region);
   const paymentChecks=[
     ...Object.values(bills.days).flat().filter(b=>!b.dismissed && !b.agent && !b.computed && b.date<=asOf &&
       (b.remaining>0 && b.paidAmount>0 || b.paidAmount>b.amount)).map(b=>({

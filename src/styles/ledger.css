@@ -2904,3 +2904,14 @@
   .item-search { grid-template-columns:minmax(0,1fr); }
 }
 .event-forecast-pref > summary { min-height:44px; padding-block:12px; font-size:var(--fs-sm); color:var(--ink-soft); cursor:pointer; }
+.shop-nav, .shop-filters { display:flex; gap:6px; flex-wrap:wrap; }
+.shop-nav { justify-content:space-between; }
+.shop-nav button, .shop-filters button, .shop-row button { min-height:44px; }
+.shop-filters button { flex:auto; }
+.shop-filters [aria-pressed=true] { background:var(--brass-wash); color:var(--brass-strong); border-color:var(--brass); }
+.shop-view [hidden], .shop-view[hidden], .shopping > :is(.event-items,.event-spending-links,.event-manage,.work-fold,.event-budget-actions) { display:none; }
+.shop-view h4 { margin:12px 0 4px; color:var(--ink-soft); }
+.shop-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-block:8px; border-top:1px solid var(--border); }
+.shop-row .link-btn { flex:1 1 120px; color:var(--ink); overflow-wrap:anywhere; }
+.shop-row .btn { display:grid; margin-left:auto; }
+.shop-row small { display:block; color:var(--ink-soft); font-weight:400; }

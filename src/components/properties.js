@@ -1158,6 +1158,8 @@ function propertyOverview(){
       '<label>Weekly rent change ($)<input type="number" inputmode="decimal" class="field-control" name="rent" value="0" step=".01" required></label>'+
       '<button type="submit" class="btn btn-sm">Review estimates</button><output aria-live="polite"></output></form>'+
       '<p class="work-note">Uses current value and outstanding debt. Excludes offset cash, tax, growth and vacancy. Enter only changes to the current plan.</p></details>'+
+      '<nav class="property-shortcuts" aria-label="Open a property section">'+propertyTabsFor(p).filter(t=>t.key!=="overview").map(t=>
+        '<button class="btn btn-sm" type="button" data-property-jump="'+escapeAttr(p.id)+'" data-section-key="'+t.key+'">'+t.label+'</button>').join("")+'</nav>'+
       '<button type="button" class="link-btn work-link" data-property-jump="'+escapeAttr(p.id)+'">Manage property</button></article>';
   }).join("");
   const picker=state.properties.length>1?'<label class="work-filter">Show property<select class="field-control" data-pick-property>'+

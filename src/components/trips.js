@@ -116,6 +116,36 @@ function storeSummary(items){
     '<small>Items with a store only. Remaining amounts exclude wishlist items.</small></details>';
 }
 
+function shoppingList(event,items){
+  if(event.archived || !event.items?.length) return "";
+  const groups=new Map();
+  for(const row of [...items.open,...items.covered]){
+    if(row.item.stage==="cancelled") continue;
+    const name=row.item.store?.trim() || "Store not set";
+    const key=name.toLowerCase();
+    if(!groups.has(key)) groups.set(key,{name,rows:[]});
+    groups.get(key).rows.push(row);
+  }
+  if(!groups.size) return "";
+  const buttons=[["all","All"],["pay","To pay"],["delivery","Delivery"],["wishlist","Wishlist"]];
+  return '<div class="shop-view" hidden><div class="shop-filters" role="group" aria-label="Shopping list filters">'+
+    buttons.map(([key,label])=>'<button type="button" class="btn btn-sm" data-shop-filter="'+key+'" aria-pressed="'+(key==="all")+'">'+label+'</button>').join("")+
+    '</div><p class="work-note" role="status" data-shop-status></p>'+
+    [...groups.values()].map(g=>'<section><h4>'+escapeAttr(g.name)+'</h4>'+g.rows.map(({item,paid,remaining})=>{
+      const wish=item.stage==="wishlist";
+      const delivery=item.deliveryDate && !item.delivered;
+      const pay=remaining>0 && !wish;
+      const status=wish?"Wishlist":pay?(paid>0?"Deposit paid":item.stage==="committed"?"Ordered":"Planned"):"Covered";
+      const itemId=escapeAttr(item.id);
+      return '<div class="shop-row" data-shop-tags="'+[wish?"wishlist":"",pay?"pay":"",delivery?"delivery":""].join(" ")+'">'+
+        '<button type="button" class="link-btn" data-shop-edit="'+itemId+'">'+escapeAttr(item.name || "Item")+
+        '<small>'+status+(paid?' · '+eventMoney(paid/100)+' paid':'')+
+        (delivery?' · Delivery '+escapeAttr(fmtDate(item.deliveryDate,{year:true})):item.delivered?' · Delivered':'')+'</small></button>'+
+        (pay?'<button type="button" class="btn btn-sm" data-book-trip="'+escapeAttr(event.id)+'" data-book-item="'+itemId+'">Log payment<small>'+
+          eventMoney(remaining/100)+' left</small></button>':wish?'<b>'+eventMoney(remaining/100)+'</b>':'')+'</div>';
+    }).join("")+'</section>').join("")+'</div>';
+}
+
 function eventCardHtml(event, today, lineName, fromSavings, sharing){
   var status = tripStatus(event, today);
   var transactions = eventBudgetTransactions(state, event);
@@ -133,6 +163,7 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
     ? '<p class="trip-note">Before event · ' + fmtCurrency0.format(tripSpend(event, transactions.filter(function(tx){ return tx.date < event.from; }))) +
       ' · During event · ' + fmtCurrency0.format(tripSpend(event, transactions.filter(function(tx){ return tx.date >= event.from && tx.date <= (event.to || event.from); }))) + '</p>'
     : '';
+  const shop=shoppingList(event,items);
   return '<li id="event-budget-' + id + '" tabindex="-1" class="trip-row event-budget-card is-' + status + '" data-event-id="' + id + '"' + (fromSavings ? '' : ' data-trip-id="' + id + '"') + '>' +
     '<div class="trip-head"><div class="trip-main"><h3 class="section-title">' + name + '</h3><span>' + escapeAttr(metadata) + '</span></div>' +
     '<span class="trip-status is-' + status + '">' + (event.archived ? "Archived" : STATUS[status]) + '</span></div>' +
@@ -140,6 +171,8 @@ function eventCardHtml(event, today, lineName, fromSavings, sharing){
     '<div class="event-budget-actions">' +
       (event.archived ? '' : '<button type="button" class="btn btn-sm" data-book-trip="' + id + '">Log purchase</button>') +
       '<button type="button" class="btn btn-sm btn-ghost" data-project-edit="' + id + '">Edit budget<span class="visually-hidden"> for ' + name + '</span></button></div>' +
+    (shop?'<div class="shop-nav"><button class="btn btn-sm" type="button" data-shop-toggle aria-expanded="false">Shopping list</button>'+
+      (event.items.length?'<button class="link-btn" type="button" data-shop-add>Add item</button>':'')+'</div><template data-shop-template>'+shop+'</template>':'')+
     eventEditorHtml(event) +
     (pending.length ? '<button type="button" class="btn btn-sm trip-confirm-btn" data-trip-confirm="' + id + '" aria-expanded="' + open + '">' + pending.length + ' purchase' + (pending.length === 1 ? '' : 's') + ' on these days to confirm</button>' : '') +
     (open ? confirmListHtml(event, pending, lineName) : '') +

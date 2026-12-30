@@ -2893,3 +2893,13 @@
 .qlog-editable .qlog-note { margin:0 0 10px; }
 .qlog-editable #quickLogSuggestion:not(:empty) { margin-bottom:12px; }
 .qlog-panel .qlog-sign-option.is-selected, .qlog-panel .qlog-submit.is-refund { background:#2563eb; border-color:#2563eb; }
+.item-search { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,42%); gap:8px; }
+.item-search .field-control { min-width:0; width:100%; font-size:max(16px,1rem); min-height:44px; padding-inline:8px; }
+.item-search small { grid-column:1/-1; color:var(--ink-soft); }
+.item-search small:empty, .event-items [hidden], .event-items ul:not(:has(> li:not([hidden]))) { display:none; }
+.event-item-row > .work-fold { margin-block:2px; border:0; padding:0; }
+.event-item-row > .work-fold > summary { color:var(--ink-soft); font-weight:400; }
+.event-item-actions :is(.btn,.link-btn) { min-height:44px; min-width:44px; }
+@media(max-width:359px){
+  .item-search { grid-template-columns:minmax(0,1fr); }
+}

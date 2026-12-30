@@ -71,7 +71,9 @@ function rowsHtml(rows, event, accounts, today, covered){
       const when = due ? (due < today ? "Past planned date · " : "Planned for ") + fmtDate(due, {year:true}) : "";
       const schedule = item.stage==="cancelled"?"Cancelled · logged payments retained":[item.installDate && 'Installation '+fmtDate(item.installDate,{year:true}),item.delivered && !item.deliveryDate && "Delivered",item.deliveryDate && ((item.delivered?"Delivered ":"Delivery ")+fmtDate(item.deliveryDate,{year:true})),!covered && (item.stage==="wishlist" ? "Wishlist" : item.stage==="committed" ? "Committed" : ""),when, !covered && item.paymentAccountId ? account?.label || "Account unavailable" : ""].filter(Boolean).join(" · ");
       const id = escapeAttr(item.id);
-      return '<li class="event-item-row" data-event-item-row="' + id + '"><div class="event-item-line"><div class="event-item-description"><b>' +
+      const status=["cancelled","wishlist"].includes(item.stage)?item.stage:covered?"paid":paid>0?"partial":"open";
+      const search=[group.name,item.name].join(" ").toLowerCase();
+      return '<li class="event-item-row" data-event-item-row="' + id + '" data-status="'+status+'" data-search="'+escapeAttr(search)+'"><div class="event-item-line"><div class="event-item-description"><b>' +
         escapeAttr((group.name && item.name?.toLowerCase().startsWith(group.name.toLowerCase()+" - ") ? item.name.slice(group.name.length+3) : item.name) || "Unnamed item") + '</b>' +
         (remaining ? '<small>' + (paid ? money(paid) + ' logged · ' : '') + money(estimate) + ' estimated</small>' : '') +
         (schedule ? '<small' + (due && due < today ? ' class="event-payment-late"' : '') + '>' + escapeAttr(schedule) + '</small>' : '') +
@@ -105,6 +107,9 @@ export function eventItemsHtml(event, summary, today){
   return '<section role="group" class="event-items" data-event-items="' + id + '" aria-labelledby="event-items-title-' + id + '">' +
     '<div class="event-items-header"><h4 id="event-items-title-' + id + '">Planned items <span>' + (summary.open.length + covered.length) + '</span></h4>' +
     (event.archived ? '' : '<button type="button" class="btn btn-sm" data-add-event-item>+ Add item</button>') + '</div>' +
+    (summary.open.length+covered.length>=3?'<div class="item-search"><input data-find-item type="search" class="field-control" aria-label="Find item or store" placeholder="Item or store">'+
+      '<select data-item-state aria-label="Payment status" class="field-control"><option value="">All items</option><option value="open">Unpaid</option><option value="partial">Part paid</option><option value="paid">Covered</option><option value="wishlist">Wishlist</option><option value="cancelled">Cancelled</option></select>'+
+      '<small role="status" data-item-count></small></div>':'')+
     '<div data-new-event-item><form class="event-item-form" data-event-item-form hidden><h5 data-item-form-title>Add item</h5>' +
     '<div class="event-item-fields"><label class="field-label">Item name<input class="field-control" name="name" required maxlength="70"></label>' +
     '<label class="field-label">Store <span class="label-optional">(optional)</span><input class="field-control" name="store" maxlength="70" list="' +
@@ -145,6 +150,10 @@ export function keepEventItemEditors(body, draw){
   const editing = Array.from(body.querySelectorAll("[data-event-item-form]:not([hidden])")).map(form => ({
     form, eventId:form.closest("[data-event-items]").dataset.eventItems
   }));
+  const filters=Array.from(body.querySelectorAll("[data-find-item]"),input=>{
+    const root=input.closest("[data-event-items]");
+    return [root.dataset.eventItems,input.value,root.querySelector("[data-item-state]").value];
+  });
   const focused = document.activeElement;
   draw();
   for(const { form, eventId } of editing){
@@ -158,12 +167,20 @@ export function keepEventItemEditors(body, draw){
     if(row) row.append(form);
     if(form.contains(focused)) focused.focus({preventScroll:true});
   }
+  for(const [id,query,status] of filters){
+    const root=eventSection(body,id);
+    if(!root?.querySelector("[data-find-item]") || !(query || status)) continue;
+    root.querySelector("[data-find-item]").value=query;
+    root.querySelector("[data-item-state]").value=status;
+    filterItems(root);
+  }
 }
 
 function closeEditor(section, form, itemId){
   form.hidden = true;
   section.querySelector("[data-new-event-item]").append(form);
-  if(!itemId) section.querySelector("[data-add-event-item]")?.focus({preventScroll:true});
+  filterItems(section);
+  if(!itemId || itemRow(section,itemId)?.hidden) section.querySelector("[data-add-event-item]")?.focus({preventScroll:true});
   else {
     const row = itemRow(section, itemId);
     if(row?.closest("details")?.open === false) row.closest("details").querySelector("summary").focus({preventScroll:true});
@@ -186,7 +203,46 @@ function saveItems(event, items){
   return event.items === items;
 }
 
+function filterItems(section){
+  const search=section.querySelector("[data-find-item]");
+  if(!search) return;
+  const terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const status=section.querySelector("[data-item-state]").value;
+  const filtering=!!(terms.length || status);
+  let hits=0;
+  for(const row of section.querySelectorAll("[data-event-item-row]")){
+    const match=(!status || row.dataset.status===status) && terms.every(t=>row.dataset.search.includes(t));
+    row.hidden=!match && !row.querySelector("[data-event-item-form]:not([hidden])");
+    if(match) hits++;
+  }
+  for(const group of section.querySelectorAll(".event-store")){
+    group.hidden=!group.nextElementSibling.querySelector("[data-event-item-row]:not([hidden])");
+    group.querySelector("span").hidden=filtering;
+  }
+  const open=section.querySelector(".event-items-label");
+  if(open){
+    open.hidden=!section.querySelector(":scope > ul > [data-event-item-row]:not([hidden])");
+    open.querySelector("span").hidden=filtering;
+  }
+  for(const fold of section.querySelectorAll(".event-covered")){
+    if(filtering && !("wasOpen" in fold.dataset)) fold.dataset.wasOpen=String(fold.open);
+    fold.hidden=!fold.querySelector("[data-event-item-row]:not([hidden])");
+    if(filtering) fold.open=!fold.hidden;
+    else if("wasOpen" in fold.dataset){
+      fold.open=fold.dataset.wasOpen==="true" || !!fold.querySelector("[data-event-item-form]:not([hidden])");
+      delete fold.dataset.wasOpen;
+    }
+    const count=fold.querySelector("summary span");
+    if(count) count.hidden=filtering;
+  }
+  section.querySelector("[data-item-count]").textContent=filtering?
+    (hits?hits+" matching "+(hits===1?"item":"items"):"No matches. Try another name or status."):"";
+}
+
 export function wireEventItems(body){
+  body.addEventListener("input",e=>{
+    if(e.target.matches("[data-find-item], [data-item-state]")) filterItems(e.target.closest("[data-event-items]"));
+  });
   onStateReplaced(() => {
     body.querySelectorAll("[data-event-item-form]").forEach(form => { form.hidden = true; });
   });

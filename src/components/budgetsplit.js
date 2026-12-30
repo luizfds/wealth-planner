@@ -192,7 +192,7 @@ function reviewTasks(notices,today,lines,spending){
   }
   for(const s of settlementCommitments(state,today)){
     if(!s.date || s.date<today || Date.parse(s.date)-Date.parse(today)>90*86400000) continue;
-    tasks.push({id:"settle-"+s.purchaseId,type:"review",severity:"bad",label:"Kit · Forecast",title:s.name+" · settlement "+s.date,
+    tasks.push({id:"settle-"+s.purchaseId,type:"review",severity:"bad",label:"Kit · Forecast",title:s.name+" · settlement "+fmtDate(s.date,{year:true}),
       detail:fmtCurrency2.format(-s.amount)+" cash at settlement, excluding separately scheduled costs."+
         (s.figures.toConfirm || s.figures.unclassified?" Check unconfirmed amounts.":""),
       control:'<button class="link-btn" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">Check funding</button>'});
@@ -200,7 +200,7 @@ function reviewTasks(notices,today,lines,spending){
   for(const p of state.properties) for(const loan of p.loans || []){
     const expiry=!loan.endedOn && fixedRateView(loan,today);
     if(!expiry || expiry.months>3) continue;
-    tasks.push({id:"expiry-"+loan.id,type:"review",label:"Kit · Forecast",title:p.what+" · fixed rate ends "+expiry.fixedUntil,
+    tasks.push({id:"expiry-"+loan.id,type:"review",label:"Kit · Forecast",title:p.what+" · fixed rate ends "+fmtDate(expiry.fixedUntil,{year:true}),
       detail:"Modelled repayment change "+fmtCurrency2.format(expiry.change)+"/month. Confirm the follow-on rate.",
       control:'<button class="link-btn" data-go="properties" data-go-record="refinanceCheck">Compare rates</button>'});
   }

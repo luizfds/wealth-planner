@@ -66,10 +66,15 @@ function availableCashHtml(){
   const rows=[["Cash and offsets",f.startCash],["Buying costs and settlement",f.earmarked],
     ["Planned event payments",events],["Lowest forecast balance",f.lowest?.balance],
     ["Emergency reserve",f.reserveTarget],["Additional goal reserves",goals.total-(overlap||0)]];
-  return '<details class="work-fold"><summary>Free cash · '+(room==null?"Review inputs":money(room))+'</summary>'+
+  const reserved=room==null?null:f.reserveTarget+goals.total-(overlap||0);
+  return '<details class="work-fold cash-position"><summary><span>Cash &amp; offsets<b>'+money(f.startCash)+'</b></span>'+
+    '<span>Reserves<b>'+(reserved==null?'Review':money(reserved))+'</b></span>'+
+    '<span>'+(room<0?'Funding gap':'Free cash')+'<b class="'+(room<0?'cash-gap':'')+'">'+(room==null?'Review':money(Math.abs(room)))+'</b></span>'+
+    '<small>12-month outlook · See calculation</small></summary>'+
+    (room==null?'<p class="work-note">'+escapeAttr(goals.unresolved?'Check allocations shared across goals.':f.missing?.[0] || 'Check reserve and settlement inputs.')+'</p>':'')+
     rows.map(([label,value])=>'<div class="work-row"><span>'+label+'</span><b>'+(value==null?"Unknown":money(value))+'</b></div>').join("")+
     '<p class="work-note">12 months'+(liqUi.stress?' · Rates +'+Number(liqUi.stress)+' pp':'')+
-    '. We use the lower of the projected low and cash after buying costs and events. Then we deduct reserves. A negative amount is a gap.</p>'+
+    '. We use the lower of the projected low and cash after buying costs and events. Then we deduct reserves. A gap is the amount needed to keep those reserves intact.</p>'+
     (goals.unresolved?'<button class="link-btn" data-go="plan/goals">Review shared savings</button>':
     '<button class="link-btn" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">Explore forecast</button>')+'</details>';
 }

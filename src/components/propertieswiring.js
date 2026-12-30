@@ -283,6 +283,12 @@ function wirePurchaseBills(){
 
 export function wireProperties(){
   const overview=document.getElementById("propertyOverview");
+  overview?.addEventListener("change",e=>{
+    if(!e.target.matches("[data-pick-property]")) return;
+    for(const row of overview.querySelectorAll("[data-property-snapshot]")){
+      row.hidden=!!e.target.value && row.dataset.propertySnapshot!==e.target.value;
+    }
+  });
   overview?.addEventListener("click",e=>{
     const jump=e.target.closest("[data-property-jump]");
     if(jump) document.getElementById("property-card-"+jump.dataset.propertyJump)?.scrollIntoView({block:"start"});

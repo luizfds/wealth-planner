@@ -601,3 +601,19 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
   .qlog-panel .qlog-chips { gap:6px; }
   .qlog-panel .qlog-note { margin-top:0; }
 }
+
+.cash-position summary { display:flex; flex-wrap:wrap; gap:8px; color:var(--ink-soft); font-weight:400; }
+.cash-position summary span { flex:1 1 86px; }
+.cash-position summary b { display:block; color:var(--ink); font-size:var(--fs-md); font-variant-numeric:tabular-nums; }
+.cash-position summary .cash-gap { color:var(--bad-ink); }
+.cash-position summary small { flex-basis:100%; color:var(--brass-strong); font-size:var(--fs-sm); }
+.cash-position .work-row { flex-wrap:wrap; }
+.cash-position .work-row b { margin-left:auto; }
+.cash-position .link-btn { min-height:44px; }
+[data-property-snapshot] { border-top:1px solid var(--border); padding-block:12px; }
+[data-property-snapshot] h3 { margin:0; font-size:var(--fs-lg); }
+[data-property-snapshot] .work-metrics { grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr)); }
+[data-property-snapshot] .work-fold { margin:0; border-bottom:0; }
+@media(max-width:480px){
+  [data-property-snapshot] .work-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

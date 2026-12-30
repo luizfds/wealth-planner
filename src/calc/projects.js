@@ -72,3 +72,23 @@ export function eventBudgetItems(event, transactions, spent){
   const planned = open.reduce((sum,row) => sum + (["wishlist","cancelled"].includes(row.item.stage) ? 0 : row.remaining), 0);
   return { open, covered, planned, unassigned:Math.round(spent * 100) - rows.reduce((sum,row) => sum + row.paid, 0) };
 }
+
+// Keep the original transaction IDs, receipt links and bank import evidence.
+export function itemTransfer(st,from,to,item){
+  if(!item || !from || !to || from===to || from.archived || to.archived ||
+    !eventItem(from,item.id) || eventItem(to,item.id)) return null;
+  const rows=st.transactions.filter(t=>(t.project || t.trip)===from.id && t.eventItemId===item.id);
+  const ids=new Set(rows.map(t=>t.id));
+  const linked=st.transactions.filter(t=>t.refundOf && ids.has(t.refundOf) && !rows.includes(t));
+  const moves=rows.concat(linked);
+  if(moves.some(t=>!t.id || t.forProperty || !canFileEvent(st,t,to.id) || sharedEventForTransaction(st,t) ||
+    (t.eventItemId && t.eventItemId!==item.id) || ((t.project || t.trip) && (t.project || t.trip)!==from.id) ||
+    (t.refundOf && !ids.has(t.refundOf)))) return null;
+  const changes=new Map(moves.map(t=>{
+    const copy={...t};
+    fileProject(st,copy,to.id);
+    copy.eventItemId=item.id;
+    return [t,copy];
+  }));
+  return {transactions:st.transactions.map(t=>changes.get(t) || t),count:moves.length};
+}

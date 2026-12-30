@@ -64,3 +64,15 @@ test("split amounts retain every cent and reject empty shares",()=>{
   assert.equal(purchaseShares(.01,2),null);
   assert.equal(purchaseShares(1,2,100),null);
 });
+
+import { itemTransfer } from "../src/calc/projects.js";
+test("trip transfer previews linked refunds without changing the source or moving shared purchases",()=>{
+  const item={id:"i"}, from={id:"home",items:[item]}, to={id:"trip",lineId:"travel"};
+  const st={projects:[from],trips:[to],transactions:[{id:"a",project:"home",eventItemId:"i",amount:80},{id:"b",refundOf:"a",amount:-25}]};
+  const plan=itemTransfer(st,from,to,item);
+  assert.equal(plan.count,2);
+  assert.ok(plan.transactions.every(t=>t.trip==="trip" && t.linkedExpenseId==="travel" && t.eventItemId==="i" && !t.project));
+  assert.equal(st.transactions[0].project,"home");
+  st.eventSharing=[{id:"home",purchases:[{transactionId:"a"}]}];
+  assert.equal(itemTransfer(st,from,to,item),null);
+});

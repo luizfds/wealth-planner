@@ -410,14 +410,14 @@ function outcomeLog(record){
       ' · '+esc(o.metric || "Amount")+'</small>'+
       (o.assumptions?'<small>'+esc(o.assumptions)+'</small>':'')+'</div>';
   };
-  return entry(rows[0])+(rows.length>1?'<details class="work-fold"><summary>Earlier outcomes · '+(rows.length-1)+'</summary>'+
+  return entry(rows[0])+(rows.length>1?'<details class="work-fold" data-outcome-history><summary>Earlier outcomes · '+(rows.length-1)+'</summary>'+
     rows.slice(1).map(entry).join("")+'</details>':'');
 }
 
 function outcomeForm(record){
   const metrics=[["amount",record.choice==="Reduced hours"?"Monthly pay reduction":"Amount"]];
   if(Number.isFinite(record.snapshot.benefit) && record.snapshot.benefit>0) metrics.push(["benefit","Annual benefit"]);
-  return '<details class="work-fold"><summary>Record outcome</summary><form class="planning-fields" data-outcome="'+esc(record.id)+'">'+
+  return '<details class="work-fold" data-outcome-editor><summary>Record outcome</summary><form class="planning-fields" data-outcome="'+esc(record.id)+'">'+
     '<label>What did you decide?<input class="field-control" name="note" maxlength="140" required></label>'+
     '<label>Compare with<select class="field-control" name="metric">'+metrics.map(([key,label])=>'<option value="'+key+'">'+label+' · '+money(record.snapshot[key])+'</option>').join("")+'</select></label>'+
     '<label>Actual amount ($)<input class="field-control" name="actual" type="number" inputmode="decimal" min="0" step=".01" required></label>'+

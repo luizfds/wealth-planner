@@ -616,6 +616,8 @@ const JOURNEYS = {
     const prefs=page.locator("#reviewPreferences");
     await prefs.locator("[data-review-pref=priority]").selectOption("quiet");
     await prefs.locator("[data-review-pref=region]").selectOption("NSW");
+    await prefs.locator("[data-local-holiday]").fill("2027-07-05");
+    await prefs.locator("[data-remove-local]").click({timeout:4000});
     await prefs.locator("[data-clear-review]").click();
     check(await page.evaluate(async()=>{
       const {state}=await import("/src/state.js");
@@ -10999,6 +11001,69 @@ const JOURNEYS = {
     }
   },
 
+  async kitOpportunities(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:780});
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      state.projects.push({id:"setup",name:"A long furniture project name for testing narrow screens",budget:1000,items:[{id:"chair",name:"Chair",stage:"committed",budget:1100}]});
+      commit(["projects"]);
+    });
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    const target=page.locator(".kit-options details").filter({hasText:"A long furniture project"});
+    await target.locator("summary").click({timeout:5000});
+    check((await target.innerText()).includes("$100.00 over budget"),"Commitment impact missing");
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Kit overflowed");
+    await target.locator("[data-hide-opportunity]").click();
+    await target.waitFor({state:"detached",timeout:3000});
+    await page.reload();
+    await quiet(page);
+    check(await target.count()===0,"Dismissal did not survive reload");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      state.projects.find(p=>p.id==="setup").budget=900;
+      commit(["projects"]);
+    });
+    await target.filter({hasText:"$200.00 over budget"}).waitFor({timeout:4000});
+  },
+  async followThrough(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:780});
+    await go(page,"expenses","data-expenses-sub","trips");
+    const source=page.locator('[data-event-id="demo-home-setup"]');
+    await source.locator('[data-edit-event-item="demo-sofa"]').click({timeout:5000});
+    const form=source.locator("[data-event-item-form]");
+    await form.locator("[name=move]").selectOption("demo-trip-coast",{timeout:4000});
+    await form.getByRole("button",{name:"Save item"}).click();
+    await page.getByRole("button",{name:"Move item",exact:true}).click({timeout:5000});
+    const location=()=>page.evaluate(async()=>{
+      const {state}=await import("/src/state.js");
+      const t=state.transactions.find(r=>r.eventItemId==="demo-sofa");
+      return t?.project || t?.trip;
+    });
+    check(await location()==="demo-trip-coast","Sofa deposit did not move");
+    await page.locator("#headerAddBtn:visible,#quickFab:visible").first().click({timeout:5000});
+    await page.getByText("Undo recent changes",{exact:true}).click({timeout:4000});
+    await page.locator("[data-undo-batch]").first().click({timeout:4000});
+    await page.waitForFunction(async()=> (await import("/src/state.js")).state.transactions.some(t=>t.eventItemId==="demo-sofa" && t.project==="demo-home-setup"),null,{timeout:4000});
+    check(await location()==="demo-home-setup","Undo did not restore deposit");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      state.transactions.forEach(t=>{ t.reviewed=true; });
+      const t={id:"cafe",date:"2026-10-10",amount:12,account:"Daily",what:"Harbour cafe",reviewed:true};
+      state.transactions.push(t,{...t,id:"cafe-copy",reviewed:false});
+      commit(["transactions"]);
+    });
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.locator("#moneyReviewInbox").click();
+    const pending=page.locator('[data-review-row="imported-transactions-review"]');
+    if(!await pending.evaluate(el=>el.open)) await pending.locator("summary").click();
+    const review=pending.locator("[data-txr-open]");
+    await review.click({timeout:4000});
+    await page.getByText("Review duplicate",{exact:true}).click({timeout:4500});
+    await page.locator("[data-drop-copy]").click();
+    check(await page.evaluate(async()=>!(await import("/src/state.js")).state.transactions.some(t=>t.id==="cafe-copy")),"Duplicate retained");
+  },
   async linkedHours(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:740});
@@ -11010,8 +11075,22 @@ const JOURNEYS = {
     await lab.locator("[name=cut]").fill("20");
     await lab.locator("button").click();
     await page.getByText("Household tax estimate · Alex",{exact:true}).click({timeout:4500});
+    await page.getByText("Compare retirement odds",{exact:true}).click();
+    await page.locator("[data-retirement-impact]").filter({hasText:/First retirement age reaching 90%/}).waitFor({timeout:9000});
     await page.locator("[data-save-simulation] button").click({timeout:4500});
     const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
+    for(const [theme,actual] of [["light","1500"],["dark","1600"]]){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      const form=saved.locator("[data-outcome]");
+      if(!await form.isVisible()) await saved.getByText("Record outcome",{exact:true}).click();
+      await form.locator("[name=note]").fill("Reviewed the first full month of shorter working weeks");
+      await form.locator("[name=actual]").fill(actual);
+      await form.locator("button").click();
+      check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Decision log overflowed");
+    }
+    const older=saved.getByText("Earlier outcomes · 1",{exact:true});
+    if(!await older.evaluate(el=>el.parentElement.open)) await older.click({timeout:4000});
+    check((await saved.innerText()).includes("$1,500"),"Prior result lost "+await saved.innerText());
     await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
     await page.getByText("Update comparison",{exact:true}).waitFor({timeout:5000});
     check(await lab.locator("[name=payId]").inputValue()==="demo-pay-alex","Pay source changed on reopen");
@@ -14984,7 +15063,7 @@ if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
   const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : name === "kitSpendingHabits" ? "2026-12-17T10:00:00" : undefined;
   const seed = name === "firstStatementForecast" ? JSON.stringify({ ...(await import("../src/state.js")).defaultState(), firstRunDone:true }) : undefined;
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : name === "eventBudgetUx" ? "?mock=1&eventbudget=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : ["eventBudgetUx","followThrough"].includes(name) ? "?mock=1&eventbudget=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

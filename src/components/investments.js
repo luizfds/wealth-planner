@@ -36,7 +36,7 @@ export function performanceCardHtml(perf, periodLabel, mw){
     }).join("") + '</div>' +
     (perf.uncosted ? '<p class="ledger-note" style="margin:6px 0 0">' + perf.uncosted + ' holding' + (perf.uncosted === 1 ? " has" : "s have") + ' no cost recorded, so it isn\'t in the gain — add its purchase lots or an average cost.</p>' : '');
   if(mw && mw.uncounted) rows += '<p class="ledger-note" style="margin:6px 0 0">' + mw.uncounted + ' holding' + (mw.uncounted === 1 ? " has" : "s have") + ' no dated purchase lots, so ' + (mw.uncounted === 1 ? "it isn't" : "they aren't") + ' in the money-weighted return.</p>';
-  return card("Performance", 'Total return <b>' + signedMoney(perf.totalReturn) + '</b>', tiles + rows);
+  return card("Performance", 'Total return <b>' + signedMoney(perf.totalReturn) + '</b>', tiles + (perf.rows.length>5?'<details class="work-fold"><summary>Performance by holding · '+perf.rows.length+'</summary>'+rows+'</details>':rows));
 }
 
 export function distributionsCardHtml(hist){

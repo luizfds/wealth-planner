@@ -120,6 +120,25 @@ export function wireReports(){
     if(e.target.closest("[data-spending-report]")) openSpendingReport();
   });
   // ---------------- Reports (v3.62.0) ----------------
+  function filterSummary(control){
+    const panel=control.closest("[data-report-summary]");
+    const field=panel.querySelector("[data-summary-find]");
+    const button=panel.querySelector("[data-summary-more]");
+    if(control===button) button.setAttribute("aria-expanded",String(button.getAttribute("aria-expanded")!=="true"));
+    const all=button.getAttribute("aria-expanded")==="true";
+    const q=field.value.trim().toLowerCase();
+    const rows=panel.querySelectorAll("[data-report-summary-row]");
+    let count=0;
+    rows.forEach((row,i)=>{
+      row.hidden=q?!row.querySelector("h3").textContent.toLowerCase().includes(q):!all && i>=6 && !row.classList.contains("rp-summary-total");
+      if(!row.hidden) count++;
+    });
+    button.hidden=!!q;
+    button.textContent=all?"Show fewer":"Show all "+rows.length+" rows";
+    panel.querySelector('[role="status"]').textContent=q?count+" matches · totals use all rows":all?"All rows":"First six rows and totals";
+  }
+  document.getElementById("reportsBody").addEventListener("input",e=>{if(e.target.matches("[data-summary-find]")) filterSummary(e.target);});
+  document.getElementById("reportsBody").addEventListener("click",e=>{if(e.target.matches("[data-summary-more]")) filterSummary(e.target);});
   // v3.118.0: the frame — period, comparison, grouping.
   document.getElementById("reportsBody").addEventListener("change", function(e){
     // #399: next year's plan — a draft's field.

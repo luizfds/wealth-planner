@@ -132,3 +132,27 @@ export function commonExposures(performance,assets){
   }
   return [...groups.values()].filter(g=>g.sources.size>1).sort((a,b)=>b.value-a.value);
 }
+
+// Sensitivity only. Cash plus credits is grossed up once. Unrealised gains are
+// not taxed here and the household tax return remains the source for actual tax.
+export function distributionEstimate(assets,today,people,rateFor){
+  let cash=0,credits=0,tax=0,count=0;
+  const rates=new Map();
+  for(const asset of assets){
+    if(asset.category!=="Shares") continue;
+    for(const payment of asset.payouts || []){
+      if(!payment.date || payment.date>today) continue;
+      const owner=asset.person || (people.length===1?people[0]:"");
+      if(!people.includes(owner) || (asset.market && asset.market!=="ASX") || asset.taxStatements?.length)
+        return {incomplete:true};
+      if(!rates.has(owner)) rates.set(owner,rateFor(owner));
+      const rate=rates.get(owner),paid=Number(payment.cash || 0),credit=Number(payment.credit || 0);
+      if(!Number.isFinite(rate) || !Number.isFinite(paid+credit)) return {incomplete:true};
+      cash+=paid;
+      credits+=credit;
+      tax+=(paid+credit)*rate-credit;
+      count++;
+    }
+  }
+  return count?{cash:round(cash),credits:round(credits),tax:round(tax),net:round(cash-tax)}:null;
+}

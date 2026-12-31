@@ -5,7 +5,7 @@ import { isActiveOn, periodsOf } from "../calc/ledger.js";
 import { fmtDate } from "../lib/format.js";
 import { offsetOpportunity } from "./offsetplanner.js";
 import { debtSchedule, propertyReturns } from "../calc/assetreports.js";
-import { holdingReturns } from "../calc/investreports.js";
+import { moneyWeighted } from "../calc/investreturn.js";
 import { toAudAmount, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
 import { emergencyFund } from "../calc/emergency.js";
 import { unattributedShareHoldings } from "../calc/tax.js";
@@ -244,13 +244,13 @@ export function householdHealth(today=localDateStr()){
   const rentals=propertyReturns(state.properties,{today}).filter(p=>p.ip);
   if(rentals.length) add("Rental cash flow",money(rentals.reduce((n,p)=>n+p.afterRepay,0))+"/yr","After loan repayments, before tax","properties","propertyOverview");
   if(state.assets.some(a=>a.category==="Shares")){
-    const holdings=holdingReturns(state.assets,{today,toAud:toAudAmount,benchmark:state.benchmark});
+    const holdings=moneyWeighted(state.assets,today,toAudAmount);
     const top=portfolioWeights(portfolioPerformance(state.assets))[0];
-    const complete=!fx && holdings.rows.every(r=>!r.value || r.since);
-    const annual=complete?holdings.total.annual:null;
+    const complete=!fx && !holdings.uncounted;
+    const annual=complete?holdings.irr:null;
     add("Share return",annual==null?"Check history":(annual*100).toFixed(1)+"% p.a.",
       annual==null?"Check dates, cost history and exchange rates":"Money-weighted, including recorded distributions","assets/Shares");
-    if(top && !fx && holdings.total.value>0) add("Largest holding",Math.round(100*top.share)+"%",top.name+" · share of portfolio by value","assets/Shares");
+    if(top && !fx && top.value>0) add("Largest holding",Math.round(100*top.share)+"%",top.name+" · share of portfolio by value","assets/Shares");
   }
   const plan=!fx && retirementPlan({},fireSettings(today));
   const odds=plan.run && retirementOdds(plan.age,plan.inputs,{projection:state.projection});

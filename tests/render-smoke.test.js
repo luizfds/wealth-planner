@@ -21,8 +21,8 @@ test("the import chooser lists destinations and separates household replacement"
   const {importChooserHtml,importChoices}=await import('../src/components/importchooser.js');
   const html=importChooserHtml({people:1,properties:1,shares:1});
   const choices=importChoices({people:1,properties:1,shares:1});
-  assert.equal(choices.length,9);
-  assert.equal(new Set(choices.map(c=>c.key)).size,9);
+  assert.equal(choices.length,10);
+  assert.equal(new Set(choices.map(c=>c.key)).size,10);
   for(const c of choices){ assert.ok(c.page&&c.target&&c.description); assert.ok(html.includes('data-import-choice="'+c.key+'"')); }
   assert.match(html,/Replace this household/);
   assert.match(html,/Replaces household data after the existing confirmation/);

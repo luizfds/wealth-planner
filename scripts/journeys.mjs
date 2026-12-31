@@ -2495,7 +2495,7 @@ const JOURNEYS = {
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       await open();
       if(process.env.IMPORT_SHOTS) await page.locator('.import-chooser').screenshot({path:path.join(process.env.IMPORT_SHOTS,width+'-'+theme+'.png')});
-      check(await page.locator('[data-import-choice]').count()===9,'missing supported import format');
+      check(await page.locator('[data-import-choice]').count()===10,'missing supported import format');
       check(await page.locator('.import-chooser').evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth+1;}),'chooser overflow '+width+'/'+theme);
       check(await page.locator('.import-choice').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().height>=44)),'import choice overflow or small target');
       if(process.env.IMPORT_A11Y){const violations=await page.locator('.import-chooser').evaluate(async el=>(await window.axe.run(el,{preload:false})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.failureSummary)})));check(!violations.length,'import chooser accessibility: '+JSON.stringify(violations));}
@@ -11025,6 +11025,38 @@ const JOURNEYS = {
       commit(["projects"]);
     });
     await target.filter({hasText:"$200.00 over budget"}).waitFor({timeout:4000});
+  },
+  async noticeReview(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:800});
+    await go(page,"expenses","data-expenses-sub","spending");
+    const card=page.locator("#bankImportCard");
+    if(!await card.evaluate(e=>e.open)) await card.locator("summary").first().click();
+    await page.locator("#noticeStart").click();
+    const root=page.locator("#noticeCapture");
+    const count=()=>page.evaluate(async()=>(await import("/src/state.js")).state.transactions.length);
+    const before=await count();
+    const data=await page.evaluate(()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=980;canvas.height=240;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="white";ctx.fillRect(0,0,980,240);
+      ctx.fillStyle="black";ctx.font="44px Arial";
+      ctx.fillText("You spent $42.50 at Fern Grocer",40,120);
+      return canvas.toDataURL().split(",")[1];
+    });
+    await page.setInputFiles("#noticeFile",{name:"payment.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
+    await page.waitForFunction(()=>!document.querySelector("#noticeCapture [role=status]").textContent.includes("Reading"),null,{timeout:50000});
+    check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
+    await root.locator("textarea").fill("You spent $42.50 at Fern Grocer\nCafe $8.50");
+    await root.locator("[data-find-notices]").click();
+    await root.locator("fieldset").last().locator("button").click();
+    await root.locator("[name=date]").fill("2026-12-28");
+    await root.locator("[name=amount]").fill("43.20");
+    check(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Draft overflow");
+    await root.locator("form [type=submit]").click();
+    await page.locator("#bankImportPanel").filter({hasText:/Fern Grocer/i}).waitFor({timeout:6000});
+    check(await count()===before,"Draft wrote a transaction before bank confirmation");
   },
   async followThrough(page){
     await quiet(page);

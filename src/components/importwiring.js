@@ -9,7 +9,8 @@ import { periodsOf } from "../calc/ledger.js";
 import { parsePayslip, payFrequency, payslipYtdReview } from "../calc/payslip.js";
 import { payslipCheck } from "../calc/payslipcheck.js";
 import { statementFromLines, statementCsv } from "../calc/pdfstatement.js";
-import { decodeImportBytes } from "../calc/importparse.js";
+import { notificationText } from "../lib/receiptocr.js";
+import { notificationDrafts, decodeImportBytes } from "../calc/importparse.js";
 import { logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { getTaxPeople, personTaxSettings } from "../calc/tax.js";
 import { downloadBackupCopy, exportExpensesImportTemplateCsv, exportIncomeImportTemplateCsv, exportAssetsImportTemplateCsv } from "../lib/backup.js";
@@ -463,6 +464,7 @@ export function wireImports(){
       showToast("Saved review discarded");
     }
   });
+  wireNotices();
   document.getElementById("bankImportPickBtn").addEventListener("click", function(){
     document.getElementById("bankImportFile").click();
   });
@@ -676,3 +678,73 @@ export function wireImports(){
 }
 
 export { checkInbox };
+
+function wireNotices(){
+  const root=document.getElementById("noticeCapture");
+  const file=root.querySelector("#noticeFile"),text=root.querySelector("textarea"),form=root.querySelector("form");
+  const list=form.querySelector("[data-notice-items]"),status=root.querySelector('[role="status"]');
+  let job;
+  function clear(){
+    job?.abort();
+    text.value=file.value=status.textContent="";
+    list.replaceChildren();
+    form.hidden=true;
+  }
+  function preview(){
+    const rows=notificationDrafts(text.value);
+    list.replaceChildren();
+    form.hidden=!rows.length;
+    status.textContent=rows.length?"Check each amount, date and direction. Remove unrelated entries. Nothing has been saved.":
+      "No clear payments found. Try a tighter crop or type one AUD payment per line, including the $ sign.";
+    rows.forEach((row,i)=>{
+      const item=document.createElement("fieldset");
+      item.innerHTML='<legend>Payment '+(i+1)+'</legend><label>Merchant or description<input class="field-control" name="merchant" maxlength="100" required></label>'+
+        '<label>Amount (AUD)<input class="field-control" type="number" inputmode="decimal" min="0.01" step="0.01" name="amount" required></label>'+
+        '<label>Payment date<input class="field-control" type="date" name="date" required></label>'+
+        '<label>Direction<select class="field-control" name="direction" required><option value="">Choose</option><option value="debit">Money out</option><option value="credit">Money in</option></select></label>'+
+        '<button type="button" class="link-btn work-link">Remove</button>';
+      item.querySelector("input").value=row.description;
+      item.querySelector("[name=amount]").value=row.amount.toFixed(2);
+      item.querySelector("[name=date]").value=row.date;
+      item.querySelector("select").value=row.direction;
+      item.querySelector("button").onclick=()=>{item.remove();form.hidden=!list.children.length;};
+      list.appendChild(item);
+    });
+  }
+  onStateReplaced(clear);
+  root.querySelector("[data-clear-notices]").onclick=clear;
+  root.querySelector("[data-find-notices]").onclick=()=>{job?.abort();preview();};
+  text.oninput=()=>{job?.abort();form.hidden=true;list.replaceChildren();status.textContent="";};
+  file.onchange=async()=>{
+    const chosen=file.files[0];
+    if(!chosen) return;
+    clear();
+    job=new AbortController();
+    const signal=job.signal;
+    status.textContent="Reading on this device…";
+    try{
+      const result=await notificationText(chosen,signal);
+      if(signal.aborted) return;
+      text.value=result;
+      preview();
+    }catch{
+      if(!signal.aborted) status.textContent="Couldn’t read this image. Try a PNG, JPEG or WebP up to 12 MB, or paste the text.";
+    }
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(bankImport || !document.getElementById("bankImportPanel").hidden){
+      status.textContent="Finish or close the current statement review first.";return;
+    }
+    const rows=[...list.children].map(item=>{
+      const value=name=>item.querySelector('[name="'+name+'"]').value.trim();
+      return {date:value("date"),description:value("merchant"),[value("direction")]:Number(value("amount"))};
+    });
+    if(!rows.length || rows.some(r=>!r.description || !r.date || !(r.debit || r.credit))){
+      status.textContent="Complete the payment details before continuing.";return;
+    }
+    importBankFile(new File([statementCsv(rows)],"Reviewed payments.csv",{type:"text/csv"}));
+    clear();
+    root.open=false;
+  };
+}

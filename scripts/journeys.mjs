@@ -11034,6 +11034,7 @@ const JOURNEYS = {
     if(!await card.evaluate(e=>e.open)) await card.locator("summary").first().click();
     await page.locator("#noticeStart").click();
     const root=page.locator("#noticeCapture");
+    check(!await root.locator("form").isVisible(),"Review should stay hidden before reading a payment");
     const count=()=>page.evaluate(async()=>(await import("/src/state.js")).state.transactions.length);
     const before=await count();
     const data=await page.evaluate(()=>{

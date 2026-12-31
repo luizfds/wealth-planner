@@ -535,7 +535,7 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 }
 
 /* Household summaries use the same theme tokens as the surrounding ledgers. */
-.work-filter, .work-fold form, .work-fold form label, #taxActions form label { display:grid; gap:6px; min-width:0; }
+.work-filter, .work-fold form:where(:not([hidden])), .work-fold form label, #taxActions form label { display:grid; gap:6px; min-width:0; }
 .work-filter, .work-fold { margin-block:12px; font-size:var(--fs-sm); }
 .work-fold { border-block:1px solid var(--border); padding-block:4px; overflow-wrap:anywhere; }
 .work-fold summary, .work-link { min-height:44px; padding-block:11px; cursor:pointer; font-weight:600; }

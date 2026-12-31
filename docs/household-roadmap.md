@@ -159,3 +159,20 @@ Branch `codex/financial-follow-through` from fb00a30. Private preview before PR.
 - [ ] Physical phone review, including the keyboard and long merchant names in both themes.
 - [ ] Multi-way duplicates, shared-purchase transfers and unfiled partial imports still need individual review. Extend automatic outcome tracking only where a transaction can be attributed reliably.
 - [ ] Continue evaluating Kit evidence and ranking across additional sources. A model estimate remains conditional on the entered rates and balances.
+
+### Weekly adviser and bank screenshot review
+
+- [x] Add → Import a file → Bank screenshot or notification. Read a cropped image locally or paste completed AUD payments. Check the description, date, amount and direction before continuing to the existing bank import review. Confirm there to record the transactions. Discard unrelated rows, check the account and look for duplicates before confirming.
+- [x] Reduce repeated spending checks after three consistent, previously reviewed examples on distinct dates. Keep uncertain matches in review.
+- [x] Show recorded changes and available cash in the weekly household recap. Flag gaps in investment ownership and concentrated positions where evidence supports them.
+- [x] Compare selling a rental with holding for one year. Review the assumptions about tax, costs and the use of sale proceeds. Compare portfolio returns consistently and show a limited distribution tax estimate for supported holdings.
+- [x] Shorten long Budget, Categories and Capital gains reports. Keep totals visible, make rows searchable and retain full print and export output. Fold long lists of holding returns.
+
+#### Mobile assessment and follow-up
+
+The offline review covered 52 views at 390 × 844. Long reports hid totals and required repeated scrolling. After the layout change the three longest reports tested fit within four initial screen heights. No page-level horizontal overflow or uncaught browser errors appeared in that run. This checks presentation, not the correctness of every financial projection.
+
+The synthetic notification journey exercises local image reading, pasted text, deleting an unrelated row, editing the amount, and confirming a single transaction. Phone alerts can omit dates, wrap across lines or contain balances. The reader assumes one clear AUD amount per line and leaves uncertain fields for review. It has no background access to device notifications.
+
+- [ ] Check cropped examples from different banks on physical phones, including dark screenshots, multiple payments, a subsequent matching statement and keyboard handling. Never commit real notifications or household data.
+- [ ] Revisit dense Budget editing and the remaining Shares detail. Test the impact of the repeated-review rule on variable merchants before relaxing it.

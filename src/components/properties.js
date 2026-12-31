@@ -10,7 +10,7 @@ import {
   landTaxByState, fyWindow, borrowingCostsSchedule, borrowingCostsDeduction, sortedRateHistory, calcRepaymentMonthly
 } from "../calc/property.js";
 import { getTaxPeople, computePersonTax } from "../calc/tax.js";
-import { saleScenario } from "../calc/sale.js";
+import { saleScenario, holdOneYear } from "../calc/sale.js";
 import { propertyClaimLines, rowDeductionAnnual, claimItems } from "../calc/claims.js";
 import { loanStrategy, cashStrategies } from "../calc/loanstrategy.js";
 import { strategyDefaults } from "../calc/savingsoffset.js";
@@ -1139,7 +1139,8 @@ import { propertyReturns } from "../calc/assetreports.js";
 export function propertyComparisonHtml(shock, today=localDateStr()){
   const rentals=state.properties.filter(p=>p.kind==="IP");
   const people=getTaxPeople();
-  const rates=people.map(name=>[name,computePersonTax(name).marginalRate+.02]);
+  const taxes=people.map(name=>computePersonTax(name));
+  const rates=people.map((name,i)=>[name,taxes[i].marginalRate+.02]);
   const rateOf=p=>rates.reduce((sum,[name,rate])=>sum+rate*propertyOwnershipPct(p,name,people)/100,0);
   const rows=propertyReturns(rentals,{today,rateOf}).map((row,i)=>{
     const p=rentals[i];
@@ -1147,7 +1148,10 @@ export function propertyComparisonHtml(shock, today=localDateStr()){
     const interest=(p.loans || []).reduce((sum,l)=>l.endedOn || loanPaidOut(l,today)?sum:
       sum+Math.max(0,loanBalance(l,today)-Math.max(0,Number(l.offsetBalance)||0))*shock/100,0);
     const owned=people.reduce((sum,name)=>sum+propertyOwnershipPct(p,name,people),0);
-    return {...row,interest,assigned:total!=null && Math.abs(total-100)<.01 && Math.abs(owned-100)<.01};
+    const assigned=total!=null && Math.abs(total-100)<.01 && Math.abs(owned-100)<.01;
+    const owners=people.map((name,index)=>({name,pct:propertyOwnershipPct(p,name,people),taxable:taxes[index].taxable})).filter(o=>o.pct>0);
+    const hold=assigned && holdOneYear(p,today,owners,Number(state.projection.propertyAppreciationRate),row.afterTax);
+    return {...row,interest,assigned,hold};
   }).sort((a,b)=>a.afterRepay-b.afterRepay);
   const monthly=n=>fmtCurrency0.format(n/12);
   return '<p class="work-note">Monthly plan, lowest cash flow first. Across rentals, '+monthly(rows.reduce((a,r)=>a+r.afterRepay,0))+
@@ -1156,6 +1160,13 @@ export function propertyComparisonHtml(shock, today=localDateStr()){
       [["After repayments",monthly(r.afterRepay)],["Est. after tax",r.assigned?monthly(r.afterTax):"Check owners"],
        ["Net yield before debt",r.netYield==null?"—":(100*r.netYield).toFixed(2)+"%"],["Extra interest",monthly(r.interest)]]
         .map(([k,v])=>'<span>'+k+'<b>'+v+'</b></span>').join("")+'</div>'+
+      '<details class="work-fold"><summary>Sell now or hold one year</summary>'+
+      (r.hold?'<div class="work-metrics">'+[["Sell now after tax",r.hold.now],["Sale next year",r.hold.later],["Plus rental cash flow",r.afterTax],["Hold total",r.hold.held]]
+        .map(([label,value])=>'<span>'+label+'<b>'+fmtCurrency0.format(value)+'</b></span>').join("")+'</div>'+
+        '<p>Holding leaves '+fmtCurrency0.format(Math.abs(r.hold.delta))+(r.hold.delta<0?" less":r.hold.delta>0?" more":" difference")+'.</p>'+
+        '<p class="work-note">Uses today’s property value, '+Number(state.projection.propertyAppreciationRate)+'% growth, '+r.hold.agentPct+'% agent fees plus '+fmtCurrency0.format(r.hold.otherCosts)+
+        '. Includes estimated sale tax and loan payouts. Holds income, costs and rates steady. No reinvestment return or rate shock. Offset cash stays separate.</p>':
+        '<p class="work-note">Check purchase date, cost, value and ownership before comparing.</p>')+'</details>'+
       '<button type="button" class="link-btn work-link" data-property-jump="'+escapeAttr(r.id)+'" data-section-key="tax">Review tax and ownership</button></article>').join("")+
     '<p class="work-note">Tax uses each owner’s marginal rate plus 2% Medicare levy. Extra interest is before tax, assuming all loans reprice with today’s balances and offsets. Repayments may change differently.</p>';
 }

@@ -11057,6 +11057,11 @@ const JOURNEYS = {
     await root.locator("form [type=submit]").click();
     await page.locator("#bankImportPanel").filter({hasText:/Fern Grocer/i}).waitFor({timeout:6000});
     check(await count()===before,"Draft wrote a transaction before bank confirmation");
+    const panel=page.locator("#bankImportPanel");
+    await panel.locator("[data-bank-account]").selectOption("Everyday Account",{timeout:4000});
+    await panel.locator("#bankImportConfirmBtn").click({timeout:4000});
+    const saved=await page.evaluate(async()=>(await import("/src/state.js")).state.transactions.filter(t=>t.date==="2026-12-28" && Math.abs(t.amount)===43.2));
+    check(await count()===before+1 && saved.length===1,"Confirmation should save only the edited payment");
   },
   async followThrough(page){
     await quiet(page);

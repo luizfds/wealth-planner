@@ -323,16 +323,17 @@ export function notificationDrafts(text){
   const drafts=[];
   let date="",prior="";
   const day=/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2} [a-z]{3,9} \d{4})\b/i;
-  const price=/(?:[+−-]?\s*(?:A?\$|AUD)\s*[+−-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?|[+−-]?\d+\.\d{2}\s*AUD)(?![\d.,])/gi;
+  const price=/(?:[+−-]?\s*(?:A?\$|AUD)\s*[+−-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?|[+−-]?\d+\.\d{2}\s*AUD)(?!\d|[.,]\d)/gi;
   for(let line of String(text).slice(0,12000).split(/\r?\n/)){
     line=line.trim();
     if(!line){ prior=""; continue; }
-    if(/\b(?:declined|unsuccessful|failed|cancelled|verification|passcode|otp|security code|credit limit|pending)\b/i.test(line)){ prior=""; continue; }
+    if(/\b(?:declined|unsuccessful|failed|cancelled|verification|passcode|otp|security code|credit limit|pending|rejected|withdrawal limit|one.time (?:password|code)|USD|NZD|CAD|SGD|HKD|EUR|GBP)\b/i.test(line)){ prior=""; continue; }
     const stamp=line.match(day);
     if(stamp || /\b(today|yesterday)\b/i.test(line)) date=stamp?parseImportDate(stamp[0],"DMY") || "":"";
     line=line.replace(day,"").replace(/\b(?:today|yesterday|\d{1,2}:\d\d(?:\s?[ap]m)?)\b/ig,"").split(/\b(?:available|balance|remaining)\b/i)[0].trim();
     const amounts=line.match(price) || [];
-    if(!amounts.length){ prior=line; continue; }
+    if(/\b(?:US|NZ|CA?|SG?|HK)\$/i.test(line)){ prior=""; continue; }
+    if(!amounts.length){ prior=/\d{4,}/.test(line)?"":line; continue; }
     if(amounts.length!==1){ prior=""; continue; }
     const value=Number(amounts[0].replace(/[^\d.]/g,""));
     if(!(value>0) || !Number.isSafeInteger(Math.round(value*100))) continue;

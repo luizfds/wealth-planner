@@ -702,7 +702,7 @@ function wireNotices(){
         '<label>Amount (AUD)<input class="field-control" type="number" inputmode="decimal" min="0.01" step="0.01" name="amount" required></label>'+
         '<label>Payment date<input class="field-control" type="date" name="date" required></label>'+
         '<label>Direction<select class="field-control" name="direction" required><option value="">Choose</option><option value="debit">Money out</option><option value="credit">Money in</option></select></label>'+
-        '<button type="button" class="link-btn work-link">Remove</button>';
+        '<button type="button" class="btn btn-danger">Remove</button>';
       item.querySelector("input").value=row.description;
       item.querySelector("[name=amount]").value=row.amount.toFixed(2);
       item.querySelector("[name=date]").value=row.date;

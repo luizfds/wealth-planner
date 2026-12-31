@@ -218,6 +218,9 @@ test("payment messages stay drafts, skip balance and failed payments and require
     {date:"2026-12-28",description:"Home Store",amount:1230,direction:"debit"}]);
   assert.equal(notificationDrafts("Yesterday\nCafe $12.00")[0].date,"");
   assert.equal(notificationDrafts("Cafe $12.00")[0].direction,"");
+  assert.deepEqual(notificationDrafts("Spent US$20.00 at Cafe\nReceived $12 USD\nCafe $10.123\nCafe $1,20"),[]);
+  assert.equal(notificationDrafts("Shop $12.50.")[0].amount,12.5);
+  assert.equal(notificationDrafts("123456\n$9.00")[0].description,"");
   assert.equal(notificationDrafts("Received $50 from Sam")[0].direction,"credit");
   assert.deepEqual(notificationDrafts("OTP $35.00\n$50.00 total $23.50"),[]);
 });

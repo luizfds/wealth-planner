@@ -217,7 +217,7 @@ function takeLoanRows(suggested, statementAccount){
       repayment: bankRepaymentOf(suggested.filter(function(r){ return r.direction === "credit" && loanRowKind(r) === "repayment"; })) }
   };
 }
-// A history suggestion stays reviewable. Only a separately established rule can skip review.
+// Exact repeats can skip duplicate review only after the statement itself is approved.
 function suggestFromHistory(rows,account,lines){
   if(!account) return;
   const history=new Map();
@@ -239,7 +239,11 @@ function suggestFromHistory(rows,account,lines){
       t.category===last.category && !t.trip && !t.project && !t.eventItemId && !t.refundOf && !t.splitGroup && !t.forProperty)) continue;
     const line=lines.find(l=>l.id===last.linkedExpenseId && isActiveOn(l,row.date));
     if(!line) continue;
-    row.suggestion={source:"history",linkedExpenseId:line.id,category:state.categories.includes(last.category)?last.category:"",account,
+    const repeat=line.billKind==="spending" && new Set(recent.map(t=>t.date)).size===3 &&
+      recent.every(t=>Number(t.amount)===row.amount && !t.billOccurrence && !t.transfer &&
+        !state.transactions.some(other=>other.refundOf && other.refundOf===t.id)) &&
+      rows.filter(r=>r.date===row.date && r.amount===row.amount && merchantKey(r.description)===merchantKey(row.description)).length===1;
+    row.suggestion={repeat,source:"history",linkedExpenseId:line.id,category:state.categories.includes(last.category)?last.category:"",account,
       budgetRouting:"history:"+line.id};
   }
 }
@@ -1781,6 +1785,9 @@ export function setBankCardPeriod(field, value){
 }
 function followsEstablishedRule(row,g){
   const s=row.suggestion;
+  if(s?.repeat && s.source==="history") return !g.tripId && !g.choice.project && !g.choice.transferAccount &&
+    !g.isRefund && !row.possibleDuplicate && !row.matched && !row.duplicate && g.choice.account===s.account &&
+    s.linkedExpenseId===g.choice.linkedExpenseId && s.category===g.choice.category;
   return !!(s?.source==="rule" && s.ruleId && s.linkedExpenseId && s.linkedExpenseId===g.choice.linkedExpenseId &&
     !g.tripId && !g.choice.project && !g.choice.transferAccount && !g.isRefund && !row.possibleDuplicate && !s.budgetRouting);
 }
@@ -1796,7 +1803,7 @@ function bankImportActionsHtml(canImport){
   const splitPending = bankImport.possibleDuplicates.some(row=>(row.matched?.splitReview || merchantConflict(row)) && bankMatchAction(row)===null);
   const routine=canImport ? bankImport.groups.reduce((count,g)=>count+g.rows.filter(row=>followsEstablishedRule(row,g)).length,0) : 0;
   return '<div class="bank-import-actions">' +
-    (routine ? '<p class="ledger-note">'+routine+' covered by existing rules. These skip the second review and stay editable in Transactions.</p>' : '') +
+    (routine ? '<p class="ledger-note">'+routine+' covered by existing rules or three identical reviewed purchases. These skip the second review and stay editable in Transactions.</p>' : '') +
     (canImport && bankImport.reviewSavedPdfDates
       ? '<p class="ledger-note">This saved PDF review has no year information. Check the dates shown or reopen the original PDF to change them.</p>' +
         '<button type="button" class="btn btn-sm" data-bank-confirm-dates>Confirm these dates</button>' : "") +

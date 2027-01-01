@@ -2148,7 +2148,8 @@ test("the quick tour: every step draws, and the last lists the first-month steps
   assert.match(tourOfferHtml(), /Start tour/);
 });
 
-test("the review queue: one card, keep and change, then the rule question (item 193)", async function(){
+test("the review queue: one card, keep and change, then the rule question (item 193)", async function(t){
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const { txReviewHtml, txReview, reviewBannerHtml } = await import("../src/components/reviewqueue.js");
   var keep = state.transactions;
   try {

@@ -7,7 +7,8 @@ import { state, setState } from "../src/state.js";
 const changed = () => setState(state);
 import { staleAssetNamesList, getLocalNotifications, purchaseBillReminders, isNotificationRead, markNotificationRead } from "../src/lib/notifications.js";
 
-test("Buying reminders use the unpaid balance and offer invoice review when the total is pending", function(){
+test("Buying reminders use the unpaid balance and offer invoice review when the total is pending", function(t){
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const today = "2026-11-03";
   const st = { purchases:[{ id:"buy", what:"1 Example St", costs:[
     {id:"legal", what:"Conveyancing", amount:1200, dueDate:"2026-11-04"},

@@ -975,6 +975,11 @@ function rowYearShare(row, opts){
 // the same bug sumField had on the expense side.
 function rowIncluded(row, opts){
   if(opts && opts.includeRow) return opts.includeRow(row);
+  // An explicit tax year includes pay that has already ended within that year.
+  // Check overlap even for whole-year projections, which skip proration.
+  if(row.incomeType === "Gross" && opts?.fy != null){
+    return rowYearShare(row, { fy: opts.fy }) > 0;
+  }
   return isActiveOn(row, localDateStr());
 }
 

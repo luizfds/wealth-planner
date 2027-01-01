@@ -291,6 +291,9 @@ async function errorBoundsSteps(page){
       const diagnostic=await page.evaluate(id=>{const e=document.getElementById(id),r=e?.getBoundingClientRect(),v=visualViewport,nav=document.querySelector('.mobile-tabbar');return {id,width:innerWidth,height:innerHeight,theme:document.documentElement.dataset.theme,scrollY,focus:document.activeElement?.outerHTML.slice(0,250),target:e?.outerHTML.slice(0,250),rect:r?.toJSON(),header:document.querySelector('.app-topbar').getBoundingClientRect().toJSON(),nav:nav.getBoundingClientRect().toJSON(),navVisible:!!nav.getClientRects().length,viewport:{top:v.offsetTop,left:v.offsetLeft,width:v.width,height:v.height},hit:r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.outerHTML.slice(0,250):null};},target);
       throw new Error(error.message+'; '+JSON.stringify(diagnostic));
     });
+    // Resolve the module once. Keep each redraw synchronous while Chromium changes
+    // the emulated viewport and still fail if the original document goes away.
+    const redraw=await page.evaluateHandle(async()=>(await import('/src/components/properties.js')).renderProperties);
     for(const width of [320,390,768,1280])for(const theme of ['light','dark'])for(const height of [190,240,390,844]){
       await page.setViewportSize({width,height});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       for(let i=0;i<2;i++){
@@ -299,10 +302,11 @@ async function errorBoundsSteps(page){
         if(width<700)await link.tap();else{await link.focus();await page.keyboard.press('Enter');}
         phase='activation';await visible(target);
         // A redraw preserves the same focused draft and must not let the deferred adjustment scroll an old node.
-        await page.evaluate(async()=>{(await import('/src/components/properties.js')).renderProperties();});phase='redraw';await visible(target);
+        await redraw.evaluate(render=>{render();});phase='redraw';await visible(target);
         if(process.env.ERROR_BOUNDS_SHOTS&&i===0&&[190,844].includes(height))await page.screenshot({path:path.join(process.env.ERROR_BOUNDS_SHOTS,width+'-'+theme+'-'+height+'.png')});
       }
     }
+    await redraw.dispose();
     await page.setViewportSize({width:390,height:390});
     const link=card.locator('[data-error-summary] a').first(),target=await link.getAttribute('data-error-target');
     await link.focus();await page.keyboard.press('Enter');await visible(target);
@@ -616,6 +620,8 @@ const JOURNEYS = {
     const prefs=page.locator("#reviewPreferences");
     await prefs.locator("[data-review-pref=priority]").selectOption("quiet");
     await prefs.locator("[data-review-pref=region]").selectOption("NSW");
+    await prefs.locator("[data-local-holiday]").fill("2027-07-05");
+    await prefs.locator("[data-remove-local]").click({timeout:4000});
     await prefs.locator("[data-clear-review]").click();
     check(await page.evaluate(async()=>{
       const {state}=await import("/src/state.js");
@@ -2493,7 +2499,7 @@ const JOURNEYS = {
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       await open();
       if(process.env.IMPORT_SHOTS) await page.locator('.import-chooser').screenshot({path:path.join(process.env.IMPORT_SHOTS,width+'-'+theme+'.png')});
-      check(await page.locator('[data-import-choice]').count()===9,'missing supported import format');
+      check(await page.locator('[data-import-choice]').count()===10,'missing supported import format');
       check(await page.locator('.import-chooser').evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth+1;}),'chooser overflow '+width+'/'+theme);
       check(await page.locator('.import-choice').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().height>=44)),'import choice overflow or small target');
       if(process.env.IMPORT_A11Y){const violations=await page.locator('.import-chooser').evaluate(async el=>(await window.axe.run(el,{preload:false})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.failureSummary)})));check(!violations.length,'import chooser accessibility: '+JSON.stringify(violations));}
@@ -4079,7 +4085,7 @@ const JOURNEYS = {
         await plus(); await sheet.waitFor();
         await sheet.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));   // a phone's sheet slides up
         const groups = await sheet.locator('.qfab-group').allInnerTexts();
-        check(JSON.stringify(groups.map(g => g.toUpperCase())) === JSON.stringify((own ? ['ON THIS PAGE'] : []).concat(['LOG', 'IMPORT', 'ADD SOMETHING NEW'])), pg + '/' + sub + ': sheet groups ' + JSON.stringify(groups));
+        check(JSON.stringify(groups.map(g => g.toUpperCase())) === JSON.stringify((own ? ['ON THIS PAGE'] : []).concat(['LOG', 'IMPORT', 'ADD SOMETHING NEW', 'MANAGE IMPORTS'])), pg + '/' + sub + ': sheet groups ' + JSON.stringify(groups));
         if(own) check((await sheet.locator('[data-quick-page] .qfab-action-label').innerText()).startsWith(own), pg + '/' + sub + ': first row is not ' + own);
         check(await sheet.evaluate(e => { const r = e.getBoundingClientRect(); return e.scrollHeight <= e.clientHeight + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; }), pg + '/' + sub + ' at ' + width + 'px: the sheet scrolls or leaves the screen ' + await sheet.evaluate(e => JSON.stringify({ sh: e.scrollHeight, ch: e.clientHeight, rows: [...e.querySelectorAll('.qfab-action')].map(b => Math.round(b.getBoundingClientRect().height) + ' ' + b.innerText.split('\n')[0]) })));
         await page.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' });
@@ -10999,6 +11005,107 @@ const JOURNEYS = {
     }
   },
 
+  async kitOpportunities(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:780});
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      state.projects.push({id:"setup",name:"A long furniture project name for testing narrow screens",budget:1000,items:[{id:"chair",name:"Chair",stage:"committed",budget:1100}]});
+      commit(["projects"]);
+    });
+    await go(page,"dashboard","data-dashboard-sub","overview");
+    const target=page.locator(".kit-options details").filter({hasText:"A long furniture project"});
+    await target.locator("summary").click({timeout:5000});
+    check((await target.innerText()).includes("$100.00 over budget"),"Commitment impact missing");
+    check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Kit overflowed");
+    await target.locator("[data-hide-opportunity]").click();
+    await target.waitFor({state:"detached",timeout:3000});
+    await page.reload();
+    await quiet(page);
+    check(await target.count()===0,"Dismissal did not survive reload");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      state.projects.find(p=>p.id==="setup").budget=900;
+      commit(["projects"]);
+    });
+    await target.filter({hasText:"$200.00 over budget"}).waitFor({timeout:4000});
+  },
+  async noticeReview(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:800});
+    await go(page,"expenses","data-expenses-sub","spending");
+    const card=page.locator("#bankImportCard");
+    if(!await card.evaluate(e=>e.open)) await card.locator("summary").first().click();
+    await page.locator("#noticeStart").click();
+    const root=page.locator("#noticeCapture");
+    check(!await root.locator("form").isVisible(),"Review should stay hidden before reading a payment");
+    const count=()=>page.evaluate(async()=>(await import("/src/state.js")).state.transactions.length);
+    const before=await count();
+    const data=await page.evaluate(()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=980;canvas.height=240;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="white";ctx.fillRect(0,0,980,240);
+      ctx.fillStyle="black";ctx.font="44px Arial";
+      ctx.fillText("You spent $42.50 at Fern Grocer",40,120);
+      return canvas.toDataURL().split(",")[1];
+    });
+    await page.setInputFiles("#noticeFile",{name:"payment.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
+    await page.waitForFunction(()=>!document.querySelector("#noticeCapture [role=status]").textContent.includes("Reading"),null,{timeout:50000});
+    check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
+    await root.locator("textarea").fill("You spent $42.50 at Fern Grocer\nCafe $8.50");
+    await root.locator("[data-find-notices]").click();
+    await root.locator("fieldset").last().locator("button").click();
+    await root.locator("[name=date]").fill("2026-12-28");
+    await root.locator("[name=amount]").fill("43.20");
+    check(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Draft overflow");
+    await root.locator("form [type=submit]").click();
+    await page.locator("#bankImportPanel").filter({hasText:/Fern Grocer/i}).waitFor({timeout:6000});
+    check(await count()===before,"Draft wrote a transaction before bank confirmation");
+    const panel=page.locator("#bankImportPanel");
+    await panel.locator("[data-bank-account]").selectOption("Everyday Account",{timeout:4000});
+    await panel.locator("#bankImportConfirmBtn").click({timeout:4000});
+    const saved=await page.evaluate(async()=>(await import("/src/state.js")).state.transactions.filter(t=>t.date==="2026-12-28" && Math.abs(t.amount)===43.2));
+    check(await count()===before+1 && saved.length===1,"Confirmation should save only the edited payment");
+  },
+  async followThrough(page){
+    await quiet(page);
+    await page.setViewportSize({width:320,height:780});
+    await go(page,"expenses","data-expenses-sub","trips");
+    const source=page.locator('[data-event-id="demo-home-setup"]');
+    await source.locator('[data-edit-event-item="demo-sofa"]').click({timeout:5000});
+    const form=source.locator("[data-event-item-form]");
+    await form.locator("[name=move]").selectOption("demo-trip-coast",{timeout:4000});
+    await form.getByRole("button",{name:"Save item"}).click();
+    await page.getByRole("button",{name:"Move item",exact:true}).click({timeout:5000});
+    const location=()=>page.evaluate(async()=>{
+      const {state}=await import("/src/state.js");
+      const t=state.transactions.find(r=>r.eventItemId==="demo-sofa");
+      return t?.project || t?.trip;
+    });
+    check(await location()==="demo-trip-coast","Sofa deposit did not move");
+    await page.locator("#headerAddBtn:visible,#quickFab:visible").first().click({timeout:5000});
+    await page.getByText("Undo recent changes",{exact:true}).click({timeout:4000});
+    await page.locator("[data-undo-batch]").first().click({timeout:4000});
+    await page.waitForFunction(async()=> (await import("/src/state.js")).state.transactions.some(t=>t.eventItemId==="demo-sofa" && t.project==="demo-home-setup"),null,{timeout:4000});
+    check(await location()==="demo-home-setup","Undo did not restore deposit");
+    await page.evaluate(async()=>{
+      const {state,commit}=await import("/src/state.js");
+      state.transactions.forEach(t=>{ t.reviewed=true; });
+      const t={id:"cafe",date:"2026-10-10",amount:12,account:"Daily",what:"Harbour cafe",reviewed:true};
+      state.transactions.push(t,{...t,id:"cafe-copy",reviewed:false});
+      commit(["transactions"]);
+    });
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.locator("#moneyReviewInbox").click();
+    const pending=page.locator('[data-review-row="imported-transactions-review"]');
+    if(!await pending.evaluate(el=>el.open)) await pending.locator("summary").click();
+    const review=pending.locator("[data-txr-open]");
+    await review.click({timeout:4000});
+    await page.getByText("Review duplicate",{exact:true}).click({timeout:4500});
+    await page.locator("[data-drop-copy]").click();
+    check(await page.evaluate(async()=>!(await import("/src/state.js")).state.transactions.some(t=>t.id==="cafe-copy")),"Duplicate retained");
+  },
   async linkedHours(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:740});
@@ -11010,8 +11117,22 @@ const JOURNEYS = {
     await lab.locator("[name=cut]").fill("20");
     await lab.locator("button").click();
     await page.getByText("Household tax estimate · Alex",{exact:true}).click({timeout:4500});
+    await page.getByText("Compare retirement odds",{exact:true}).click();
+    await page.locator("[data-retirement-impact]").filter({hasText:/First retirement age reaching 90%/}).waitFor({timeout:9000});
     await page.locator("[data-save-simulation] button").click({timeout:4500});
     const saved=page.locator(".decision-list li").filter({hasText:"Work hours comparison"}).first();
+    for(const [theme,actual] of [["light","1500"],["dark","1600"]]){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      const form=saved.locator("[data-outcome]");
+      if(!await form.isVisible()) await saved.getByText("Record outcome",{exact:true}).click();
+      await form.locator("[name=note]").fill("Reviewed the first full month of shorter working weeks");
+      await form.locator("[name=actual]").fill(actual);
+      await form.locator("button").click();
+      check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Decision log overflowed");
+    }
+    const older=saved.getByText("Earlier outcomes · 1",{exact:true});
+    if(!await older.evaluate(el=>el.parentElement.open)) await older.click({timeout:4000});
+    check((await saved.innerText()).includes("$1,500"),"Prior result lost "+await saved.innerText());
     await saved.getByText("Review decision",{exact:true}).click({timeout:4500});
     await page.getByText("Update comparison",{exact:true}).waitFor({timeout:5000});
     check(await lab.locator("[name=payId]").inputValue()==="demo-pay-alex","Pay source changed on reopen");
@@ -12691,6 +12812,17 @@ const JOURNEYS = {
     await decisions.getByRole('heading',{name:'Money decisions'}).waitFor();
     check(await decisions.getByLabel('Amount ($)',{exact:true}).inputValue()==='5000','Kit did not prefill the amount');
     await decisions.getByLabel('Cash account',{exact:true}).selectOption({label:'High Interest Savings'});
+    const account=await decisions.locator("[name=sourceId]").inputValue();
+    await decisions.locator("[data-check-offset]").click();
+    const offset=page.locator("[data-offset-form]");
+    await offset.waitFor({timeout:5000});
+    check(await offset.locator("[name=amount]").inputValue()==="5000","Offset lost the decision amount");
+    await offset.locator("[name=amount]").fill("4731");
+    await page.locator("[data-from-offset]").click({timeout:5000});
+    await decisions.locator("[name=sourceId]").waitFor({timeout:5000});
+    check(await decisions.locator("[name=sourceId]").inputValue()===account &&
+      await decisions.locator("[name=amount]").inputValue()==="4731","Account or amount lost on return");
+    await decisions.locator("[name=amount]").fill("5000");
     await decisions.locator(".decision-start summary").click();
     await decisions.locator("[data-start-priority=goal]").click();
     check(await decisions.locator("[name=priority]").inputValue()==="goal" && await decisions.locator("[name=years]").inputValue()==="3","Decision guide failed");
@@ -14984,7 +15116,7 @@ if(!process.env.SPEED_ONLY) for(const name of pick){
   const t0 = Date.now();
   const today = ["todayWarningFlows","householdPosition"].includes(name) ? "2026-12-14T10:00:00" : name === "kitSpendingHabits" ? "2026-12-17T10:00:00" : undefined;
   const seed = name === "firstStatementForecast" ? JSON.stringify({ ...(await import("../src/state.js")).defaultState(), firstRunDone:true }) : undefined;
-  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : name === "eventBudgetUx" ? "?mock=1&eventbudget=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
+  const { ctx, page, errors } = await fresh({query:name === "webllmspike" ? "?mock=1&webllm=1" : name === "kitSpendingHabits" ? "?mock=1&habits=1" : name === "kitDepositAndBalance" ? "?mock=1&purchasecheck=1" : name === "kitMoneyDecisions" ? "?mock=1&decisions=1" : ["eventBudgetUx","followThrough"].includes(name) ? "?mock=1&eventbudget=1" : undefined, stored:seed, today:name === "webllmspike" ? "2026-12-05T10:00:00" : name === "pipansweraccuracy" ? "2026-12-06T10:00:00" : today, landing:["landing","firstimporttiming"].includes(name), blockWorker:name === "bankconfirmfailure", propertyReview:name === "propertystatementreview", bankRead:["bankreadrecovery","bankconfirmfailure"].includes(name), taxFailure:name === "taximporterrors", touch:["keyboardviewport", "mobileformfocus", "webllmspike", "noswipetabs", "rowlabelfocus", "signedamounts", "errorsummarybounds", "billconfirmation", "exactsearch", "errorsummaries", "periodranges", "periodheader", "basicinvestmenthelp", "investmentssummaryhelp", "incomehelp", "propertyremaininghelp", "propertyactionhelp", "propertyfigurehelp", "propertysummaryhelp", "monthhelp", "taxhelp", "projectionhelp", "spendinghelp", "mobileinvestments", "propertycostfields", "propertyoverviewfields", "propertyincomefields", "propertytoolsfields", "propertyrecordfields", "sharesquickperiod", "peoplefields", "taxreturnfields", "taxplanningfields", "budgetclarity", "scenariocalcfields", "scenariofields", "setupfields"].includes(name)});
   try { await JOURNEYS[name](page); }
   catch(e){ failures.push(name + ": " + e.message); }
   errors.forEach(e => failures.push(name + ": " + e));

@@ -5,6 +5,7 @@ import { defaultState, setState, state } from "../src/state.js";
 import { taxPackReport } from "../src/calc/taxpack.js";
 
 test("the rental tax pack keeps the return and logged amounts separate, with both signs and sources", t => {
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const previous = state;
   t.after(() => setState(previous));
   setState({ ...defaultState(),

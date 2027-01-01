@@ -1,10 +1,11 @@
-import { eventBudgetItems } from "../calc/projects.js";
+import { eventBudgetTransactions } from "../calc/eventsplits.js";
+import { projectSpent, eventBudgetItems } from "../calc/projects.js";
 import { loanBalance } from "../calc/property.js";
 import { isActiveOn, periodsOf } from "../calc/ledger.js";
 import { fmtDate } from "../lib/format.js";
 import { offsetOpportunity } from "./offsetplanner.js";
 import { debtSchedule, propertyReturns } from "../calc/assetreports.js";
-import { holdingReturns } from "../calc/investreports.js";
+import { moneyWeighted } from "../calc/investreturn.js";
 import { toAudAmount, totalNetWorthValue, unconvertedHoldings } from "../calc/engine.js";
 import { emergencyFund } from "../calc/emergency.js";
 import { unattributedShareHoldings } from "../calc/tax.js";
@@ -31,7 +32,10 @@ import { fmtCurrency0, fmtCurrency2, localDateStr } from "../lib/format.js";
 import { escapeAttr } from "../lib/html.js";
 import { upcomingBills as calendarUpcoming, billOccurrenceKey } from "../calc/bills.js";
 import { loadHomeLayout, applyHomeLayout } from "../lib/homelayout.js";
-import { weekRecap, showWeekRecap, KEEP_WEEKS } from "../calc/weekrecap.js";
+import { recordedMovement } from "../calc/nwhistory.js";
+import { netWorthMovers } from "../calc/nwauto.js";
+import { portfolioPerformance, portfolioWeights } from "../calc/investments.js";
+import { addDays, weekRecap, showWeekRecap, KEEP_WEEKS } from "../calc/weekrecap.js";
 import { spendingTransactions } from "../calc/propertymoney.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { adviceFor } from "../calc/advice.js";
@@ -240,13 +244,13 @@ export function householdHealth(today=localDateStr()){
   const rentals=propertyReturns(state.properties,{today}).filter(p=>p.ip);
   if(rentals.length) add("Rental cash flow",money(rentals.reduce((n,p)=>n+p.afterRepay,0))+"/yr","After loan repayments, before tax","properties","propertyOverview");
   if(state.assets.some(a=>a.category==="Shares")){
-    const holdings=holdingReturns(state.assets,{today,toAud:toAudAmount,benchmark:state.benchmark});
-    const top=holdings.rows[0];
-    const complete=!fx && holdings.rows.every(r=>!r.value || r.since);
-    const annual=complete?holdings.total.annual:null;
+    const holdings=moneyWeighted(state.assets,today,toAudAmount);
+    const top=portfolioWeights(portfolioPerformance(state.assets))[0];
+    const complete=!fx && !holdings.uncounted;
+    const annual=complete?holdings.irr:null;
     add("Share return",annual==null?"Check history":(annual*100).toFixed(1)+"% p.a.",
       annual==null?"Check dates, cost history and exchange rates":"Money-weighted, including recorded distributions","assets/Shares");
-    if(top && !fx && holdings.total.value>0) add("Largest holding",Math.round(100*top.value/holdings.total.value)+"%",top.name+" · share of portfolio by value","assets/Shares");
+    if(top && !fx && top.value>0) add("Largest holding",Math.round(100*top.share)+"%",top.name+" · share of portfolio by value","assets/Shares");
   }
   const plan=!fx && retirementPlan({},fireSettings(today));
   const odds=plan.run && retirementOdds(plan.age,plan.inputs,{projection:state.projection});
@@ -398,25 +402,12 @@ function homeSummaryParts(today, opts){
   const inputs=state.income.length || state.shared.length ? liquidityInputs(monthlyCashFlowForecast(12).months) : null;
   const forecast=inputs?.startCash==null ? null : liquidityForecast(inputs);
   const room=forecast?allocationRoom(forecast,cashReservations()).room:null;
-  const priority=state.reviewPreferences?.priority;
-  const change=monthlyPriceChanges(habitItems,state.transactions,today).find(c=>Number(c.line.amount)<c.latest && !state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]);
-  const offset=priority==="quiet" || liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
-  const prompt=offset && (!change || priority==="offset" || (priority!=="bills" && offset.plan.net>change.annual))?
-    '<details class="home-card work-fold"><summary>Kit · compare offset savings of '+money(offset.plan.net)+'</summary>'+
-    '<p class="home-note">Estimate · '+escapeAttr(offset.detail)+'</p>'+
-    '<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button></details>':
-    change?'<details class="home-card work-fold"><summary>Kit · '+escapeAttr(change.line.what)+' increased</summary>'+
-    '<p class="home-note">Recorded · '+fmtCurrency2.format(change.previous)+' → '+fmtCurrency2.format(change.latest)+
-    '. If repeated each month, that adds '+fmtCurrency2.format(change.annual)+' a year.</p>'+
-    '<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(change.line.id)+'">Check the bill and budget</button></details>':"";
-  const opportunity=priority==="quiet"?"":prompt || (room>0 && !unconvertedHoldings().length?'<details class="home-card work-fold"><summary>Opportunities · compare spare cash</summary>'+
-    '<p class="home-note">Up to '+liquidityMoney(room)+' above protected cash in the 12-month model. Check access and account timing before moving money.</p>'+
-    '<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button></details>':"");
+  const opportunity=opportunityList(today,habitItems,room);
   return {
     daily: outlookHtml(today,inputs,forecast) + shortfall + '<div class="home-grid">' + needsCard + comingCard + '</div>' + habitPromptHtml(today, habitItems)+opportunity,
     snapshot: (opts.position === false ? '' : householdPositionHtml(r, today, inputs, forecast)) + period + monthCard + savedHabitsHtml(today, habitItems) +
       (opts.yearReview === false ? '' : yearReviewCardHtml(opts.notifications)) +
-      (opts.week === false ? '' : weekCardHtml(today))
+      (opts.week === false ? '' : weekCardHtml(today,null,room))
   };
 }
 
@@ -467,7 +458,21 @@ export function weekRecapFor(today, back){
 function dayMonth(iso){ return Number(iso.slice(8, 10)) + " " + MONTHS[Number(iso.slice(5, 7)) - 1]; }
 // "19–25 Oct", or "28 Sep – 4 Oct" across a month's end.
 function weekRange(a, b){ return a.slice(0, 7) === b.slice(0, 7) ? Number(a.slice(8, 10)) + "–" + dayMonth(b) : dayMonth(a) + " – " + dayMonth(b); }
-export function weekCardHtml(today, recap){
+export function weeklyPosition(w,today,room){
+  const fx=unconvertedHoldings().length;
+  const move=!fx && recordedMovement(addDays(w.start,-1),w.end,today);
+  const main=move?.opening && netWorthMovers(move.opening.parts,move.closing.parts)[0];
+  const signed=value=>(value>0?"+":"")+money(value);
+  const description=move?.opening?"Net worth "+signed(move.change):"Check net worth history";
+  const evidence=main?"Largest recorded movement · "+main.label+" "+signed(main.change):
+    fx?"Missing exchange rates":move?.opening?"No major recorded movements":"A full week of balance history is needed.";
+  return '<div class="work-fold weekly-position"><button class="link-btn work-link" type="button" data-go="networth">'+
+    escapeAttr(description)+'</button><small>'+escapeAttr(evidence)+'</small>'+
+    (!w.back && !fx && Number.isFinite(room)?'<button class="link-btn work-link" type="button" data-go="plan/scenarios" data-go-record="cashFlowForecastPanel">'+
+      'Today · '+money(room)+' after commitments and reserves</button><small>Based on the 12-month forecast</small>':'')+'</div>';
+}
+
+export function weekCardHtml(today, recap, room){
   today = today || localDateStr();
   if(!recap && !showWeekRecap(state, today)) return "";
   var w = recap || weekRecapFor(today, weekView.back);
@@ -483,14 +488,74 @@ export function weekCardHtml(today, recap){
   var foot = (w.notice ? '<p class="wk-notice"><span class="wk-k">Worth a look</span> ' + escapeAttr(w.notice.title) +
       (w.notice.go ? ' <button type="button" class="link-btn" data-adv-go="' + escapeAttr(w.notice.go.page) + '"' + (w.notice.go.sub ? ' data-adv-sub="' + escapeAttr(w.notice.go.sub) + '"' : '') + '>See →</button>' : '') + '</p>' : '');
   return '<section class="home-week" data-home-card="week">' +
-    '<details class="wk-details"><summary><span><strong>Weekly recap</strong><small class="wk-range">' + range +
+    '<details class="wk-details"><summary><span><strong>Weekly recap · Kit</strong><small class="wk-range">' + range +
     '</small></span><b class="wk-total">' + money(w.spent) + ' spent</b></summary>' +
     '<div class="wk-head"><span class="wk-k">Choose a week</span>' +
       '<span class="wk-nav"><button type="button" class="icon-btn" data-wk-step="1" aria-label="The week before"' + (w.back >= KEEP_WEEKS - 1 ? ' disabled' : '') + '>‹</button>' +
       '<button type="button" class="icon-btn" data-wk-step="-1" aria-label="The week after"' + (w.back ? '' : ' disabled') + '>›</button>' +
       '<button type="button" class="icon-btn" data-wk-dismiss aria-label="Dismiss weekly recap">✕</button></span></div>' +
+    weeklyPosition(w,today,room)+
     '<div class="wk-body"><div class="wk-part wk-spent"><span>' + w.count + ' transaction' + (w.count === 1 ? '' : 's') + '</span>' + vs +
       '<button type="button" class="link-btn home-link" data-sv data-sv-direction="out" data-sv-from="' + w.start + '" data-sv-to="' + w.end + '">See this week in Transactions</button></div>' +
       biggest + '</div>' +
     (foot ? '<div class="wk-foot">' + foot + '</div>' : '') + '</details></section>';
+}
+
+function opportunityList(today,lines,room){
+  const prefs=state.reviewPreferences || {};
+  if(prefs.priority==="quiet") return "";
+  const options=[];
+  for(const c of monthlyPriceChanges(lines,state.transactions,today)){
+    if(c.annual<60) continue;
+    if(Number(c.line.amount)>=c.latest || state.offsetPlanning?.decisions?.["bill:"+c.line.id+":"+c.date]) continue;
+    options.push({type:"bills",score:c.annual,confidence:2,key:["bill",c.line.id,c.previous,c.latest],
+      title:c.line.what+" increased",detail:"Recorded · "+fmtCurrency2.format(c.previous)+" → "+fmtCurrency2.format(c.latest)+
+        ". If repeated each month, that adds "+fmtCurrency2.format(c.annual)+" a year. Two earlier payments agreed. Check whether the increase is permanent.",
+      action:'<button type="button" class="link-btn work-link" data-detail="line" data-detail-id="'+escapeAttr(c.line.id)+'">Check the bill and budget</button>'});
+  }
+  const offset=liqUi.stress || unconvertedHoldings().length ? null : offsetOpportunity(today,room);
+  if(offset) options.push({type:"offset",score:offset.plan.net,confidence:1,key:["offset",offset.id,Math.round(offset.plan.net/10)],
+    title:"Compare offset savings of "+money(offset.plan.net),detail:"Estimate · "+offset.detail+" Depends on future balances and rates.",
+    action:'<button type="button" class="link-btn work-link" data-go="assets/Offsets" data-go-record="offsetPlannerTitle" data-offset-review="'+escapeAttr(offset.id)+'">Check rates and timing</button>'});
+  for(const p of state.projects){
+    if(p.archived || !(p.budget>0) || !p.items?.some(i=>i.stage==="committed")) continue;
+    const rows=eventBudgetTransactions(state,p);
+    const spent=projectSpent(p,rows);
+    const held=eventBudgetItems(p,rows,spent).open.reduce((s,r)=>s+(r.item.stage==="committed"?r.remaining:0),0)/100;
+    const free=Math.round((p.budget-spent-held)*100)/100;
+    if(!held || free>p.budget*.2) continue;
+    options.push({type:"event",score:0,confidence:3,gap:Math.max(0,-free),key:["event",p.id,Math.round(free/10),Math.round(held/10)],
+      title:p.name+" · "+fmtCurrency2.format(Math.abs(free))+(free<0?" over budget":" uncommitted"),
+      detail:"Calculated · "+fmtCurrency2.format(p.budget)+" budget less "+fmtCurrency2.format(spent)+" spent and "+fmtCurrency2.format(held)+" still committed. Based on recorded items.",
+      action:'<button type="button" class="link-btn work-link" data-go="expenses/trips" data-go-record="event-budget-'+escapeAttr(p.id)+'">Review purchases</button>'});
+  }
+  const missing=unattributedShareHoldings(today);
+  if(missing.length) options.push({type:"tax",score:0,confidence:3,key:["owners",...missing.map(a=>a.id || a.symbol).sort()],
+    title:"Check investment ownership",detail:missing.length+" holdings require ownership details. Distributions and franking credits may be missing from individual tax estimates.",
+    action:'<button type="button" class="link-btn work-link" data-go="tax/year" data-go-record="taxActions">Review tax ownership</button>'});
+  if(!unconvertedHoldings().length){
+    const weights=portfolioWeights(portfolioPerformance(state.assets));
+    const first=weights[0];
+    if(first && first.share>=.5 && weights.length>1) options.push({type:"mix",score:0,confidence:3,
+      key:["mix",first.name,Math.floor(first.share*20)],title:first.name+" is "+Math.round(first.share*100)+"% of your shares",
+      detail:"By recorded market value. A diversified fund can hold many securities. Check its underlying exposure before changing your allocation.",
+      action:'<button type="button" class="link-btn work-link" data-go="assets/Shares">Review portfolio mix</button>'});
+  }
+  if(!options.length && room>0 && !unconvertedHoldings().length){
+    options.push({type:"cash",score:0,confidence:1,key:["cash",Math.round(room/100)],
+      title:"Compare spare cash",detail:"Up to "+liquidityMoney(room)+" above protected cash in the 12-month model. Check access and account timing before moving money.",
+      action:'<button class="link-btn work-link" data-compare-spare="'+Math.floor(room*100)/100+'">Compare options</button>'});
+  }
+  const ranked=rankOpportunities(options,prefs);
+  if(!ranked.length) return "";
+  return '<section class="home-card kit-options"><h2 class="section-title">Financial opportunities</h2>'+ranked.map(o=>
+    '<details class="work-fold"><summary>'+escapeAttr(o.title)+'</summary><p class="home-note">'+escapeAttr(o.detail)+'</p>'+
+    '<small>Confidence · '+["","Model dependent","Recent pattern","Recorded figures"][o.confidence]+'</small><div>'+o.action+
+    '<button type="button" class="link-btn work-link" data-hide-opportunity="'+escapeAttr(JSON.stringify(o.key))+'">Dismiss</button></div></details>').join("")+'</section>';
+}
+
+export function rankOpportunities(options,prefs){
+  const preferred=o=>Number(!!prefs.priority && o.type===prefs.priority);
+  return options.filter(o=>!prefs.hidden?.includes(JSON.stringify(o.key))).sort((a,b)=>
+    (b.gap||0)-(a.gap||0) || preferred(b)-preferred(a) || b.score-a.score || b.confidence-a.confidence).slice(0,3);
 }

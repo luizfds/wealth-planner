@@ -1,3 +1,4 @@
+import { showPage, showAssetsSubpage } from "./nav.js";
 import { mortgageRateSuggestion, renderMortgageRateReview, wireMortgageRateReview } from "./mortgagerates.js";
 import { activePaydayAllocation } from "../calc/payday.js";
 import { pendingShortfallAmount } from "../calc/cashshortfall.js";
@@ -278,7 +279,7 @@ export function renderOffsetPlanner(){
   const minimum = minimumCash(data);
   const fullBudgetMinimum = data.fullBudgetLiquidity ? minimumCash(data, true) : null;
   root.innerHTML = '<section class="planning-panel" aria-labelledby="offsetPlannerTitle">' +
-    (amount>0?'<button type="button" class="link-btn work-link" data-compare-spare="'+amount+'">Compare this amount with other options</button>':"")+
+    (amount>0?'<button type="button" class="link-btn work-link" data-from-offset data-compare-spare="'+amount+'">Compare in Plan · 12 months from today</button>':"")+
     '<h2 class="section-title" id="offsetPlannerTitle" tabindex="-1">Where should spare cash go?</h2>' +
     '<p class="planning-note">Compare your offsets against keeping the cash where it is.</p>' +
     '<form class="planning-fields" data-offset-form>' +
@@ -549,4 +550,12 @@ export function wirePlanningSuggestions(){
   }
   document.getElementById("planningInsights")?.addEventListener("click", handle);
   document.getElementById("homeDaily")?.addEventListener("click",handle);
+}
+
+export async function openOffsetEditor(source,amount){
+  Object.assign(ui,{source,amount:String(amount),start:localDateStr(),days:365,review:""});
+  if(await showPage("assets")===false) return;
+  showAssetsSubpage("Offsets");
+  renderOffsetPlanner();
+  document.getElementById("offsetPlannerTitle")?.focus();
 }

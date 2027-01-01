@@ -594,7 +594,7 @@ export function postingHoliday(date,region){
   return region==="WA" && first && [3,6].includes(month);
 }
 
-export function postingEvidence(days,transactions,asOf,region){
+export function postingEvidence(days,transactions,asOf,region,localDates=[]){
   const groups=new Map();
   for(const b of Object.values(days).flat()){
     if(b.computed || b.dismissed || b.agent || !b.paid || b.paymentId || b.date>asOf) continue;
@@ -617,7 +617,21 @@ export function postingEvidence(days,transactions,asOf,region){
     const tx=rows[0];
     const delta=Math.round((tx.amount-bill.amount)*100)/100;
     const shifted=tx.date!==bill.date && ([0,6].includes(parseCalendarDate(bill.date).getDay()) ||
-      postingHoliday(bill.date,region));
+      postingHoliday(bill.date,region) || localDates.includes(bill.date));
     return delta || shifted?[{name:bill.what,due:bill.date,date:tx.date,amount:Number(tx.amount),delta,shifted,id:tx.id}]:[];
   });
+}
+
+// Remove the import from the inferred calendar before asking which instalment it covers.
+export function instalmentChoices(line,rows,tx,opts={}){
+  if(!line || !tx.date || tx.linkedExpenseId!==line.id || tx.billOccurrence || tx.project || tx.trip ||
+    tx.splitGroup || tx.forProperty || tx.refundOf || !(tx.amount>0) || line.computed) return [];
+  const others=rows.filter(r=>r!==tx && r.linkedExpenseId===line.id);
+  return [-1,0,1].flatMap(n=>{
+    const month=addMonths(tx.date.slice(0,7),n);
+    const calendar=billsForMonth([line],others,month,tx.date,opts);
+    return Object.values(calendar.days).flat().filter(b=>b.id===line.id && !b.agent && !b.dismissed &&
+      !b.paid && b.remaining>=Number(tx.amount) && (b.amount>Number(tx.amount) || b.paidAmount>0) &&
+      Math.abs(daysBetween(b.date,tx.date))<=31);
+  }).sort((a,b)=>Math.abs(daysBetween(a.date,tx.date))-Math.abs(daysBetween(b.date,tx.date)));
 }

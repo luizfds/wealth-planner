@@ -24,7 +24,7 @@ import { detailTarget, renderDetailPage } from "./detail.js";
 import { renderNetWorthPage } from "./networth.js";
 import { renderShowMore } from "./showmore.js";
 import { hideShownAgain } from "../lib/mode.js";
-import { state } from "../state.js";
+import { state, undoChoices } from "../state.js";
 import { parentOf, ancestorsOf, sectionOf } from "../lib/parents.js";
 import { recordView } from "../lib/pageuse.js";
 import { renderPageUse } from "./pageuse.js";
@@ -483,6 +483,12 @@ export function quickActionsSheetHtml(){
       }).join("");
     if(rows) html += g[0] === "add" ? '<details><summary class="qfab-group">Add something new</summary><div class="qfab-chips">' + rows + '</div></details>' : '<h5 class="qfab-group">' + g[1] + '</h5>' + rows;
   });
+  const history=undoChoices();
+  if(history.length) html+='<details><summary class="qfab-group">Undo recent changes</summary>'+
+    history.map((entry,i)=>entry.available?sheetRow('data-undo-batch="'+i+'"',"Undo · "+entry.message,"This session only"):
+      '<p class="work-note">'+escapeAttr(entry.message)+' · newer edits</p>').join("")+'</details>';
+  html+='<details><summary class="qfab-group">Manage imports</summary>'+
+    sheetRow("data-merchant-rules","Merchant rules","Review or change automatic filing")+'</details>';
   return '<div class="review-backdrop" data-qfab-backdrop>' +
     '<div class="review-panel qfab-panel" role="dialog" aria-modal="true" aria-label="Add, log or import">' +
       '<div class="review-head"><h4>Add, log or import</h4><button type="button" class="icon-btn" data-qfab-close aria-label="Close">✕</button></div>' +

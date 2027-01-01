@@ -1,7 +1,8 @@
 import { state } from "../state.js";
 import { overlaps, canAllocate, suggestedItem } from "../calc/eventreview.js";
 import { eventBudget } from "../calc/projects.js";
-import { toReview, ruleOfferFor, merchantEvidence } from "../calc/reviewqueue.js";
+import { instalmentChoices } from "../calc/bills.js";
+import { removableDuplicate, toReview, ruleOfferFor, merchantEvidence } from "../calc/reviewqueue.js";
 import { transactionDisplayName } from "../calc/ledger.js";
 import { monthLabel } from "../calc/monthreview.js";
 import { fmtCurrency2, fmtDate } from "../lib/format.js";
@@ -68,6 +69,15 @@ export function txReviewHtml(){
       (unusual?'More than twice the previous average. ':'')+(duplicate?'Same merchant, date, account and amount. Check for a duplicate. ':'')+
       (matches.length?'Possible overlap · '+matches.map(r=>escapeAttr(event.items.find(i=>i.id===r.eventItemId)?.name || "Payment")+' '+reviewAmount(r)).join(" + ")+
       (evidence<=Math.round(t.amount*100)?' · '+fmtCurrency2.format((Math.round(t.amount*100)-evidence)/100)+' left':' · check amounts'):'')+'</p>';
+    const kept=removableDuplicate(state.transactions,t);
+    if(kept) card+='<details class="work-fold"><summary>Review duplicate</summary><p class="work-note">Keep the other '+reviewAmount(kept)+
+      ' filed under '+escapeAttr(whereItGoes(kept,linesById).text)+'. Only remove this import if there was one payment.</p>'+
+      '<button type="button" class="btn btn-danger" data-drop-copy="'+escapeAttr(kept.id)+'">Remove this import</button></details>';
+    const dues=instalmentChoices(linesById.get(t.linkedExpenseId),state.transactions,t,state);
+    if(dues.length) card+='<details class="work-fold"><summary>Match a partial bill payment</summary>'+
+      '<p class="work-note">Choose the due date. The payment stays on its original bank date.</p>'+
+      dues.map(b=>'<button type="button" class="btn work-link" data-instalment="'+escapeAttr(b.date)+'">Due '+fmtDate(b.date,{year:true})+
+        ' · '+fmtCurrency2.format(b.remaining-t.amount)+' left after</button>').join("")+'</details>';
     if(event?.items?.length && !event.archived && canAllocate(state,t)) card+='<button type="button" class="btn btn-sm" data-txr-event>Review payment'+
       (hint?' · '+escapeAttr(hint.item.name):'')+'</button>';
     if(history.length) card+='<details class="work-fold"><summary>Merchant history · '+history.length+'</summary>'+
@@ -85,7 +95,7 @@ export function txReviewHtml(){
     var shop = name;
     var to = txReview.choice.linkedExpenseId ? (linesById.get(txReview.choice.linkedExpenseId)?.what || "that line") : txReview.choice.category;
     body = '<p class="txr-ask">Always file <b>' + escapeAttr(shop) + '</b> under <b>' + escapeAttr(to || "that") + '</b>?</p>' +
-      '<p class="ledger-note" style="margin:0">Next statement it files itself, and anything else from it still waiting here goes the same way.</p>' +
+      '<p class="ledger-note" style="margin:0">Next statement it files itself, and applies the rule to eligible purchases waiting here. Linked and split purchases stay for review.</p>' +
       (eligible.length?'<details class="work-fold"><summary>Also correct earlier imports · '+eligible.length+'</summary>'+
         eligible.map(r=>'<label class="work-row"><input type="checkbox" data-correct-old="'+escapeAttr(r.id)+'">'+fmtDate(r.date,{year:true})+' · '+reviewAmount(r)+' · '+escapeAttr(where.text)+'</label>').join("")+'</details>':'')+
       '<div class="txr-actions"><button type="button" class="btn" data-txr-rule="once">' + (eligible.length?"Apply to selected":"Just this once") + '</button><button type="button" class="btn btn-primary" data-txr-rule="always">Always</button></div>';

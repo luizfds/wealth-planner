@@ -156,6 +156,7 @@ export function monthReviewHtml(ym, today){
   var range = monthBounds(ym);
   var waiting = reviewCount(range);
   var statuses = STEPS_NOW.map(function(st){ return stepStatus(st.key, r, balances, bank, plan, waiting); });
+  const firstException=STEPS_NOW.findIndex((step,i)=>step.key!=="summary" && statuses[i]==="todo");
   var progress = '<ol class="mr-steps" aria-label="Review steps">' + STEPS_NOW.map(function(st, i){
     var cls = (i === stepShown ? " is-current" : "") + " is-" + statuses[i];
     return '<li><button type="button" class="mr-step-dot' + cls + '" data-mr-to="' + i + '" aria-current="' + (i === stepShown ? "step" : "false") + '" aria-label="Step ' + (i + 1) + ' ' + escapeAttr(st.label) + ': ' + escapeAttr(st.title) + (statuses[i] === "ok" ? " (done)" : statuses[i] === "skip" ? " (nothing to do)" : " (to review)") + '">' +
@@ -250,7 +251,8 @@ export function monthReviewHtml(ym, today){
     const late=r.changes.length?'<div class="mr-bank"><h4>Changed since '+fmtDate(r.done,{year:true})+'</h4>'+
       r.changes.map(c=>'<p class="work-note">'+c.label+' · '+fmtCurrency2.format(c.before)+' → '+fmtCurrency2.format(c.value)+'</p>').join("")+
       '<button type="button" class="btn btn-sm" data-review-update="'+escapeAttr(ym)+'">Accept updated totals</button></div>':"";
-    body = late + pendingNote + '<p class="mr-lede">' + (saved<0 ? kept+"." : saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
+    const shortcut=firstException<0?"":'<button type="button" class="link-btn work-link" data-mr-to="'+firstException+'">Review exceptions · '+outstanding.length+(outstanding.length===1?' section':' sections')+'</button>';
+    body = late + pendingNote + shortcut + '<p class="mr-lede">' + (saved<0 ? kept+"." : saved >= planSaved ? kept + ", " + (saved - planSaved >= 1 ? money(saved - planSaved) + " more than planned." : "right on plan.") : kept + " — " + money(planSaved - saved) + " less than the " + money(planSaved) + " planned.") + '</p>' +
       '<div class="mr-summary"><div><span>Money in</span><b>' + money(r.incomeReceived) + '</b><small>regular plan ' + money(r.incomePlanned) + '</small></div>' +
       '<div><span>Monthly spending</span><b>' + money(r.spent) + '</b><small>planned ' + money(r.plannedSpend) + '</small></div>' +
       '<div><span>' + (r.reserveRows.length ? 'Kept before set-asides' : 'Kept') + '</span><b class="' + (saved >= planSaved ? "ok" : "warn") + '">' + money(saved) + '</b><small>planned ' + money(planSaved) + '</small></div></div>' +

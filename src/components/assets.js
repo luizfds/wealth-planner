@@ -17,8 +17,8 @@ import { showToast } from "../lib/toast.js";
 import { appendHistorySnapshot, daysUntil, householdYearWindow, householdYearBasis } from "../calc/ledger.js";
 import { TIME_RANGES, rangeLabel, rangeByKey, rangeStartDate, bestFitRange, timeRangeControlHtml } from "../lib/timerange.js";
 import { observationDates, categorySeries, trimUntracked, allocationSeries, coverageStart } from "../calc/history.js";
-import { holdingDividend, saleCapitalGain, fifoParcels, lotsUnitsAvailable, lotsAverageCost, amitCostBaseAdjustmentPerUnit, getTaxPeople, currentTaxFy } from "../calc/tax.js";
-import { portfolioPerformance, distributionHistory, superContributions } from "../calc/investments.js";
+import { computePersonTax, holdingDividend, saleCapitalGain, fifoParcels, lotsUnitsAvailable, lotsAverageCost, amitCostBaseAdjustmentPerUnit, getTaxPeople, currentTaxFy } from "../calc/tax.js";
+import { distributionEstimate, portfolioPerformance, distributionHistory, superContributions } from "../calc/investments.js";
 import { portfolioWeights, commonExposures } from "../calc/investments.js";
 import { moneyWeighted, classOf, MIX_CLASSES } from "../calc/investreturn.js";
 import { bench, loadBenchmarks, benchmarkCardHtml, benchmarkChartSeries, targetMixCardHtml, distributionsAheadCardHtml } from "./investreturn.js";
@@ -1093,9 +1093,17 @@ function drawSharesSubpage(){
         ' · holdings (%)<textarea class="field-control" maxlength="30000" rows="2" placeholder="ASX:BHP 8, ASX:CBA 10">'+escapeAttr(asset.composition || "")+'</textarea></label>'+
         '<button type="submit" class="btn btn-sm">Save holdings</button></form>';
     }).join("")+'</details>';
+  const income=distributionEstimate(allData.items,localDateStr(),getTaxPeople(),name=>computePersonTax(name).marginalRate+.02);
+  const returns='<p class="work-note">Return excludes contributions. Value changes from buying more units do not count as gains.</p>'+
+    '<div class="work-metrics">'+[["Unrealised gain",incomplete?null:performance.gain],["Realised gain",performance.realised],
+      ["Gross distributions",performance.incomeAll],["After-tax distributions",income?.net??null]].map(([label,value])=>
+      '<span>'+label+'<b>'+(value==null?"—":fmtCurrency2.format(value))+'</b></span>').join("")+'</div>'+
+    (income?.incomplete?'<p class="work-note">Check ownership, foreign distributions and fund tax statements in Tax before estimating net income.</p>':
+      income?'<p class="work-note">Recorded dividends through today · '+fmtCurrency2.format(income.cash)+' cash plus '+fmtCurrency2.format(income.credits)+
+        ' credits. Estimate uses current owner rates plus 2% Medicare levy for all payments. Excludes capital gains tax and other offsets.</p>':"");
   const portfolio=weights.length?'<details class="work-fold"><summary>Portfolio mix · '+escapeAttr(weights[0].name)+' '+fmtPercent1.format(weights[0].share)+'</summary>'+
     '<p class="work-note">'+(incomplete?"Some cost bases are missing. Gains and total returns are incomplete.":"Total return · "+fmtCurrency0.format(performance.totalReturn)+" including distributions and recorded sales.")+'</p>'+
-    weights.map(row=>'<div class="work-row"><span>'+escapeAttr(row.name)+'</span><b>'+fmtPercent1.format(row.share)+'</b></div>').join("")+
+    returns+weights.map(row=>'<div class="work-row"><span>'+escapeAttr(row.name)+'</span><b>'+fmtPercent1.format(row.share)+'</b></div>').join("")+
     '<p class="work-note">By recorded holding value.</p>'+composition+'</details>':"";
   var activeCount = (assetPersonFilter ? 1 : 0) + (sharesGainFilter ? 1 : 0) + (sharesSortMode ? 1 : 0);
   var controls = assetListControlsHtml('Shares', activeCount,

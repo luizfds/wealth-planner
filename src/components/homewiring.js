@@ -454,6 +454,13 @@ async function openAccountForecast(id){
 }
 
 export function wireHomeSummary(){
+  document.getElementById("homeDaily").addEventListener("click",e=>{
+    const key=e.target.closest("[data-hide-opportunity]")?.dataset.hideOpportunity;
+    if(key) saveBatch(["reviewPreferences"],"Hidden until the estimate changes",st=>{
+      const prefs=st.reviewPreferences ||= {};
+      prefs.hidden=[...(prefs.hidden || []),key].slice(-60);
+    });
+  });
   document.getElementById("homeSnapshot").addEventListener("click",e=>{
     if(!e.target.closest("[data-store-snapshot]")) return;
     const baseline=householdSnapshot(localDateStr());

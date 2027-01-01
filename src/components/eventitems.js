@@ -3,7 +3,7 @@ import { focusOnOpen } from "../lib/formfocus.js";
 import { eventBudgetTransactions } from "../calc/eventsplits.js";
 import { tripSpend } from "../calc/trips.js";
 import { state, saveBatch, commit, genId, onStateReplaced } from "../state.js";
-import { eventBudget, eventItem, itemSpending, projectSpent } from "../calc/projects.js";
+import { eventBudget, eventItem, itemTransfer, itemSpending, projectSpent } from "../calc/projects.js";
 import { fmtCurrency0, fmtCurrency2, fmtDate } from "../lib/format.js";
 import { fieldHtml } from "../lib/field.js";
 import { forecastAccountOptions } from "../calc/dailyforecast.js";
@@ -119,7 +119,7 @@ export function eventItemsHtml(event, summary, today){
     (event.lineId || event.kind===SPLIT_PURCHASE_KIND ? '' : '<label class="field-label">Purchase status<select name="stage" class="field-control"><option value="wishlist">Wishlist · exclude from forecast</option><option value="planned" selected>Planned</option><option value="committed">Committed · ordered or booked</option><option value="cancelled">Cancelled · keep payment history</option></select></label>')+
     (event.kind===SPLIT_PURCHASE_KIND?'':'<label class="field-label">Delivery date (optional)<input class="field-control" name="deliveryDate" type="date"></label><label class="event-forecast-mode"><input type="checkbox" name="delivered"> Delivered</label>'+
       '<label class="field-label">Installation date<input class="field-control" type="date" name="installDate"></label>'+
-      '<label class="field-label">Move unpaid item<select class="field-control" name="move"><option value="">Keep here</option></select></label>')+
+      '<label class="field-label">Move item and payments<select class="field-control" name="move"><option value="">Keep here</option></select></label>')+
     (!event.lineId ? '<label class="field-label">Payment date <span class="label-optional">(optional)</span><input class="field-control" name="paymentDate" type="date"></label>' +
       fieldHtml({ id:"event-payment-account-" + event.id, label:"Pay from", type:"select", options:accounts,
         help:"Add an account and a date to include the payment in its 90-day forecast.", attrs:{ name:"paymentAccountId" } }) : "") +
@@ -281,9 +281,9 @@ export function wireEventItems(body){
     form.elements.store.value = storeName(item?.store) || (item ? inferredStore(event,item) : "");
     if(form.elements.deliveryDate){
       const move=form.elements.move;
-      const choices=(event.lineId?state.trips:state.projects).filter(p=>p!==event && !p.archived && p.kind!==SPLIT_PURCHASE_KIND);
+      const choices=[...state.trips,...state.projects].filter(p=>p!==event && !p.archived && p.kind!==SPLIT_PURCHASE_KIND);
       move.innerHTML='<option value="">Keep here</option>'+choices.map(p=>'<option value="'+escapeAttr(p.id)+'">'+escapeAttr(p.name)+'</option>').join("");
-      move.parentElement.hidden=!item || !choices.length || !isRemovable(event,item);
+      move.parentElement.hidden=!item || !choices.length || event.archived;
       form.elements.installDate.value=item?.installDate || "";
       form.elements.deliveryDate.value=item?.deliveryDate || "";
       form.elements.delivered.checked=!!item?.delivered;
@@ -316,7 +316,7 @@ export function wireEventItems(body){
   body.addEventListener("input", e => {
     if(e.target.matches('[data-event-item-form] [name="name"]')) e.target.setCustomValidity("");
   });
-  body.addEventListener("submit", e => {
+  body.addEventListener("submit", async e => {
     const form = e.target.closest("[data-event-item-form]");
     if(!form) return;
     e.preventDefault();
@@ -350,11 +350,30 @@ export function wireEventItems(body){
     }
     const items = existing ? event.items.map(row => row === existing ? item : row) : (event.items || []).concat(item);
     if(form.elements.move?.value){
-      const dest=(event.lineId?state.trips:state.projects).find(row=>row.id===form.elements.move.value);
-      if(!dest || dest===event || dest.archived || dest.kind===SPLIT_PURCHASE_KIND || !isRemovable(event,existing) || eventItem(dest,item.id)){
-        showToast("Reopen the item and check its payments before moving."); return;
+      const dest=eventBudget(state,form.elements.move.value);
+      const plan=itemTransfer(state,event,dest,item);
+      if(!plan || dest.kind===SPLIT_PURCHASE_KIND){
+        showToast("Check shared payments and refund links before moving this item."); return;
       }
-      saveBatch([event.lineId?"trips":"projects"],"Item moved",()=>{
+      const before=JSON.stringify([event,dest,state.transactions,state.eventSharing]);
+      const impact=(p,transactions)=>{
+        const rows=eventBudgetTransactions({...state,transactions},p);
+        return balance(asCents(p.budget)-asCents(p.lineId?tripSpend(p,rows):projectSpent(p,rows)));
+      };
+      const note=[event,dest].map(p=>p.name+" · "+impact(p,state.transactions)+" → "+impact(p,plan.transactions)).join(". ");
+      if(dest.lineId && !event.lineId){
+        delete item.paymentAccountId;
+        delete item.paymentDate;
+        delete item.stage;
+      }
+      if(!await confirmDialog(note+". "+plan.count+" payment or refund records will move with the item. "+
+        (dest.lineId?"The trip budget line applies. Project payment scheduling and status will be cleared.":"The project will count these payments outside the regular budget."),
+        {title:"Move "+item.name+"?",accept:"Move item"})) return;
+      if(eventBudget(state,id)!==event || eventBudget(state,dest.id)!==dest || before!==JSON.stringify([event,dest,state.transactions,state.eventSharing])){
+        showToast("Budgets changed. Review the move again."); return;
+      }
+      saveBatch(["trips","projects","transactions"],"Item moved",household=>{
+        household.transactions=plan.transactions;
         event.items=event.items.filter(row=>row!==existing);
         dest.items=[...(dest.items||[]),item];
       });

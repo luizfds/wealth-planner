@@ -228,10 +228,13 @@ export function reportSummaryHtml(rep){
   var primary = selected ? [selected] : priorities.map(function(key){ return rep.columns.find(function(c){ return c.key === key; }); }).filter(Boolean).slice(0, 3);
   var remaining = selected ? [] : rep.columns.slice(1).filter(function(c){ return !primary.includes(c); });
   var selector = entities ? '<label class="rp-entity"><span>' + (rep.key === 'tax' ? 'Person' : 'Property') + '</span><select class="field-control" data-report-entity>' + entities.map(function(c){ return '<option value="' + escapeAttr(c.key) + '"' + (selected && selected.key === c.key ? ' selected' : '') + '>' + escapeAttr(c.label) + '</option>'; }).join('') + '</select></label>' : '';
-  return '<div data-report-summary="' + escapeAttr(rep.key) + '">' + selector + '<div class="rp-summary-rows">' + rep.rows.map(function(r, index){
+  const compact=["budget","categories","cgt"].includes(rep.key) && rep.rows.length>10 && !rep.reviewMonth;
+  const tools=compact?'<label class="work-filter">Find a row<input type="search" class="field-control" data-summary-find placeholder="Search all rows"></label>'+
+    '<button type="button" class="link-btn work-link" aria-expanded="false" data-summary-more>Show all '+rep.rows.length+' rows</button><small role="status">First six rows and totals</small>':"";
+  return '<div data-report-summary="' + escapeAttr(rep.key) + '">' + selector + tools + '<div class="rp-summary-rows">' + rep.rows.map(function(r, index){
     var title = reportRowName(rep, r, rep.columns[0]);
     var headingOnly = r.cls === 'head' && rep.columns.slice(1).every(function(c){ return r.cells[c.key] == null || r.cells[c.key] === ''; });
-    return '<section data-report-summary-row="' + escapeAttr(String(r.cells[rep.columns[0].key]) + '/' + index) + '" class="rp-summary-row' + (r.cls === 'total' ? ' rp-summary-total' : '') + '"><h3>' + title + '</h3>' + (headingOnly ? '' : summaryFields(r, primary) +
+    return '<section '+(compact && index>=6 && r.cls!=="total"?'hidden ':'')+'data-report-summary-row="' + escapeAttr(String(r.cells[rep.columns[0].key]) + '/' + index) + '" class="rp-summary-row' + (r.cls === 'total' ? ' rp-summary-total' : '') + '"><h3>' + title + '</h3>' + (headingOnly ? '' : summaryFields(r, primary) +
       (remaining.length ? '<details class="rp-row-details"><summary>Details<span class="visually-hidden"> for ' + reportValue(r, rep.columns[0]) + '</span></summary>' + summaryFields(r, remaining) + '</details>' : '')) + '</section>';
   }).join('') + '</div></div>';
 }

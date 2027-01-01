@@ -52,3 +52,22 @@ export function saleScenario(p, o){
     cashAfterTax: owners.length ? owners.reduce(function(s, w){ return s + w.cash; }, 0) : cashBeforeTax
   };
 }
+
+// Compare the same asset on two dates. Loan principal is included in cash flow
+// and reflected in the second loan payout. Neither option spends offset cash.
+export function holdOneYear(p,today,owners,growthPct,afterTax){
+  if(!p.purchaseDate || p.purchaseDate>today || !(p.value>0) || !Number.isFinite(afterTax) ||
+    !Number.isFinite(growthPct) || growthPct<=-100 || !owners.length ||
+    owners.some(o=>!(o.pct>0) || !Number.isFinite(o.taxable)) ||
+    Math.abs(owners.reduce((s,o)=>s+o.pct,0)-100)>.01) return null;
+  const terms=p.saleWhatIf || {};
+  const assumptions={today,owners,growthPct,agentPct:Number(terms.agentPct??2.5),otherCosts:Number(terms.otherCosts??2500)};
+  if(!(assumptions.agentPct>=0 && assumptions.agentPct<=100 && assumptions.otherCosts>=0)) return null;
+  const next=new Date(today+"T00:00:00Z");
+  next.setUTCFullYear(next.getUTCFullYear()+1);
+  const now=saleScenario(p,{...assumptions,saleDate:today});
+  if(now.costBase==null) return null;
+  const later=saleScenario(p,{...assumptions,saleDate:next.toISOString().slice(0,10),salePrice:p.value*(1+growthPct/100)});
+  const held=Math.round(later.cashAfterTax+afterTax);
+  return {now:now.cashAfterTax,later:later.cashAfterTax,held,delta:held-now.cashAfterTax,agentPct:assumptions.agentPct,otherCosts:assumptions.otherCosts};
+}

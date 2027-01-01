@@ -45,3 +45,10 @@ test("super contributions card shows room or the amount over", function(){
   assert.match(html, /Division 293 \$500/);
   assert.match(html, /inv-super-bar over/);
 });
+
+import { distributionEstimate } from "../src/calc/investments.js";
+test("distribution estimate nets credits once and withholds results without ownership",()=>{
+  const assets=[{category:"Shares",market:"ASX",payouts:[{date:"2026-06-01",cash:70,credit:30},{date:"2027-01-01",cash:60}]}];
+  assert.deepEqual(distributionEstimate(assets,"2026-12-01",["A"],()=>.32),{cash:70,credits:30,tax:2,net:68});
+  assert.deepEqual(distributionEstimate(assets,"2026-12-01",["A","B"],()=>.32),{incomplete:true});
+});

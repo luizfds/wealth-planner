@@ -21,8 +21,8 @@ test("the import chooser lists destinations and separates household replacement"
   const {importChooserHtml,importChoices}=await import('../src/components/importchooser.js');
   const html=importChooserHtml({people:1,properties:1,shares:1});
   const choices=importChoices({people:1,properties:1,shares:1});
-  assert.equal(choices.length,9);
-  assert.equal(new Set(choices.map(c=>c.key)).size,9);
+  assert.equal(choices.length,10);
+  assert.equal(new Set(choices.map(c=>c.key)).size,10);
   for(const c of choices){ assert.ok(c.page&&c.target&&c.description); assert.ok(html.includes('data-import-choice="'+c.key+'"')); }
   assert.match(html,/Replace this household/);
   assert.match(html,/Replaces household data after the existing confirmation/);
@@ -2148,7 +2148,8 @@ test("the quick tour: every step draws, and the last lists the first-month steps
   assert.match(tourOfferHtml(), /Start tour/);
 });
 
-test("the review queue: one card, keep and change, then the rule question (item 193)", async function(){
+test("the review queue: one card, keep and change, then the rule question (item 193)", async function(t){
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const { txReviewHtml, txReview, reviewBannerHtml } = await import("../src/components/reviewqueue.js");
   var keep = state.transactions;
   try {

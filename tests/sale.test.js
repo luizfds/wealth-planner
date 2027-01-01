@@ -44,3 +44,13 @@ test("saleScenario waits until after the leap-year anniversary to discount a gai
   assert.equal(anniversary.owners[0].assessable, 242682);
   assert.equal(nextDay.owners[0].assessable, 121341);
 });
+
+test("hold comparison subtracts a year of rental losses once, and requires complete ownership",async()=>{
+  const {holdOneYear}=await import("../src/calc/sale.js");
+  const p={...prop,value:700000};
+  const owner={name:"A",taxable:80000,pct:100};
+  const result=holdOneYear(p,"2026-10-18",[owner],3,-1200);
+  assert.equal(result.held,result.later-1200);
+  assert.equal(result.delta,result.held-result.now);
+  assert.equal(holdOneYear(p,"2026-10-18",[{...owner,pct:60}],3,0),null);
+});

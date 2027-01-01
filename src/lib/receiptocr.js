@@ -89,3 +89,27 @@ export function createReceiptOcr(signal){
     close(){ worker.terminate(); }
   };
 }
+
+export async function notificationText(file,signal){
+  if(!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size>12*1024*1024) throw new Error("Unsupported image");
+  const bitmap=await createImageBitmap(file);
+  const canvas=document.createElement("canvas");
+  let reader;
+  try{
+    signal.throwIfAborted();
+    const scale=Math.min(2,2400/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.round(bitmap.width*scale);
+    canvas.height=Math.round(bitmap.height*scale);
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="white";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    reader=createReceiptOcr(signal);
+    const lines=await reader.read(canvas,1);
+    return lines.map(line=>line.cells.map(c=>c.s).join(" ")).join("\n");
+  }finally{
+    bitmap.close();
+    reader?.close();
+    canvas.width=canvas.height=0;
+  }
+}

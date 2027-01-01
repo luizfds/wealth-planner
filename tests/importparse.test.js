@@ -210,3 +210,17 @@ test("a near-duplicate name drops only trivial differences", function(){
   assert.notEqual(nearDuplicateName("Fern Grocer (weekly)"), nearDuplicateName("Fern Grocer"));
   assert.equal(nearDuplicateName(""), "");
 });
+
+import { notificationDrafts } from "../src/calc/importparse.js";
+test("payment messages stay drafts, skip balance and failed payments and require uncertain fields",()=>{
+  assert.deepEqual(notificationDrafts("28 Dec 2026\nYou spent $42.50 at Fern Grocer\nAvailable balance $800.00\nDeclined $140.00\nPaid $1,230.00 to Home Store"),[
+    {date:"2026-12-28",description:"Fern Grocer",amount:42.5,direction:"debit"},
+    {date:"2026-12-28",description:"Home Store",amount:1230,direction:"debit"}]);
+  assert.equal(notificationDrafts("Yesterday\nCafe $12.00")[0].date,"");
+  assert.equal(notificationDrafts("Cafe $12.00")[0].direction,"");
+  assert.deepEqual(notificationDrafts("Spent US$20.00 at Cafe\nReceived $12 USD\nCafe $10.123\nCafe $1,20"),[]);
+  assert.equal(notificationDrafts("Shop $12.50.")[0].amount,12.5);
+  assert.equal(notificationDrafts("123456\n$9.00")[0].description,"");
+  assert.equal(notificationDrafts("Received $50 from Sam")[0].direction,"credit");
+  assert.deepEqual(notificationDrafts("OTP $35.00\n$50.00 total $23.50"),[]);
+});

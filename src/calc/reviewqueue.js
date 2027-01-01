@@ -42,7 +42,10 @@ export function applyRuleFromReview(rules, transactions, t, choice, idFactory, r
   learnRule(rules, t.what || "", choice, idFactory);
   var key = merchantKey(t.what || "");
   var also = 0;
+  const refunds=new Set(transactions.filter(r=>r.refundOf).map(r=>r.refundOf));
   toReview(transactions, range).forEach(function(o){
+    if(o.splitGroup || o.project || o.trip || o.receipts?.length || o.refundOf || refunds.has(o.id) ||
+      o.billOccurrence || o.forProperty || o.transfer || !(o.amount>0)) return;
     if(o === t || merchantKey(o.what || "") !== key) return;
     refileTransaction(o, choice);
     also++;
@@ -65,10 +68,21 @@ export function merchantEvidence(rows,t){
     .sort((a,b)=>b.date.localeCompare(a.date)):[];
   const past=history.filter(r=>r.date<t.date);
   const avg=past.length?past.reduce((n,r)=>n+Number(r.amount),0)/past.length:0;
-  const safe=r=>r.amount>0 && !r.project && !r.trip && !r.splitGroup && !r.refundOf && !r.billOccurrence &&
+  const refunds=new Set(rows.filter(r=>r.refundOf).map(r=>r.refundOf));
+  const safe=r=>!refunds.has(r.id) && r.amount>0 && !r.project && !r.trip && !r.splitGroup && !r.refundOf && !r.billOccurrence &&
     !r.forProperty && !r.eventItemId && !r.transfer && !r.receipts?.length;
   const eligible=safe(t) && t.account?past.filter(r=>safe(r) && r.reviewed===true && r.id && r.what===t.what &&
     r.account===t.account && (r.linkedExpenseId||"")===(t.linkedExpenseId||"") && (r.category||"")===(t.category||"")):[];
   return {history,eligible,avg,unusual:past.length>=3 && t.amount>avg*2,
     duplicate:history.find(r=>r.date===t.date && r.account===t.account && r.amount===t.amount && !r.splitGroup && !t.splitGroup)};
+}
+
+export function removableDuplicate(rows,t){
+  const ordinary=r=>r.id && r.account && r.amount>0 && !r.splitGroup && !r.billOccurrence && !r.forProperty &&
+    !r.project && !r.trip && !r.eventItemId && !r.refundOf && !r.transfer && !r.receipts?.length &&
+    !rows.some(other=>other.refundOf===r.id);
+  if(!t || t.reviewed!==false || !ordinary(t)) return null;
+  const matches=merchantEvidence(rows,t).history.filter(r=>r.date===t.date && r.account===t.account && r.amount===t.amount);
+  const r=matches[0];
+  return matches.length===1 && r.id!==t.id && ordinary(r) && r.what===t.what && r.accountId===t.accountId ? r : null;
 }

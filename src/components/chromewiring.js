@@ -20,7 +20,7 @@ import { localDateStr, parseAmountInput, fmtDate } from "../lib/format.js";
 import { showToast, showUndoToast } from "../lib/toast.js";
 import { renderNwHistory, nwHistoryUi, NW_HISTORY_PAGE } from "./nwhistory.js";
 import { setHistoryValue, removeHistoryDay, putBackHistoryDay } from "../calc/nwauto.js";
-import { state, persist, commit } from "../state.js";
+import { state, undoChoices, persist, commit } from "../state.js";
 import { readPriceSheetNow, readAutoPricesNow } from "./assetswiring.js";
 import { autoPricesNeeded } from "./autoprices.js";
 import { cashRateDue, readCashRateNow } from "./cashrate.js";
@@ -58,7 +58,12 @@ var navMenuToggle, topbar, compact, periodBtn, periodMenu, GO_KEYS, goPending;
 // ---------------- Quick actions menu (#304: opened from the avatar menu, or by the button on a page with no action of its own) ----------------
 var quickActionsOpener = null;
 function openQuickActions(){
+  const changes=undoChoices();
   document.getElementById("quickFabRoot").innerHTML = quickActionsSheetHtml();
+  document.querySelectorAll("#quickFabRoot [data-undo-batch]").forEach(button=>{
+    const entry=changes[Number(button.dataset.undoBatch)];
+    button.onclick=()=>requestCloseActiveOverlay().then(closed=>{ if(closed) entry?.undo(); });
+  });
   quickActionsOpener = document.activeElement;
   pushActiveOverlay(closeQuickActions, false, document.getElementById("quickFabRoot"));
 }
@@ -286,6 +291,12 @@ export function wireNavigation(){
       return;
     }
     // This page's own action runs here, once the sheet's history entry is gone (it may open its own sheet).
+    if(e.target.closest("[data-merchant-rules]")){
+      requestCloseActiveOverlay().then(async closed=>{
+        if(closed && await showPage("accounts")!==false) showAccountsSubpage("rules");
+      });
+      return;
+    }
     if(e.target.closest("[data-quick-page]")){ requestCloseActiveOverlay().then(function(closed){ if(closed) runPageAction(); }); return; }
     // The import chooser takes the sheet's place, history entry and all, so Back doesn't reopen the sheet.
     if(e.target.closest("[data-quick-import]")){ closeQuickActions(); forgetActiveOverlay(); openImportChooser(null, { opener: visiblePlusButton(), replace: true }); return; }

@@ -132,3 +132,17 @@ test("consistent reviewed purchases suggest a line without minting a permanent r
     assert.equal(state.importRules.length,0);
   });
 });
+
+test("only a unique exact repeat of reviewed ordinary spending skips the second review",()=>{
+  withLedger(()=>{
+    state.shared[0].billKind="spending";
+    state.transactions=[1,2,3].map(i=>({id:"past"+i,account:"Card A",date:"2026-02-0"+i,amount:20,what:"Langtree Kiosk",reviewed:true,linkedExpenseId:"l1"}));
+    startBankImport("Date,Description,Amount\n12/03/2026,LANGTREE KIOSK,-20.00\n15/03/2026,LANGTREE KIOSK,-55.00\n","Card A.csv");
+    BI.setStatementAccount("Card A");
+    assert.equal(state.transactions.length,3);
+    commitBankImport();
+    assert.equal(state.transactions.find(t=>t.date==="2026-03-12").reviewed,true);
+    assert.equal(state.transactions.find(t=>t.date==="2026-03-15").reviewed,false);
+    assert.equal(state.importRules.length,0);
+  });
+});

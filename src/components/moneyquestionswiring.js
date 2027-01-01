@@ -424,7 +424,10 @@ export function openMoneyQuestions(opener, context = {}){
     const kind=answer.source?.kind;
     const label=["purchase","scheduledPurchase","cashAccount","goalScenario"].includes(kind)?"Forecast":
       ["moneyDecision","payDraft","eventLog","splitPurchase","duplicates"].includes(kind)?"Suggestion":
-      ["transactions","eventPayments","balances"].includes(kind)?"Recorded activity":null;
+      ["transactions","eventPayments","balances"].includes(kind)?"Recorded activity":
+      ["simulate","goalScenario"].includes(kind)?"Scenario estimate":
+      ["portfolio","savingsGoals","budget","bills","income","accounts","trips"].includes(kind)?"Household records and calculations":
+      answer.rows?.length?"Summary · check the underlying figures":"Kit guidance";
     if(label && !/^(Forecast|Calculated|Recorded|Suggestion)/.test(answer.title || "")) append(card,"small",label,"work-note");
     if(answer.title) append(card,"b",answer.title);
     append(card,"p",answer.detail);

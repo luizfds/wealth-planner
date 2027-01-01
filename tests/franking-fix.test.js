@@ -88,7 +88,8 @@ test("TX-5: the worksheet lists the foreign income tax offset too, from a fund s
   });
 });
 
-test("TX-6: unattributed holdings are named with the money no return claims — $791 + $198.90", function(){
+test("TX-6: unattributed holdings are named with the money no return claims — $791 + $198.90", function(t){
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   withDemo(function(){
     var list = unattributedShareHoldings(TODAY);
     assert.deepEqual(list.map(function(h){ return [h.what, h.cash, h.credit]; }),

@@ -122,3 +122,23 @@ export function savedMoneyDecisions(value){
     return true;
   });
 }
+
+// Snapshot only totals for the scheduled items. A later refund reduces net paid.
+export function fundingProgress(record,transactions,today){
+  const base=record.fundingBaseline;
+  if(record.mode!=="funding" || !Array.isArray(base?.itemIds) || !Number.isFinite(base.paid)) return null;
+  const paid=netForItems(transactions,record.draft.purchaseId,base.itemIds,today);
+  const change=round(paid-base.paid);
+  return {change,difference:round(change-record.snapshot.amount)};
+}
+
+export function netForItems(transactions,project,itemIds,today){
+  const ids=new Set(itemIds);
+  const payments=transactions.filter(t=>t.project===project && ids.has(t.eventItemId) && t.date && t.date<=today);
+  const originals=new Set(payments.filter(t=>t.amount>0 && t.id).map(t=>t.id));
+  const included=new Set(payments);
+  for(const t of transactions){
+    if(t.amount<0 && t.date && t.date<=today && originals.has(t.refundOf)) included.add(t);
+  }
+  return [...included].reduce((total,t)=>total+Math.round(Number(t.amount)*100),0)/100;
+}

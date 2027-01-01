@@ -317,3 +317,33 @@ export function nearDuplicateName(s){
   return String(s == null ? "" : s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+\d+$/, "").trim();
 }
+
+// Extract candidates only. Missing years and relative dates require explicit review.
+export function notificationDrafts(text){
+  const drafts=[];
+  let date="",prior="";
+  const day=/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2} [a-z]{3,9} \d{4})\b/i;
+  const price=/(?:[+−-]?\s*(?:A?\$|AUD)\s*[+−-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?|[+−-]?\d+\.\d{2}\s*AUD)(?!\d|[.,]\d)/gi;
+  for(let line of String(text).slice(0,12000).split(/\r?\n/)){
+    line=line.trim();
+    if(!line){ prior=""; continue; }
+    if(/\b(?:declined|unsuccessful|failed|cancelled|verification|passcode|otp|security code|credit limit|pending|rejected|withdrawal limit|one.time (?:password|code)|USD|NZD|CAD|SGD|HKD|EUR|GBP)\b/i.test(line)){ prior=""; continue; }
+    const stamp=line.match(day);
+    if(stamp || /\b(today|yesterday)\b/i.test(line)) date=stamp?parseImportDate(stamp[0],"DMY") || "":"";
+    line=line.replace(day,"").replace(/\b(?:today|yesterday|\d{1,2}:\d\d(?:\s?[ap]m)?)\b/ig,"").split(/\b(?:available|balance|remaining)\b/i)[0].trim();
+    const amounts=line.match(price) || [];
+    if(/\b(?:US|NZ|CA?|SG?|HK)\$/i.test(line)){ prior=""; continue; }
+    if(!amounts.length){ prior=/\d{4,}/.test(line)?"":line; continue; }
+    if(amounts.length!==1){ prior=""; continue; }
+    const value=Number(amounts[0].replace(/[^\d.]/g,""));
+    if(!(value>0) || !Number.isSafeInteger(Math.round(value*100))) continue;
+    const merchant=line.replace(amounts[0]," ").replace(/^.*?\b(?:at|from|to)\s+/i,"").replace(/\b(?:on|using|with)\s+(?:your\s+)?(?:card|account|visa|mastercard)\b.*$/i,"")
+      .replace(/\b(?:you|spent|paid|received|purchase|payment|refund|debited|credited|was|of)\b/gi," ").replace(/\s+/g," ").trim();
+    const direction=/\b(?:received|refund|credited|deposit)\b|\+\s*\$/i.test(line)?"credit":
+      /\b(?:spent|paid|purchase|debited)\b|[−-]\s*\$/i.test(line)?"debit":"";
+    drafts.push({date,description:(merchant || prior).slice(0,100),amount:value,direction});
+    prior="";
+    if(drafts.length>=40) break;
+  }
+  return drafts;
+}

@@ -1,5 +1,5 @@
 import { retirementPlan } from "../calc/retirement.js";
-import { retirementOdds, LIVE_TO } from "../calc/outcomes.js";
+import { ageForOdds, retirementOdds, LIVE_TO } from "../calc/outcomes.js";
 import { fireSettings } from "../calc/fire.js";
 import { unconvertedHoldings } from "../calc/engine.js";
 import { addDays } from "../calc/weekrecap.js";
@@ -60,11 +60,14 @@ function retirementImpact(day,cost,work){
   const odds=data=>retirementOdds(plan.age,data,{projection:state.projection});
   const before=odds(inputs), after=odds(proposed);
   if(!before || !after) return "Check the retirement assumptions in Plan.";
+  const target=data=>ageForOdds(data,.9,{projection:state.projection,runs:400}) ?? "Not reached by 75";
   const pct=n=>(100*n).toFixed(1)+"%";
   return '<p>Stopping at '+plan.age+' · funds last to '+LIVE_TO+'</p><strong>'+pct(before.chance)+' current → '+pct(after.chance)+' proposed</strong>'+
+    '<p>Downside · funds last to age '+before.worstTenthLastsTo+' → '+after.worstTenthLastsTo+' in the lowest tenth.</p>'+
+    (work.person?'<p>First retirement age reaching 90% · '+target(inputs)+' → '+target(proposed)+'</p><small>400 paths per age. Uses household take-home and net super changes.</small>':'')+
     '<p class="work-note">'+before.runs+' identical market paths per option. Uses saved retirement settings'+
     (cost?' and the full purchase in year one':'')+'. '+
-    (work.monthly?'Assumes this salary is already in the plan, lower savings until retirement and 15% tax on employer contributions. ':'')+
+    (work.person?'Assumes the linked income is included and the reduction continues until retirement. ':work.monthly?'Assumes this salary is already in the plan, lower savings until retirement and 15% tax on employer contributions. ':'')+
     'Excludes offset costs and changes to project scope. Estimates only.</p>';
 }
 

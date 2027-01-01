@@ -335,3 +335,29 @@
 .decision-list { margin: .45rem 0; padding: 0; list-style: none; }
 .decision-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem .8rem; padding-block: .55rem; border-top: 1px solid var(--border); }
 .decision-list small { display: block; color: var(--ink-soft); }
+
+/* Narrow screens keep decision evidence beside the action that uses it. */
+.kit-options, .decision-list li > div, .txr-panel .work-fold {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kit-options .work-fold { border-top: 1px solid var(--border); }
+.kit-options .work-fold > div { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.kit-options .work-link { width: auto; }
+.kit-options small, .kit-options [data-hide-opportunity] { color: var(--ink-soft); }
+.decision-observation { margin-block: .6rem; padding-inline-start: .75rem; border-inline-start: 3px solid var(--border); }
+.decision-observation strong { display: block; margin-block: .25rem; font-variant-numeric: tabular-nums; }
+.decision-list [data-outcome], .txr-panel .work-fold { text-align: left; }
+.decision-list [data-outcome] label { display: grid; gap: .3rem; min-width: 0; }
+.decision-list [data-outcome] .field-control, .txr-panel [data-instalment] { min-width: 0; width: 100%; }
+.txr-panel [data-instalment], .txr-panel [data-drop-copy], #reviewPreferences [data-remove-local] {
+  min-height: 44px;
+  margin-block: .25rem;
+  white-space: normal;
+}
+@media (max-width: 480px) {
+  .decision-list li > div { width: 100%; }
+  .decision-list [data-outcome] { grid-template-columns: minmax(0, 1fr); }
+  .review-backdrop:has(.txr-panel) { align-items: flex-end; padding: 0; }
+  .txr-panel { border-radius: 18px 18px 0 0; max-height: 90dvh; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+}

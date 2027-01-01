@@ -70,7 +70,8 @@ test("reads spending and returns an exact transaction window for follow-ups",()=
   assert.equal(ask("How much did I spend buying an apartment?").source,null);
 });
 
-test("compares the same days and uses the monthly budget treatment for Lifestyle",()=>{
+test("compares the same days and uses the monthly budget treatment for Lifestyle",t=>{
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const changes = ask("Why did I spend more on Lifestyle this month?");
   assert.equal(changes.title,"$15.00 more spent · Lifestyle");
   assert.match(changes.detail,/1 Oct to 5 Oct 2026/);
@@ -93,7 +94,8 @@ test("bills use the calendar, including linked automatic payments and the next s
   assert.equal(ask("What bills are due before payday?",null,{...options,household:{transactions:[]}}).source.kind,"income");
 });
 
-test("bills due this week on a Sunday cover the coming week",()=>{
+test("bills due this week on a Sunday cover the coming week",t=>{
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   // On a Sunday the week remainder is 0, which used to collapse the window
   // to today alone; the sample household has Electricity due 9 Dec and Rent
   // due 10 Dec. Monday to Saturday still run to Sunday.
@@ -720,7 +722,8 @@ test("income language follows recorded money in, while paying a bill remains spe
   assert.ok(budget.rows.some(row=>row.label==="Counted on the budget"));
 });
 
-test("last month is the comparison target and the current month uses the same days even on its last day",()=>{
+test("last month is the comparison target and the current month uses the same days even on its last day",t=>{
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const opts = {...options,today:"2026-02-28",baseMonth:"2025-12",household:{...options.household,transactions:[
     row("food","2026-02-13",100),row("food","2026-01-18",70),row("food","2026-01-29",500),row("food","2025-11-03",180)
   ]}};
@@ -775,7 +778,8 @@ test("general date prompts accept the suggested periods and preserve the merchan
   }
 });
 
-test("bills due this week stop on Sunday and omit bills already overdue",()=>{
+test("bills due this week stop on Sunday and omit bills already overdue",t=>{
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const opts = {...options,household:{transactions:[
     row("late","2026-10-04",50),row("due","2026-10-07",50),row("next","2026-10-09",50)
   ]},lines:[
@@ -1112,7 +1116,8 @@ test("P8: smallest/cheapest purchases and per-day / per-week averages never answ
   assert.equal(answerMoneyQuestion("How much did I spend per week on groceries?",opts).title,"$362.85 a week · Groceries");
 });
 
-test("P9: weekends, fortnights, since-payday and last Christmas answer, and bills/balance follow-ups continue",()=>{
+test("P9: weekends, fortnights, since-payday and last Christmas answer, and bills/balance follow-ups continue",t=>{
+  t.mock.timers.enable({ apis:["Date"], now:new Date(2026,11,12,12) });
   const household = demoHousehold("2026-12-06",{pipTrial:true});
   const opts = demoOpts("2026-12-06",household.home["Renting"]);
   const weekend = answerMoneyQuestion("How much did I spend this weekend?",opts);

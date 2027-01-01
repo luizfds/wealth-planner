@@ -633,6 +633,20 @@
               <div id="bankInboxNote" hidden></div>
               <!-- Rendered by renderBankImportPanel(). Nothing is written to state until the
                    Import button inside this panel is pressed. -->
+              <details class="work-fold" id="noticeCapture">
+                <summary id="noticeStart" tabindex="0">Bank screenshot or notification</summary>
+                <p class="work-note">Choose a cropped image of completed AUD payments, or paste notification text. Reading happens on this device. Leave out security codes and account numbers.</p>
+                <label class="btn btn-sm" for="noticeFile">Choose screenshot</label>
+                <input type="file" id="noticeFile" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+                <label>Notification text<textarea id="noticeText" class="field-control" maxlength="12000" rows="3" autocomplete="off" spellcheck="false" placeholder="You spent $42.50 at Fern Grocer"></textarea></label>
+                <button type="button" class="btn btn-sm" data-find-notices>Find payments</button>
+                <button type="button" class="link-btn work-link" data-clear-notices>Clear</button>
+                <p class="work-note" role="status"></p>
+                <form hidden autocomplete="off">
+                  <div data-notice-items></div>
+                  <button class="btn" type="submit">Continue to bank review</button>
+                </form>
+              </details>
               <div id="bankReviewDraft" hidden></div>
               <div id="bankImportPanel" hidden></div>
               <div id="bankForecastHandoff" hidden></div>
@@ -838,6 +852,9 @@
             <div class="ledger-body" id="reviewPreferences">
               <label class="work-filter">Today’s recommendation<select class="field-control" data-review-pref="priority"><option value="">Largest annual impact</option><option value="bills">Bill increases first</option><option value="offset">Offset savings first</option><option value="quiet">Hide opportunities</option></select></label>
               <label class="work-filter">Bill posting calendar<select class="field-control" data-review-pref="region"><option value="">National holidays only</option><option>ACT</option><option>NSW</option><option>NT</option><option>QLD</option><option>SA</option><option>TAS</option><option>VIC</option><option>WA</option></select></label>
+              <label class="work-filter">Additional local holiday<input type="date" class="field-control" data-local-holiday></label>
+              <div data-local-dates></div>
+              <button type="button" class="link-btn work-link" data-reset-hidden>Restore dismissed opportunities</button>
               <p class="ledger-note">Selected public holidays help explain posting delays. They never mark a bill paid.</p>
               <p class="ledger-note">Save a comparison in Today → Household overview. Totals stay in your household data and are included in sync and backups.</p>
               <button type="button" class="btn btn-sm btn-danger" data-clear-review>Remove saved comparison</button>

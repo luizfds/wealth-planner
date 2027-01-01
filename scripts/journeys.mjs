@@ -291,6 +291,9 @@ async function errorBoundsSteps(page){
       const diagnostic=await page.evaluate(id=>{const e=document.getElementById(id),r=e?.getBoundingClientRect(),v=visualViewport,nav=document.querySelector('.mobile-tabbar');return {id,width:innerWidth,height:innerHeight,theme:document.documentElement.dataset.theme,scrollY,focus:document.activeElement?.outerHTML.slice(0,250),target:e?.outerHTML.slice(0,250),rect:r?.toJSON(),header:document.querySelector('.app-topbar').getBoundingClientRect().toJSON(),nav:nav.getBoundingClientRect().toJSON(),navVisible:!!nav.getClientRects().length,viewport:{top:v.offsetTop,left:v.offsetLeft,width:v.width,height:v.height},hit:r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.outerHTML.slice(0,250):null};},target);
       throw new Error(error.message+'; '+JSON.stringify(diagnostic));
     });
+    // Resolve the module once. Keep each redraw synchronous while Chromium changes
+    // the emulated viewport and still fail if the original document goes away.
+    const redraw=await page.evaluateHandle(async()=>(await import('/src/components/properties.js')).renderProperties);
     for(const width of [320,390,768,1280])for(const theme of ['light','dark'])for(const height of [190,240,390,844]){
       await page.setViewportSize({width,height});await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       for(let i=0;i<2;i++){
@@ -299,10 +302,11 @@ async function errorBoundsSteps(page){
         if(width<700)await link.tap();else{await link.focus();await page.keyboard.press('Enter');}
         phase='activation';await visible(target);
         // A redraw preserves the same focused draft and must not let the deferred adjustment scroll an old node.
-        await page.evaluate(async()=>{(await import('/src/components/properties.js')).renderProperties();});phase='redraw';await visible(target);
+        await redraw.evaluate(render=>{render();});phase='redraw';await visible(target);
         if(process.env.ERROR_BOUNDS_SHOTS&&i===0&&[190,844].includes(height))await page.screenshot({path:path.join(process.env.ERROR_BOUNDS_SHOTS,width+'-'+theme+'-'+height+'.png')});
       }
     }
+    await redraw.dispose();
     await page.setViewportSize({width:390,height:390});
     const link=card.locator('[data-error-summary] a').first(),target=await link.getAttribute('data-error-target');
     await link.focus();await page.keyboard.press('Enter');await visible(target);
@@ -4081,7 +4085,7 @@ const JOURNEYS = {
         await plus(); await sheet.waitFor();
         await sheet.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));   // a phone's sheet slides up
         const groups = await sheet.locator('.qfab-group').allInnerTexts();
-        check(JSON.stringify(groups.map(g => g.toUpperCase())) === JSON.stringify((own ? ['ON THIS PAGE'] : []).concat(['LOG', 'IMPORT', 'ADD SOMETHING NEW'])), pg + '/' + sub + ': sheet groups ' + JSON.stringify(groups));
+        check(JSON.stringify(groups.map(g => g.toUpperCase())) === JSON.stringify((own ? ['ON THIS PAGE'] : []).concat(['LOG', 'IMPORT', 'ADD SOMETHING NEW', 'MANAGE IMPORTS'])), pg + '/' + sub + ': sheet groups ' + JSON.stringify(groups));
         if(own) check((await sheet.locator('[data-quick-page] .qfab-action-label').innerText()).startsWith(own), pg + '/' + sub + ': first row is not ' + own);
         check(await sheet.evaluate(e => { const r = e.getBoundingClientRect(); return e.scrollHeight <= e.clientHeight + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; }), pg + '/' + sub + ' at ' + width + 'px: the sheet scrolls or leaves the screen ' + await sheet.evaluate(e => JSON.stringify({ sh: e.scrollHeight, ch: e.clientHeight, rows: [...e.querySelectorAll('.qfab-action')].map(b => Math.round(b.getBoundingClientRect().height) + ' ' + b.innerText.split('\n')[0]) })));
         await page.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' });

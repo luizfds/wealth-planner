@@ -683,19 +683,32 @@ function wireNotices(){
   const root=document.getElementById("noticeCapture");
   const file=root.querySelector("#noticeFile"),text=root.querySelector("textarea"),form=root.querySelector("form");
   const list=form.querySelector("[data-notice-items]"),status=root.querySelector('[role="status"]');
+  const stop=root.querySelector("[data-notice-stop]"),manual=root.querySelector("[data-notice-manual]");
+  const find=root.querySelector("[data-find-notices]");
   let job;
-  function clear(){
+  function cancel(){
     job?.abort();
+    job=null;
+    stop.hidden=true;
+    find.disabled=false;
+  }
+  function fallback(message){
+    status.textContent=message+" Paste the notification below or enter the payment manually.";
+    manual.hidden=false;
+  }
+  function clear(){
+    cancel();
+    manual.hidden=true;
     text.value=file.value=status.textContent="";
     list.replaceChildren();
     form.hidden=true;
   }
-  function preview(){
-    const rows=notificationDrafts(text.value);
+  function preview(rows=notificationDrafts(text.value)){
+    manual.hidden=!!rows.length;
     list.replaceChildren();
     form.hidden=!rows.length;
-    status.textContent=rows.length?"Check each amount, date and direction. Remove unrelated entries. Nothing has been saved.":
-      "No clear payments found. Try a tighter crop or type one AUD payment per line, including the $ sign.";
+    status.textContent=rows.length?"Check the details below. Nothing has been saved.":
+      "No clear payments found. Try a tighter crop, edit the text below or enter a payment manually.";
     rows.forEach((row,i)=>{
       const item=document.createElement("fieldset");
       item.innerHTML='<legend>Payment '+(i+1)+'</legend><label>Merchant or description<input class="field-control" name="merchant" maxlength="100" required></label>'+
@@ -704,31 +717,54 @@ function wireNotices(){
         '<label>Direction<select class="field-control" name="direction" required><option value="">Choose</option><option value="debit">Money out</option><option value="credit">Money in</option></select></label>'+
         '<button type="button" class="btn btn-danger">Remove</button>';
       item.querySelector("input").value=row.description;
-      item.querySelector("[name=amount]").value=row.amount.toFixed(2);
+      item.querySelector("[name=amount]").value=row.amount?.toFixed(2) || "";
       item.querySelector("[name=date]").value=row.date;
       item.querySelector("select").value=row.direction;
-      item.querySelector("button").onclick=()=>{item.remove();form.hidden=!list.children.length;};
+      item.querySelector("button").onclick=()=>{item.remove();form.hidden=!list.children.length;if(form.hidden) status.textContent="No payments selected.";};
       list.appendChild(item);
     });
   }
   onStateReplaced(clear);
   root.querySelector("[data-clear-notices]").onclick=clear;
-  root.querySelector("[data-find-notices]").onclick=()=>{job?.abort();preview();};
-  text.oninput=()=>{job?.abort();form.hidden=true;list.replaceChildren();status.textContent="";};
+  root.querySelector("[data-notice-pick]").onclick=()=>file.click();
+  find.onclick=()=>preview();
+  stop.onclick=()=>{cancel();fallback("Reading cancelled.");};
+  manual.onclick=()=>{
+    preview([{date:"",description:"",direction:""}]);
+    list.querySelector("input").focus();
+  };
+  text.oninput=()=>{cancel();manual.hidden=true;form.hidden=true;list.replaceChildren();status.textContent="";};
   file.onchange=async()=>{
     const chosen=file.files[0];
     if(!chosen) return;
     clear();
+    if(!/^image\/(png|jpeg|webp)$/.test(chosen.type) || chosen.size>12*1024*1024){
+      fallback("Choose a PNG, JPEG or WebP up to 12 MB.");return;
+    }
     job=new AbortController();
     const signal=job.signal;
-    status.textContent="Reading on this device…";
+    stop.hidden=false;
+    find.disabled=true;
+    status.textContent="Opening screenshot…";
+    status.scrollIntoView({block:"nearest"});
+    const timer=setTimeout(()=>{
+      cancel();
+      fallback("The reader took too long. Try a smaller crop.");
+    },30000);
+    signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
     try{
-      const result=await notificationText(chosen,signal);
+      const result=await notificationText(chosen,signal,message=>{
+        if(!signal.aborted) status.textContent=message;
+      });
       if(signal.aborted) return;
       text.value=result;
       preview();
+      if(!form.hidden) form.scrollIntoView({block:"start"});
     }catch{
-      if(!signal.aborted) status.textContent="Couldn’t read this image. Try a PNG, JPEG or WebP up to 12 MB, or paste the text.";
+      if(!signal.aborted) fallback("Couldn’t read this screenshot. Try a cropped image.");
+    }finally{
+      clearTimeout(timer);
+      if(!signal.aborted) cancel();
     }
   };
   form.onsubmit=e=>{

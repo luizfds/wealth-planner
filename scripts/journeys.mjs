@@ -11033,26 +11033,58 @@ const JOURNEYS = {
   async noticeReview(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:800});
-    await go(page,"expenses","data-expenses-sub","spending");
-    const card=page.locator("#bankImportCard");
-    if(!await card.evaluate(e=>e.open)) await card.locator("summary").first().click();
-    await page.locator("#noticeStart").click();
+    await page.locator("#headerAddBtn:visible, #quickFab:visible").first().click();
+    await page.locator("[data-quick-import]").click();
+    await page.locator('[data-import-choice="screenshot"]').click();
+    await page.locator("[data-notice-pick]").waitFor({timeout:6000});
     const root=page.locator("#noticeCapture");
     check(!await root.locator("form").isVisible(),"Review should stay hidden before reading a payment");
     const count=()=>page.evaluate(async()=>(await import("/src/state.js")).state.transactions.length);
     const before=await count();
-    const data=await page.evaluate(()=>{
-      const canvas=document.createElement("canvas");
-      canvas.width=980;canvas.height=240;
-      const ctx=canvas.getContext("2d");
-      ctx.fillStyle="white";ctx.fillRect(0,0,980,240);
-      ctx.fillStyle="black";ctx.font="44px Arial";
-      ctx.fillText("You spent $42.50 at Fern Grocer",40,120);
-      return canvas.toDataURL().split(",")[1];
+    const image=async dark=>({
+      name:"payment.png",mimeType:"image/png",buffer:Buffer.from(await page.evaluate(dark=>{
+        const canvas=document.createElement("canvas");
+        canvas.width=720;canvas.height=dark?1480:240;
+        const ctx=canvas.getContext("2d");
+        ctx.fillStyle=dark?"#121320":"white";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle=dark?"white":"black";ctx.font="34px Arial";
+        ctx.fillText("You spent $42.50 at Fern Grocer",30,120);
+        return canvas.toDataURL().split(",")[1];
+      },dark),"base64")
     });
-    await page.setInputFiles("#noticeFile",{name:"payment.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
-    await page.waitForFunction(()=>!document.querySelector("#noticeCapture [role=status]").textContent.includes("Reading"),null,{timeout:50000});
-    check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
+    const select=async file=>{
+      const chooser=page.waitForEvent("filechooser",{timeout:4000});
+      await root.locator("[data-notice-pick]").click();
+      await (await chooser).setFiles(file);
+    };
+    const light=await image(false);
+    await page.evaluate(()=>{
+      window.__realReader=window.Worker;
+      window.Worker=class { postMessage(){} terminate(){} };
+    });
+    await select(light);
+    await root.locator("[data-notice-stop]").click({timeout:4000});
+    await root.locator("[data-notice-manual]").click({timeout:4000});
+    check(await root.locator("[name=amount]").inputValue()==="","Manual fallback should start blank");
+    // A stalled worker must also recover without the user pressing Cancel.
+    await page.evaluate(()=>{
+      const schedule=window.setTimeout;
+      window.setTimeout=(fn,ms,...args)=>{
+        if(ms===30000){ window.__expireNotice=fn; window.setTimeout=schedule; }
+        return schedule(fn,ms,...args);
+      };
+    });
+    await select(light);
+    await page.evaluate(()=>window.__expireNotice());
+    check((await root.locator("[role=status]").innerText()).includes("too long"),"Timed-out read has no recovery message");
+    check(await root.locator("[data-notice-manual]").isVisible(),"Timed-out read has no manual fallback");
+    await page.evaluate(()=>{window.Worker=window.__realReader;});
+    for(const shot of [light,await image(true)]){
+      await select(shot);
+      await root.locator("[data-notice-stop]").waitFor({state:"hidden",timeout:35000});
+      check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
+      check(await root.locator("form").isVisible(),"Payment draft did not open");
+    }
     await root.locator("textarea").fill("You spent $42.50 at Fern Grocer\nCafe $8.50");
     await root.locator("[data-find-notices]").click();
     await root.locator("fieldset").last().locator("button").click();

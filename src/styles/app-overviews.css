@@ -677,3 +677,4 @@ body[data-current-page="expenses"]:has(#expensesSub-bills:not([hidden]) > .bill-
 }
 .household-health b { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
 .household-health small { width:100%; color:var(--ink-soft); font-size:var(--fs-sm); }
+#noticeCapture [hidden] { display: none; }

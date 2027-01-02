@@ -636,12 +636,14 @@
               <details class="work-fold" id="noticeCapture">
                 <summary id="noticeStart" tabindex="0">Bank screenshot or notification</summary>
                 <p class="work-note">Choose a cropped image of completed AUD payments, or paste notification text. Reading happens on this device. Leave out security codes and account numbers.</p>
-                <label class="btn btn-sm" for="noticeFile">Choose screenshot</label>
-                <input type="file" id="noticeFile" accept="image/png,image/jpeg,image/webp" class="visually-hidden">
+                <button type="button" class="btn btn-sm" data-notice-pick>Choose screenshot</button>
+                <input type="file" id="noticeFile" accept="image/png,image/jpeg,image/webp" hidden>
+                <button type="button" class="link-btn work-link" data-notice-stop hidden>Cancel reading</button>
+                <p class="work-note" role="status" aria-atomic="true"></p>
+                <button type="button" class="btn btn-sm" data-notice-manual hidden>Enter payment manually</button>
                 <label>Notification text<textarea id="noticeText" class="field-control" maxlength="12000" rows="3" autocomplete="off" spellcheck="false" placeholder="You spent $42.50 at Fern Grocer"></textarea></label>
                 <button type="button" class="btn btn-sm" data-find-notices>Find payments</button>
                 <button type="button" class="link-btn work-link" data-clear-notices>Clear</button>
-                <p class="work-note" role="status"></p>
                 <form hidden autocomplete="off">
                   <div data-notice-items></div>
                   <button class="btn" type="submit">Continue to bank review</button>

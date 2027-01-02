@@ -716,6 +716,7 @@ function wireNotices(){
         '<label>Payment date<input class="field-control" type="date" name="date" required></label>'+
         '<label>Direction<select class="field-control" name="direction" required><option value="">Choose</option><option value="debit">Money out</option><option value="credit">Money in</option></select></label>'+
         '<button type="button" class="btn btn-danger">Remove</button>';
+      if(row.time) item.querySelector("legend").textContent+=" · "+row.time+" · Confirm date";
       item.querySelector("input").value=row.description;
       if(!row.description) item.querySelector("input").placeholder="Enter merchant or description";
       item.querySelector("[name=amount]").value=row.amount?.toFixed(2) || "";

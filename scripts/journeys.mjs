@@ -11087,6 +11087,36 @@ const JOURNEYS = {
       check(await root.locator("form").isVisible(),"Payment draft did not open");
       check(await root.locator("[name=merchant]").inputValue()==="Fern Grocer","Card details replaced the shop name");
     }
+    const shops=["WWW.EXAMPLE.COM.AU","WWW.EXAMPLE.COM.AU","PAYPAL *TESTSHOP","Local","FRESH FOODS","Corner Shop","SAMPLE LIVING","Example Beds"];
+    const stack=await page.evaluate(names=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=591;canvas.height=1280;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="#555f67";ctx.fillRect(0,0,591,1280);
+      ctx.fillStyle="white";ctx.font="bold 22px Arial";ctx.fillText("Westpac",38,220);
+      names.forEach((shop,i)=>{
+        const y=241+i*112;
+        ctx.fillStyle="#212933";ctx.beginPath();ctx.roundRect(20,y,550,103,50);ctx.fill();
+        ctx.fillStyle="white";ctx.beginPath();ctx.roundRect(41,y+20,62,62,20);ctx.fill();
+        ctx.fillStyle="red";ctx.font="bold 28px Arial";ctx.fillText("W",57,y+61);
+        ctx.fillStyle="white";ctx.font="bold 19px Arial";ctx.fillText("Payment",123,y+33);
+        ctx.fillStyle="#ccc";ctx.font="16px Arial";ctx.fillText(["8:06 pm","8:05 pm","1/1/27"][i]||"31/12/26",218,y+33);
+        ctx.fillStyle="white";ctx.font="18px Arial";
+        const amount=["12.00","12.00","144.40","13.00","108.20","32.15","3456.75","1833.00"][i];
+        ctx.fillText("$"+amount+" paid from Mastercard"+(i<6?" ending...1234.":""),123,y+61);
+        ctx.fillText((i>=6?"ending...1234. ":"")+shop,123,y+85);
+        ctx.fillText(i>=6?"MAR...":"SYDNEY",i>=6?450:380,y+85);
+      });
+      return canvas.toDataURL().split(",")[1];
+    },shops);
+    await select({name:"stack.png",mimeType:"image/png",buffer:Buffer.from(stack,"base64")});
+    await root.locator("[data-notice-stop]").waitFor({state:"hidden",timeout:35000});
+    const names=await root.locator("[name=merchant]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    const dates=await root.locator("[name=date]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    const amounts=await root.locator("[name=amount]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    check(JSON.stringify(dates)===JSON.stringify(["","","2027-01-01",...Array(5).fill("2026-12-31")]),"Stacked alert dates crossed payment boundaries");
+    check(amounts.join(",")==="12.00,12.00,144.40,13.00,108.20,32.15,3456.75,1833.00","Stacked alert amounts changed");
+    check(JSON.stringify(names)===JSON.stringify(shops),"Stacked payments lost or borrowed merchants");
     await root.locator("textarea").fill("You spent $42.50 at Fern Grocer\nCafe $8.50");
     await root.locator("[data-find-notices]").click();
     await root.locator("fieldset").last().locator("button").click();

@@ -332,6 +332,19 @@ function notificationMerchant(line){
   return name;
 }
 
+// Android groups card alerts as header, amount and merchant. An amount
+// may push the masked suffix onto the merchant row. Never borrow another
+// alert's merchant, even when two consecutive payments have the same price.
+function cardAlertMerchant(line, next){
+  const suffix=/\bending(?:\s+in)?[\s.…•·*x#:-]*\d{4}\b[.\s]*/i;
+  const inline=line.split(suffix)[1]?.trim();
+  const candidate=(inline || next.replace(suffix,"").trim()).replace(/^[0W]\s{3,}/,"");
+  if(!candidate || /[$€£]|\b(?:payment|pending|declined|notification|verification|balance|otp|security code|master\s*card|ending|westpac?)\b/i.test(candidate)) return "";
+  const shop=candidate.split(/\s{3,}/)[0].replace(/\s+(?:sydney|melbourne|brisbane|perth|adelaide|canberra|hobart|darwin)(?:\s+au)?[\s.…]*$/i,"").trim();
+  if(/^(?:sydney|melbourne|brisbane|perth|adelaide|canberra|hobart|darwin|au)(?:\s+au)?[\s.…]*$/i.test(shop)) return "";
+  return notificationMerchant(shop);
+}
+
 // Extract candidates only. Missing years and relative dates require explicit review.
 export function notificationDrafts(text){
   const drafts=[];
@@ -341,9 +354,18 @@ export function notificationDrafts(text){
   const source=String(text).slice(0,12000);
   const single=(source.match(price) || []).length===1;
   let lookAhead=0;
-  for(let line of source.split(/\r?\n/)){
-    line=line.trim();
-    if(!line) continue; // Sparse OCR inserts blank lines between blocks.
+  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  let headerTime="",skipPayment=false;
+  for(const [index,raw] of lines.entries()){
+    let line=raw;
+    if(/\bpayment\b/i.test(line) && !line.match(price)){
+      prior="";
+      lookAhead=0;
+      skipPayment=/\b(?:failed|declined|cancelled|unsuccessful|pending|rejected)\b/i.test(line);
+      headerTime=line.match(/\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b/i)?.[0] || "";
+      date=parseImportDate(line.match(day)?.[0],"DMY") || "";
+      continue;
+    }
     if(/\b(?:declined|unsuccessful|failed|cancelled|verification|passcode|otp|security code|credit limit|pending|rejected|withdrawal limit|one.time (?:password|code)|USD|NZD|CAD|SGD|HKD|EUR|GBP)\b/i.test(line)){ prior=""; lookAhead=0; continue; }
     const stamp=line.match(day);
     if(stamp || /\b(today|yesterday)\b/i.test(line)) date=stamp?parseImportDate(stamp[0],"DMY") || "":"";
@@ -359,9 +381,18 @@ export function notificationDrafts(text){
       if(name || !line) prior=name;
       continue;
     }
-    if(amounts.length!==1){ prior=""; continue; }
+    if(skipPayment || amounts.length!==1){ prior=date=headerTime=""; skipPayment=false; continue; }
     const value=Number(amounts[0].replace(/[^\d.]/g,""));
     if(!(value>0) || !Number.isSafeInteger(Math.round(value*100))) continue;
+    if(/\bpaid\s+from\s+(?:your\s+)?(?:master\s*card|visa|amex|card)\b/i.test(line)){
+      const description=cardAlertMerchant(raw,lines[index+1] || "").slice(0,100);
+      drafts.push({date,description,amount:value,direction:"debit",...(headerTime?{time:headerTime}:{})});
+      prior=date=headerTime="";
+      lookAhead=0;
+      if(drafts.length>=40) break;
+      continue;
+    }
+    headerTime="";
     const merchant=notificationMerchant(line.replace(amounts[0]," "));
     lookAhead=single && !merchant && !prior ? 2 : 0;
     const direction=/\b(?:received|refund|credited|deposit)\b|\+\s*\$/i.test(line)?"credit":

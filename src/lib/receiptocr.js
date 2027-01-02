@@ -65,6 +65,35 @@ export function receiptOcrLines(blocks, width, height, page){
   return linesOf(items, page);
 }
 
+// Sparse OCR can emit the location column before the shop or on a
+// separate line. Reconstruct screen rows before parsing notifications.
+function notificationRows(blocks){
+  const parts=[];
+  for(const block of blocks || []) for(const paragraph of block.paragraphs || []){
+    for(const line of paragraph.lines || []){
+      for(const word of line.words || []){
+        const {x0,x1,y0,y1}=word.bbox;
+        parts.push({x0,x1,y:(y0+y1)/2,h:y1-y0,text:word.text});
+      }
+    }
+  }
+  const rows=[];
+  for(const part of parts.sort((a,b)=>a.y-b.y)){
+    let row=rows.at(-1);
+    if(!row || part.y-row[0].y>Math.max(row[0].h,part.h)*.55){
+      row=[];
+      rows.push(row);
+    }
+    row.push(part);
+  }
+  return rows.map(row=>row.sort((a,b)=>a.x0-b.x0).map((part,i)=>{
+    if(!i) return part.text;
+    const prev=row[i-1];
+    const gap=part.x0-prev.x1;
+    return (gap>1.45*Math.max(prev.h,part.h)?"    ":" ")+part.text;
+  }).join("")).join("\n");
+}
+
 export function createReceiptOcr(signal, screenshotProgress = null){
   signal.throwIfAborted();
   const worker = new Worker(asset("worker.min.js"));
@@ -85,12 +114,11 @@ export function createReceiptOcr(signal, screenshotProgress = null){
       const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
       if(!blob) throw new Error("Could not prepare the receipt image");
       const bytes = await blob.arrayBuffer();
-      // A notification needs editable text, including uncertain words. Only
-      // receipts require the full layout and strict whole-line confidence.
+      // Keep uncertain notification words editable, without dropping a whole row.
       if(screenshotProgress){
         screenshotProgress("Reading payment details on this device…");
-        const result = await run("recognize", { image:new Uint8Array(bytes), options:{}, output:{ text:true, blocks:false } }, [bytes]);
-        return result.text || "";
+        const result = await run("recognize", { image:new Uint8Array(bytes), options:{}, output:{ text:true, blocks:true } }, [bytes]);
+        return notificationRows(result.blocks) || result.text || "";
       }
       const result = await run("recognize", { image:new Uint8Array(bytes), options:{}, output:{ text:false, blocks:true } }, [bytes]);
       return receiptOcrLines(result.blocks, canvas.width, canvas.height, page);

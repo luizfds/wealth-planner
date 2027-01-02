@@ -21,11 +21,11 @@ function num(v){ var n = Number(String(v == null ? "" : v).replace(/[\s,$]/g, ""
 function has(v){ return v != null && String(v).trim() !== ""; }
 
 // The questions, in order, for what's been answered so far. "check" is the last: everything, to change any of it.
-export function flowSteps(flow, a){
+export function flowSteps(flow, a, hasAccounts = true){
   a = a || {};
   // November 2026: a person (their pay, then their date of birth), a budget line, a share holding.
   if(flow === "person") return ["name", "pay", "dob"];
-  if(flow === "expense") return ["name", "amountFreq", "account"];
+  if(flow === "expense") return hasAccounts ? ["name", "amountFreq", "account"] : ["name", "amountFreq"];
   if(flow === "holding") return ["symbol", "units", "cost"];
   if(flow === "account"){
     var s = ["kind", "name"];
@@ -42,7 +42,8 @@ export function flowSteps(flow, a){
       inc.push("super", "sacrifice");
       if(a.sacrificeMode === "percent" || a.sacrificeMode === "amount") inc.push("sacrificeValue");
     }
-    inc.push("account", "check");
+    if(hasAccounts) inc.push("account");
+    inc.push("check");
     return inc;
   }
   // A loan on a property of its own: what it's called, then the property's own three loan questions —
@@ -52,7 +53,7 @@ export function flowSteps(flow, a){
   // A cost on a property of its own: what it's for, how much and how often, the account — the
   // budget line's questions, with a check screen at the end (the budget line finishes on the
   // account question; a cost says where it goes on the check screen, so its property is named).
-  if(flow === "cost") return ["name", "amountFreq", "account", "check"];
+  if(flow === "cost") return hasAccounts ? ["name", "amountFreq", "account", "check"] : ["name", "amountFreq", "check"];
   if(a.kind === "buying") return ["kind", "name", "use", "priceDeposit", "settlement", "buyLoan", "check"];
   var steps = ["kind", "name", "bought", "value", "hasLoan"];
   if(a.hasLoan === true) steps.push("loanBalance", "loanRate", "loanRepay");

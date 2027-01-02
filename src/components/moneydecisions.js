@@ -261,9 +261,12 @@ export function renderMoneyDecisions(){
       '<h2 class="section-title" id="moneyDecisionHeading" tabindex="-1">Money decisions</h2>' +
       (editor ? '<button class="link-btn" type="button" data-close-money-decision>Close comparison</button>' :
         '<button class="btn btn-sm" type="button" data-start-money-decision>Compare options</button>') + '</div>' +
-      (!editor ? labHtml(today) + '<details class="work-fold"><summary>Explore a financial question</summary>'+
-        [["dashboard/overview","purchaseCheck","Can we afford a purchase?"],["plan/goals","detailedCashComparison","Where should spare cash go?"],
-         ["properties","refinanceCheck","Should we refinance?"],["plan/goals","canBuyBody","Can we buy another property?"],
+      (!editor ? '<div class="decision-shortcuts">'+
+        [["dashboard/overview","purchaseCheckPanel","Can we afford a purchase?"],["plan/goals","detailedCashComparison","Where should spare cash go?"],
+         ["properties","refinanceCheck","Should we refinance?"]].map(([go,id,label])=>
+        '<button type="button" class="link-btn work-link" data-go="'+go+'" data-go-record="'+id+'">'+label+'</button>').join("")+'</div>'+
+        labHtml(today) + '<details class="work-fold"><summary>More financial questions</summary>'+
+        [["plan/goals","canBuyBody","Can we buy another property?"],
          ["plan/projections","projInvestRate","How would our wealth grow?"],["plan/retirement","retirementBody","Can we retire earlier?"],
          ["plan/scenarios","cashFlowForecastPanel","What if rates rise?"]].map(([go,id,label])=>
         '<button type="button" class="link-btn work-link" data-go="'+go+'" data-go-record="'+id+'">'+label+'</button>').join("")+'</details>' : '')+
@@ -273,7 +276,7 @@ export function renderMoneyDecisions(){
         (editor.saved?.assumptions ? '<details id="moneyDecisionAssumptions"><summary>What you saved on ' + date(editor.saved.savedOn) +
           '</summary><p class="planning-note">' + esc(editor.saved.option + " · " + editor.saved.assumptions) + '</p><p class="planning-note">' +
           esc(editor.saved.reason) + '</p></details>' : '') :
-        !active.length ? '<p class="planning-note">Decide where to put spare cash, or compare paying accounts from a scheduled purchase.</p>' : '') +
+        '') +
       (reviews.length ? '<ul class="decision-list">' + reviews.map(row).join("") + '</ul>' : '') +
       (archived.length ? '<details id="archivedMoneyDecisions"><summary>Archived decisions</summary><ul class="decision-list">' +
         archived.map(saved => row({ saved })).join("") + '</ul></details>' : '') + '</section>';

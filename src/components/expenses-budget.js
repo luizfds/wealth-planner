@@ -144,8 +144,9 @@ export function renderSharedGroups(){
     if(!query){ output.textContent=""; return; }
     const matches=groups.flatMap(g=>g.members).filter(({item})=>item.id && !item.mortgageBudget &&
       query.split(/\s+/).every(part=>[item.what,item.category,item.account].join(" ").toLowerCase().includes(part)));
-    output.innerHTML=matches.map(({item})=>'<button type="button" class="work-row link-btn" data-detail="line" data-detail-id="'+
-      escapeAttr(item.id)+'"><span>'+escapeAttr(item.what || "Line")+'</span><b>'+fmtCurrency2.format(monthlyOf(item))+'/mo</b></button>').join("") ||
+    output.innerHTML=matches.map(({item})=>'<div class="budget-match"><button type="button" class="work-row link-btn" data-detail="line" data-detail-id="'+
+      escapeAttr(item.id)+'"><span>'+escapeAttr(item.what || "Line")+'</span><b>'+fmtCurrency2.format(monthlyOf(item))+'/mo</b></button>' +
+      (item.computed ? '' : '<button type="button" class="btn btn-sm" data-edit-match="'+escapeAttr(item.id)+'" aria-label="Edit '+escapeAttr(item.what || "line")+'">Edit</button>')+'</div>').join("") ||
       '<p class="work-note">No matching budget lines</p>';
   };
   if(!shown.length){

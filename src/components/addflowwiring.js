@@ -39,7 +39,7 @@ function readAnswers(){
   });
   return a;
 }
-function steps(){ return flowSteps(addFlowUi.flow, addFlowUi.answers); }
+function steps(){ return flowSteps(addFlowUi.flow, addFlowUi.answers, addFlowUi.accounts?.length !== 0); }
 
 function draw(focusWhat, opening = false){
   var d = dialog();

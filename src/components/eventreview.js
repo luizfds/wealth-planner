@@ -20,11 +20,13 @@ export function openPayments(id,itemId=""){
   if(!event || event.archived) return;
   const rows = eventPayments(state,event);
   const groups=[[],[],[]];
+  let unallocated=0;
   const selected=eventItem(event,itemId);
   rows.forEach((t,i)=>{
     const enabled=canAllocate(state,t);
     const warning=enabled && overlaps(state,event,t).length;
     const order=warning ? 0 : enabled && !t.eventGeneral && !eventItem(event,t.eventItemId) ? 1 : 2;
+    if(order===1) unallocated+=Math.round(t.amount*100);
     const hint=order===1 && suggestedItem(state,event,t);
     const detail=hint?"Suggested · "+esc(hint.item.name):name(event,t)+(t.autoEventItem?" · Auto-assigned":"");
     groups[order].push('<button class="manage-row" data-payment="'+i+'" '+(enabled?'':'disabled')+'><b>'+esc(t.what || "Purchase")+
@@ -32,10 +34,11 @@ export function openPayments(id,itemId=""){
       (enabled?'':' · Manage in Transactions')+'</small></button>');
   });
   const pending=groups[0].length+groups[1].length;
-  const d=panel("Review payments",'<p>'+esc(event.name)+' · Already included in spending</p>'+
+  const d=panel("Review payments",'<p><b>'+esc(event.name)+'</b><br><span class="work-note">'+
+    (pending?pending+' to review · ':'')+'Already included in spending</span></p>'+
     '<label class="work-filter">Find a payment<input type="search" class="field-control" data-find-payment placeholder="Store, item, amount or date"></label><p role="status" data-found></p>'+
-    (groups[0].length?'<h3 class="manage-warning">Possible duplicates</h3>'+groups[0].join(""):"")+
-    (groups[1].length?'<h3>Choose an item or keep as general</h3>'+groups[1].join(""):"")+
+    (groups[0].length?'<h3 class="manage-warning">Possible duplicates · '+groups[0].length+'</h3>'+groups[0].join(""):"")+
+    (groups[1].length?'<h3>Unassigned · '+money(unallocated/100)+'</h3>'+groups[1].join(""):"")+
     (groups[2].length?'<details '+(pending?'':'open')+'><summary>Other payments · '+groups[2].length+'</summary>'+groups[2].join("")+'</details>':'')+
     '<label class="manage-match"><input type="checkbox" data-auto-items '+(event.autoItems===true?'checked':'')+'><span>Auto-assign future imports<small>Only for this event, after the same merchant goes to one item on three different days.</small></span></label>');
   const find=d.querySelector("[data-find-payment]");
@@ -50,6 +53,8 @@ export function openPayments(id,itemId=""){
       if(!b.hidden) count++;
     }
     for(const h of d.querySelectorAll("h3")){
+      h.dataset.full ||= h.textContent;
+      h.textContent=query?h.dataset.full.split(" · ")[0]:h.dataset.full;
       let next=h.nextElementSibling;
       while(next?.matches("[data-payment]") && next.hidden) next=next.nextElementSibling;
       h.hidden=!next?.matches("[data-payment]");
@@ -59,7 +64,7 @@ export function openPayments(id,itemId=""){
       other.hidden=!other.querySelector("[data-payment]:not([hidden])");
       other.open=!!query || !pending;
     }
-    d.querySelector("[data-found]").textContent=query?count+" of "+rows.length+" payments":"";
+    d.querySelector("[data-found]").textContent=query?(count?count+" of "+rows.length+" payments":"No matches. Try a store or amount."):"";
   }
   find.oninput=filter;
   if(selected){ find.value=selected.name; filter(); }
@@ -96,7 +101,7 @@ function editPayment(event,t){
   let destination=hint?items.indexOf(hint.item):current<0?generalIndex:current;
   let split=false;
   const d = panel("Allocate payment",'<form><p class="manage-total"><strong>'+money(t.amount)+'</strong>'+esc(t.what || "Purchase")+' · '+esc(fmtDate(t.date))+'</p>'+
-    (matches.length?'<h3 class="manage-warning">Possible duplicates</h3><p>Select only payments already included in this charge. You’ll review the change before saving.</p>':'')+
+    (matches.length?'<h3 class="manage-warning">Possible duplicates · '+matches.length+'</h3><p>Select only payments already included in this charge. You’ll review the change before saving.</p>':'')+
     matches.map((r,i)=>'<label class="manage-match"><input type="checkbox" data-match="'+i+'" '+(!canAllocate(state,r)||r.receipts?.length?'disabled':'')+
       '><span>'+name(event,r)+'<small>'+esc(fmtDate(r.date))+'</small></span><strong>'+money(r.amount)+'</strong></label>').join("")+
     (hint?'<p>Suggested <strong>'+esc(hint.item.name)+'</strong> from past payments to this merchant.</p>':'')+

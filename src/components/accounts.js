@@ -56,10 +56,10 @@ function balanceEditorHtml(id, idx, balance, name, owed){
   var fields = loose ? ' data-cash-balance="' + escapeAttr(id) + '"' : ' data-acct-index="' + escapeAttr(String(idx)) + '"';
   var save = loose ? 'data-cash-save="' + escapeAttr(id) + '"' : 'data-acct-bal-save="' + escapeAttr(String(idx)) + '"';
   return '<div class="acct-bal-edit"><label><span>' + (owed ? "Owed today" : "Balance today") +
-    ' $</span><input type="number" step="0.01" class="acct-bal-input field-control"' + fields + ' value="' +
+    ' $</span><input type="number" step="0.01" class="acct-bal-input field-control" inputmode="decimal" enterkeyhint="done"' + fields + ' value="' +
     escapeAttr(balance == null ? "" : String(balance)) + '" aria-label="' + escapeAttr(name + (owed ? " amount owed" : " balance")) + '"></label>' +
     '<button type="button" class="btn btn-sm btn-primary" ' + save + '>Save</button>' +
-    '<button type="button" class="btn btn-sm btn-ghost" data-acct-bal-cancel="' + escapeAttr(id) + '">Cancel</button></div>';
+    '<button type="button" class="btn btn-sm btn-ghost" data-acct-bal-cancel="' + escapeAttr(id) + '">Cancel</button><output class="balance-difference"></output></div>';
 }
 
 function sourceSelectHtml(a, idx){

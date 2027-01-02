@@ -301,7 +301,7 @@ function soFarHtml(flow, step, a){
 // The whole of the dialog's content for the current question.
 export function addFlowHtml(ui){
   ui = ui || addFlowUi;
-  var a = ui.answers || {}, steps = flowSteps(ui.flow, a), i = Math.max(0, Math.min(ui.step, steps.length - 1)), step = steps[i];
+  var a = ui.answers || {}, steps = flowSteps(ui.flow, a, ui.accounts?.length !== 0), i = Math.max(0, Math.min(ui.step, steps.length - 1)), step = steps[i];
   var q = questionFor(ui.flow, step, a, ui);
   // A loan's three questions count on their own ("Its loan · 1 of 3"); the property's count stays as it was.
   // A loan on its own has no property part, so its three count with the rest of its questions instead.

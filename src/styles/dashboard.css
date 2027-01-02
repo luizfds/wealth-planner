@@ -876,3 +876,7 @@ body[data-current-page="dashboard"]:has(#dashboardSub-review:not([hidden])) .app
   font-weight:600;
   cursor:pointer;
 }
+.mr-outstanding { list-style:none; margin:0; padding:0; }
+.mr-outstanding li { border-bottom:1px solid var(--border); }
+.mr-outstanding .btn { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding-inline:0; }
+.mr-outstanding span { font-size:var(--fs-lg); }

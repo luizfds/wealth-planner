@@ -278,3 +278,9 @@ test("a property cost from the wizard is the plain form's cost, down to the prop
     assert.ok(Math.abs(wMonthly - 2080 / 3) < 0.01, "a quarterly cost counts monthly as a third of it: " + wMonthly);
   } finally { state.properties = savedProps; }
 });
+
+test("skip an empty account picker without skipping the review", () => {
+  assert.deepEqual(flowSteps("expense", {}, false), ["name","amountFreq"]);
+  assert.deepEqual(flowSteps("cost", {}, false), ["name","amountFreq","check"]);
+  assert.deepEqual(flowSteps("income", {}, false), ["person","type","name","amountFreq","check"]);
+});

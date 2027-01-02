@@ -224,3 +224,36 @@ test("payment messages stay drafts, skip balance and failed payments and require
   assert.equal(notificationDrafts("Received $50 from Sam")[0].direction,"credit");
   assert.deepEqual(notificationDrafts("OTP $35.00\n$50.00 total $23.50"),[]);
 });
+
+test("notification merchants exclude card identifiers even across sparse OCR lines",()=>{
+  const shop=text=>notificationDrafts(text)[0].description;
+  assert.equal(shop("Mastercard ending...1234 $42.50"),"");
+  assert.equal(shop("You spent $42.50 on your Mastercard ending in 1234"),"");
+  assert.equal(shop("Fern Grocer\n\nMastercard ending…1234 $42.50"),"Fern Grocer");
+  assert.equal(shop("Fern Grocer\nMastercard ending in 1234\n\n$42.50"),"Fern Grocer");
+  assert.equal(shop("$42.50 Mastercard ending...1234\n\nat Fern Grocer"),"Fern Grocer");
+  assert.equal(shop("Mastercard ending ••1234 used at Fern Grocer $42.50"),"Fern Grocer");
+  assert.equal(shop("You spent $42.50 at Fern Grocer with your Visa •••• 1234"),"Fern Grocer");
+  assert.equal(shop("Farmers of Australia $42.50"),"Farmers of Australia");
+  assert.deepEqual(notificationDrafts("Mastercard ending...1234 $8.50\nFern Grocer $42.50").map(d=>d.description),["","Fern Grocer"]);
+});
+
+test("stacked card payments use the merchant below each amount, preserving repeats and dates",()=>{
+  const charge="$12.00 paid from Mastercard ending...1234.";
+  const rows=notificationDrafts([
+    "Westpa","Payment 8:06 pm",charge,"WWW.EXAMPLE.COM.AU    SYDNEY",
+    "Payment 8:05 pm",charge,"WWW.EXAMPLE.COM.AU    SYDNEY",
+    "Payment 1/1/27",charge,"PAYPAL *SHOP    MELBOURNE",
+    "Payment 31/12/26","$1000.00 paid from Mastercard","ending...1234. Example Living    MAR...",
+    "Payment 31/12/26",charge,"SYDNEY",
+    "Payment 31/12/26",charge,
+    "Payment 9:10 pm",charge,"Local    Sydney    AU",
+    "Payment declined",charge,"Ignored"
+  ].join("\n\n"));
+  assert.deepEqual(rows.map(r=>[r.description,r.date,r.time]),[
+    ["WWW.EXAMPLE.COM.AU","","8:06 pm"],["WWW.EXAMPLE.COM.AU","","8:05 pm"],
+    ["PAYPAL *SHOP","2027-01-01",undefined],["Example Living","2026-12-31",undefined],
+    ["","2026-12-31",undefined],["","2026-12-31",undefined],["Local","","9:10 pm"]
+  ]);
+  assert.ok(rows.every(r=>r.direction==="debit"));
+});

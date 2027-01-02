@@ -285,7 +285,7 @@ export function purchaseCardHtml(p, cash, today){
   var funding = bar || borrowedLine ? '<details class="buy-fold buy-funding-fold" data-mobile-fold data-remember-fold open id="' +
     escapeAttr(id("funding")) + '"><summary>How the purchase is funded</summary><div class="buy-funding-body">' + bar + borrowedLine + '</div></details>' : "";
   return '<section id="buying-' + escapeAttr(p.id) + '" tabindex="-1" class="buy-card" data-purchase="' + escapeAttr(p.id) + '" data-part="property" aria-label="' + escapeAttr("Buying " + name) + '">' + hero +
-    '<div class="buy-body">' + funding + tiles + cashCheckHtml(stored, check) + suggestBannerHtml(stored, today) + propertyEventsHtml(p.id, state) + fields + '<details class="buy-fold" data-remember-fold id="' + escapeAttr(id('costs')) + '"><summary>Deposit and costs · ' + escapeAttr(said.join(' · ')) + '</summary>' + costs + '</details><details class="buy-fold" data-remember-fold id="' + escapeAttr(id('more')) + '"><summary>More detail and settlement</summary>' + reconHtml(p, f) + actions + '</details>' + '</div></section>';
+    '<div class="buy-body">' + tiles + cashCheckHtml(stored, check) + suggestBannerHtml(stored, today) + funding + propertyEventsHtml(p.id, state) + fields + '<details class="buy-fold" data-remember-fold id="' + escapeAttr(id('costs')) + '"><summary><span>Deposit and costs<small>' + escapeAttr(said.join(' · ')) + '</small></span></summary>' + costs + '</details><details class="buy-fold" data-remember-fold id="' + escapeAttr(id('more')) + '"><summary>More detail and settlement</summary>' + reconHtml(p, f) + actions + '</details>' + '</div></section>';
 }
 
 // The purchase's figures as its transactions say — for the settlement sheet.

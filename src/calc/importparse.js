@@ -318,27 +318,83 @@ export function nearDuplicateName(s){
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+\d+$/, "").trim();
 }
 
+// The payment instrument can sit before the price, after the shop, or
+// on its own OCR line. Strip only the instrument, keeping text on either side.
+function notificationMerchant(line){
+  const name=line
+    .replace(/\b(?:(?:on|using|with|from|to|via)\s+)?(?:your\s+)?(?:(?:credit|debit)\s+)?(?:master\s*card|visa|amex|american express|(?:card|account)(?=\s*(?:ending|ends|last four|[.…•·*x#:\d-]|$)))\b(?:\s+(?:debit|credit|card))?(?:\s*(?:ending(?:\s+in)?|ends(?:\s+in)?|last four)\b)?(?:[\s.…•·*x#:-]*\d{4}\b)?/gi," ")
+    .replace(/\bending(?:\s+in)?[\s.…•·*x#:-]*\d{4}\b/gi," ")
+    .trim()
+    .replace(/^.*?\b(?:at|from|to|merchant)\s*:?\s+/i,"")
+    .replace(/^(?:(?:you|spent|paid|received|purchase|payment|refund|debited|credited|was|of|transaction|made(?:\s+a)?|has|been|used|for|at|via|on)\b[\s:.-]*)+/i,"")
+    .replace(/^[\s.…•·*|:-]+|[\s.…•·*|:-]+$/g,"").replace(/\s+/g," ");
+  if(/^(?:commbank|anz|nab|westpac|macquarie|bank|tap to view|view details|google wallet|apple pay)$/i.test(name) || !/\p{L}/u.test(name) || /\b(?:ending|balance|notification|passcode|otp|verification)\b/i.test(name)) return "";
+  return name;
+}
+
+// Android groups card alerts as header, amount and merchant. An amount
+// may push the masked suffix onto the merchant row. Never borrow another
+// alert's merchant, even when two consecutive payments have the same price.
+function cardAlertMerchant(line, next){
+  const suffix=/\bending(?:\s+in)?[\s.…•·*x#:-]*\d{4}\b[.\s]*/i;
+  const inline=line.split(suffix)[1]?.trim();
+  const candidate=(inline || next.replace(suffix,"").trim()).replace(/^[0W]\s{3,}/,"");
+  if(!candidate || /[$€£]|\b(?:payment|pending|declined|notification|verification|balance|otp|security code|master\s*card|ending|westpac?)\b/i.test(candidate)) return "";
+  const shop=candidate.split(/\s{3,}/)[0].replace(/\s+(?:sydney|melbourne|brisbane|perth|adelaide|canberra|hobart|darwin)(?:\s+au)?[\s.…]*$/i,"").trim();
+  if(/^(?:sydney|melbourne|brisbane|perth|adelaide|canberra|hobart|darwin|au)(?:\s+au)?[\s.…]*$/i.test(shop)) return "";
+  return notificationMerchant(shop);
+}
+
 // Extract candidates only. Missing years and relative dates require explicit review.
 export function notificationDrafts(text){
   const drafts=[];
   let date="",prior="";
   const day=/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2} [a-z]{3,9} \d{4})\b/i;
   const price=/(?:[+−-]?\s*(?:A?\$|AUD)\s*[+−-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?|[+−-]?\d+\.\d{2}\s*AUD)(?!\d|[.,]\d)/gi;
-  for(let line of String(text).slice(0,12000).split(/\r?\n/)){
-    line=line.trim();
-    if(!line){ prior=""; continue; }
-    if(/\b(?:declined|unsuccessful|failed|cancelled|verification|passcode|otp|security code|credit limit|pending|rejected|withdrawal limit|one.time (?:password|code)|USD|NZD|CAD|SGD|HKD|EUR|GBP)\b/i.test(line)){ prior=""; continue; }
+  const source=String(text).slice(0,12000);
+  const single=(source.match(price) || []).length===1;
+  let lookAhead=0;
+  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  let headerTime="",skipPayment=false;
+  for(const [index,raw] of lines.entries()){
+    let line=raw;
+    if(/\bpayment\b/i.test(line) && !line.match(price)){
+      prior="";
+      lookAhead=0;
+      skipPayment=/\b(?:failed|declined|cancelled|unsuccessful|pending|rejected)\b/i.test(line);
+      headerTime=line.match(/\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b/i)?.[0] || "";
+      date=parseImportDate(line.match(day)?.[0],"DMY") || "";
+      continue;
+    }
+    if(/\b(?:declined|unsuccessful|failed|cancelled|verification|passcode|otp|security code|credit limit|pending|rejected|withdrawal limit|one.time (?:password|code)|USD|NZD|CAD|SGD|HKD|EUR|GBP)\b/i.test(line)){ prior=""; lookAhead=0; continue; }
     const stamp=line.match(day);
     if(stamp || /\b(today|yesterday)\b/i.test(line)) date=stamp?parseImportDate(stamp[0],"DMY") || "":"";
     line=line.replace(day,"").replace(/\b(?:today|yesterday|\d{1,2}:\d\d(?:\s?[ap]m)?)\b/ig,"").split(/\b(?:available|balance|remaining)\b/i)[0].trim();
     const amounts=line.match(price) || [];
-    if(/\b(?:US|NZ|CA?|SG?|HK)\$/i.test(line)){ prior=""; continue; }
-    if(!amounts.length){ prior=/\d{4,}/.test(line)?"":line; continue; }
-    if(amounts.length!==1){ prior=""; continue; }
+    if(/\b(?:US|NZ|CA?|SG?|HK)\$/i.test(line)){ prior=""; lookAhead=0; continue; }
+    if(!amounts.length){
+      const name=/\d{4,}/.test(line) && !/\b(?:ending|master\s*card|visa|card)\b/i.test(line)?"":notificationMerchant(line);
+      if(lookAhead>0 && name){
+        drafts[0].description=name.slice(0,100);
+        lookAhead=0;
+      }else if(lookAhead>0) lookAhead--;
+      if(name || !line) prior=name;
+      continue;
+    }
+    if(skipPayment || amounts.length!==1){ prior=date=headerTime=""; skipPayment=false; continue; }
     const value=Number(amounts[0].replace(/[^\d.]/g,""));
     if(!(value>0) || !Number.isSafeInteger(Math.round(value*100))) continue;
-    const merchant=line.replace(amounts[0]," ").replace(/^.*?\b(?:at|from|to)\s+/i,"").replace(/\b(?:on|using|with)\s+(?:your\s+)?(?:card|account|visa|mastercard)\b.*$/i,"")
-      .replace(/\b(?:you|spent|paid|received|purchase|payment|refund|debited|credited|was|of)\b/gi," ").replace(/\s+/g," ").trim();
+    if(/\bpaid\s+from\s+(?:your\s+)?(?:master\s*card|visa|amex|card)\b/i.test(line)){
+      const description=cardAlertMerchant(raw,lines[index+1] || "").slice(0,100);
+      drafts.push({date,description,amount:value,direction:"debit",...(headerTime?{time:headerTime}:{})});
+      prior=date=headerTime="";
+      lookAhead=0;
+      if(drafts.length>=40) break;
+      continue;
+    }
+    headerTime="";
+    const merchant=notificationMerchant(line.replace(amounts[0]," "));
+    lookAhead=single && !merchant && !prior ? 2 : 0;
     const direction=/\b(?:received|refund|credited|deposit)\b|\+\s*\$/i.test(line)?"credit":
       /\b(?:spent|paid|purchase|debited)\b|[−-]\s*\$/i.test(line)?"debit":"";
     drafts.push({date,description:(merchant || prior).slice(0,100),amount:value,direction});

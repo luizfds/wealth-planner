@@ -11033,31 +11033,104 @@ const JOURNEYS = {
   async noticeReview(page){
     await quiet(page);
     await page.setViewportSize({width:320,height:800});
-    await go(page,"expenses","data-expenses-sub","spending");
-    const card=page.locator("#bankImportCard");
-    if(!await card.evaluate(e=>e.open)) await card.locator("summary").first().click();
-    await page.locator("#noticeStart").click();
+    await page.locator("#headerAddBtn:visible, #quickFab:visible").first().click();
+    await page.locator("[data-quick-import]").click();
+    await page.locator('[data-import-choice="screenshot"]').click();
+    await page.locator("[data-notice-pick]").waitFor({timeout:6000});
     const root=page.locator("#noticeCapture");
     check(!await root.locator("form").isVisible(),"Review should stay hidden before reading a payment");
     const count=()=>page.evaluate(async()=>(await import("/src/state.js")).state.transactions.length);
     const before=await count();
-    const data=await page.evaluate(()=>{
-      const canvas=document.createElement("canvas");
-      canvas.width=980;canvas.height=240;
-      const ctx=canvas.getContext("2d");
-      ctx.fillStyle="white";ctx.fillRect(0,0,980,240);
-      ctx.fillStyle="black";ctx.font="44px Arial";
-      ctx.fillText("You spent $42.50 at Fern Grocer",40,120);
-      return canvas.toDataURL().split(",")[1];
+    const image=async dark=>({
+      name:"payment.png",mimeType:"image/png",buffer:Buffer.from(await page.evaluate(dark=>{
+        const canvas=document.createElement("canvas");
+        canvas.width=720;canvas.height=dark?1480:240;
+        const ctx=canvas.getContext("2d");
+        ctx.fillStyle=dark?"#121320":"white";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle=dark?"white":"black";ctx.font="34px Arial";
+        ctx.fillText(dark?"Fern Grocer":"You spent $42.50 at Fern Grocer",30,120);
+        if(dark) ctx.fillText("Mastercard ending...1234 $42.50",30,200);
+        return canvas.toDataURL().split(",")[1];
+      },dark),"base64")
     });
-    await page.setInputFiles("#noticeFile",{name:"payment.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
-    await page.waitForFunction(()=>!document.querySelector("#noticeCapture [role=status]").textContent.includes("Reading"),null,{timeout:50000});
-    check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
+    const select=async file=>{
+      const chooser=page.waitForEvent("filechooser",{timeout:4000});
+      await root.locator("[data-notice-pick]").click();
+      await (await chooser).setFiles(file);
+    };
+    const light=await image(false);
+    await page.evaluate(()=>{
+      window.__realReader=window.Worker;
+      window.Worker=class { postMessage(){} terminate(){} };
+    });
+    await select(light);
+    await root.locator("[data-notice-stop]").click({timeout:4000});
+    await root.locator("[data-notice-manual]").click({timeout:4000});
+    check(await root.locator("[name=amount]").inputValue()==="","Manual fallback should start blank");
+    // A stalled worker must also recover without the user pressing Cancel.
+    await page.evaluate(()=>{
+      const schedule=window.setTimeout;
+      window.setTimeout=(fn,ms,...args)=>{
+        if(ms===30000){ window.__expireNotice=fn; window.setTimeout=schedule; }
+        return schedule(fn,ms,...args);
+      };
+    });
+    await select(light);
+    await page.evaluate(()=>window.__expireNotice());
+    check((await root.locator("[role=status]").innerText()).includes("too long"),"Timed-out read has no recovery message");
+    check(await root.locator("[data-notice-manual]").isVisible(),"Timed-out read has no manual fallback");
+    await page.evaluate(()=>{window.Worker=window.__realReader;});
+    for(const shot of [light,await image(true)]){
+      await select(shot);
+      await root.locator("[data-notice-stop]").waitFor({state:"hidden",timeout:35000});
+      check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
+      check(await root.locator("form").isVisible(),"Payment draft did not open");
+      check(await root.locator("[name=merchant]").inputValue()==="Fern Grocer","Card details replaced the shop name");
+    }
+    const shops=["WWW.EXAMPLE.COM.AU","WWW.EXAMPLE.COM.AU","PAYPAL *TESTSHOP","Local","FRESH FOODS","Corner Shop","SAMPLE LIVING","Example Beds"];
+    const stack=await page.evaluate(names=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=591;canvas.height=1280;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="#555f67";ctx.fillRect(0,0,591,1280);
+      ctx.fillStyle="white";ctx.font="bold 22px Arial";ctx.fillText("Westpac",38,220);
+      names.forEach((shop,i)=>{
+        const y=241+i*112;
+        ctx.fillStyle="#212933";ctx.beginPath();ctx.roundRect(20,y,550,103,50);ctx.fill();
+        ctx.fillStyle="white";ctx.beginPath();ctx.roundRect(41,y+20,62,62,20);ctx.fill();
+        ctx.fillStyle="red";ctx.font="bold 28px Arial";ctx.fillText("W",57,y+61);
+        ctx.fillStyle="white";ctx.font="bold 19px Arial";ctx.fillText("Payment",123,y+33);
+        ctx.fillStyle="#ccc";ctx.font="16px Arial";ctx.fillText(["8:06 pm","8:05 pm","1/1/27"][i]||"31/12/26",218,y+33);
+        ctx.fillStyle="white";ctx.font="18px Arial";
+        const amount=["12.00","12.00","144.40","13.00","108.20","32.15","3456.75","1833.00"][i];
+        ctx.fillText("$"+amount+" paid from Mastercard"+(i<6?" ending...1234.":""),123,y+61);
+        ctx.fillText((i>=6?"ending...1234. ":"")+shop,123,y+85);
+        ctx.fillText(i>=6?"MAR...":"SYDNEY",i>=6?450:380,y+85);
+      });
+      return canvas.toDataURL().split(",")[1];
+    },shops);
+    await select({name:"stack.png",mimeType:"image/png",buffer:Buffer.from(stack,"base64")});
+    await root.locator("[data-notice-stop]").waitFor({state:"hidden",timeout:35000});
+    const names=await root.locator("[name=merchant]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    const dates=await root.locator("[name=date]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    const amounts=await root.locator("[name=amount]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    check(JSON.stringify(dates)===JSON.stringify(["","","2027-01-01",...Array(5).fill("2026-12-31")]),"Stacked alert dates crossed payment boundaries");
+    check(amounts.join(",")==="12.00,12.00,144.40,13.00,108.20,32.15,3456.75,1833.00","Stacked alert amounts changed");
+    check(JSON.stringify(names)===JSON.stringify(shops),"Stacked payments lost or borrowed merchants");
+    check(await root.locator("fieldset:visible").count()===0,"Editors should start collapsed");
+    check(await root.locator("[data-notice-items]").evaluate(el=>el.scrollHeight<800 && el.scrollWidth<=el.clientWidth+1),"Eight payments should fit a phone screen");
+    await root.locator("[data-notice-day]").fill("2027-01-02");
+    await root.locator("[data-fill-days]").click();
+    const updated=await root.locator("[name=date]").evaluateAll(inputs=>inputs.map(e=>e.value));
+    check(updated.slice(0,2).every(d=>d==="2027-01-02") && updated.slice(2).join()===dates.slice(2).join(),"Bulk date changed a known payment date");
+    await root.locator("[data-notice-source] summary").click();
     await root.locator("textarea").fill("You spent $42.50 at Fern Grocer\nCafe $8.50");
     await root.locator("[data-find-notices]").click();
-    await root.locator("fieldset").last().locator("button").click();
-    await root.locator("[name=date]").fill("2026-12-28");
-    await root.locator("[name=amount]").fill("43.20");
+    await root.getByRole("checkbox").last().uncheck();
+    await root.locator("form [type=submit]").click();
+    check(await root.locator("[name=date]").first().evaluate(el=>document.activeElement===el),"Missing date should receive focus");
+    await root.locator("[name=date]").first().fill("2026-12-28");
+    await root.locator("[name=amount]").first().fill("43.20");
     check(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Draft overflow");
     await root.locator("form [type=submit]").click();
     await page.locator("#bankImportPanel").filter({hasText:/Fern Grocer/i}).waitFor({timeout:6000});
@@ -11157,6 +11230,39 @@ const JOURNEYS = {
     check(await lab.locator("[name=cut]").inputValue()==="20","Hours lost on reopen");
     check(await page.locator("[data-impact] .work-row").count()===2,"Unexpected purchase options");
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Hours comparison overflows");
+  },
+  async mobileShortcuts(page){
+    await quiet(page);
+    await page.setViewportSize({width:360,height:800});
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.locator('[data-budget-jump="findBudgetLine"]').click();
+    const search=page.locator("#findBudgetLine");
+    check(await search.evaluate(el=>el===document.activeElement),"Budget search did not receive focus");
+    await search.fill("a");
+    await page.locator("[data-edit-match]").first().click({timeout:3500});
+    await page.locator("#sharedGroups .m-row.open").first().waitFor({timeout:3500});
+    await page.keyboard.press("Escape");
+    await settle(page);
+    await go(page,"expenses","data-expenses-sub","spending");
+    await page.locator(".transaction-quick [data-cf-select]").click({timeout:3500});
+    await page.locator("[data-cf-pick]").first().check({timeout:3500});
+    await page.locator("[data-edit-picked]").click({timeout:3500});
+    check(await page.locator('[data-cf-bulk="line"]').evaluate(el=>el===document.activeElement),"Selection lost the budget line control");
+    await page.locator(".cf-filters > [data-cf-select]").click();
+    await page.evaluate(()=>window.scrollTo(0,300));
+    await settle(page);
+    await page.locator('.mobile-tab[data-page="plan"]').click();
+    await page.locator(".decision-shortcuts").waitFor({timeout:3500});
+    await page.locator('.mobile-tab[data-page="expenses"]').click();
+    await page.waitForFunction(()=>document.body.dataset.currentPage==="expenses" && window.scrollY>200,null,{timeout:3500});
+    await page.locator('.mobile-tab[data-page="plan"]').click();
+    await page.locator('.decision-shortcuts [data-go-record="purchaseCheckPanel"]').click();
+    await page.locator("[data-purchase-check-form]").waitFor({timeout:3500});
+    await go(page,"accounts");
+    await page.locator("[data-acct-bal]:enabled").first().click();
+    await page.locator(".acct-bal-input").first().fill("123.45");
+    check(await page.locator(".balance-difference").first().isVisible(),"Balance change missing");
+    await page.locator("[data-acct-bal-cancel]").first().click();
   },
   async householdRoadmap(page){
     await quiet(page);

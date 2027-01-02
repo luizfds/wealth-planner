@@ -225,6 +225,12 @@ function onCashflowListClick(e){
     if(restore) showUndoToast("Record deleted", function(){ restore(); afterReceivedChange(); });
     return;
   }
+  if(b.hasAttribute("data-edit-picked")){
+    const bar = b.closest("#transactionsTable").querySelector(".cf-bulk");
+    bar.scrollIntoView({block:"center"});
+    bar.querySelector('[data-cf-bulk="line"]').focus({preventScroll:true});
+    return;
+  }
   if(b.hasAttribute("data-cf-pick-all")){ visibleSpendingIndices().forEach(function(i){ txSelect.picked[i] = true; }); renderTransactions(); return; }
   if(b.hasAttribute("data-cf-bulk-apply")){
     var idxs = pickedIndices();

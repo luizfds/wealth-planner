@@ -112,7 +112,9 @@ export function filterBarHtml(entries, lines, options){
       inputHtml("max", "Amount up to", "number", txFilters.max, ' min="0" step="0.01" inputmode="decimal"') +
       inputHtml("from", "Date from", "date", txFilters.from) +
       inputHtml("to", "Date to", "date", txFilters.to) +
-    '</div></div>' : '') + (opts.kinds || '') + chips +
+    '</div></div>' : '') + (opts.kinds && !txSelect.on && !txFiltersActive() ?
+      '<div class="transaction-quick">'+opts.kinds+'<button type="button" class="btn btn-sm" data-cf-select>Select</button></div>' :
+      opts.kinds || '') + chips +
     (txFiltersActive() || opts.scopeActive ? '<button type="button" class="btn btn-sm btn-ghost" data-cf-clear>Clear filters</button>' : '') +
     (txSelect.on ? '<button type="button" class="btn btn-sm" data-cf-select>Done selecting</button>' : txFiltersActive() ? '<button type="button" class="btn btn-sm btn-ghost" data-cf-select>Bulk edit results</button>' : '') +
   '</div>';
@@ -171,12 +173,13 @@ export function bulkBarHtml(lineOptionsHtml, accountOptionsHtml, eventOptionsHtm
   var n = Object.keys(txSelect.picked).filter(function(k){ return txSelect.picked[k]; }).length;
   return '<div class="cf-bulk" role="region" aria-label="Edit selected transactions"><b>' + n + ' selected</b>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-cf-pick-all>Select all shown</button>' +
-    '<label class="cf-filter"><span>Line</span><select class="field-control" data-cf-bulk="line"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + lineOptionsHtml + '</select></label>' +
+    '<label class="cf-filter"><span>Budget line</span><select class="field-control" data-cf-bulk="line"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + lineOptionsHtml + '</select></label>' +
     (eventOptionsHtml ? '<label class="cf-filter"><span id="cfBulkEventLabel">Event budget</span><select class="field-control" aria-labelledby="cfBulkEventLabel" data-cf-bulk="event"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + eventOptionsHtml + '</select></label>' : '') +
     '<label class="cf-filter"><span>Account</span><select class="field-control" data-cf-bulk="account"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option>' + accountOptionsHtml + '</select></label>' +
     '<label class="cf-filter"><span>Counts as</span><select class="field-control" data-cf-bulk="class"' + (n ? "" : " disabled") + '><option value="__keep">— keep —</option><option value="">As its line</option><option value="Needs">Essential</option><option value="Wants">Lifestyle</option></select></label>' +
     '<button type="button" class="btn btn-sm btn-primary" data-cf-bulk-apply' + (n ? "" : " disabled") + '>Apply</button>' +
-    '<button type="button" class="btn btn-sm btn-danger cf-danger" data-cf-bulk-delete' + (n ? "" : " disabled") + '>Delete</button></div>';
+    '<button type="button" class="btn btn-sm btn-danger cf-danger" data-cf-bulk-delete' + (n ? "" : " disabled") + '>Delete</button></div>' +
+    (n ? '<button type="button" class="btn btn-sm selection-return" data-edit-picked>Edit ' + n + ' selected ↑</button>' : '');
 }
 
 // transferForm.preset (v3.141.0): { from, to, amount, what } to open it filled in — "Pay a card".

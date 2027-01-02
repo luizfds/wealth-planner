@@ -11231,6 +11231,39 @@ const JOURNEYS = {
     check(await page.locator("[data-impact] .work-row").count()===2,"Unexpected purchase options");
     check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Hours comparison overflows");
   },
+  async mobileShortcuts(page){
+    await quiet(page);
+    await page.setViewportSize({width:360,height:800});
+    await go(page,"expenses","data-expenses-sub","budget");
+    await page.locator('[data-budget-jump="findBudgetLine"]').click();
+    const search=page.locator("#findBudgetLine");
+    check(await search.evaluate(el=>el===document.activeElement),"Budget search did not receive focus");
+    await search.fill("a");
+    await page.locator("[data-edit-match]").first().click({timeout:3500});
+    await page.locator("#sharedGroups .m-row.open").first().waitFor({timeout:3500});
+    await page.keyboard.press("Escape");
+    await settle(page);
+    await go(page,"expenses","data-expenses-sub","spending");
+    await page.locator(".transaction-quick [data-cf-select]").click({timeout:3500});
+    await page.locator("[data-cf-pick]").first().check({timeout:3500});
+    await page.locator("[data-edit-picked]").click({timeout:3500});
+    check(await page.locator('[data-cf-bulk="line"]').evaluate(el=>el===document.activeElement),"Selection lost the budget line control");
+    await page.locator(".cf-filters > [data-cf-select]").click();
+    await page.evaluate(()=>window.scrollTo(0,300));
+    await settle(page);
+    await page.locator('.mobile-tab[data-page="plan"]').click();
+    await page.locator(".decision-shortcuts").waitFor({timeout:3500});
+    await page.locator('.mobile-tab[data-page="expenses"]').click();
+    await page.waitForFunction(()=>document.body.dataset.currentPage==="expenses" && window.scrollY>200,null,{timeout:3500});
+    await page.locator('.mobile-tab[data-page="plan"]').click();
+    await page.locator('.decision-shortcuts [data-go-record="purchaseCheckPanel"]').click();
+    await page.locator("[data-purchase-check-form]").waitFor({timeout:3500});
+    await go(page,"accounts");
+    await page.locator("[data-acct-bal]:enabled").first().click();
+    await page.locator(".acct-bal-input").first().fill("123.45");
+    check(await page.locator(".balance-difference").first().isVisible(),"Balance change missing");
+    await page.locator("[data-acct-bal-cancel]").first().click();
+  },
   async householdRoadmap(page){
     await quiet(page);
     await page.setViewportSize({width:360,height:800});

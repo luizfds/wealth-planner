@@ -401,7 +401,9 @@ export function budgetSplitHtml(m){
     .map(prefix=>m.tasks?.find(task=>task.label?.startsWith("Kit · ") && task.id?.startsWith(prefix))).find(Boolean);
   const tip=next ? '<div class="bh-tip"><small>'+escapeAttr(next.label)+'</small><strong>'+escapeAttr(next.title)+
     '</strong><span>'+escapeAttr(next.detail)+'</span>'+next.control+'</div>' : "";
-  var inbox = attention + tip + budgetReviewHtml(m.inbox, notices, imports, receipts,m.tasks) + costCheckInHtml(m.question, m.savedCosts);
+  var inbox = '<div class="budget-shortcuts"><button type="button" class="btn btn-sm" data-budget-jump="findBudgetLine">Find a line</button>' +
+    '<button type="button" class="btn btn-sm" data-budget-jump="adjustCard">Adjust plan</button></div>' +
+    attention + budgetReviewHtml(m.inbox, notices, imports, receipts,m.tasks) + costCheckInHtml(m.question, m.savedCosts) + tip;
   const related = '<nav class="bh-related" aria-label="Related Money views">' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/budget" data-go-record="findBudgetLine">Find a budget line</button>' +
     '<button type="button" class="btn btn-sm btn-ghost" data-go="expenses/bills">Bills and calendar</button>' +

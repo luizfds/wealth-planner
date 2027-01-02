@@ -24,7 +24,7 @@ import { detailTarget, renderDetailPage } from "./detail.js";
 import { renderNetWorthPage } from "./networth.js";
 import { renderShowMore } from "./showmore.js";
 import { hideShownAgain } from "../lib/mode.js";
-import { state, undoChoices } from "../state.js";
+import { state, undoChoices, onStateReplaced } from "../state.js";
 import { parentOf, ancestorsOf, sectionOf } from "../lib/parents.js";
 import { recordView } from "../lib/pageuse.js";
 import { renderPageUse } from "./pageuse.js";
@@ -73,6 +73,9 @@ var ALIASES = {
   projections: ["plan", "projections"]
 };
 var currentPage = null;
+// Bottom-tab visits resume the same list. Deep links and browser Back have their own targets.
+const tabOffsets = new Map();
+onStateReplaced(() => tabOffsets.clear());
 export function currentPageId(){ return currentPage; }
 // #305: the page and tab on screen, as an item's destination names them (lib/attention.js belongsToView).
 export function currentView(){
@@ -602,6 +605,10 @@ export function showPage(id, opts){
       return false;
     }
   }
+  if(currentPage !== id && ["expenses","plan","networth"].includes(currentPage)){
+    tabOffsets.set(buildRoutePath(currentPage), window.scrollY || 0);
+  }
+  const resumeY = opts.resumeTab && id !== currentPage ? tabOffsets.get(buildRoutePath(id)) : 0;
   currentPage = id;
   pendingPageWrite = opts.skipUrl ? null : { page: id, replace: !!opts.replace };
   // The editor or sheet open as this was asked for is the one leaving the page closes. One opened while the change
@@ -672,7 +679,7 @@ export function showPage(id, opts){
     // Received is planned against the income rows, rent and holdings, which change elsewhere.
     if(id === "expenses" && currentExpensesSub === "income") renderReceived();
     updateQuickFab(id);
-    if(!opts.skipScroll) window.scrollTo(0, 0);
+    if(!opts.skipScroll) window.scrollTo(0, resumeY || 0);
     if(pendingPageWrite && pendingPageWrite.page === id) pendingPageWrite = null;
     if(!opts.skipUrl) syncUrl(id, !!opts.replace); else renderBackLink();
     renderShowMore();

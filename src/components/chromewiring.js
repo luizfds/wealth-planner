@@ -30,7 +30,7 @@ import { openQuickLogSheet, openReceivedSheetFor } from "./cashflowwiring.js";
 import { logNetWorthSnapshot, renderCashFlowForecastPanel, liqUi } from "./dashboard.js";
 import { keepUi } from "../lib/keepui.js";
 import { setNetWorthFilter } from "./networth.js";
-import { toggleBudgetGroup, setAllBudgetGroupsCollapsed, allBudgetGroupsCollapsed, setLineView } from "./expenses-lines.js";
+import { toggleBudgetGroup, setAllBudgetGroupsCollapsed, allBudgetGroupsCollapsed, revealBudgetLine, setLineView } from "./expenses-lines.js";
 import { renderTransactions } from "./expenses-transactions.js";
 import { renderSharedGroups, setBudgetGroupBy, renderBudgetGroupByToggle } from "./expenses-budget.js";
 import { setYearBasis } from "./expenses-accounts.js";
@@ -249,9 +249,10 @@ export function wireNavigation(){
       var el = document.getElementById(record);
       if(!el) return;
       for(var fold = el.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      const anchor = el.matches("details") ? el.querySelector("summary") || el : el;
+      anchor.scrollIntoView({ block: "center", behavior: "smooth" });
       const focusTarget=page==="settings" && (el.querySelector("button[aria-pressed=true]") || el.querySelector("input,select,button"));
-      (focusTarget || el).focus({ preventScroll:true });
+      (focusTarget || anchor).focus({ preventScroll:true });
     }, 300);
   });
   // ---------------- Page navigation ----------------
@@ -277,7 +278,7 @@ export function wireNavigation(){
   // and More (Tax, Reports, Calculators, Settings, Backup).
   document.getElementById("mobileTabbar").addEventListener("click", function(e){
     var pageBtn = e.target.closest(".mobile-tab[data-page]");
-    if(pageBtn) goPage(pageBtn.getAttribute("data-page"));
+    if(pageBtn) goPage(pageBtn.getAttribute("data-page"), true);
   });
   // #411: the + button — the round one on a phone, the header's on a desktop — always opens one sheet: this page's own
   // action first (nav.js updateQuickFab finds it), then logging, importing and adding.
@@ -452,11 +453,11 @@ function goMore(btn){
   showPage(btn.getAttribute("data-page"));
 }
 // Today's tab (the sidebar's or the bar's), chosen while on Insights or the review, goes back to Today itself.
-function goPage(pageId){
+function goPage(pageId, resumeTab = false){
   if(pageId === "dashboard" && currentPageId() === "dashboard" && dashboardSubpage() !== "overview"){ showDashboardSubpage("overview"); return; }
   // #414: in Simple mode Plan's Scenarios, Projections and Retirement tabs are put away, so its tab opens on Goals.
   if(pageId === "plan" && isSimple() && planSubpage() !== "goals"){ showPage("plan"); showPlanSubpage("goals", { replace: true }); return; }
-  showPage(pageId);
+  showPage(pageId, { resumeTab });
 }
 export function wireSubpages(){
   // No swipe between Investments' sections now: each is its own page, opened from its group on Accounts.  // v3.164.0 (item 194): a flexible category rolls what it doesn't spend into next month, from this month on.
@@ -467,6 +468,27 @@ export function wireSubpages(){
     var cat = cb.getAttribute("data-rollover");
     if(cb.checked) state.rollover[cat] = selectedMonth(); else delete state.rollover[cat];
     renderSharedGroups(); persist();
+  });
+  document.getElementById("budgetSplitBody").addEventListener("click", function(e){
+    const id = e.target.closest("[data-budget-jump]")?.dataset.budgetJump;
+    if(!id) return;
+    const target = document.getElementById(id) || document.getElementById("budgetLines");
+    const fold = target.closest("details");
+    if(fold) fold.open = true;
+    const control = target.matches("details") ? target.querySelector("summary") : target;
+    control.focus({ preventScroll:true });
+    control.scrollIntoView({ block:"center" });
+  });
+  document.getElementById("sharedGroups").addEventListener("click", function(e){
+    const id = e.target.closest("[data-edit-match]")?.dataset.editMatch;
+    if(!id || !revealBudgetLine(id)) return;
+    renderSharedGroups();
+    renderBudgetGroupByToggle();
+    const row = document.querySelector('#sharedGroups [data-line-id="' + CSS.escape(id) + '"]');
+    const toggle = row?.querySelector("[data-row-toggle]");
+    toggle?.scrollIntoView({block:"center"});
+    toggle?.focus({preventScroll:true});
+    if(toggle && !row.classList.contains("open")) toggle.click();
   });
   document.getElementById("budgetGroupBy").addEventListener("click", function(e){
     var groupByBtn = e.target.closest("[data-budget-groupby]");

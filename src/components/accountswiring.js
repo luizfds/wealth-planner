@@ -127,6 +127,15 @@ export function wireAccounts(){  // ---------------- Accounts: named money sourc
   // (addflowwiring.js). An account's other details (a card's limit, its statement day) are on it once it's added.
   document.getElementById("addAccountBtn").addEventListener("click", function(){ openAddFlow("account"); });
   document.getElementById("accountsCashHistory").addEventListener("toggle", function(e){ if(e.target.open) renderCashHistory(); });
+  document.getElementById("accountsTable").addEventListener("input", function(e){
+    const input = e.target;
+    if(!input.matches(".acct-bal-input")) return;
+    const output = input.closest(".acct-bal-edit").querySelector("output");
+    const delta = Math.round((input.valueAsNumber - Number(input.defaultValue)) * 100);
+    output.textContent = !input.defaultValue || !Number.isFinite(delta) ? "" :
+      delta === 0 ? "No change" : fmtCurrency2.format(Math.abs(delta) / 100) +
+        (delta > 0 ? " more" : " less") + " than shown";
+  });
   document.getElementById("accountsTable").addEventListener("keydown", function(e){
     if(!e.target.classList.contains("acct-bal-input")) return;
     var idx = Number(e.target.getAttribute("data-acct-index")), link = e.target.getAttribute("data-cash-balance");

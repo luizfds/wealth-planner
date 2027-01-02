@@ -125,7 +125,7 @@ export function renderPurchaseCheck(){
     '>' + esc(account.name) + '</option>').join("");
   const result = draft && !saved ? resultFor(draft, today) : null;
   shownResult = JSON.stringify(result);
-  root.innerHTML = '<details class="planning-panel purchase-check-panel" data-home-card="purchase-check"' +
+  root.innerHTML = '<details id="purchaseCheckPanel" class="planning-panel purchase-check-panel" data-home-card="purchase-check"' +
     (editing || draft || saved ? ' open' : '') + '><summary class="section-title">Can I afford this?</summary>' +
     (saved ? '<p role="status">' + esc(saved.name) + ' saved as a planned expense.</p><div class="planning-actions">' +
       '<button type="button" class="btn btn-sm" data-go="expenses/trips" data-go-record="event-budget-' + esc(saved.id) + '">View planned expense</button>' +

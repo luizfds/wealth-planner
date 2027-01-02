@@ -206,7 +206,7 @@ function outlookHtml(today, input, f){
     '<label class="work-filter">Forecast horizon<select class="field-control" data-home-horizon>'+
     [3,6,12].map(n=>'<option value="'+n+'"'+(n===horizon?' selected':'')+'>'+n+' months</option>').join("")+
     '</select></label><label class="payday-option"><input type="checkbox" data-home-payday'+(prefs.paydayOpen?' checked':'')+'> Expand payday details</label></details></section>'+
-    (account.tone==="good"?'<details class="outlook-payday"'+(prefs.paydayOpen?' open':'')+'><summary>Account through payday</summary>'+payday+'</details>':payday);
+    (account.tone!=="warn"?'<details class="outlook-payday"'+(prefs.paydayOpen?' open':'')+'><summary>'+ (account.tone==='neutral' ? escapeAttr(account.headline) : 'Account through payday') +'</summary>'+payday+'</details>':payday);
 }
 
 function lowHouseholdCash(inputs,forecast){

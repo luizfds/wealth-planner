@@ -224,3 +224,16 @@ test("payment messages stay drafts, skip balance and failed payments and require
   assert.equal(notificationDrafts("Received $50 from Sam")[0].direction,"credit");
   assert.deepEqual(notificationDrafts("OTP $35.00\n$50.00 total $23.50"),[]);
 });
+
+test("notification merchants exclude card identifiers even across sparse OCR lines",()=>{
+  const shop=text=>notificationDrafts(text)[0].description;
+  assert.equal(shop("Mastercard ending...1234 $42.50"),"");
+  assert.equal(shop("You spent $42.50 on your Mastercard ending in 1234"),"");
+  assert.equal(shop("Fern Grocer\n\nMastercard ending…1234 $42.50"),"Fern Grocer");
+  assert.equal(shop("Fern Grocer\nMastercard ending in 1234\n\n$42.50"),"Fern Grocer");
+  assert.equal(shop("$42.50 Mastercard ending...1234\n\nat Fern Grocer"),"Fern Grocer");
+  assert.equal(shop("Mastercard ending ••1234 used at Fern Grocer $42.50"),"Fern Grocer");
+  assert.equal(shop("You spent $42.50 at Fern Grocer with your Visa •••• 1234"),"Fern Grocer");
+  assert.equal(shop("Farmers of Australia $42.50"),"Farmers of Australia");
+  assert.deepEqual(notificationDrafts("Mastercard ending...1234 $8.50\nFern Grocer $42.50").map(d=>d.description),["","Fern Grocer"]);
+});

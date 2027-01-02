@@ -11048,7 +11048,8 @@ const JOURNEYS = {
         const ctx=canvas.getContext("2d");
         ctx.fillStyle=dark?"#121320":"white";ctx.fillRect(0,0,canvas.width,canvas.height);
         ctx.fillStyle=dark?"white":"black";ctx.font="34px Arial";
-        ctx.fillText("You spent $42.50 at Fern Grocer",30,120);
+        ctx.fillText(dark?"Fern Grocer":"You spent $42.50 at Fern Grocer",30,120);
+        if(dark) ctx.fillText("Mastercard ending...1234 $42.50",30,200);
         return canvas.toDataURL().split(",")[1];
       },dark),"base64")
     });
@@ -11084,6 +11085,7 @@ const JOURNEYS = {
       await root.locator("[data-notice-stop]").waitFor({state:"hidden",timeout:35000});
       check((await root.locator("textarea").inputValue()).includes("42.50"),"OCR failed "+await root.innerText());
       check(await root.locator("form").isVisible(),"Payment draft did not open");
+      check(await root.locator("[name=merchant]").inputValue()==="Fern Grocer","Card details replaced the shop name");
     }
     await root.locator("textarea").fill("You spent $42.50 at Fern Grocer\nCafe $8.50");
     await root.locator("[data-find-notices]").click();

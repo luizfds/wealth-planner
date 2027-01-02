@@ -15,7 +15,7 @@ import { logIncomeReceived, deleteIncomeReceived } from "../calc/received.js";
 import { getTaxPeople, personTaxSettings } from "../calc/tax.js";
 import { downloadBackupCopy, exportExpensesImportTemplateCsv, exportIncomeImportTemplateCsv, exportAssetsImportTemplateCsv } from "../lib/backup.js";
 import { dropboxConnected } from "../lib/dropbox.js";
-import { fmtDate } from "../lib/format.js";
+import { fmtDate, fmtCurrency2 } from "../lib/format.js";
 import { listInbox, readInboxFile, markInboxFileImported } from "../lib/inbox.js";
 import { pdfLines } from "../lib/pdftext.js";
 import { savedFolder } from "../lib/safekeeping.js";
@@ -685,6 +685,55 @@ function wireNotices(){
   const list=form.querySelector("[data-notice-items]"),status=root.querySelector('[role="status"]');
   const stop=root.querySelector("[data-notice-stop]"),manual=root.querySelector("[data-notice-manual]");
   const find=root.querySelector("[data-find-notices]");
+  const source=root.querySelector("[data-notice-source]");
+  const batch=form.querySelector("[data-notice-batch]"),day=batch.querySelector("input");
+  const submit=form.querySelector("[type=submit]");
+  const included=()=>[...list.children].filter(item=>item.querySelector("input[type=checkbox]").checked);
+  const field=(item,name)=>item.querySelector('[name="'+name+'"]');
+  function refresh(){
+    const selected=included();
+    let missing=0,issues=0,out=0,incoming=0;
+    for(const item of list.children){
+      const active=selected.includes(item);
+      const amount=field(item,"amount"),date=field(item,"date").value;
+      const direction=field(item,"direction").value,merchant=field(item,"merchant").value.trim();
+      const valid=amount.value && amount.validity.valid;
+      const issue=!merchant?"Add merchant":!valid?"Check amount":!date?"Set date":!direction?"Choose direction":"";
+      if(active){
+        if(!date) missing++;
+        if(issue) issues++;
+        if(valid && direction==="debit") out+=Math.round(Number(amount.value)*100);
+        if(valid && direction==="credit") incoming+=Math.round(Number(amount.value)*100);
+      }
+      item.querySelector("fieldset").disabled=!active;
+      item.querySelector("input[type=checkbox]").setAttribute("aria-label","Include "+(merchant || "payment")+" "+item.dataset.number);
+      item.querySelector("b").textContent=merchant || "Unknown merchant";
+      item.querySelector("strong").textContent=valid?(direction==="credit"?"+":"")+fmtCurrency2.format(Number(amount.value)):"—";
+      const meta=item.querySelector("small");
+      meta.textContent=active?[date && fmtDate(date,{year:true}),item.dataset.time,issue || (direction==="credit"?"Money in":"Money out")].filter(Boolean).join(" · "):"Excluded";
+      item.classList.toggle("needs-edit",active && !!issue);
+      item.classList.toggle("excluded",!active);
+    }
+    form.querySelector("[data-notice-count]").textContent=selected.length+" of "+list.children.length+" selected";
+    form.querySelector("[data-notice-total]").textContent=[out && fmtCurrency2.format(out/100)+" out",incoming && fmtCurrency2.format(incoming/100)+" in"].filter(Boolean).join(" · ");
+    form.querySelector("[data-notice-help]").textContent=issues?issues+" to check · Tap a payment to edit":"Tap to edit · Untick to exclude";
+    batch.hidden=missing<2;
+    batch.querySelector("span").textContent="Set missing dates · "+missing;
+    batch.querySelector("button").disabled=!day.value;
+    submit.disabled=!selected.length;
+    submit.textContent=issues?"Check next payment":"Continue to bank review";
+  }
+  list.oninput=refresh;
+  day.oninput=()=>{batch.querySelector("button").disabled=!day.value;};
+  batch.querySelector("button").onclick=()=>{
+    if(!day.value) return;
+    for(const item of included()) if(!field(item,"date").value) field(item,"date").value=day.value;
+    day.value="";
+    refresh();
+    status.textContent="Missing dates filled. You can still edit any payment.";
+    list.querySelector("summary")?.focus();
+  };
+  form.noValidate=true;
   let job;
   function cancel(){
     job?.abort();
@@ -699,7 +748,8 @@ function wireNotices(){
   function clear(){
     cancel();
     manual.hidden=true;
-    text.value=file.value=status.textContent="";
+    source.open=true;
+    day.value=text.value=file.value=status.textContent="";
     list.replaceChildren();
     form.hidden=true;
   }
@@ -707,24 +757,32 @@ function wireNotices(){
     manual.hidden=!!rows.length;
     list.replaceChildren();
     form.hidden=!rows.length;
+    source.open=!rows.length;
+    day.value="";
     status.textContent=rows.length?"Check the details below. Nothing has been saved.":
       "No clear payments found. Try a tighter crop, edit the text below or enter a payment manually.";
     rows.forEach((row,i)=>{
-      const item=document.createElement("fieldset");
-      item.innerHTML='<legend>Payment '+(i+1)+'</legend><label>Merchant or description<input class="field-control" name="merchant" maxlength="100" required></label>'+
+      const item=document.createElement("div");
+      item.className="notice-row";
+      item.dataset.number=String(i+1);
+      item.dataset.time=row.time || "";
+      item.innerHTML='<label class="notice-pick"><input type="checkbox" checked></label>'+
+        '<details><summary><span class="notice-line"><b></b><strong></strong><small></small></span></summary>'+
+        '<fieldset><legend class="visually-hidden">Payment '+(i+1)+'</legend><label>Merchant or description<input class="field-control" name="merchant" maxlength="100" required></label>'+
         '<label>Amount (AUD)<input class="field-control" type="number" inputmode="decimal" min="0.01" step="0.01" name="amount" required></label>'+
         '<label>Payment date<input class="field-control" type="date" name="date" required></label>'+
         '<label>Direction<select class="field-control" name="direction" required><option value="">Choose</option><option value="debit">Money out</option><option value="credit">Money in</option></select></label>'+
-        '<button type="button" class="btn btn-danger">Remove</button>';
-      if(row.time) item.querySelector("legend").textContent+=" · "+row.time+" · Confirm date";
-      item.querySelector("input").value=row.description;
-      if(!row.description) item.querySelector("input").placeholder="Enter merchant or description";
-      item.querySelector("[name=amount]").value=row.amount?.toFixed(2) || "";
-      item.querySelector("[name=date]").value=row.date;
-      item.querySelector("select").value=row.direction;
-      item.querySelector("button").onclick=()=>{item.remove();form.hidden=!list.children.length;if(form.hidden) status.textContent="No payments selected.";};
+        '<button type="button" class="btn btn-sm">Done</button></fieldset></details>';
+      field(item,"merchant").value=row.description;
+      field(item,"amount").value=row.amount?.toFixed(2) || "";
+      field(item,"date").value=row.date;
+      field(item,"direction").value=row.direction;
+      const details=item.querySelector("details");
+      item.querySelector("button").onclick=()=>{details.open=false;item.querySelector("summary").focus();};
+      item.querySelector("input").onchange=()=>{details.open=false;refresh();};
       list.appendChild(item);
     });
+    refresh();
   }
   onStateReplaced(clear);
   root.querySelector("[data-clear-notices]").onclick=clear;
@@ -733,7 +791,8 @@ function wireNotices(){
   stop.onclick=()=>{cancel();fallback("Reading cancelled.");};
   manual.onclick=()=>{
     preview([{date:"",description:"",direction:""}]);
-    list.querySelector("input").focus();
+    list.querySelector("details").open=true;
+    field(list,"merchant").focus();
   };
   text.oninput=()=>{cancel();manual.hidden=true;form.hidden=true;list.replaceChildren();status.textContent="";};
   file.onchange=async()=>{
@@ -774,7 +833,16 @@ function wireNotices(){
     if(bankImport || !document.getElementById("bankImportPanel").hidden){
       status.textContent="Finish or close the current statement review first.";return;
     }
-    const rows=[...list.children].map(item=>{
+    for(const item of included()){
+      const invalid=[...item.querySelectorAll("fieldset input,select")].find(el=>!el.value.trim() || !el.validity.valid);
+      if(invalid){
+        item.querySelector("details").open=true;
+        invalid.focus();
+        invalid.reportValidity();
+        return;
+      }
+    }
+    const rows=included().map(item=>{
       const value=name=>item.querySelector('[name="'+name+'"]').value.trim();
       return {date:value("date"),description:value("merchant"),[value("direction")]:Number(value("amount"))};
     });

@@ -1352,8 +1352,17 @@ function bankImportGroupsHtml(receiptReview){
       '<div class="m-card"><div class="m-rows">' + unplaced.map(g => groupRowHtml(g, billMatches, receiptReview)).join("") + '</div></div>';
   }
   if(placed.length){
+    // Keep suggestions and possible matches visible. Only collapse routine
+    // purchases that would already skip a second transaction review.
+    const routine=new Set(placed.filter(g=>!g.transferHint && !g.choice.payment && !g.choice.repayment &&
+      !purchaseBillHintHtml(g,billMatches) && g.rows.every(row=>followsEstablishedRule(row,g) &&
+        !row.matched && !row.duplicate && !receiptReview.matches.has(row) && !importPropertyPayment(row))));
+    if(routine.size<4) routine.clear();
+    const groupList=groups=>'<div class="m-card"><div class="m-rows">'+groups.map(g=>groupRowHtml(g,billMatches,receiptReview)).join("")+'</div></div>';
+    const visible=placed.filter(g=>!routine.has(g));
     html += '<h3 class="bank-import-subhead">Ready (<span data-bank-count="placed">' + placed.length + '</span>)</h3>' +
-      '<div class="m-card"><div class="m-rows">' + placed.map(g => groupRowHtml(g, billMatches, receiptReview)).join("") + '</div></div>';
+      (visible.length?groupList(visible):"")+
+      (routine.size?'<details class="work-fold"><summary>Matched automatically · '+routine.size+' merchants</summary>'+groupList([...routine])+'</details>':"");
   }
   if(bankImport.creditGroups.length){
     html += '<h3 class="bank-import-subhead">Money in (' + bankImport.creditGroups.length + ')</h3>' +
